@@ -15,6 +15,8 @@
   #define WS_CLOSE closesocket
   #define WS_ERRNO WSAGetLastError()
   #define WS_WOULDBLOCK WSAEWOULDBLOCK
+  using pollfd_t = WSAPOLLFD;
+  #define WS_POLL WSAPoll
 #else
   #include <sys/socket.h>
   #include <sys/types.h>
@@ -25,17 +27,37 @@
   #include <unistd.h>
   #include <fcntl.h>
   #include <errno.h>
+  #include <poll.h>
   using socket_t = int;
   static constexpr socket_t kInvalidSock = -1;
   #define WS_CLOSE ::close
   #define WS_ERRNO errno
   #define WS_WOULDBLOCK EWOULDBLOCK
+  using pollfd_t = struct pollfd;
+  #define WS_POLL ::poll
 #endif
 
 #include "Sha256.h"
 
 namespace reasixty::ws {
 namespace {
+
+// ⛔ poll(), NEVER select(). An fd_set is a bitmap indexed by the fd NUMBER, and
+// on macOS FD_SET() with an fd >= FD_SETSIZE (1024) does not fail, it faults the
+// process (__darwin_check_fd_set_overflow, EXC_GUARD). The number is
+// process-wide: REAPER loading a big project pushes it past 1024 by itself, and
+// OBS Mode retrying every 3 s then lands on it. Crash reports of 26.11. and
+// 30.11.2026 came from the select() that stood here. CI greps for it
+// (tools/check_no_select.py).
+// Returns >0 when the socket is ready or has failed (the caller's recv() or
+// SO_ERROR tells which), 0 on timeout, <0 on error.
+int waitFd(socket_t s, short events, int timeoutMs)
+{
+    pollfd_t p{};
+    p.fd     = s;
+    p.events = events;
+    return WS_POLL(&p, 1, timeoutMs);
+}
 
 void setNonBlocking(socket_t s, bool on)
 {
@@ -80,11 +102,11 @@ socket_t connectTimeout(const std::string& host, int port, int timeoutMs)
     if (rc != 0 && !inProgress) { WS_CLOSE(s); return kInvalidSock; }
 
     if (rc != 0) {
-        fd_set w;
-        FD_ZERO(&w);
-        FD_SET(s, &w);
-        timeval tv{ timeoutMs / 1000, (timeoutMs % 1000) * 1000 };
-        if (::select(static_cast<int>(s) + 1, nullptr, &w, nullptr, &tv) <= 0) {
+        // A refused connect shows as POLLERR/POLLHUP, which counts as ready
+        // here; SO_ERROR below turns it into a failure. (Older Windows WSAPoll
+        // never reports a refused connect and just runs into the timeout,
+        // which ends the same way, only later.)
+        if (waitFd(s, POLLOUT, timeoutMs) <= 0) {
             WS_CLOSE(s);
             return kInvalidSock;
         }
@@ -113,11 +135,7 @@ bool sendAll(socket_t s, const char* p, size_t n)
 #else
         if (w < 0 && (errno == EWOULDBLOCK || errno == EAGAIN || errno == EINTR)) {
 #endif
-            fd_set wr;
-            FD_ZERO(&wr);
-            FD_SET(s, &wr);
-            timeval tv{ 2, 0 };
-            if (::select(static_cast<int>(s) + 1, nullptr, &wr, nullptr, &tv) <= 0)
+            if (waitFd(s, POLLOUT, 2000) <= 0)
                 return false;
             continue;
         }
@@ -221,11 +239,8 @@ int Client::readSome(int timeoutMs)
 {
     if (sock_ == -1) return -1;
     const socket_t s = static_cast<socket_t>(sock_);
-    fd_set r;
-    FD_ZERO(&r);
-    FD_SET(s, &r);
-    timeval tv{ timeoutMs / 1000, (timeoutMs % 1000) * 1000 };
-    const int sel = ::select(static_cast<int>(s) + 1, &r, nullptr, nullptr, &tv);
+    // Ready also covers POLLHUP/POLLERR: recv() below then returns 0 or -1.
+    const int sel = waitFd(s, POLLIN, timeoutMs);
     if (sel < 0) return -1;
     if (sel == 0) return 0;
     char buf[4096];

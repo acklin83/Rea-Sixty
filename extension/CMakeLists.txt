@@ -945,6 +945,15 @@ if(NOT WIN32)
     target_link_libraries(test_dynamount PRIVATE Threads::Threads)
     add_test(NAME dynamount COMMAND test_dynamount)
 
+    # OBS Mode's WebSocket client on socket numbers above FD_SETSIZE. It used
+    # select(), which faults the host past fd 1023 (REAPER crash reports
+    # 26.11. and 30.11.2026). tools/check_no_select.py keeps select() out.
+    add_executable(test_ws_high_fd tests/test_ws_high_fd.cpp
+        src/WsClient.cpp src/Sha256.cpp)
+    target_include_directories(test_ws_high_fd PRIVATE src)
+    target_link_libraries(test_ws_high_fd PRIVATE Threads::Threads)
+    add_test(NAME ws_high_fd COMMAND test_ws_high_fd)
+
     # Hue: colour maths, the CLIP v2 wire, and the manager's persistence.
     # HueManager is in here for ONE reason: serialize/deserialize. A newline in
     # that blob silently empties the whole configuration on the next REAPER start

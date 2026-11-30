@@ -145,6 +145,13 @@ jobs:
         if: matrix.container == '' && runner.os == 'macOS'
         run: python3 extension/tools/check_about_sections.py
 
+      # Source-only: no select() and no fd_set. On macOS FD_SET() with an fd
+      # >= 1024 faults the host process; it killed REAPER on 17.08.2026 and
+      # crashed it again from OBS Mode on 26.11. and 30.11.2026.
+      - name: Verify there is no select()
+        if: matrix.container == '' && runner.os == 'macOS'
+        run: python3 extension/tools/check_no_select.py
+
       # The ORC manual against the code ORC runs: every UF1 key and encoder has
       # a section, every menu-bar text is explained, every generated list fills
       # (docs/orc-manual-plan.md). A new key or status fails here, not in a

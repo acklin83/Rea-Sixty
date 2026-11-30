@@ -10,6 +10,8 @@
   using socket_t = SOCKET;
   static constexpr socket_t kInvalid = INVALID_SOCKET;
   #define DM_CLOSE closesocket
+  using pollfd_t = WSAPOLLFD;
+  #define DM_POLL WSAPoll
 #else
   #include <sys/socket.h>
   #include <sys/types.h>
@@ -19,9 +21,12 @@
   #include <unistd.h>
   #include <fcntl.h>
   #include <errno.h>
+  #include <poll.h>
   using socket_t = int;
   static constexpr socket_t kInvalid = -1;
   #define DM_CLOSE ::close
+  using pollfd_t = struct pollfd;
+  #define DM_POLL ::poll
 #endif
 
 namespace uf8::dynamount {
@@ -141,11 +146,14 @@ static socket_t connectTimeout(const std::string& ip, int port, int timeoutMs) {
     if (rc != 0 && !inProgress) { DM_CLOSE(s); return kInvalid; }
 
     if (rc != 0) { // wait for writability or timeout
-        fd_set wset;
-        FD_ZERO(&wset);
-        FD_SET(s, &wset);
-        timeval tv{ timeoutMs / 1000, (timeoutMs % 1000) * 1000 };
-        int sel = ::select(static_cast<int>(s) + 1, nullptr, &wset, nullptr, &tv);
+        // ⛔ poll(), NEVER select(): on macOS FD_SET() with an fd >= 1024 faults
+        // the whole process, and inside REAPER the fd number is process-wide
+        // (see WsClient.cpp, crash reports 26.11. and 30.11.2026). A refused
+        // connect shows as POLLERR/POLLHUP and SO_ERROR below rejects it.
+        pollfd_t p{};
+        p.fd     = s;
+        p.events = POLLOUT;
+        int sel = DM_POLL(&p, 1, timeoutMs);
         if (sel <= 0) { DM_CLOSE(s); return kInvalid; }
         // Confirm there was no async connect error.
         int err = 0;
