@@ -10,6 +10,7 @@
 #include "RmeUf1.h"
 #include "TrackName.h"
 #include "UC1Protocol.h"
+#include "Uc1Leds.h"
 #include "Uc1Rme.h"
 
 #include <algorithm>
@@ -174,12 +175,14 @@ void Uc1Surface::paint_()
         cLarge_.clear();
         cReadout_[0].clear(); cReadout_[1].clear();
         cLamp_.fill(-1);
+        for (auto& r : cRing_) r.clear();   // a size mismatch makes ringFrames send every cell
         darkSent_ = false;
         menuDirty_.store(true);
     }
     // The keys that do nothing here, dark once per open.
     if (!darkSent_) {
-        for (const auto& c : uc1rme::kDarkCells) dev_.send(uc1::buildLedWrite(c.bank, c.cell, uc1::led::kStateOff));
+        for (std::uint8_t id : uc1rme::kDarkKeys)
+            for (auto& f : uc1::buttonLedFrames(id, false, false)) dev_.send(std::move(f));
         darkSent_ = true;
     }
     const int m = menu_.load();
@@ -216,7 +219,10 @@ void Uc1Surface::paint_()
                         on = (k.kind == uc1rme::Kind::Shelf) ? v < 0.5 : v >= 0.5;   // Shelf: lit on Bell (0)
                     break;
                 }
-                case uc1rme::Kind::Solo: on = rmeu::soloed(st, h.r, h.ch, in_.submix.load()); break;
+                // The UF8's rule (Uf8Rme): solo in the effective submix, the cue on an output.
+                case uc1rme::Kind::Solo:
+                    on = rmeu::soloLampOn(st, h.r, h.ch, rmeu::effectiveSubmix(st, in_.submix.load()));
+                    break;
                 case uc1rme::Kind::Cut:  on = rmeu::muted(st, h.r, h.ch); break;
                 default: break;
             }
@@ -225,7 +231,21 @@ void Uc1Surface::paint_()
         const int want = on ? 1 : 0;
         if (cLamp_[id] == want) continue;
         cLamp_[id] = want;
-        dev_.send(uc1::buildLedWrite(k.cell.bank, k.cell.cell, on ? uc1::led::kStateOn : uc1::led::kStateOff));
+        // The two-frame writes per key group: Uc1Leds.h, the rules Rea-Sixty uses.
+        for (auto& f : uc1::buttonLedFrames(id, on, false)) dev_.send(std::move(f));
+    }
+
+    // The rings: where each mapped parameter stands, dark for the rest.
+    for (std::uint8_t id : uc1rme::kRingKnobs) {
+        const uc1rme::Knob kn = uc1rme::knob(id);
+        const rmes::Param* p = kn.param ? rmes::find(kn.param) : nullptr;
+        double v = 0.0;
+        auto& cache = cRing_[id];
+        if (h.ch >= 0 && p && rmes::available(st, h.r, h.ch, *p) && rmes::value(st, h.r, h.ch, *p, v)) {
+            for (auto& f : uc1::ringFrames(id, rmes::norm(*p, h.r, v), false, cache)) dev_.send(std::move(f));
+        } else {
+            for (auto& f : uc1::ringClearFrames(id, cache)) dev_.send(std::move(f));
+        }
     }
 }
 
@@ -469,8 +489,18 @@ void Uc1Surface::onButton_(const uc1::ButtonEvent& e)
             return;
         }
         case uc1rme::Kind::Solo: {
-            const std::string a = rmeu::soloAddress(h.r, h.ch, in_.submix.load());
-            if (!a.empty()) mgr.send(a, rmeu::soloed(st, h.r, h.ch, in_.submix.load()) ? 0.0f : 1.0f);
+            // As the UF8's SOLO (Uf8Rme::solo): on an output the Cue, where TotalMix
+            // has it too; otherwise solo into the EFFECTIVE submix. The stored one
+            // is -1 until a submix was picked, and with it there was no address
+            // at all (Frank 04.12.2026: "Solo geht nicht").
+            if (h.r == rmeu::Row::Output) {
+                const auto m = rmeu::cueToggle(st, h.ch);
+                if (!m.first.empty()) mgr.send(m.first, m.second);
+                return;
+            }
+            const int sub = rmeu::effectiveSubmix(st, in_.submix.load());
+            const std::string a = rmeu::soloAddress(h.r, h.ch, sub);
+            if (!a.empty()) mgr.send(a, rmeu::soloed(st, h.r, h.ch, sub) ? 0.0f : 1.0f);
             return;
         }
         case uc1rme::Kind::Cut: {

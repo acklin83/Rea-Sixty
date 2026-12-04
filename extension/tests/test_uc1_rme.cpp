@@ -5,6 +5,7 @@
 
 #include "RmeStrip.h"
 #include "UC1Protocol.h"
+#include "Uc1Leds.h"
 #include "Uc1Rme.h"
 
 #include <chrono>
@@ -31,12 +32,15 @@ int main()
         EXPECT(rmes::find(m.param) != nullptr);
         EXPECT(params.insert(m.param).second);   // no parameter on two knobs
     }
-    EXPECT(params.size() == 19);
+    EXPECT(params.size() == 20);
 
     // The approved table, 04.12.2026.
     EXPECT(std::string(orc::uc1rme::knob(k::kCSHfGain).param) == "b3gain");
     EXPECT(std::string(orc::uc1rme::knob(k::kCSHmfQ).param) == "b2q");
-    EXPECT(std::string(orc::uc1rme::knob(k::kCSLfFreq).param) == "b1freq");
+    // LMF is band 1, it has a Q (Frank 04.12.2026 after the first test; LF first).
+    EXPECT(std::string(orc::uc1rme::knob(k::kCSLmfFreq).param) == "b1freq");
+    EXPECT(std::string(orc::uc1rme::knob(k::kCSLmfGain).param) == "b1gain");
+    EXPECT(std::string(orc::uc1rme::knob(k::kCSLmfQ).param) == "b1q");
     EXPECT(std::string(orc::uc1rme::knob(k::kCSHighPass).param) == "lc_freq");
     EXPECT(std::string(orc::uc1rme::knob(k::kCSInputTrim).param) == "gain");
     // The bus-comp row is the channel's compressor, read out in the BC zone.
@@ -50,8 +54,8 @@ int main()
     EXPECT(std::string(orc::uc1rme::knob(k::kCSGateThreshold).param) == "expthres");
     EXPECT(std::string(orc::uc1rme::knob(k::kCSGateRange).param) == "expratio");
     EXPECT(!orc::uc1rme::knob(k::kCSCompThreshold).busComp);
-    // Dark: LPF, LMF, gate hold and release, output, SC HPF, mix.
-    for (std::uint8_t id : { k::kCSLowPass, k::kCSLmfGain, k::kCSLmfFreq, k::kCSLmfQ, k::kCSGateHold,
+    // Dark: LPF, LF, gate hold and release, output, SC HPF, mix.
+    for (std::uint8_t id : { k::kCSLowPass, k::kCSLfGain, k::kCSLfFreq, k::kCSGateHold,
                              k::kCSGateRelease, k::kCSFaderLevel, k::kBCScHpf, k::kBCMix })
         EXPECT(orc::uc1rme::knob(id).param == nullptr);
     // The two encoders are the surface's, not a parameter's.
@@ -61,7 +65,7 @@ int main()
     // Keys: every toggle names a catalogue parameter; every lamp key has a cell.
     for (std::uint8_t id : orc::uc1rme::kLampKeys) {
         const auto key = orc::uc1rme::key(id);
-        EXPECT(key.lamp && key.cell.cell != 0);
+        EXPECT(key.lamp && uc1::cellForButton(id).cell != 0);
         if (key.kind == Kind::Toggle || key.kind == Kind::Shelf) EXPECT(key.param && rmes::find(key.param));
     }
     EXPECT(std::string(orc::uc1rme::key(b::kEqType).param) == "lc_on");
@@ -73,6 +77,47 @@ int main()
     EXPECT(orc::uc1rme::key(b::kSecEncPush).kind == Kind::Confirm);
     EXPECT(orc::uc1rme::key(b::kPeak).kind == Kind::None);
     EXPECT(orc::uc1rme::key(b::kScListen).kind == Kind::None);
+
+    // The lamps, byte for byte what Rea-Sixty's pushButtonLed_ sent before the
+    // rules moved to Uc1Leds.h (memory uc1-button-led-invariants).
+    {
+        auto cks = [](std::vector<std::uint8_t> f) { std::uint8_t c = 0; for (size_t i = 1; i < f.size(); ++i) c += f[i]; f.push_back(c); return f; };
+        // EQ group: selection + brightness, role byte 0x00.
+        auto eq = uc1::buttonLedFrames(b::kEqIn, true, false);
+        EXPECT(eq.size() == 2);
+        EXPECT(eq[0] == cks({0xFF, 0x13, 0x04, 0x01, 0x50, 0x00, 0x01}));
+        EXPECT(eq[1] == cks({0xFF, 0x13, 0x04, 0x02, 0x50, 0x00, 0xFF}));
+        // Dyn group: the same pair on role byte 0x01.
+        auto dyn = uc1::buttonLedFrames(b::kDynIn, true, false);
+        EXPECT(dyn.size() == 2 && dyn[0] == cks({0xFF, 0x13, 0x04, 0x01, 0x5B, 0x01, 0x01}));
+        EXPECT(dyn[1] == cks({0xFF, 0x13, 0x04, 0x02, 0x5B, 0x01, 0xFF}));
+        // SOLO: one frame, bank 0x01, 0x01 for on.
+        auto solo = uc1::buttonLedFrames(b::kSolo, true, false);
+        EXPECT(solo.size() == 1 && solo[0] == cks({0xFF, 0x13, 0x04, 0x01, 0x97, 0x01, 0x01}));
+        EXPECT(uc1::buttonLedFrames(b::kSolo, false, false)[0] == cks({0xFF, 0x13, 0x04, 0x01, 0x97, 0x01, 0x00}));
+        // FINE: its own cell, 0xFF.
+        auto fine = uc1::buttonLedFrames(b::kFine, true, false);
+        EXPECT(fine.size() == 1 && fine[0] == cks({0xFF, 0x13, 0x04, 0x02, 0x95, 0x01, 0xFF}));
+        // A key without a lamp: nothing.
+        EXPECT(uc1::buttonLedFrames(b::kPresets, true, false).empty());
+
+        // A ring: HPF (Position, role 0x00) at the top lights its last cell.
+        std::vector<std::uint16_t> cache;
+        auto hpf = uc1::ringFrames(k::kCSHighPass, 1.0, false, cache);
+        EXPECT(hpf.size() == 22);   // first paint: every cell, two frames each
+        EXPECT(hpf[20] == cks({0xFF, 0x13, 0x04, 0x01, 0x94, 0x00, 0x01}));
+        EXPECT(hpf[21] == cks({0xFF, 0x13, 0x04, 0x02, 0x94, 0x00, 0xFF}));
+        EXPECT(uc1::ringFrames(k::kCSHighPass, 1.0, false, cache).empty());   // unchanged: nothing
+        auto moved = uc1::ringFrames(k::kCSHighPass, 0.0, false, cache);
+        EXPECT(moved.size() == 4);   // the old dot off, the new one on
+        // A Dyn pot answers on role byte 0x01.
+        std::vector<std::uint16_t> c2;
+        auto thr = uc1::ringFrames(k::kCSCompThreshold, 0.0, false, c2);
+        EXPECT(!thr.empty() && thr[0][5] == 0x01);
+        // Clear: every cell dark once, then nothing.
+        EXPECT(uc1::ringClearFrames(k::kCSHighPass, cache).size() == 2);   // only the lit cell changes
+        EXPECT(uc1::ringClearFrames(k::kCSHighPass, cache).empty());
+    }
 
     // The readout the UC1 shows (moved to UC1Protocol.h, shared with Rea-Sixty).
     EXPECT(uc1::formatReadout("Gain 3", "+3.5 dB") == "Gain 3          +3.5 dB");
