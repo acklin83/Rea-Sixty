@@ -26165,7 +26165,9 @@ uint16_t linearVolumeToPb(double linear)
 // Observed event framing — all starting from a position past the 31 60
 // session prefix (stripped here if present):
 //
-//   FF 21 03 <strip> <A> <B> CKSUM    — fader position (16-bit abs.)
+//   FF 21 03 <strip> <A> <B> CKSUM    — fader position (14 bit, 7 per byte;
+//                                        bit 7 of A flags the stream, see
+//                                        docs/protocol-notes.md)
 //   FF 22 03 <id>    00 <s> CKSUM     — button press/release
 //   FF 23 02 <strip> <s>    CKSUM     — fader touch
 //   FF 24 02 <strip> <d>    CKSUM     — v-pot rotation (delta)
