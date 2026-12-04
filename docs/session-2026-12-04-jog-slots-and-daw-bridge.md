@@ -37,3 +37,32 @@
 - **DAW face:** soft keys (MCU keys or a client's actions) and plug-in parameters and sends on the V-Pots come with
   stage 3 (MCU). Until then the soft keys are dark in DAW mode and the V-Pots drive pan.
 - **ORC:** gets the poll() fix from 30.11 and all of the above with its next build.
+
+## Later the same day: the UC1 in ORC (bridge plan block U-1 and U-2)
+
+- `5dcba839`: ORC opens the UC1 and drives the selected TotalMix channel with it, using the table Frank approved
+  (`orc/Uc1Rme.h`).
+  - It goes to REAPER with the other surfaces at handover, and sleeps and dims with them.
+  - "Use the UC1" setting, a menu-bar line, and the UC1 in the Windows WinUSB list.
+  - Rea-Sixty now waits for ORC's receipt before it opens the UC1.
+- Fixes and additions from Frank's tests:
+  - `5bbe571a`: lamps and rings light, SOLO works (effective submix, Cue on outputs), band 1 moved to LMF.
+  - `33cf2651`: winsock2.h for the Windows build.
+  - `0ce36b50`: the Output pot is the channel's fader.
+  - `fb983e44`: the channel's level on both I/O meters.
+  - `8806f3ae`: the colour bar names the submix.
+  - `0fecfaa1`: the second encoder's push toggles TotalMix' window.
+  - `b3311e88`: FINE + CHANNEL steps the submix.
+- Shared with Rea-Sixty instead of copied. Rea-Sixty sends byte for byte what it sent before, pinned in
+  `test_uc1_rme`.
+  - `src/Uc1Leds.h`: key lamps, rings, I/O meters.
+  - `uc1::formatReadout` and `uc1::stepDetents` in `UC1Protocol.h`.
+  - `surfsleep::uc1Frames`.
+- `orc_manual.py` read the UF8 key ids only from `Uf8Surface.cpp`. After stage 1 moved them to `Uf8Faces.h`,
+  20 keys were no longer checked. It now reads both files.
+- Open:
+  - EQ IN misses presses now and then. The code shows no cause; Frank is to check whether it does the same in
+    REAPER.
+  - At 15:23 the UC1 left the bus after an OUT timeout and needed a power cycle. A suspect, not proven: the first
+    paint burst.
+  - The interop-rationale draft is still uncommitted.
