@@ -7098,13 +7098,13 @@ constexpr int kUf1EncoderModeCount =
 // ⚠ APPEND new modes, never insert: SettingsScreen.cpp reads the live mode as a
 // raw int (2 = Items, 3 = Envelope, 4 = Razor) to decide which per-mode rows to
 // show, and the ExtState "uf1JogMode" persists the same int.
-// User1..User4: the user's own jog modes (docs/uf1-user-jog-modes-plan.md, Frank
-// 16.11.2026). APPENDED, never inserted: ExtState keys, the ring and the nav-cross
+// User1..User8: the user's own jog modes (docs/uf1-user-jog-modes-plan.md, Frank
+// 16.11.2026; eight since 04.12.2026). APPENDED, never inserted: ExtState keys, the ring and the nav-cross
 // ids all count by this number.
 enum class Uf1JogMode : uint8_t { Playhead, Scrub, Items, Envelope, Razor, Fades, Lanes,
-                                  User1, User2, User3, User4 };
+                                  User1, User2, User3, User4, User5, User6, User7, User8 };
 std::atomic<Uf1JogMode> g_uf1JogMode{Uf1JogMode::Playhead};
-constexpr int kUf1JogModeCount = static_cast<int>(Uf1JogMode::User4) + 1;
+constexpr int kUf1JogModeCount = static_cast<int>(Uf1JogMode::User8) + 1;
 static_assert(static_cast<int>(Uf1JogMode::User1) == uf8::bindings::kUf1JogFirstUserMode
               && kUf1JogModeCount - static_cast<int>(Uf1JogMode::User1)
                      == uf8::bindings::kUf1JogUserModes,
@@ -7420,6 +7420,10 @@ struct Uf1JogStepInit_ {
         set(Uf1JogMode::User2,    Uf1JogUnit::Grid,    0.25);
         set(Uf1JogMode::User3,    Uf1JogUnit::Grid,    0.25);
         set(Uf1JogMode::User4,    Uf1JogUnit::Grid,    0.25);
+        set(Uf1JogMode::User5,    Uf1JogUnit::Grid,    0.25);
+        set(Uf1JogMode::User6,    Uf1JogUnit::Grid,    0.25);
+        set(Uf1JogMode::User7,    Uf1JogUnit::Grid,    0.25);
+        set(Uf1JogMode::User8,    Uf1JogUnit::Grid,    0.25);
     }
 } g_uf1JogStepInit_;
 // The name of a user jog mode: what the user typed, else "User N". One buffer per
@@ -7447,7 +7451,7 @@ inline const char* uf1JogModeFriendly(Uf1JogMode m)
         case Uf1JogMode::Razor:    return "Razor Edit";
         case Uf1JogMode::Fades:    return "Fades";
         case Uf1JogMode::Lanes:    return "Lanes";
-        default:                   break;   // User1..4: above
+        default:                   break;   // User1..8: above
     }
     return "Jog";
 }
@@ -7462,7 +7466,7 @@ inline const char* uf1JogModeHdr_(Uf1JogMode m)
         case Uf1JogMode::Razor:    return "Razor";
         case Uf1JogMode::Fades:    return "Fades";
         case Uf1JogMode::Lanes:    return "Lanes";
-        default:                   break;   // User1..4: above
+        default:                   break;   // User1..8: above
     }
     return "Jog";
 }
@@ -16122,6 +16126,10 @@ void uf1JogDispatch_(int count)
         case Uf1JogMode::User2:
         case Uf1JogMode::User3:
         case Uf1JogMode::User4:
+        case Uf1JogMode::User5:
+        case Uf1JogMode::User6:
+        case Uf1JogMode::User7:
+        case Uf1JogMode::User8:
             uf1JogUserDispatch_(uf1JogUserSlot_(mode), count);
             break;
         case Uf1JogMode::Lanes: {
@@ -48229,6 +48237,10 @@ void onTimerBody_()
                             { Uf1JogMode::User2,    "jog_mode_user2" },
                             { Uf1JogMode::User3,    "jog_mode_user3" },
                             { Uf1JogMode::User4,    "jog_mode_user4" },
+                            { Uf1JogMode::User5,    "jog_mode_user5" },
+                            { Uf1JogMode::User6,    "jog_mode_user6" },
+                            { Uf1JogMode::User7,    "jog_mode_user7" },
+                            { Uf1JogMode::User8,    "jog_mode_user8" },
                         };
                         const auto curJ = g_uf1JogMode.load();
                         std::string uj; int ji = 0, row = 0;
@@ -51920,13 +51932,17 @@ custom_action_register_t g_actionJogModeLanes{
 int g_cmdJogModeCycle = 0, g_cmdJogModePlayhead = 0, g_cmdJogModeScrub = 0,
     g_cmdJogModeItems = 0, g_cmdJogModeEnvelope = 0, g_cmdJogModeRazor = 0,
     g_cmdJogModeFades = 0, g_cmdJogModeLanes = 0;
-// The user's own four jog modes. The action names stay "User N" whatever the
+// The user's own eight jog modes. The action names stay "User N" whatever the
 // user calls the slot: REAPER keeps an action's name from its registration.
 custom_action_register_t g_actionJogModeUser[uf8::bindings::kUf1JogUserModes] = {
     { 0, "REASIXTY_JOG_MODE_USER1", "Rea-Sixty: UF1 Jog Mode = User 1", nullptr },
     { 0, "REASIXTY_JOG_MODE_USER2", "Rea-Sixty: UF1 Jog Mode = User 2", nullptr },
     { 0, "REASIXTY_JOG_MODE_USER3", "Rea-Sixty: UF1 Jog Mode = User 3", nullptr },
     { 0, "REASIXTY_JOG_MODE_USER4", "Rea-Sixty: UF1 Jog Mode = User 4", nullptr },
+    { 0, "REASIXTY_JOG_MODE_USER5", "Rea-Sixty: UF1 Jog Mode = User 5", nullptr },
+    { 0, "REASIXTY_JOG_MODE_USER6", "Rea-Sixty: UF1 Jog Mode = User 6", nullptr },
+    { 0, "REASIXTY_JOG_MODE_USER7", "Rea-Sixty: UF1 Jog Mode = User 7", nullptr },
+    { 0, "REASIXTY_JOG_MODE_USER8", "Rea-Sixty: UF1 Jog Mode = User 8", nullptr },
 };
 int g_cmdJogModeUser[uf8::bindings::kUf1JogUserModes] = {};
 
@@ -58639,6 +58655,10 @@ void registerBindingHandlers()
     { auto d = userJog(1); d.displayName = "UF1 Jog Mode: User 2"; registerBuiltin("jog_mode_user2", d); }
     { auto d = userJog(2); d.displayName = "UF1 Jog Mode: User 3"; registerBuiltin("jog_mode_user3", d); }
     { auto d = userJog(3); d.displayName = "UF1 Jog Mode: User 4"; registerBuiltin("jog_mode_user4", d); }
+    { auto d = userJog(4); d.displayName = "UF1 Jog Mode: User 5"; registerBuiltin("jog_mode_user5", d); }
+    { auto d = userJog(5); d.displayName = "UF1 Jog Mode: User 6"; registerBuiltin("jog_mode_user6", d); }
+    { auto d = userJog(6); d.displayName = "UF1 Jog Mode: User 7"; registerBuiltin("jog_mode_user7", d); }
+    { auto d = userJog(7); d.displayName = "UF1 Jog Mode: User 8"; registerBuiltin("jog_mode_user8", d); }
 
     // ⇨ FIXED LANES (plan docs/fixed-lanes-plan.md): the verbs both surfaces
     // share, on the UF1 cross in jog mode Lanes and on the UF8 zoom pad in

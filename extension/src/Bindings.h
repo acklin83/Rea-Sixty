@@ -221,14 +221,14 @@ enum class ButtonId : uint16_t {
     // Flip / Master / primary transport 0x38..0x3E. Transport carries
     // factory defaults via uf1_transport; Flip/Master ship UNBOUND for now.
     Uf1Flip, Uf1Master, Uf1Rwd, Uf1Ffw, Uf1Stop, Uf1Play, Uf1Rec,
-    // ⇨ THE NAV CROSS, ONCE PER JOG MODE — 5 keys x 7 modes = 35 slots.
+    // ⇨ THE NAV CROSS, ONCE PER JOG MODE — 5 keys x 15 modes = 75 slots.
     // The five physical ids above stay (they are what fromUf1DeviceId returns),
     // but the dispatch remaps them to the id for the ACTIVE mode before it looks
     // up a binding. That way one key can do six different things without the
     // meaning hiding in the drain, which is what jog_nav_* used to do
     // (Frank 2026-08-06 "volle Freiheit", built 2026-08-18).
     // Order is mode-minor and MUST match enum Uf1JogMode (Playhead, Scrub,
-    // Items, Envelope, Razor, Fades, Lanes, User1..User4) so perModeNavId(base, mode) =
+    // Items, Envelope, Razor, Fades, Lanes, User1..User8) so perModeNavId(base, mode) =
     // groupStart + mode.
     // ⚠ A new mode APPENDS to each group (never inserts): the ids are persisted
     // by NAME, so the shifted values are harmless, but the arithmetic above only
@@ -236,18 +236,23 @@ enum class ButtonId : uint16_t {
     Uf1NavUpPlayhead, Uf1NavUpScrub, Uf1NavUpItems, Uf1NavUpEnvelope, Uf1NavUpRazor,
     Uf1NavUpFades, Uf1NavUpLanes,
     Uf1NavUpUser1, Uf1NavUpUser2, Uf1NavUpUser3, Uf1NavUpUser4,
+    Uf1NavUpUser5, Uf1NavUpUser6, Uf1NavUpUser7, Uf1NavUpUser8,
     Uf1NavLeftPlayhead, Uf1NavLeftScrub, Uf1NavLeftItems, Uf1NavLeftEnvelope, Uf1NavLeftRazor,
     Uf1NavLeftFades, Uf1NavLeftLanes,
     Uf1NavLeftUser1, Uf1NavLeftUser2, Uf1NavLeftUser3, Uf1NavLeftUser4,
+    Uf1NavLeftUser5, Uf1NavLeftUser6, Uf1NavLeftUser7, Uf1NavLeftUser8,
     Uf1NavCentrePlayhead, Uf1NavCentreScrub, Uf1NavCentreItems, Uf1NavCentreEnvelope, Uf1NavCentreRazor,
     Uf1NavCentreFades, Uf1NavCentreLanes,
     Uf1NavCentreUser1, Uf1NavCentreUser2, Uf1NavCentreUser3, Uf1NavCentreUser4,
+    Uf1NavCentreUser5, Uf1NavCentreUser6, Uf1NavCentreUser7, Uf1NavCentreUser8,
     Uf1NavRightPlayhead, Uf1NavRightScrub, Uf1NavRightItems, Uf1NavRightEnvelope, Uf1NavRightRazor,
     Uf1NavRightFades, Uf1NavRightLanes,
     Uf1NavRightUser1, Uf1NavRightUser2, Uf1NavRightUser3, Uf1NavRightUser4,
+    Uf1NavRightUser5, Uf1NavRightUser6, Uf1NavRightUser7, Uf1NavRightUser8,
     Uf1NavDownPlayhead, Uf1NavDownScrub, Uf1NavDownItems, Uf1NavDownEnvelope, Uf1NavDownRazor,
     Uf1NavDownFades, Uf1NavDownLanes,
     Uf1NavDownUser1, Uf1NavDownUser2, Uf1NavDownUser3, Uf1NavDownUser4,
+    Uf1NavDownUser5, Uf1NavDownUser6, Uf1NavDownUser7, Uf1NavDownUser8,
     // UF1 1/4" footswitch jacks on the back panel, the twin of the UF8's
     // Foot1/Foot2. No factory binding — user assigns via Settings → Bindings.
     // Device ids 0x00 / 0x01, the same pair the UF8 uses, in the same
@@ -290,6 +295,8 @@ enum class ButtonId : uint16_t {
     // JOG WHEEL page of Settings opens them in the ordinary editor.
     Uf1JogUser1Left, Uf1JogUser1Right, Uf1JogUser2Left, Uf1JogUser2Right,
     Uf1JogUser3Left, Uf1JogUser3Right, Uf1JogUser4Left, Uf1JogUser4Right,
+    Uf1JogUser5Left, Uf1JogUser5Right, Uf1JogUser6Left, Uf1JogUser6Right,
+    Uf1JogUser7Left, Uf1JogUser7Right, Uf1JogUser8Left, Uf1JogUser8Right,
     // Jog wheel (0x06, rotate-only) — NOT bindable (mode-driven), but SELECTABLE in
     // the UF1 vector so its Jog Mode settings show below the editor (Frank 2026-08-06).
     // KEEP LAST in the UF1 block: four range checks read `<= Uf1Jog` to mean
@@ -343,7 +350,7 @@ enum class ButtonId : uint16_t {
 // How many jog modes the nav block above is sized for. main.cpp owns the real
 // enum (Uf1JogMode) and static_asserts that the two agree — Bindings.h cannot
 // see it, and a silent mismatch would map keys onto the wrong mode's ids.
-constexpr int kUf1JogModeCountForNav = 11;
+constexpr int kUf1JogModeCountForNav = 15;
 
 // How many UF8 encoder modes the per-mode zoom-pad block above is sized for.
 // main.cpp owns the real enum (EncoderMode) and static_asserts that the two agree.
@@ -437,11 +444,12 @@ inline ButtonId perModeNavId(ButtonId base, int mode)
 }
 
 // ⇨ THE UF1'S OWN JOG MODES (docs/uf1-user-jog-modes-plan.md, Frank 16.11.2026).
-// Four slots appended to the built-in seven (main.cpp Uf1JogMode::User1..User4).
+// Eight slots appended to the built-in seven (main.cpp Uf1JogMode::User1..User8;
+// four until 04.12.2026, Frank: "8 User Jog-Slots").
 // What a turn does lives in two bindings per slot (Uf1JogUserNLeft / Right);
 // how the slot reads them lives here and is saved with the bindings, so an
 // exported layer or a mapping carries both.
-constexpr int kUf1JogUserModes      = 4;
+constexpr int kUf1JogUserModes      = 8;
 constexpr int kUf1JogFirstUserMode  = 7;   // Uf1JogMode::User1; main.cpp asserts it
 constexpr int kUf1JogUserNameMax    = 8;   // the UF1's text width
 constexpr int kUf1JogUserDividerMax = 64;

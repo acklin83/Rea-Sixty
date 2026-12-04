@@ -896,14 +896,14 @@ pick the object.
 | **Razor** | Moves the razor edit — which edge, see below. |
 | **Fades** | Changes a fade length, 10 ms per count. Where there is a neighbour it is the crossfade. See *Fades* below. |
 | **Lanes** | Moves the edit cursor, at the Playhead object's step. With `SHIFT` it plays the next lane of the selected track, or, on a track with a comp lane, gives the comp area under the edit cursor the next take. See the chapter *Fixed lanes*. |
-| **User 1** to **User 4** | What you give them. Hidden until you switch them on. See *Your own jog modes* below. |
+| **User 1** to **User 8** | What you give them. Hidden until you switch them on. See *Your own jog modes* below. |
 
 The arrow cross **selects**, the jog **moves**. That split is the whole idea: you
 never have to let go of the wheel to change what you are working on.
 
 ## Your own jog modes
 
-Four more objects, *User 1* to *User 4*, do what you give them. They start hidden. Under
+Eight more objects, *User 1* to *User 8*, do what you give them. They start hidden. Under
 *Settings → Bindings → UF1 → JOG WHEEL* each has a row in the list: tick it so `SCRUB` and
 the jog reach it, and type its name in the row, up to 8 characters, shown on the UF1 and in
 the mode banner. Switch the wheel to it and the rest of its settings show below the list:
@@ -2474,7 +2474,7 @@ choice on a button. Each direct setter lights while its object is the live one.
 - **UF1 Jog Mode: Razor Edit** puts it on the razor edit.
 - **UF1 Jog Mode: Fades** puts it on the fades of the selected items.
 - **UF1 Jog Mode: Lanes** puts it on the fixed lanes of the selected track.
-- **UF1 Jog Mode: User 1** to **User 4** put it on one of your own jog modes.
+- **UF1 Jog Mode: User 1** to **User 8** put it on one of your own jog modes.
 
 ## Lanes
 

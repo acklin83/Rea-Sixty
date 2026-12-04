@@ -969,6 +969,14 @@ const char* hwFaceLabel(ButtonId id)
         case ButtonId::Uf1JogUser3Right: return "JOG User 3, turn right";
         case ButtonId::Uf1JogUser4Left: return "JOG User 4, turn left";
         case ButtonId::Uf1JogUser4Right: return "JOG User 4, turn right";
+        case ButtonId::Uf1JogUser5Left: return "JOG User 5, turn left";
+        case ButtonId::Uf1JogUser5Right: return "JOG User 5, turn right";
+        case ButtonId::Uf1JogUser6Left: return "JOG User 6, turn left";
+        case ButtonId::Uf1JogUser6Right: return "JOG User 6, turn right";
+        case ButtonId::Uf1JogUser7Left: return "JOG User 7, turn left";
+        case ButtonId::Uf1JogUser7Right: return "JOG User 7, turn right";
+        case ButtonId::Uf1JogUser8Left: return "JOG User 8, turn left";
+        case ButtonId::Uf1JogUser8Right: return "JOG User 8, turn right";
         case ButtonId::Uf1ChannelEncoder: return "Channel Encoder";
         case ButtonId::Uf1Foot1:       return "FOOT 1";
         case ButtonId::Uf1Foot2:       return "FOOT 2";
