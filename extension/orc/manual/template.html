@@ -166,10 +166,10 @@ Under Windows SSL 360° loses the surfaces for good once ORC's USB driver is ins
   <li>Quit SSL 360°, connect the UF1, start ORC. Its menu bar item says who holds the UF1 and
       whether TotalMix answers (<a href="#menubar">the menu bar</a>).</li>
   <li>If you want ORC there whenever the Mac is on, switch <em>Open at login</em> on in the settings
-      window, page General.</li>
+      window, page <a href="#set-general">General</a>.</li>
 </ol>
 <p>A different port or a TotalMix on another machine goes in the settings window, page
-<a href="#set-connection">General</a>.</p>
+<a href="#set-connection">Connection</a>.</p>
 </section>
 
 <section id="windows">
@@ -179,7 +179,7 @@ Under Windows SSL 360° loses the surfaces for good once ORC's USB driver is ins
       about an unknown publisher: More info, Run anyway.</li>
   <li>Start ORC. Windows may put its icon in the hidden part of the taskbar, behind the small arrow.
       Drag it out if you want it in view.</li>
-  <li>Connect the UF1, the UF8 or the UC1, open <em>Settings…</em>, page General, and press <em>Install</em>
+  <li>Connect the UF1, the UF8 or the UC1, open <em>Settings…</em>, page Surfaces, and press <em>Install</em>
       under USB driver. Windows asks for permission once. Unplug and replug the surface afterwards.</li>
 </ol>
 <p>The driver takes the UF1, the UF8 and the UC1 away from SSL 360°. In Device Manager
@@ -234,7 +234,7 @@ TotalMix view at all.</p>
 and they are brought in step at every handover: when REAPER takes the surfaces, Rea-Sixty takes
 every setting that was changed in ORC since; when REAPER quits, ORC takes every one changed in
 REAPER. The newer change wins. A setting nobody has changed since this came in is ORC's on the first
-handover. <em>Import from REAPER</em> on the <a href="#set-modes">UF8 Modes</a> page and
+handover. <em>Import from REAPER</em> on the pages <a href="#set-modes">Hue, DynaMount and OBS</a> and
 <em>Import from ORC</em> on Rea-Sixty's Hue, OBS and DynaMount pages copy everything at once.</p>
 </section>
 
@@ -478,7 +478,7 @@ volume, 1 % per step. The time display then stays empty.</p>
 <h3>Transport keys</h3>
 <p>Out of the box PLAY, FFW and RWD are the computer's play/pause, next track and previous track,
 for whatever plays: Spotify, Music, a browser. STOP and REC are empty. The settings page
-<a href="#set-controls">UF1</a> puts any of the <a href="#actions">actions</a> on them, the DuRec
+<a href="#set-keys">Keys</a> puts any of the <a href="#actions">actions</a> on them, the DuRec
 recorder for example, and sets each key's lamp: its <em>Active</em> colour while the action is on,
 its <em>Inactive</em> colour otherwise. A key with no action stays dark. When REAPER starts, the
 transport keys are REAPER's again (<a href="#reasixty">ORC and Rea-Sixty</a>).</p>
@@ -859,7 +859,7 @@ under it on the strip.</p>
 <a href="#u-vpotbank">V-POT, 1-5</a>, both halves at once: keys 1-4 its first half, 5-8 its second.
 In the <a href="#uf8-chanview">channel view</a> they are the channel's pages; on the FX row key 8
 switches the effect on and off, lit while on.</td></tr>
-<tr><td>Hue</td><td>The eight scenes from the page <a href="#set-modes">UF8 Modes</a>. A push recalls a
+<tr><td>Hue</td><td>The eight scenes from the page <a href="#set-modes">Hue</a>. A push recalls a
 scene, a long press starts it moving. The scene showing is lit.</td></tr>
 <tr><td>DynaMount</td><td>The eight presets (<a href="#uf8-dyna">DynaMount</a>). A push drives the
 stands to it, a long press on an empty key stores where they are now, FINE and a push stores over
@@ -893,7 +893,7 @@ position. The bottom line: X, Y and R, and <code>OFF</code> when the stand does 
 <tr><td>TotalMix, channel view</td><td>The page's control</td><td>Its default, or a switch on and off
 (<a href="#uf8-chanview">channel view</a>)</td></tr>
 <tr><td>Hue</td><td>Hue, with <a href="#u-flip">FLIP</a> saturation (both set on the page
-<a href="#set-modes">UF8 Modes</a>)</td><td>White on and off</td></tr>
+<a href="#set-modes">Hue</a>)</td><td>White on and off</td></tr>
 <tr><td>DynaMount</td><td>Rotation. The stand turns about a second after you stop.</td><td>Nothing</td></tr>
 </tbody></table>
 <p>In TotalMix, after a push the same V-Pot ignores turning for {{pushQuietMs}} ms, as on the UF1.
@@ -1092,11 +1092,11 @@ loads nothing. The loaded snapshot or layout has a star. BACK goes up one step, 
 <section id="uf8-modes">
 <h2>Hue, DynaMount and OBS on the UF8</h2>
 <h3 id="uf8-hue">Hue</h3>
-<p>Each lamp or zone set up on the page <a href="#set-modes">UF8 Modes</a> sits on one strip, from the
+<p>Each lamp or zone set up on the page <a href="#set-modes">Hue</a> sits on one strip, from the
 left or from the right. Strips without a lamp are dark. What each control does is under its own
 heading above.</p>
 <h3 id="uf8-dyna">DynaMount</h3>
-<p>Each stand set up on the page <a href="#set-modes">UF8 Modes</a> sits on one strip. A preset is
+<p>Each stand set up on the page <a href="#set-modes">DynaMount</a> sits on one strip. A preset is
 where every stand is at one moment; the soft keys are the eight presets. A preset finds each stand by
 its IP address, and a stand the preset does not know stays where it is.</p>
 <h3 id="uf8-obs">OBS</h3>
@@ -1245,7 +1245,7 @@ yourself or one of four lists:</p>
       loads one. The key of the active snapshot is lit.</li>
   <li><strong>TotalMix layouts</strong>: the six layouts, on keys 1-6. A press loads one; the one loaded last is lit.</li>
   <li><strong>OBS scenes</strong>: the first eight scenes OBS reports, in OBS's order. A press switches
-      to one; the scene on air is lit. Needs OBS set up on the page <a href="#set-modes">UF8 Modes</a>.</li>
+      to one; the scene on air is lit. Needs OBS set up on the page <a href="#set-modes">OBS</a>.</li>
   <li><strong>TotalMix submixes</strong>: eight outputs you pick, each key showing the output's name from
       TotalMix. A press makes it the <a href="#rows">submix</a>, which is lit. SHIFT, or FINE on the UF8,
       and a press <a href="#cue">cues</a> it, and the key turns yellow.</li>
@@ -1257,8 +1257,7 @@ shows, since OSC does not send them. A rename appears once TotalMix has saved th
 <p>Out of the box:</p>
 <!--GEN:banks-->
 <p>Every bank, key, label and action is set on the settings page <a href="#set-softkeys">Soft Keys</a>.
-The transport keys are on the page <a href="#set-controls">UF1</a>, the UF8's own keys on the page
-<a href="#set-uf8">UF8</a>.</p>
+The UF1's transport keys and the UF8's own keys are on the page <a href="#set-keys">Keys</a>.</p>
 <h3 id="actions">Actions</h3>
 <p>What a soft key or a transport key can do, {{actionCount}} actions. A <em>switch</em> turns something
 on and off and its key is lit while on; a <em>press</em> does one thing each time.</p>
@@ -1267,41 +1266,58 @@ on and off and its key is lit while on; a <em>press</em> does one thing each tim
 
 <section id="settings">
 <h2>The settings window</h2>
-<p>Settings… in the menu bar opens ORC's window, with its pages in the list on the left. Every change
-is saved at once.</p>
-<figure class="shot"><img src="shot:orc-settings-general" width="1600" height="480" loading="lazy"
-alt="ORC's settings window on the page General: the list of pages on the left, TotalMix, Startup, Sleep and Profiles on the right"></figure>
-<h3 id="set-connection">General</h3>
+<p>Settings… in the menu bar opens ORC's window. Its pages are in four groups on the left: ORC (General,
+Surfaces, Keys), RME TotalMix (Connection, UF1, UF8, Soft Keys, Colours, MoreMe) and Studio (Hue,
+DynaMount, OBS). With <em>Talk to TotalMix</em> off, the TotalMix group shows only Connection. Every
+change is saved at once.</p>
+<figure class="shot"><img src="shot:orc-settings-general" width="1600" height="700" loading="lazy"
+alt="ORC's settings window on the page General: the pages in their groups on the left, Startup and Profiles on the right"></figure>
+<h3 id="set-general">General</h3>
 <table class="data"><tbody>
-<tr><th>Talk to TotalMix</th><td>The link on or off.</td></tr>
 <tr><th>Open at login</th><td>Starts ORC when you log in. macOS may ask you to allow it once; ORC
 then opens the right place in System Settings. Only for ORC in Applications, or in Program Files under
 Windows: the system starts the copy that ticked it.</td></tr>
-<tr><th>USB driver</th><td>Windows only (<a href="#windows">ORC under Windows</a>): what the UF1 and the
-UF8 are bound to right now, <em>Install</em>, <em>Remove</em>, <em>Refresh</em>.</td></tr>
-<tr><th>Host</th><td>Where TotalMix runs. <code>{{host}}</code> is this computer.</td></tr>
-<tr><th>Send to port</th><td>TotalMix' <em>Port incoming</em>, out of the box {{sendPort}}.</td></tr>
-<tr><th>Listen on port</th><td>TotalMix' <em>Port outgoing</em>, out of the box {{recvPort}}.</td></tr>
-<tr><th>Status</th><td>The link, as in the menu bar.</td></tr>
-<tr><th>Ask TotalMix again</th><td>Asks TotalMix for everything it knows, for example after you
-renamed channels.</td></tr>
 <tr><th>Profiles</th><td><em>Export…</em> saves the setup in one <code>.orcprofile</code> file: the
-pages UF1, UF8, Soft Keys and Colours, Sleep, MoreMe's studio name, logo and performers, and
+pages UF1, UF8, Keys, Soft Keys and Colours, Sleep, MoreMe's studio name, logo and performers, and
 DynaMount's presets. <em>Import…</em> opens one and says which ORC made it and when.
 <em>Import and restart</em> replaces the current settings with it and starts ORC again; the settings
 before it are saved first, in the folder <code>profiles</code> next to ORC's files (<a href="#files">Files</a>).
 What belongs to this computer stays as it is: the TotalMix link (on or off, host, ports), MoreMe's
 switch, ports and PIN, Hue, OBS and the DynaMount stands. So there is no password in a profile, and
 one made on another computer works here too.</td></tr>
+</tbody></table>
+<h3 id="set-surfaces">Surfaces</h3>
+<table class="data"><tbody>
+<tr><th>Use the UF1, the UF8, the UC1</th><td>On out of the box. Off: ORC lets go of that surface and
+leaves it alone, so SSL 360° or another program can have it. The menu bar says <em>off</em>. REAPER
+still gets it as before.</td></tr>
 <tr><th>Sleep when idle, After</th><td>Off out of the box. On, the UF1, the UF8 and the UC1 go dark after this
 many minutes (1 to 99) without a touch. They keep running behind the dark panels, so they wake with
 the same picture. Whatever you touch first only wakes them: that key or that turn does nothing else.
 A hand on a fader works at once. The action <em>Sleep the surface now</em> puts them to sleep from a
 key; press it again, or touch anything, to wake them.</td></tr>
+<tr><th>USB driver</th><td>Windows only (<a href="#windows">ORC under Windows</a>): what the UF1, the UF8 and
+the UC1 are bound to right now, <em>Install</em>, <em>Remove</em>, <em>Refresh</em>.</td></tr>
 </tbody></table>
 <p>How bright the LEDs and the displays are is set from a key, with the six <em>Brightness</em>
 <a href="#actions">actions</a>: LEDs, displays (LCDs) or both, one step brighter or darker, five
-steps from dark to full. Both surfaces follow, and ORC keeps the steps.</p>
+steps from dark to full. The surfaces follow, and ORC keeps the steps.</p>
+<h3 id="set-keys">Keys</h3>
+<table class="data"><tbody>
+<tr><th>UF1 transport</th><td>An action and the two lamp colours for each of the five transport keys:
+<em>Active</em> while the action is on, <em>Inactive</em> otherwise, <em>Off</em> dark.</td></tr>
+<tr><th>UF8 keys</th><td>The same for QUICK 1-3, NORM, REC, AUTO, NAV, NUDGE and FOCUS.</td></tr>
+</tbody></table>
+<h3 id="set-connection">Connection</h3>
+<table class="data"><tbody>
+<tr><th>Talk to TotalMix</th><td>The link on or off.</td></tr>
+<tr><th>Host</th><td>Where TotalMix runs. <code>{{host}}</code> is this computer.</td></tr>
+<tr><th>Send to port</th><td>TotalMix' <em>Port incoming</em>, out of the box {{sendPort}}.</td></tr>
+<tr><th>Listen on port</th><td>TotalMix' <em>Port outgoing</em>, out of the box {{recvPort}}.</td></tr>
+<tr><th>Status</th><td>The link, as in the menu bar.</td></tr>
+<tr><th>Ask TotalMix again</th><td>Asks TotalMix for everything it knows, for example after you
+renamed channels.</td></tr>
+</tbody></table>
 <h3 id="media">Media keys</h3>
 <p>Six <em>Media</em> <a href="#actions">actions</a> press the keys of the computer's keyboard:
 play/pause, next track, previous track, volume up, volume down and mute. The player that plays at the
@@ -1317,8 +1333,6 @@ A SEND/PLUG-IN key or a key of a submix bank cues its output with SHIFT on the U
 Shift on the Mac's keyboard. The same press on the cued output switches it off. The submix does not move.</p>
 <h3 id="set-controls">UF1</h3>
 <table class="data"><tbody>
-<tr><th>Use the UF1</th><td>On out of the box. Off: ORC lets go of the UF1 and leaves it alone, so SSL
-360° or another program can have it. The menu bar says <em>off</em>. REAPER still gets it as before.</td></tr>
 <tr><th>Pot, Target, Push</th><td>The eight pot targets, bank 1 and bank 2: a control-room role
 (Main, Main B, Phones 1 to 4, Talkback) or any channel TotalMix shows this remote. The push: Submix,
 Select (put it on the fader), Mute or Nothing.</td></tr>
@@ -1328,30 +1342,21 @@ Select (put it on the fader), Mute or Nothing.</td></tr>
 <tr><th>V-Pot speed</th><td>How far a turn of the four pots and of the pot above the fader goes.
 1.00 out of the box, 0.50 half as far, up to 2.00. SHIFT makes it finer on top. The jog wheel keeps
 its own step.</td></tr>
-<tr><th>Transport</th><td>An action and the two lamp colours for each of the five transport keys:
-<em>Active</em> while the action is on, <em>Inactive</em> otherwise, <em>Off</em> dark.</td></tr>
 </tbody></table>
 <p class="note">A role follows TotalMix: when a snapshot moves Phones 1 to another output, the pot
 follows it. A role TotalMix has not given to any output reads <em>not assigned</em>, and one this
 remote cannot see reads <em>hidden</em>.</p>
 <h3 id="set-uf8">UF8</h3>
 <table class="data"><tbody>
-<tr><th>Use the UF8</th><td>The same for the UF8.</td></tr>
 <tr><th>Show Main volume on change</th><td>On out of the box. A turn of the UF8's CHANNEL encoder
 puts its target, Main, on strip 8 for two seconds: name, level, fader. Its fader, V-Pot, CUT and SOLO
 act on Main meanwhile, and keep it there while you use them.</td></tr>
 <tr><th>V-Pot speed</th><td>The same for the UF8's eight V-Pots, 0.10 to 2.00. The CHANNEL
 encoder keeps the jog step.</td></tr>
-<tr><th>Keys</th><td>An action and the two lamp colours for QUICK 1-3, NORM, REC, AUTO, NAV, NUDGE
-and FOCUS, as for the UF1's transport keys.</td></tr>
 <tr><th>SEND/PLUG-IN</th><td>The output of each of the eight keys: a control-room role or any output
 TotalMix shows this remote. A role follows TotalMix, as on the pots. <em>Active</em> and
 <em>Inactive</em> are the key's lamp colours: Active for the submix in play, Inactive for the other
 outputs, <em>Off</em> dark. A cued output stays yellow.</td></tr>
-</tbody></table>
-<h3 id="set-uc1">UC1</h3>
-<table class="data"><tbody>
-<tr><th>Use the UC1</th><td>The same for the UC1.</td></tr>
 </tbody></table>
 <h3 id="set-softkeys">Soft Keys</h3>
 <table class="data"><tbody>
@@ -1374,11 +1379,11 @@ alt="The page Soft Keys: the ten banks in a list, and bank 1 with the colours of
 <h3 id="set-colours">Colours</h3>
 <p>TotalMix has nine channel colours, the UF1 and the UF8 their own palette. This page says which
 colour each TotalMix colour shows as on both, and lists the channels that wear it.</p>
-<h3 id="set-modes">UF8 Modes</h3>
-<p>Hue (LAYER 2) and DynaMount (LAYER 3) for the UF8, and OBS for the OBS scenes banks, which the
-UF1 shows too. They follow Rea-Sixty's at every handover
+<h3 id="set-modes">Hue, DynaMount and OBS</h3>
+<p>Three pages in the group Studio: Hue (LAYER 2) and DynaMount (LAYER 3) for the UF8, and OBS for
+the OBS scenes banks, which the UF1 shows too. They follow Rea-Sixty's at every handover
 (<a href="#reasixty">ORC and Rea-Sixty</a>). <em>Import from REAPER</em> copies all of Rea-Sixty's
-Hue, DynaMount and OBS settings into ORC at once.</p>
+Hue, DynaMount and OBS settings into ORC at once; it is on all three pages.</p>
 <table class="data"><tbody>
 <tr><th>OBS</th><td><em>Talk to OBS</em>, host, port and password of OBS's WebSocket server (in OBS
 under Tools, WebSocket Server Settings).</td></tr>
@@ -1400,7 +1405,7 @@ to TotalMix on MoreMe's remote (<a href="#moreme">MoreMe</a>). The first time it
 <tr><th>TotalMix send to port</th><td>The <em>Port incoming</em> of MoreMe's remote in TotalMix, out
 of the box 7003.</td></tr>
 <tr><th>TotalMix listen on port</th><td>The <em>Port outgoing</em> of that remote, out of the box
-7004. The host is the one on page General.</td></tr>
+7004. The host is the one on page <a href="#set-connection">Connection</a>.</td></tr>
 <tr><th>Status</th><td>As in the menu bar.</td></tr>
 <tr><th>Studio name</th><td>Shown on the page. Empty out of the box.</td></tr>
 <tr><th>Logo</th><td>The picture on the page's start screen, PNG, JPG or SVG. <em>Default Logo</em>
@@ -1416,7 +1421,7 @@ goes back to the one ORC comes with.</td></tr>
 <h3>The TotalMix line</h3>
 <table class="data"><thead><tr><th>It says</th><th>What it means, what to do</th></tr></thead><tbody>
 <tr><td>online</td><td>All good.</td></tr>
-<tr><td>off</td><td><em>Talk to TotalMix</em> is off (page General).</td></tr>
+<tr><td>off</td><td><em>Talk to TotalMix</em> is off (page <a href="#set-connection">Connection</a>).</td></tr>
 <tr><td>waiting for TotalMix</td><td>ORC asks and nobody answers. TotalMix is not running, OSC is off,
 the remote is not <em>In Use</em>, or the ports do not match (<a href="#setup">setting up</a>).</td></tr>
 <tr><td>port … is in use by another program</td><td>Another program listens on ORC's port. Pick a
@@ -1444,7 +1449,7 @@ another network.</td></tr>
 <h3>The UF1 line</h3>
 <table class="data"><thead><tr><th>It says</th><th>What it means, what to do</th></tr></thead><tbody>
 <tr><td>held by ORC</td><td>All good.</td></tr>
-<tr><td>off</td><td><em>Use the UF1</em> is off on the settings page <a href="#set-controls">UF1</a>.</td></tr>
+<tr><td>off</td><td><em>Use the UF1</em> is off on the settings page <a href="#set-surfaces">Surfaces</a>.</td></tr>
 <tr><td>not open: handed over to REAPER</td><td>Rea-Sixty has the UF1 while REAPER runs
 (<a href="#reasixty">ORC and Rea-Sixty</a>).</td></tr>
 <tr><td>needs the USB driver</td><td>Windows: the UF1 is connected and SSL's driver still has it
@@ -1455,7 +1460,7 @@ switched on? Is SSL 360° still running? ORC tries again every two seconds.</td>
 <h3>The UF8 line</h3>
 <table class="data"><thead><tr><th>It says</th><th>What it means, what to do</th></tr></thead><tbody>
 <tr><td>held by ORC</td><td>All good.</td></tr>
-<tr><td>off</td><td><em>Use the UF8</em> is off on the settings page <a href="#set-uf8">UF8</a>.</td></tr>
+<tr><td>off</td><td><em>Use the UF8</em> is off on the settings page <a href="#set-surfaces">Surfaces</a>.</td></tr>
 <tr><td>not open: handed over to REAPER</td><td>Rea-Sixty has the UF8 while REAPER runs.</td></tr>
 <tr><td>REAPER cannot take it yet: update the REAPER extension</td><td>The Rea-Sixty in REAPER is
 older than this ORC and may not pick the UF8 up. Update Rea-Sixty.</td></tr>
@@ -1467,7 +1472,7 @@ still running? ORC tries again every two seconds.</td></tr>
 <h3>The UC1 line</h3>
 <table class="data"><thead><tr><th>It says</th><th>What it means, what to do</th></tr></thead><tbody>
 <tr><td>held by ORC</td><td>All good.</td></tr>
-<tr><td>off</td><td><em>Use the UC1</em> is off on the settings page <a href="#set-uc1">UC1</a>.</td></tr>
+<tr><td>off</td><td><em>Use the UC1</em> is off on the settings page <a href="#set-surfaces">Surfaces</a>.</td></tr>
 <tr><td>not open: handed over to REAPER</td><td>Rea-Sixty has the UC1 while REAPER runs.</td></tr>
 <tr><td>needs the USB driver</td><td>Windows: the UC1 is connected and SSL's driver still has it
 (<a href="#windows">ORC under Windows</a>).</td></tr>

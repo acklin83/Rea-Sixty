@@ -10,36 +10,36 @@ The settings window was laid out for TotalMix alone; this plan sorts it into gro
 - **Without RME the RME group hides:** with "Talk to TotalMix" off only its connection
   page stays, so it can be switched on again.
 
-## Layout
+## Layout (built 04.12.2026)
 
 ```text
 ORC
-  General       open at login, sleep, profiles, USB driver
-  Surfaces      use the UF1 / UF8 / UC1, V-Pot speed, brightness
+  General       open at login, profiles
+  Surfaces      use the UF1 / UF8 / UC1, sleep, USB driver (Windows)
+  Keys          UF1 transport keys, UF8 keys (QUICK, NAV ... AUTO)
 RME TotalMix
-  Connection    host, ports, status (today the top of General)
-  UF1           jog, pot targets, transport, banks
-  UF8           Main on change, SEND/PLUG-IN, keys
-  UC1           what TotalMix does on the UC1
+  Connection    host, ports, status (was the top of General)
+  UF1           jog, pot step, V-Pot speed, pot banks
+  UF8           Main on change, V-Pot speed, SEND/PLUG-IN
   Soft Keys     the TotalMix banks
   Colours
   MoreMe
-DAW
-  Bridge        the three slots (today: the DAW page)
-  Keys          the keys per profile (bridge plan, step C)
+DAW             (only in a build with ORC_DAW_BRIDGE)
+  Bridge        the three slots
 Studio
-  Hue, DynaMount, OBS   (today: UF8 Modes)
+  Hue · DynaMount · OBS   (was UF8 Modes; Import from REAPER on each)
 ```
 
-## What follows from it
-
-- The UF1 and UF8 pages split: device settings to Surfaces, TotalMix settings to the
-  RME group. Every field keeps its rme.json key; only where it is shown moves.
-- The DAW keys (bridge plan step C) get their own page under DAW, not a mode of Soft Keys.
-- The ORC manual (orc/manual/template.html) and tools/orc_manual.py follow the new page
-  names; the page names exist in every language of the window.
+Changed against the first draft while building:
+- Keys is its own page under ORC: its actions are not only TotalMix (sleep, brightness, media keys).
+- V-Pot speed stays with TotalMix: it scales only TotalMix's pots (Uf8Faces.cpp TotalMixFace, RmeInput.cpp).
+- No RME UC1 page: the UC1 has nothing to set for TotalMix yet; Use the UC1 is on Surfaces.
+- The settings window has no translations (the languages are MoreMe's), so nothing to translate.
+- Page ids kept where they were (general, uf1, uf8, soft, colours, moreme, daw); 'moreme' is opened by
+  name from the menu (OrcApp.mm).
+- Manual: settings chapter and every link to a page follow; the two screenshots of the window renewed
+  from the demo built without the bridge.
 
 ## Open
 
-- Order against the bridge's step C (the DAW Keys page lives in the new layout).
-- Wording of the group headings in the other languages.
+- The bridge's step C adds "DAW > Keys" (the keys per profile).

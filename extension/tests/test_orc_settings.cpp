@@ -851,10 +851,12 @@ static void testPageHasEverything(const std::string& res)
     EXPECT(!has(st, "\"usb\""));
 #endif
     for (const char* word : {
-        "General", "Soft Keys", "Colours", "UF8 Modes", "MoreMe", "Setup",
+        // The groups and their pages (docs/orc-settings-groups-plan.md, 04.12.2026).
+        "RME TotalMix", "Studio", "Surfaces", "Connection", "DynaMount",
+        "General", "Soft Keys", "Colours", "MoreMe", "Setup",
         "Talk to TotalMix", "Open at login", "Host", "Send to port", "Listen on port", "Status",
         "Ask TotalMix again", "Sleep when idle", "After", "minutes",
-        "Use the UF1", "Target", "Push", "Jog wheel", "Jog step", "Pot step", "V-Pot speed", "Transport",
+        "Use the UF1", "Target", "Push", "Jog wheel", "Jog step", "Pot step", "V-Pot speed", "UF1 transport", "UF8 keys",
         "Use the UF8", "Show Main volume on change", "SEND/PLUG-IN", "Output", "Keys",
         "Banks", "Half", "Keys 1-4", "Keys 5-8", "Shows", "Name", "Label", "Action", "Active", "Inactive",
         "Factory set for this bank", "TotalMix snapshots", "TotalMix layouts", "OBS scenes", "TotalMix submixes",
