@@ -1,0 +1,35 @@
+#pragma once
+//
+// ⇨ THE DAW BRIDGE's MIDI PORTS (ORC DAW Bridge plan, block G, stage 3).
+//
+// One virtual port pair per MCU slot, "ORC DAW 1" and so on: a DAW sets its
+// Mackie Control to it. What comes in goes to that slot's McuClient (DawMcu.h),
+// what the client has goes out on the pair's source.
+//
+// The ports exist only while the bridge is on and ORC has the UF8 (Frank, F3):
+// when ORC hands the surfaces to REAPER they go, so REAPER's MIDI list does not
+// show ports nobody serves. Surface's loop decides, next to the socket.
+//
+// Mac: CoreMIDI (DawMidiMac.cpp). Windows: nothing yet (DawMidiNone.cpp); Windows
+// MIDI Services come with block H.
+
+#include <string>
+
+namespace orc::daw {
+
+class MidiPorts {
+  public:
+    // ⇨ THE ONE PLACE THAT DECIDES WHETHER THE PORTS EXIST (Surface's loop, every
+    // pass): there while `want`, gone otherwise, and their slots empty with them.
+    void keep(bool want);
+
+    bool        running() const;
+    std::string lastError() const;
+};
+
+MidiPorts& midiPorts();
+
+// The port's name for a slot (0-2): "ORC DAW 1".
+std::string portName(int slot);
+
+} // namespace orc::daw

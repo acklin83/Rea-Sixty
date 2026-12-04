@@ -71,6 +71,9 @@ struct Slot {
     std::array<Channel, kStrips> ch{};
     int           first  = 0;        // the window: ORC decides it
     int           total  = 0;        // 0 = the client did not say
+    // The DAW moves its own window (MCU, HUI: "banks":"daw" in hello). BANK and
+    // PAGE then go to it as "bank" with the steps, and `first` stays 0.
+    bool          dawBanks = false;
     std::string   focusName;
     std::vector<Param>  params;
     std::vector<Send>   sends;
@@ -88,6 +91,7 @@ struct Slot {
 // What ORC sends.
 std::string helloLine(int slot, int first, int count);
 std::string windowLine(int first, int count);
+std::string bankLine(int delta);                    // to a client with "banks":"daw"
 std::string setLine(int strip, Field f, double v);
 std::string touchLine(int strip, bool on);
 std::string keyLine(int strip, const char* key);   // "mute", "solo", "sel", "arm"

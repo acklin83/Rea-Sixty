@@ -13,6 +13,7 @@
 #include "Bindings.h"
 #include "BindingsHost.h"
 #include "DawBridge.h"
+#include "DawMcu.h"
 #include "DawServer.h"
 #include "Uf8Faces.h"
 #include "Uf8Sim.h"
@@ -312,6 +313,75 @@ int main()
         EXPECT(br.active() == 0 && !br.takeShowRequest());
         bnd::invokeBuiltin("daw_slot_1", 0);
         EXPECT(br.active() == 0 && br.takeShowRequest());
+        br.reset();
+    }
+
+    // ── 4. MCU on a slot (stage 3, DawMcu.h): MCU in, the model, MCU out ─────
+    {
+        auto& br = daw::bridge();
+        br.reset();
+        using B = mcu::Bytes;
+        auto feed = [](daw::McuClient& c, const B& b, int64_t t) { return c.fromDaw(b.data(), b.size(), t); };
+        auto has = [](const std::vector<B>& v, const B& b) {
+            for (const auto& x : v) if (x == b) return true;
+            return false;
+        };
+        daw::McuClient mc(0, "Logic");
+        EXPECT(mc.slot() < 0);
+
+        // The device query is answered and takes the slot.
+        const auto rep = feed(mc, B{0xF0, 0x00, 0x00, 0x66, 0x14, 0x00, 0xF7}, 1000);
+        EXPECT(!rep.empty() && rep[0].size() > 6 && rep[0][5] == 0x01);
+        EXPECT(mc.slot() == 0 && br.connected(0));
+        daw::Slot s = br.snapshot(0);
+        EXPECT(s.daw == "Logic" && s.dawBanks);
+
+        // Name from the LCD, fader, mute, pan ring, play lamp.
+        feed(mc, B{0xF0, 0x00, 0x00, 0x66, 0x14, 0x12, 0x00, 'K', 'i', 'c', 'k', ' ', ' ', ' ', 0xF7}, 1010);
+        feed(mc, B{0xE0, 0x00, 0x40}, 1020);                        // 8192
+        feed(mc, B{0x90, 0x10, 0x7F}, 1030);                        // mute, strip 1
+        feed(mc, B{0xB0, 0x30, 0x0B}, 1040);                        // dot at the right end
+        feed(mc, B{0x90, 0x5E, 0x7F}, 1050);                        // play
+        feed(mc, B{0xD0, 0x0C}, 1060);                              // strip 1 at the top
+        s = br.snapshot(0);
+        EXPECT(s.ch[0].name == "Kick");
+        EXPECT(s.ch[0].fader > 0.49 && s.ch[0].fader < 0.51);
+        EXPECT(s.ch[0].mute && !s.ch[0].solo);
+        EXPECT(s.ch[0].pan > 0.99);
+        EXPECT(s.play && !s.rec);
+        (void)mc.tick(1070);
+        EXPECT(br.snapshot(0).ch[0].meterL > -1.0);
+
+        // The UF8 into MCU.
+        EXPECT(br.select(0));
+        br.setFader(0, 1.0);
+        br.key(0, daw::Field::Mute);
+        br.touch(1, true);
+        br.setPan(0, 0.9);                                          // ten steps left of 1.0
+        br.moveWindow(+8);
+        br.moveWindow(-1);
+        br.runAction("mcu:0x5E");
+        const auto out = mc.tick(1200);
+        EXPECT(has(out, B{0xE0, 0x7F, 0x7F}));
+        EXPECT(has(out, B{0x90, 0x10, 0x7F}) && has(out, B{0x90, 0x10, 0x00}));
+        EXPECT(has(out, B{0x90, 0x69, 0x7F}));                      // touch, strip 2
+        EXPECT(has(out, B{0xB0, 0x10, 0x4A}));                      // V-Pot 1, -10
+        EXPECT(has(out, B{0x90, 0x2F, 0x7F}));                      // BANK right
+        EXPECT(has(out, B{0x90, 0x30, 0x7F}));                      // CHANNEL left
+        EXPECT(has(out, B{0x90, 0x5E, 0x7F}));                      // the profile's PLAY
+        EXPECT(br.snapshot(0).first == 0);                          // the DAW moves, not ORC
+
+        // A second MCU port asks for slot 1 too and gets the next free one.
+        daw::McuClient mc2(0, "Studio Pro");
+        feed(mc2, B{0x90, 0x5E, 0x00}, 1300);
+        EXPECT(mc2.slot() == 1 && br.connected(1));
+
+        // Offline: the slot empties.
+        feed(mc, B{0xF0, 0x00, 0x00, 0x66, 0x14, 0x0F, 0xF7}, 1400);
+        EXPECT(mc.slot() < 0 && !br.connected(0));
+        mc2.close();
+        EXPECT(!br.connected(1));
+        EXPECT(daw::panOfRing(0x00) < 0.0 && daw::panOfRing(0x16) > 0.49 && daw::panOfRing(0x16) < 0.51);
         br.reset();
     }
 

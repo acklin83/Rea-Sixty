@@ -2,6 +2,7 @@
 #include "Surface.h"
 
 #include "DawBridge.h"
+#include "DawMidi.h"
 #include "DawServer.h"
 
 #include "OrcConfig.h"
@@ -351,6 +352,7 @@ void Surface::stop()
     if (uf8_) uf8_->close();
     if (uc1_) uc1_->close();
     orc::daw::server().keep(false, 0);
+    orc::daw::midiPorts().keep(false);
 }
 
 Status Surface::status() const
@@ -565,8 +567,10 @@ void Surface::loop_()
                         std::fflush(stdout);
                     }
                 }
-                // The DAW bridge is ORC's only while ORC has the surfaces.
+                // The DAW bridge is ORC's only while ORC has the surfaces, its
+                // MIDI ports too (Frank F3: not in REAPER's MIDI list).
                 orc::daw::server().keep(false, 0);
+                orc::daw::midiPorts().keep(false);
                 std::this_thread::sleep_for(std::chrono::milliseconds(33));
                 continue;
             }
@@ -711,6 +715,9 @@ void Surface::loop_()
         // switched on and the UF8 is in use, on the port rme.json says.
         orc::daw::server().keep(orc::daw::kShipped && use.dawEnabled && use.uf8Enabled,
                                 use.dawPort);
+        // And its MIDI ports (DawMidi.h), on the same terms: only while ORC has
+        // the UF8, so REAPER's MIDI list never shows them.
+        orc::daw::midiPorts().keep(orc::daw::kShipped && use.dawEnabled && use.uf8Enabled);
 
         // Hue, OBS and DynaMount: whatever a manager marked changed, to ORC's
         // own files (OrcModes).

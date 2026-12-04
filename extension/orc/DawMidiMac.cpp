@@ -1,0 +1,192 @@
+// The DAW bridge's MIDI ports on the Mac: CoreMIDI virtual endpoints (DawMidi.h).
+#include "DawMidi.h"
+
+#include "DawMcu.h"
+#include "OrcLog.h"
+
+#include <CoreFoundation/CoreFoundation.h>
+#include <CoreMIDI/CoreMIDI.h>
+
+#include <atomic>
+#include <chrono>
+#include <memory>
+#include <mutex>
+#include <thread>
+#include <vector>
+
+// MIDISourceCreate and MIDIDestinationCreate are the MIDI 1.0 calls Apple marks
+// deprecated since macOS 11; they still work, and MCU is MIDI 1.0. The probe
+// (tools/mcu_port_probe.cpp) uses the same.
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wdeprecated-declarations"
+
+namespace orc::daw {
+
+namespace {
+
+// Fixed per slot, so a DAW finds its port again after ORC restarts.
+constexpr SInt32 kUidBase = 0x4F524344;   // "ORCD"
+
+// Which slots get an MCU pair. Slot 1 only until the settings page picks
+// dialect and profile per slot (plan block J, stage 3 step 6).
+constexpr int kMcuSlots = 1;
+
+std::int64_t nowMs()
+{
+    return std::chrono::duration_cast<std::chrono::milliseconds>(
+        std::chrono::steady_clock::now().time_since_epoch()).count();
+}
+
+CFStringRef cfs(const std::string& s)
+{
+    return CFStringCreateWithCString(nullptr, s.c_str(), kCFStringEncodingUTF8);
+}
+
+struct Pair {
+    MIDIEndpointRef               src = 0, dst = 0;
+    std::unique_ptr<McuClient>    client;
+};
+
+void send(MIDIEndpointRef src, const std::vector<mcu::Bytes>& msgs)
+{
+    for (const auto& m : msgs) {
+        if (m.empty()) continue;
+        Byte buf[1024];
+        auto* list = reinterpret_cast<MIDIPacketList*>(buf);
+        MIDIPacket* p = MIDIPacketListInit(list);
+        p = MIDIPacketListAdd(list, sizeof(buf), p, 0, m.size(), m.data());
+        if (p) MIDIReceived(src, list);
+    }
+}
+
+void readProc(const MIDIPacketList* list, void* refCon, void*)
+{
+    auto* pair = static_cast<Pair*>(refCon);
+    const MIDIPacket* pkt = &list->packet[0];
+    for (UInt32 i = 0; i < list->numPackets; ++i) {
+        send(pair->src, pair->client->fromDaw(pkt->data, pkt->length, nowMs()));
+        pkt = MIDIPacketNext(pkt);
+    }
+}
+
+struct State {
+    std::mutex             mx;
+    MIDIClientRef          client = 0;
+    std::vector<std::unique_ptr<Pair>> pairs;
+    std::thread            ticker;
+    std::atomic<bool>      run{false};
+    bool                   failed = false;   // keep(): tried, failed, not every pass again
+    std::string            err;
+};
+
+State& st()
+{
+    static State s;
+    return s;
+}
+
+bool open_(State& s)
+{
+    if (!s.client) {
+        CFStringRef n = cfs("ORC DAW Bridge");
+        const OSStatus e = MIDIClientCreate(n, nullptr, nullptr, &s.client);
+        CFRelease(n);
+        if (e != noErr) { s.err = "MIDIClientCreate failed (" + std::to_string(e) + ")"; s.client = 0; return false; }
+    }
+    for (int slot = 0; slot < kMcuSlots; ++slot) {
+        auto pair = std::make_unique<Pair>();
+        pair->client = std::make_unique<McuClient>(slot, "Logic");
+        CFStringRef n = cfs(portName(slot));
+        const OSStatus e1 = MIDISourceCreate(s.client, n, &pair->src);
+        const OSStatus e2 = MIDIDestinationCreate(s.client, n, readProc, pair.get(), &pair->dst);
+        CFRelease(n);
+        if (e1 != noErr || e2 != noErr) {
+            if (pair->src) MIDIEndpointDispose(pair->src);
+            if (pair->dst) MIDIEndpointDispose(pair->dst);
+            s.err = "the virtual port " + portName(slot) + " could not be made";
+            return false;
+        }
+        MIDIObjectSetIntegerProperty(pair->src, kMIDIPropertyUniqueID, kUidBase + slot * 2);
+        MIDIObjectSetIntegerProperty(pair->dst, kMIDIPropertyUniqueID, kUidBase + slot * 2 + 1);
+        CFStringRef man = cfs("Störsender");
+        CFStringRef mod = cfs("ORC DAW Bridge");
+        for (MIDIEndpointRef ep : { pair->src, pair->dst }) {
+            MIDIObjectSetStringProperty(ep, kMIDIPropertyManufacturer, man);
+            MIDIObjectSetStringProperty(ep, kMIDIPropertyModel, mod);
+        }
+        CFRelease(man);
+        CFRelease(mod);
+        s.pairs.push_back(std::move(pair));
+    }
+    s.run.store(true);
+    s.ticker = std::thread([&s] {
+        while (s.run.load()) {
+            {
+                std::lock_guard<std::mutex> lk(s.mx);
+                for (auto& p : s.pairs) send(p->src, p->client->tick(nowMs()));
+            }
+            std::this_thread::sleep_for(std::chrono::milliseconds(10));
+        }
+    });
+    return true;
+}
+
+void close_(State& s)
+{
+    s.run.store(false);
+    if (s.ticker.joinable()) s.ticker.join();
+    std::lock_guard<std::mutex> lk(s.mx);
+    for (auto& p : s.pairs) {
+        // The destination first: no read callback into a client that is going.
+        if (p->dst) MIDIEndpointDispose(p->dst);
+        if (p->src) MIDIEndpointDispose(p->src);
+        p->client->close();
+    }
+    s.pairs.clear();
+}
+
+} // namespace
+
+void MidiPorts::keep(bool want)
+{
+    State& s = st();
+    const bool on = s.run.load();
+    if (!want) s.failed = false;
+    if (want == on || (want && s.failed)) return;
+    if (want) {
+        {
+            std::lock_guard<std::mutex> lk(s.mx);
+            s.err.clear();
+        }
+        if (open_(s)) {
+            orc::logLine("DAW: MIDI port %s open\n", portName(0).c_str());
+        } else {
+            orc::logLine("DAW: MIDI ports not open: %s\n", s.err.c_str());
+            close_(s);
+            s.failed = true;
+        }
+    } else {
+        close_(s);
+        orc::logLine("DAW: MIDI ports closed\n");
+    }
+}
+
+bool MidiPorts::running() const { return st().run.load(); }
+
+std::string MidiPorts::lastError() const
+{
+    std::lock_guard<std::mutex> lk(st().mx);
+    return st().err;
+}
+
+MidiPorts& midiPorts()
+{
+    static MidiPorts p;
+    return p;
+}
+
+std::string portName(int slot) { return "ORC DAW " + std::to_string(slot + 1); }
+
+} // namespace orc::daw
+
+#pragma clang diagnostic pop

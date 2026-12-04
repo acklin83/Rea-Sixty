@@ -1,0 +1,239 @@
+#include "DawMcu.h"
+
+#include "DawBridge.h"
+#include "DawJson.h"
+#include "JsonTree.h"
+
+#include <algorithm>
+#include <cmath>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+
+namespace orc::daw {
+
+namespace {
+
+const char* raw(const wdl_json_element* e, const char* name)
+{
+    return e ? e->get_string_by_name(name, true) : nullptr;
+}
+std::string strOf(const wdl_json_element* e, const char* name)
+{
+    const char* v = e ? e->get_string_by_name(name) : nullptr;
+    return v ? std::string(v) : std::string();
+}
+
+bool lit(mcu::Led l) { return l != mcu::Led::Off; }
+
+std::string boolText(bool b) { return b ? "true" : "false"; }
+
+} // namespace
+
+double panOfRing(std::uint8_t cc)
+{
+    const mcu::RingView v = mcu::ringView(cc);
+    if (v.uf8Mode == 0x02) return (v.value + 1.0) / 2.0;   // boost/cut: -1..1
+    if (v.uf8Mode == 0x01) return v.value;
+    return -1.0;
+}
+
+McuClient::McuClient(int slot, std::string daw) : want_(slot), daw_(std::move(daw))
+{
+    pan_.fill(0.5);
+    meterSent_.fill(-1);
+}
+
+int McuClient::slot() const
+{
+    std::lock_guard<std::mutex> lk(mx_);
+    return slot_;
+}
+
+void McuClient::attach_()
+{
+    if (slot_ >= 0) return;
+    // MCU says nothing about colours, sends or plug-ins: the fields it does
+    // carry, and the DAW moves its own window. "actions" is the profile's keys
+    // ("mcu:<note>"), not a list from the DAW.
+    const std::string hello = "{\"ev\":\"hello\",\"proto\":1,\"slot\":" + std::to_string(want_ + 1)
+        + ",\"daw\":" + jsonString(daw_) + ",\"ver\":\"MCU\",\"banks\":\"daw\""
+        + ",\"owns\":[\"name\",\"fader\",\"pan\",\"mute\",\"solo\",\"sel\",\"arm\",\"meter\",\"transport\",\"actions\"]}";
+    const Bridge::Result r = bridge().line(-1, hello);
+    slot_ = r.slot;
+    sent_ = {};
+    meterSent_.fill(-1);
+    transportSent_ = -1;
+}
+
+std::vector<mcu::Bytes> McuClient::fromDaw(const std::uint8_t* p, std::size_t n, std::int64_t nowMs)
+{
+    std::vector<mcu::Bytes> reply;
+    std::lock_guard<std::mutex> lk(mx_);
+    std::vector<mcu::Bytes> msgs;
+    parser_.feed(p, n, msgs);
+    if (msgs.empty()) return reply;
+    for (const auto& m : msgs) mcu::apply(sh_, m, nowMs, id_, reply);
+    // Offline (SysEx 0x0F) or a reset: the DAW let go of the surface.
+    if (!sh_.online) {
+        if (slot_ >= 0) { bridge().detach(slot_); slot_ = -1; }
+        return reply;
+    }
+    attach_();
+    if (slot_ >= 0) push_(nowMs);
+    return reply;
+}
+
+void McuClient::push_(std::int64_t nowMs)
+{
+    (void)nowMs;
+    for (int s = 0; s < mcu::kStrips; ++s) {
+        Sent& was = sent_[static_cast<size_t>(s)];
+        Sent now;
+        now.known = true;
+        now.name  = mcu::trimRight(sh_.lcd.cell(0, s));
+        now.fader = sh_.faderKnown[static_cast<size_t>(s)] ? sh_.fader[static_cast<size_t>(s)] : -1;
+        now.ring  = sh_.ring[static_cast<size_t>(s)];
+        now.mute  = lit(mcu::cutLed(sh_, s));
+        now.solo  = lit(mcu::soloLed(sh_, s));
+        now.sel   = lit(sh_.led[mcu::note::Select + s]);
+        now.arm   = lit(sh_.led[mcu::note::Rec + s]);
+
+        std::string f;
+        auto add = [&](const std::string& kv) { f += "," + kv; };
+        if (!was.known || now.name != was.name) add("\"name\":" + jsonString(now.name));
+        if (now.fader >= 0 && now.fader != was.fader) {
+            char b[32];
+            snprintf(b, sizeof(b), "%.5f", now.fader / static_cast<double>(mcu::kPbMax));
+            add(std::string("\"fader\":") + b);
+        }
+        if (now.ring != was.ring) {
+            const double pan = panOfRing(static_cast<std::uint8_t>(now.ring));
+            if (pan >= 0.0) {
+                pan_[static_cast<size_t>(s)] = pan;
+                char b[32];
+                snprintf(b, sizeof(b), "%.4f", pan);
+                add(std::string("\"pan\":") + b);
+            }
+        }
+        if (!was.known || now.mute != was.mute) add("\"mute\":" + boolText(now.mute));
+        if (!was.known || now.solo != was.solo) add("\"solo\":" + boolText(now.solo));
+        if (!was.known || now.sel  != was.sel)  add("\"sel\":"  + boolText(now.sel));
+        if (!was.known || now.arm  != was.arm)  add("\"arm\":"  + boolText(now.arm));
+        if (!f.empty())
+            bridge().line(slot_, "{\"ev\":\"ch\",\"strip\":" + std::to_string(s) + f + "}");
+        was = now;
+    }
+    const int tr = (lit(sh_.led[mcu::note::Play]) ? 1 : 0) | (lit(sh_.led[mcu::note::Record]) ? 2 : 0)
+                 | (lit(sh_.led[mcu::note::Cycle]) ? 4 : 0);
+    if (tr != transportSent_) {
+        transportSent_ = tr;
+        bridge().line(slot_, "{\"ev\":\"transport\",\"play\":" + boolText(tr & 1) + ",\"rec\":"
+                             + boolText(tr & 2) + ",\"cycle\":" + boolText(tr & 4) + "}");
+    }
+}
+
+std::vector<mcu::Bytes> McuClient::tick(std::int64_t nowMs)
+{
+    std::vector<mcu::Bytes> out;
+    std::lock_guard<std::mutex> lk(mx_);
+    if (slot_ < 0) return out;
+    // The slot went away under us (the Bridge was switched off and on).
+    if (!bridge().connected(slot_)) { slot_ = -1; return out; }
+
+    // Meters: MCU sends a level and lets the surface decay it. Every 50 ms, when
+    // any strip's level moved.
+    if (nowMs - meterAtMs_ >= 50) {
+        meterAtMs_ = nowMs;
+        bool moved = false;
+        std::array<int, mcu::kStrips> lv{};
+        for (int s = 0; s < mcu::kStrips; ++s) {
+            lv[static_cast<size_t>(s)] = mcu::meterLevel(sh_.meter[static_cast<size_t>(s)], nowMs);
+            moved |= lv[static_cast<size_t>(s)] != meterSent_[static_cast<size_t>(s)];
+        }
+        if (moved) {
+            meterSent_ = lv;
+            std::string v;
+            for (int s = 0; s < mcu::kStrips; ++s) {
+                char b[16];
+                snprintf(b, sizeof(b), "%.0f", mcu::meterDb(lv[static_cast<size_t>(s)]));
+                v += std::string(v.empty() ? "" : ",") + b + "," + b;   // MCU meters are mono
+            }
+            bridge().line(slot_, "{\"ev\":\"m\",\"v\":[" + v + "]}");
+        }
+    }
+    for (const std::string& line : bridge().takeOutgoing(slot_)) toMcu_(line, out);
+    return out;
+}
+
+void McuClient::toMcu_(const std::string& line, std::vector<mcu::Bytes>& out)
+{
+    wdl_json_parser jp;
+    const wdl_json_element* root = jp.parse(line.c_str(), static_cast<int>(line.size()));
+    JsonTreeGuard guard{jp, root};
+    if (!root || !root->is_object()) return;
+    const std::string ev = strOf(root, "ev");
+    const char* st = raw(root, "strip");
+    const int strip = st ? std::atoi(st) : -1;
+    const bool stripOk = strip >= 0 && strip < mcu::kStrips;
+
+    auto press = [&](std::uint8_t note) {
+        out.push_back(mcu::noteMsg(note, true));
+        out.push_back(mcu::noteMsg(note, false));
+    };
+
+    if (ev == "set" && stripOk) {
+        const std::string f = strOf(root, "f");
+        const char* vs = raw(root, "v");
+        const double v = vs ? std::atof(vs) : 0.0;
+        if (f == "fader") {
+            const int pb = static_cast<int>(std::lround(std::clamp(v, 0.0, 1.0) * mcu::kPbMax));
+            out.push_back({ static_cast<std::uint8_t>(0xE0 | strip),
+                            static_cast<std::uint8_t>(pb & 0x7F),
+                            static_cast<std::uint8_t>((pb >> 7) & 0x7F) });
+        } else if (f == "pan") {
+            // The V-Pot is relative: the steps from where the DAW's pan is.
+            double& was = pan_[static_cast<size_t>(strip)];
+            const int detents = static_cast<int>(std::lround((v - was) * 100.0));
+            if (detents != 0) {
+                out.push_back(mcu::vpotMsg(strip, detents));
+                was = v;
+            }
+        }
+    } else if (ev == "touch" && stripOk) {
+        const char* on = raw(root, "on");
+        out.push_back(mcu::touchMsg(strip, on && std::strcmp(on, "true") == 0));
+    } else if (ev == "key" && stripOk) {
+        const std::string k = strOf(root, "k");
+        if (k == "mute")      press(static_cast<std::uint8_t>(mcu::note::Mute + strip));
+        else if (k == "solo") press(static_cast<std::uint8_t>(mcu::note::Solo + strip));
+        else if (k == "sel")  press(static_cast<std::uint8_t>(mcu::note::Select + strip));
+        else if (k == "arm")  press(static_cast<std::uint8_t>(mcu::note::Rec + strip));
+    } else if (ev == "bank") {
+        const char* ds = raw(root, "d");
+        int d = ds ? std::atoi(ds) : 0;
+        // Whole banks as BANK, the rest as CHANNEL, as a Mackie Control does.
+        while (d >= mcu::kStrips)  { press(mcu::note::BankRight); d -= mcu::kStrips; }
+        while (d <= -mcu::kStrips) { press(mcu::note::BankLeft);  d += mcu::kStrips; }
+        for (; d > 0; --d) press(mcu::note::ChannelRight);
+        for (; d < 0; ++d) press(mcu::note::ChannelLeft);
+    } else if (ev == "action") {
+        // "mcu:<note>": a key of the profile (block E1), pressed and let go.
+        const std::string id = strOf(root, "id");
+        if (id.rfind("mcu:", 0) == 0) {
+            const long n = std::strtol(id.c_str() + 4, nullptr, 0);
+            if (n >= 0 && n < 0x80) press(static_cast<std::uint8_t>(n));
+        }
+    }
+}
+
+void McuClient::close()
+{
+    std::lock_guard<std::mutex> lk(mx_);
+    if (slot_ >= 0) bridge().detach(slot_);
+    slot_ = -1;
+    sh_.reset();
+    parser_.reset();
+}
+
+} // namespace orc::daw

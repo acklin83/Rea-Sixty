@@ -75,6 +75,10 @@ std::string windowLine(int first, int count)
 {
     return "{\"ev\":\"window\",\"first\":" + std::to_string(first) + ",\"count\":" + std::to_string(count) + "}";
 }
+std::string bankLine(int delta)
+{
+    return "{\"ev\":\"bank\",\"d\":" + std::to_string(delta) + "}";
+}
 std::string setLine(int strip, Field f, double v)
 {
     return "{\"ev\":\"set\",\"strip\":" + std::to_string(strip) + ",\"f\":" + jsonString(fieldName(f))
@@ -166,6 +170,7 @@ Bridge::Result Bridge::line(int slot, const std::string& text)
         s.connected = true;
         s.daw = strOf(root, "daw");
         s.ver = strOf(root, "ver");
+        s.dawBanks = strOf(root, "banks") == "daw";
         s.owns = kAllFields;
         if (const wdl_json_element* o = root->get_item_by_name("owns"); o && o->is_array()) {
             s.owns = 0;
@@ -403,7 +408,9 @@ void Bridge::moveWindow(int delta)
 {
     std::lock_guard<std::mutex> lk(mx_);
     Slot& s = s_(active_);
-    if (!s.connected) return;
+    if (!s.connected || delta == 0) return;
+    // MCU and HUI: the DAW knows where it is and answers with the new strips.
+    if (s.dawBanks) { queue_(active_, bankLine(delta)); return; }
     const int f = clampFirst_(s, s.first + delta);
     if (f == s.first) return;
     s.first = f;

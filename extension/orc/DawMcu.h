@@ -1,0 +1,77 @@
+#pragma once
+//
+// ⇨ MCU ON A DAW SLOT (ORC DAW Bridge plan, block E, stage 3).
+//
+// One MCU port pair belongs to one DAW slot. What the DAW sends is parsed and
+// kept by McuLayer.h (the fork's parser and shadow) and goes into the Bridge as
+// the same lines a socket client sends ("hello", "ch", "m", "transport"), so the
+// Bridge stays the one place that writes the model and checks who owns a field.
+// What the Bridge queues for the slot (fader, pan, touch, keys, bank, actions)
+// goes back to the DAW as MCU.
+//
+// No MIDI here and no device: the ports (DawMidi.h) hand bytes in and send what
+// comes out, so a test drives all of it.
+//
+// Threads: fromDaw() runs on the MIDI thread, tick() on the ports' ticker. One
+// mutex for both; the Bridge has its own.
+
+#include "McuLayer.h"
+
+#include <array>
+#include <cstdint>
+#include <mutex>
+#include <string>
+#include <vector>
+
+namespace orc::daw {
+
+class McuClient {
+  public:
+    // `slot` 0-2: the one asked for in "hello"; the Bridge may give another.
+    // `daw`: what the settings page shows for it, the profile's name.
+    McuClient(int slot, std::string daw);
+
+    // Bytes from the DAW. Returns what goes back at once (the handshake answers).
+    std::vector<mcu::Bytes> fromDaw(const std::uint8_t* p, std::size_t n, std::int64_t nowMs);
+
+    // Every pass of the ticker: the meters into the Bridge, and what the Bridge
+    // has for the DAW as MCU.
+    std::vector<mcu::Bytes> tick(std::int64_t nowMs);
+
+    // The ports went away: the slot empties.
+    void close();
+
+    // The slot the Bridge gave, -1 before the DAW has said anything.
+    int slot() const;
+
+  private:
+    void attach_();
+    void push_(std::int64_t nowMs);
+    void toMcu_(const std::string& line, std::vector<mcu::Bytes>& out);
+
+    struct Sent {
+        bool        known = false;
+        std::string name;
+        int         fader = -1;          // pitch bend, -1 = never sent
+        int         ring  = -1;
+        bool        mute = false, solo = false, sel = false, arm = false;
+    };
+
+    mutable std::mutex       mx_;
+    const int                want_;
+    const std::string        daw_;
+    int                      slot_ = -1;
+    mcu::Parser              parser_;
+    mcu::Shadow              sh_;
+    mcu::Identity            id_;
+    std::array<Sent, mcu::kStrips> sent_{};
+    std::array<double, mcu::kStrips> pan_{};     // where the DAW's pan is, for V-Pot steps
+    std::array<int, mcu::kStrips>    meterSent_{};
+    int                      transportSent_ = -1;   // play | rec<<1 | cycle<<2
+    std::int64_t             meterAtMs_ = 0;
+};
+
+// The pan an MCU ring shows, 0 left .. 1 right; -1 for a ring that shows none.
+double panOfRing(std::uint8_t cc);
+
+} // namespace orc::daw

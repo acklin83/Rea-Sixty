@@ -2,6 +2,7 @@
 
 #include "Bindings.h"
 #include "DawBridge.h"
+#include "DawMidi.h"
 #include "DawServer.h"
 #include "DynaMountManager.h"
 #include "HueManager.h"
@@ -982,7 +983,12 @@ std::string stateJson(const Context& c)
         else if (srv.running())      status = "Listening on 127.0.0.1:" + std::to_string(srv.port());
         else if (!srv.lastError().empty()) status = "Not started: " + srv.lastError();
         else                         status = "Starting";
+        // The MCU port (DawMidi.h): its name while it is there, else why not.
+        const auto& mp = orc::daw::midiPorts();
+        const std::string midi = mp.running() ? orc::daw::portName(0) + " (Mackie Control)"
+                               : !mp.lastError().empty() ? mp.lastError() : std::string("Off");
         o += ",\"daw\":{\"use\":" + std::string(jbool(cfg.dawEnabled))
+           + ",\"midi\":" + jstr(midi) + ",\"midiOk\":" + jbool(mp.running())
            + ",\"port\":" + jstr(std::to_string(cfg.dawPort))
            + ",\"status\":" + jstr(status)
            + ",\"ok\":" + jbool(srv.running())

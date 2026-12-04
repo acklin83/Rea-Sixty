@@ -1352,7 +1352,7 @@ if(APPLE OR WIN32)
     # ⇨ ORC's DAW BRIDGE (plan .local-docs/orc-daw-bridge-plan.md, stage 2): the
     # model, the protocol and the socket. ORC only, but the settings page, its
     # test and the manual's dump all need them, so they travel as one list.
-    set(ORC_DAW_SOURCES orc/DawBridge.cpp orc/DawServer.cpp)
+    set(ORC_DAW_SOURCES orc/DawBridge.cpp orc/DawServer.cpp orc/DawMcu.cpp)
 endif()
 
 if(APPLE)
@@ -1386,7 +1386,9 @@ if(APPLE)
         "${WDL_DIR}/WDL/sha.cpp"
         "${CMAKE_BINARY_DIR}/ORC.icns"
         ${ORC_SHARED_SOURCES}
-        ${ORC_DAW_SOURCES})
+        ${ORC_DAW_SOURCES}
+        # The bridge's MIDI ports (DawMidi.h): CoreMIDI on the Mac.
+        orc/DawMidiMac.cpp)
     # ⇨ THE ICON, RENDERED FROM THE WORDMARK (orc/OrcLogo.cpp, Frank 29.09.2026:
     # "einfach ORC als Buchstaben"). orc_icon draws every size macOS wants,
     # iconutil packs them, and the bundle carries the result in Resources.
@@ -1465,7 +1467,8 @@ if(APPLE)
     target_include_directories(orc PRIVATE "${ORC_LIBUSB_PREFIX}/install/include/libusb-1.0")
     target_link_libraries(orc PRIVATE "${ORC_LIBUSB_DYLIB}" Threads::Threads
         "-framework AppKit" "-framework ServiceManagement" "-framework CoreImage" "-framework WebKit"
-        "-framework UniformTypeIdentifiers" "-framework CoreAudio" "-framework AudioToolbox")
+        "-framework UniformTypeIdentifiers" "-framework CoreAudio" "-framework AudioToolbox"
+        "-framework CoreMIDI")
     # ⇨ A BUNDLE, because a status item needs one. An unbundled binary can put
     # an item in the menu bar, but it has no Info.plist to carry LSUIElement, no
     # name for the system to show and nothing to sign or notarise later.
@@ -1552,7 +1555,8 @@ if(APPLE)
     set(ORC_SETTINGS_TEST_SOURCES
         orc/OrcSettingsModel.cpp orc/SettingsServer.cpp orc/OrcModes.cpp orc/OrcConfig.cpp
         orc/OrcProfile.cpp orc/PhonesServer.cpp orc/Phones.cpp orc/Performers.cpp orc/WebSocket.cpp
-        "${WDL_DIR}/WDL/sha.cpp" ${ORC_SHARED_SOURCES} ${ORC_DAW_SOURCES})
+        "${WDL_DIR}/WDL/sha.cpp" ${ORC_SHARED_SOURCES} ${ORC_DAW_SOURCES}
+        orc/DawMidiNone.cpp)   # the page asks the MIDI ports; a test has none
     add_executable(test_orc_settings tests/test_orc_settings.cpp ${ORC_SETTINGS_TEST_SOURCES})
     # A page to look at in a browser or offscreen: the same server on a scratch HOME.
     add_executable(orc_settings_demo tools/orc_settings_demo.cpp ${ORC_SETTINGS_TEST_SOURCES})
@@ -1653,7 +1657,8 @@ if(WIN32 AND ORC_WINDOWS)
     set(ORC_SETTINGS_TEST_SOURCES
         orc/OrcSettingsModel.cpp orc/SettingsServer.cpp orc/OrcModes.cpp orc/OrcConfig.cpp
         orc/OrcProfile.cpp orc/PhonesServer.cpp orc/Phones.cpp orc/Performers.cpp orc/WebSocket.cpp src/WinUsbDriver.cpp
-        "${WDL_DIR}/WDL/sha.cpp" ${ORC_SHARED_SOURCES} ${ORC_DAW_SOURCES})
+        "${WDL_DIR}/WDL/sha.cpp" ${ORC_SHARED_SOURCES} ${ORC_DAW_SOURCES}
+        orc/DawMidiNone.cpp)   # the page asks the MIDI ports; a test has none
     add_executable(test_orc_settings tests/test_orc_settings.cpp ${ORC_SETTINGS_TEST_SOURCES})
     orc_windows_program(test_orc_settings)
     add_dependencies(test_orc_settings reasixty_winusb_inf_gen)
@@ -1726,7 +1731,9 @@ if(WIN32 AND ORC_WINDOWS)
         orc/OrcProfile.cpp
         "${WDL_DIR}/WDL/sha.cpp"
         ${ORC_SHARED_SOURCES}
-        ${ORC_DAW_SOURCES})
+        ${ORC_DAW_SOURCES}
+        # No MIDI ports on Windows yet (DawMidi.h, plan block H).
+        orc/DawMidiNone.cpp)
     orc_windows_program(orc)
     target_compile_definitions(orc PRIVATE ORC_VERSION="${MACOSX_BUNDLE_SHORT_VERSION_STRING}")
     target_include_directories(orc PRIVATE "${ORC_QR_DIR}" "${orc_webview2_SOURCE_DIR}/build/native/include")

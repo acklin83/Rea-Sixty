@@ -204,7 +204,7 @@ const DRAW={
     +card('UC1',rows([row('Use the UC1',onoff({t:'rme',f:'uc1Enabled'},u.use))]))
     +'</div>'},
   daw(){const d=S.daw;return '<div class="cards">'
-    +card('DAW Bridge',rows([row('Use the DAW bridge',onoff({t:'rme',f:'dawEnabled'},d.use)),row('Port',rme('dawPort',d.port,'class="num"')),row('Status',status(d.status,d.ok))]))
+    +card('DAW Bridge',rows([row('Use the DAW bridge',onoff({t:'rme',f:'dawEnabled'},d.use)),row('Port',rme('dawPort',d.port,'class="num"')),row('Status',status(d.status,d.ok)),row('MIDI port',status(d.midi,d.midiOk))]))
     +card('Slots',table(['Slot','DAW','Fields','Problems'],d.slots.map((s,i)=>'<td class="k">'+(i+1)+(s.active?' (on the UF8)':'')+'</td><td>'+esc(s.who)+'</td><td>'+esc(s.owns)+'</td><td>'+esc(s.err)+'</td>')),true)
     +'</div>'},
   soft(){
