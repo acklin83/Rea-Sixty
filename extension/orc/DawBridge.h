@@ -156,13 +156,19 @@ class Bridge {
 };
 
 // ⇨ SHIPPED OR NOT (Frank 04.12.2026): ORC 1.8.3 goes out without the bridge,
-// it comes with ORC 2.0 (plan F9). While false, ORC never starts the server
+// it comes with ORC 2.0 (plan F9). The CMake option ORC_DAW_BRIDGE switches it on,
+// for a development build now and for ORC 2.0; tools/orc-release.sh builds with it
+// off until then. While false, ORC never starts the server
 // (Surface.cpp), registers no daw_slot_* (Surface.cpp, orc_manual_dump.cpp) and
 // its settings page has no DAW page (OrcSettingsModel.cpp sends no "daw").
 // Without a client nothing is ever connected, so the UF8's DAW face, SHIFT +
 // LAYER 1 and the ground state stay on TotalMix by themselves. The code, the
-// tests and daw_sim stay as they are; ORC 2.0 sets this to true.
+// tests and daw_sim stay as they are.
+#ifdef ORC_DAW_BRIDGE
+constexpr bool kShipped = true;
+#else
 constexpr bool kShipped = false;
+#endif
 
 // daw_slot_1 .. daw_slot_3 (that slot, if connected) and daw_slot_cycle (the
 // next connected one), each also bringing the DAW onto the UF8. ORC only.

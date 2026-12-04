@@ -1129,6 +1129,13 @@ endif()
 # ⇨ ORC_WINDOWS: its own workflow (.github/workflows/orc-windows.yml) builds these
 # under Windows, so a red ORC does not hold up the extension's DLL.
 option(ORC_WINDOWS "Build ORC and its tests under Windows" OFF)
+# ⇨ ORC_DAW_BRIDGE: ORC with its DAW bridge (orc/DawBridge.h, kShipped). Off for the
+# 1.8.x releases (tools/orc-release.sh insists), on in a development build to try
+# stage 3 and on for ORC 2.0: cmake -S extension -B extension/build -DORC_DAW_BRIDGE=ON
+option(ORC_DAW_BRIDGE "ORC with the DAW bridge (ORC 2.0)" OFF)
+if(ORC_DAW_BRIDGE)
+    add_compile_definitions(ORC_DAW_BRIDGE=1)
+endif()
 if(NOT WIN32 OR ORC_WINDOWS)
 find_package(Threads REQUIRED)
 enable_testing()

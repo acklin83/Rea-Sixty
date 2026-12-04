@@ -3,12 +3,12 @@
 // the ORC DAW Bridge (plan, stage 3; Frank F7 04.12.2026). MIT, as Rea-Sixty
 // (LICENSE). Changes below this note: plain snprintf (WDL makes it a macro on
 // Windows, tools/check_no_std_snprintf.py) and the port name
-// "ORC MCU Probe" instead of "ORC MCU Probe".
+// "ORC MCU Probe" instead of the fork's "Rea-Sixty MCU Probe".
 //
 // mcu_port_probe: what does a Mackie Control host send to a surface? Measurement
 // B2 of docs/mcu-layer-plan.md, standalone, without REAPER and without the UF8.
 //
-// It creates a virtual CoreMIDI source + destination (default name "Rea-Sixty MCU
+// It creates a virtual CoreMIDI source + destination (default name "ORC MCU
 // Probe", fixed unique id) and logs every message the host sends, decoded with the
 // same parser and shadow McuLayer.h gives the MCU layer. Point UA Midi Control (or
 // any MCU host) at it in Mackie mode, use the host for a minute, and read the log.
