@@ -459,6 +459,13 @@ void Uc1Surface::onKnob_(const uc1::KnobEvent& e)
     if (e.id == uc1::knob::kChannelEncoder) {
         const int delta = uc1::stepDetents(chAcc_, chLast_, e.delta);
         if (delta == 0) return;
+        // ⇨ FINE + CHANNEL: the submix, as SEND/PLUG-IN 1-8 or the nav cross's
+        // left / right on the UF1 and the UF8 (RmeInput::stepSubmix; Frank
+        // 04.12.2026). The colour bar says which one ("> Phones 2").
+        if (fineHeld_.load()) {
+            rmei::stepSubmix(in_, st, cfg, delta > 0 ? 1 : -1);
+            return;
+        }
         const auto r = rmeu::rowAt(in_.row.load());
         const int n = rmeu::stepChannel(rmeu::visibleChannels(st, r), rmei::selected(in_, st, r), delta,
                                         [&](int ch) { return rmeu::orderKey(st, r, ch); });
