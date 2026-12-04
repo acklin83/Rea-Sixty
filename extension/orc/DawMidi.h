@@ -32,4 +32,8 @@ MidiPorts& midiPorts();
 // The port's name for a slot (0-2): "ORC DAW 1".
 std::string portName(int slot);
 
+// Whether a program with this bundle identifier runs (Mac, DawAppsMac.mm). MCU
+// says nothing when the DAW quits; the profile names the program instead.
+bool appRunning(const std::string& bundleId);
+
 } // namespace orc::daw

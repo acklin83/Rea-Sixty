@@ -349,7 +349,11 @@ int main()
         feed(mc, B{0xB0, 0x30, 0x0B}, 1040);                        // dot at the right end
         feed(mc, B{0x90, 0x5E, 0x7F}, 1050);                        // play
         feed(mc, B{0xD0, 0x0C}, 1060);                              // strip 1 at the top
+        // Colours, X-Touch style (SysEx 0x72), as Logic sent them on 04.12.2026.
+        feed(mc, B{0xF0, 0x00, 0x00, 0x66, 0x14, 0x72, 0x04, 0x05, 0x04, 0x07, 0x07, 0x07, 0x07, 0x07, 0xF7}, 1065);
         s = br.snapshot(0);
+        EXPECT(s.ch[0].hasRgb && s.ch[0].rgb == 0x0000FFu);
+        EXPECT(!s.ch[1].hasRgb);                                    // no name, no colour
         EXPECT(s.ch[0].name == "Kick");
         EXPECT(s.ch[0].fader > 0.49 && s.ch[0].fader < 0.51);
         EXPECT(s.ch[0].mute && !s.ch[0].solo);
@@ -394,6 +398,8 @@ int main()
         feed(mc, lcd(0, "Kick   Snare  "), 3000);
         s = br.snapshot(0);
         EXPECT(s.ch[0].name == "Kick" && s.ch[1].name == "Snare");
+        EXPECT(s.ch[1].hasRgb && s.ch[1].rgb == 0xFF00FFu);         // a name: its colour now
+        EXPECT(daw::rgbOfColour(0).empty() && daw::rgbOfColour(7) == "FFFFFF" && daw::rgbOfColour(9).empty());
 
         // A second MCU port asks for slot 1 too and gets the next free one.
         daw::McuClient mc2(0, "Studio Pro");

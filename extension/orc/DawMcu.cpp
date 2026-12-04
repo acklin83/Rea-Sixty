@@ -38,8 +38,15 @@ double panOfRing(std::uint8_t cc)
     return -1.0;
 }
 
+std::string rgbOfColour(int c)
+{
+    static const char* const k[8] = { "", "FF0000", "00FF00", "FFFF00", "0000FF", "FF00FF", "00FFFF", "FFFFFF" };
+    return (c >= 0 && c < 8) ? k[c] : "";
+}
+
 McuClient::McuClient(int slot, std::string daw) : want_(slot), daw_(std::move(daw))
 {
+    colour_.fill(0);
     pan_.fill(0.5);
     meterSent_.fill(-1);
 }
@@ -66,7 +73,7 @@ void McuClient::attach_()
     // ("mcu:<note>"), not a list from the DAW.
     const std::string hello = "{\"ev\":\"hello\",\"proto\":1,\"slot\":" + std::to_string(want_ + 1)
         + ",\"daw\":" + jsonString(daw_) + ",\"ver\":\"MCU\",\"banks\":\"daw\""
-        + ",\"owns\":[\"name\",\"fader\",\"pan\",\"mute\",\"solo\",\"sel\",\"arm\",\"meter\",\"transport\",\"actions\"]}";
+        + ",\"owns\":[\"name\",\"rgb\",\"fader\",\"pan\",\"mute\",\"solo\",\"sel\",\"arm\",\"meter\",\"transport\",\"actions\"]}";
     const Bridge::Result r = bridge().line(-1, hello);
     slot_ = r.slot;
     sent_ = {};
@@ -90,6 +97,11 @@ std::vector<mcu::Bytes> McuClient::fromDaw(const std::uint8_t* p, std::size_t n,
         if (m.size() > 4 && m[0] == 0xF0 && m[4] != kModel) continue;
         // The cells of the name row this LCD write reaches: a name, unless the
         // strip is in a hand (transient_).
+        if (m.size() >= 7 + mcu::kStrips && m[0] == 0xF0 && m[5] == 0x72) {
+            for (int s = 0; s < mcu::kStrips; ++s) colour_[static_cast<size_t>(s)] = m[6 + s] & 0x07;
+            ++used;
+            continue;
+        }
         if (m.size() > 7 && m[0] == 0xF0 && m[5] == 0x12) {
             const int from = m[6];
             const int len  = static_cast<int>(m.size()) - 8;   // after the offset, before F7
@@ -132,6 +144,9 @@ void McuClient::push_(std::int64_t nowMs)
         std::string f;
         auto add = [&](const std::string& kv) { f += "," + kv; };
         if (!was.known || now.name != was.name) add("\"name\":" + jsonString(now.name));
+        // A strip without a track has no colour, whatever Logic sends for it (7).
+        now.colour = now.name.empty() ? 0 : colour_[static_cast<size_t>(s)];
+        if (!was.known || now.colour != was.colour) add("\"rgb\":" + jsonString(rgbOfColour(now.colour)));
         if (now.fader >= 0 && now.fader != was.fader) {
             char b[32];
             snprintf(b, sizeof(b), "%.5f", now.fader / static_cast<double>(mcu::kPbMax));
@@ -270,6 +285,7 @@ void McuClient::close()
     parser_.reset();
     touched_.fill(false);
     quietUntil_.fill(0);
+    colour_.fill(0);
 }
 
 } // namespace orc::daw

@@ -2,6 +2,7 @@
 #include "DawMidi.h"
 
 #include "DawMcu.h"
+#include "DawProfiles.h"
 #include "OrcLog.h"
 
 #include <CoreFoundation/CoreFoundation.h>
@@ -46,6 +47,8 @@ CFStringRef cfs(const std::string& s)
 struct Pair {
     MIDIEndpointRef               src = 0, dst = 0;
     std::unique_ptr<McuClient>    client;
+    Profile                       profile;
+    std::int64_t                  appCheckMs = 0;
 };
 
 void send(MIDIEndpointRef src, const std::vector<mcu::Bytes>& msgs)
@@ -121,7 +124,8 @@ bool open_(State& s)
     }
     for (int slot = 0; slot < kMcuSlots; ++slot) {
         auto pair = std::make_unique<Pair>();
-        pair->client = std::make_unique<McuClient>(slot, "Logic");
+        pair->profile = logicProfile();
+        pair->client = std::make_unique<McuClient>(slot, pair->profile.name);
         CFStringRef n = cfs(portName(slot));
         const OSStatus e1 = MIDISourceCreate(s.client, n, &pair->src);
         const OSStatus e2 = MIDIDestinationCreate(s.client, n, readProc, pair.get(), &pair->dst);
@@ -149,7 +153,22 @@ bool open_(State& s)
         while (s.run.load()) {
             {
                 std::lock_guard<std::mutex> lk(s.mx);
-                for (auto& p : s.pairs) send(p->src, p->client->tick(nowMs()));
+                const std::int64_t t = nowMs();
+                for (auto& p : s.pairs) {
+                    // ⇨ THE DAW QUIT (Frank 04.12.2026): MCU has no goodbye, Logic
+                    // sends none (/tmp/orc_mcu.log). Once a second: is the
+                    // profile's program still there? If not, the slot is free and
+                    // the UF8 goes back to TotalMix.
+                    if (t - p->appCheckMs >= 1000) {
+                        p->appCheckMs = t;
+                        const int slot = p->client->slot();
+                        if (slot >= 0 && !appRunning(p->profile.app)) {
+                            p->client->close();
+                            orc::logLine("DAW: %s quit, slot %d free\n", p->profile.name.c_str(), slot + 1);
+                        }
+                    }
+                    send(p->src, p->client->tick(t));
+                }
             }
             std::this_thread::sleep_for(std::chrono::milliseconds(10));
         }

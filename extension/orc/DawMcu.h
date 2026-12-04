@@ -57,6 +57,7 @@ class McuClient {
         std::string name;
         int         fader = -1;          // pitch bend, -1 = never sent
         int         ring  = -1;
+        int         colour = -1;
         bool        mute = false, solo = false, sel = false, arm = false;
     };
 
@@ -80,11 +81,17 @@ class McuClient {
     std::array<bool, mcu::kStrips>         touched_{};
     std::array<std::int64_t, mcu::kStrips> quietUntil_{};
     std::array<bool, mcu::kStrips>         nameDirty_{};
+    // ⇨ COLOURS (Frank 04.12.2026): Logic sends SysEx 0x72 with one colour per
+    // strip, the X-Touch's eight (0 none, 1 red .. 7 white), McuLayer.h skips it.
+    std::array<int, mcu::kStrips>          colour_{};
 public:
     static constexpr std::int64_t kNameQuietMs = 1500;
 };
 
 // The pan an MCU ring shows, 0 left .. 1 right; -1 for a ring that shows none.
 double panOfRing(std::uint8_t cc);
+
+// An X-Touch strip colour (SysEx 0x72) as RGB, "" for 0 (none) or out of range.
+std::string rgbOfColour(int c);
 
 } // namespace orc::daw

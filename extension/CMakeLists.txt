@@ -1387,8 +1387,10 @@ if(APPLE)
         "${CMAKE_BINARY_DIR}/ORC.icns"
         ${ORC_SHARED_SOURCES}
         ${ORC_DAW_SOURCES}
-        # The bridge's MIDI ports (DawMidi.h): CoreMIDI on the Mac.
-        orc/DawMidiMac.cpp)
+        # The bridge's MIDI ports (DawMidi.h): CoreMIDI on the Mac, and whether
+        # the profile's DAW still runs.
+        orc/DawMidiMac.cpp
+        orc/DawAppsMac.mm)
     # ⇨ THE ICON, RENDERED FROM THE WORDMARK (orc/OrcLogo.cpp, Frank 29.09.2026:
     # "einfach ORC als Buchstaben"). orc_icon draws every size macOS wants,
     # iconutil packs them, and the bundle carries the result in Resources.
@@ -1409,6 +1411,7 @@ if(APPLE)
         orc/OrcApp.mm
         orc/OrcWebWindow.mm
         orc/OrcMediaMac.mm
+        orc/DawAppsMac.mm
         PROPERTIES COMPILE_FLAGS "-fobjc-arc")
     # WDL only for its JSON parser, which RmeManager reads rme.json with. No
     # REAPER header comes in with it: WDL is a standalone utility library.
