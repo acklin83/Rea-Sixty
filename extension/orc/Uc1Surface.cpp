@@ -16,6 +16,7 @@
 
 #include <algorithm>
 #include <cstdio>
+#include <map>
 
 namespace rme  = reasixty::rme;
 namespace rmeu = reasixty::rme::uf1;
@@ -177,6 +178,7 @@ void Uc1Surface::paint_()
         cReadout_[0].clear(); cReadout_[1].clear();
         cLamp_.fill(-1);
         for (auto& r : cRing_) r.clear();   // a size mismatch makes ringFrames send every cell
+        for (auto& m : cMeter_) for (auto& c : m) c = uc1::kIoMeterUnknown;
         darkSent_ = false;
         menuDirty_.store(true);
     }
@@ -253,6 +255,25 @@ void Uc1Surface::paint_()
             for (auto& f : uc1::ringClearFrames(id, cache)) dev_.send(std::move(f));
         }
     }
+
+    // ⇨ THE I/O METERS: the channel's level from TotalMix, on input and output
+    // alike (Frank 04.12.2026). Read as the UF8 reads it (Uf8Rme): the row's level
+    // map, the right side from n + 1 on a stereo channel only. Dark while TotalMix
+    // sends no levels ("Send Peak Level" off in its OSC settings) or on the FX row.
+    float dbL = -150.f, dbR = -150.f;
+    if (h.ch >= 0) {
+        const std::map<int, double>* lv = (h.r == rmeu::Row::Input) ? &st.levelIn
+                                        : (h.r == rmeu::Row::Playback) ? &st.levelPb
+                                        : (h.r == rmeu::Row::Output) ? &st.levelOut : nullptr;
+        if (lv) {
+            if (const auto it = lv->find(h.ch); it != lv->end()) dbL = dbR = static_cast<float>(it->second);
+            const rme::Channel* c = rmeu::channelOf(st, h.r, h.ch);
+            if (c && c->stereo)
+                if (const auto ir = lv->find(h.ch + 1); ir != lv->end()) dbR = static_cast<float>(ir->second);
+        }
+    }
+    for (auto& f : uc1::ioMeterFrames(false, dbL, dbR, cMeter_[0], cMeter_[1])) dev_.send(std::move(f));
+    for (auto& f : uc1::ioMeterFrames(true,  dbL, dbR, cMeter_[2], cMeter_[3])) dev_.send(std::move(f));
 }
 
 void Uc1Surface::paintMain_()

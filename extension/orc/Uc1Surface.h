@@ -95,6 +95,7 @@ class Uc1Surface {
     std::int64_t readoutMs_[2] = {0, 0};
     std::array<int, 32> cLamp_{};      // per button id, -1 = not sent
     std::array<std::vector<std::uint16_t>, 32> cRing_;   // per knob id, uc1::ringFrames' cache
+    std::uint8_t cMeter_[4][16] = {};  // I/O meters, uc1::ioMeterFrames' caches: in L, in R, out L, out R
     bool         darkSent_ = false;
 
     std::chrono::steady_clock::time_point lastTry_{};

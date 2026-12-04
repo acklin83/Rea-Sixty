@@ -348,4 +348,51 @@ inline std::vector<std::vector<uint8_t>> buttonLedFrames(uint8_t buttonId, bool 
     return out;
 }
 
+// ⇨ THE CHANNEL STRIP's I/O METERS (cell map from uc1_13_vu_meters, 2026-04-28;
+// moved out of UC1Surface::pushCsVu 04.12.2026, shared with ORC). Each meter is
+// 16 LEDs, two cells per LED (L, R interleaved), bank 0x01, binary 0x01 / 0x00.
+// Input: role byte 0x00, cells from 0xA0. Output: role byte 0x01, cells from
+// 0x18. LED i lights at kIoMeterDb[i] dBFS, -60 at the bottom, 0 = clip on top.
+inline constexpr int     kIoMeterLeds = 16;
+inline constexpr float   kIoMeterDb[kIoMeterLeds] = {
+    -60.f, -50.f, -40.f, -30.f, -27.f, -24.f, -21.f, -18.f,
+    -15.f, -12.f,  -9.f,  -6.f,  -3.f,  -2.f,  -1.f,   0.f,
+};
+inline constexpr uint8_t kIoMeterUnknown = 0xFE;   // a cache entry nothing was sent for yet
+
+// One meter at `dbL` / `dbR`. `lastL` / `lastR` are the caller's per-LED caches
+// (start them at kIoMeterUnknown); only changed cells come back.
+//  · Tolerance 0.1 dB: a tone at exactly a labelled level lights that LED (a
+//    measured peak sits a sliver below the true level; Frank 2026-06-01).
+//  · Hysteresis 0.6 dB: once lit, an LED stays lit until the level drops that
+//    far below its threshold, so a steady tone on a boundary does not flicker.
+inline std::vector<std::vector<uint8_t>> ioMeterFrames(bool output, float dbL, float dbR,
+                                                       uint8_t (&lastL)[kIoMeterLeds],
+                                                       uint8_t (&lastR)[kIoMeterLeds])
+{
+    constexpr float kLedTolDb  = 0.1f;
+    constexpr float kLedHystDb = 0.6f;
+    const uint8_t base  = output ? 0x18 : 0xA0;
+    const uint8_t byte5 = output ? 0x01 : 0x00;
+    auto ledOn = [&](float db, int i, uint8_t prev) -> uint8_t {
+        const float onTh = kIoMeterDb[i] - kLedTolDb;
+        if (prev == 0x01) return (db >= onTh - kLedHystDb) ? 0x01 : 0x00;
+        return (db >= onTh) ? 0x01 : 0x00;
+    };
+    std::vector<std::vector<uint8_t>> out;
+    for (int i = 0; i < kIoMeterLeds; ++i) {
+        const uint8_t targetL = ledOn(dbL, i, lastL[i]);
+        const uint8_t targetR = ledOn(dbR, i, lastR[i]);
+        if (lastL[i] != targetL) {
+            lastL[i] = targetL;
+            out.push_back(ledFrame(0x01, static_cast<uint8_t>(base + 2 * i), byte5, targetL));
+        }
+        if (lastR[i] != targetR) {
+            lastR[i] = targetR;
+            out.push_back(ledFrame(0x01, static_cast<uint8_t>(base + 2 * i + 1), byte5, targetR));
+        }
+    }
+    return out;
+}
+
 } // namespace uc1

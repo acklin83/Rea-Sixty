@@ -121,6 +121,24 @@ int main()
         EXPECT(uc1::ringClearFrames(k::kCSHighPass, cache).empty());
     }
 
+    // The I/O meters (Uc1Leds.h, out of Rea-Sixty's pushCsVu): input cells from
+    // 0xA0 on role byte 0x00, output from 0x18 on 0x01; -18 dBFS lights 8 LEDs.
+    {
+        std::uint8_t l[16], r[16];
+        for (int i = 0; i < 16; ++i) l[i] = r[i] = uc1::kIoMeterUnknown;
+        auto in = uc1::ioMeterFrames(false, -18.f, -150.f, l, r);
+        EXPECT(in.size() == 32);   // first paint: every cell
+        int lit = 0;
+        for (int i = 0; i < 16; ++i) lit += l[i];
+        EXPECT(lit == 8);
+        EXPECT(in[0][4] == 0xA0 && in[0][5] == 0x00 && in[0][6] == 0x01);   // LED 0 left, lit
+        EXPECT(uc1::ioMeterFrames(false, -18.f, -150.f, l, r).empty());
+        std::uint8_t ol[16], orr[16];
+        for (int i = 0; i < 16; ++i) ol[i] = orr[i] = uc1::kIoMeterUnknown;
+        auto out = uc1::ioMeterFrames(true, -150.f, -150.f, ol, orr);
+        EXPECT(out[0][4] == 0x18 && out[0][5] == 0x01 && out[0][6] == 0x00);
+    }
+
     // The readout the UC1 shows (moved to UC1Protocol.h, shared with Rea-Sixty).
     EXPECT(uc1::formatReadout("Gain 3", "+3.5 dB") == "Gain 3          +3.5 dB");
     EXPECT(uc1::formatReadout("A label longer than sixteen", "1") == "A label longer t1");

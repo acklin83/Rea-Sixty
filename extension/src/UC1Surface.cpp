@@ -5438,100 +5438,19 @@ void UC1Surface::pushCsVu(float inputL, float inputR,
     // cascade that silenced both meters here was removed for that reason; the
     // BC knob-ring dim cascade stays — those are genuine BC controls.
 
-    // Cell map decoded 2026-04-28 from `uc1_13_vu_meters.pcapng`.
-    // Each meter is 16 LEDs tall × 2 cells per LED (L+R interleaved):
-    //   LED i → L cell = base + 2*i, R cell = base + 2*i + 1
-    //   Input  meter: byte5=0x00, base 0xA0  (cells 0xA0..0xBF, 32 total)
-    //   Output meter: byte5=0x01, base 0x18  (cells 0x18..0x37, 32 total)
-    // bank=0x01, state=0x01 lit / 0x00 off (binary, no brightness).
-    //
-    // SSL UC1 CS I/O meter LED scale, bottom-to-top, per user spec:
-    //   -60, -50, -40, -30, -27, -24, -21, -18, -15, -12, -9, -6, -3, -2, -1, 0 dBFS
-    // 16 LEDs, LED 0 = -60 dBFS, LED 15 = 0 dBFS (clip).
-    constexpr int kNleds = 16;
-    static constexpr float kThreshold[kNleds] = {
-        -60.f, -50.f, -40.f, -30.f, -27.f, -24.f, -21.f, -18.f,
-        -15.f, -12.f,  -9.f,  -6.f,  -3.f,  -2.f,  -1.f,   0.f,
-    };
-
-    constexpr uint8_t kInputBase  = 0xA0;  // byte5=0x00
-    constexpr uint8_t kOutputBase = 0x18;  // byte5=0x01
-
-    // Custom frame builder — byte5 is per-meter, can't use buildLedWrite
-    // (which hardcodes byte5=0x01).
-    auto sendVu = [&](uint8_t cell, uint8_t byte5, uint8_t state) {
-        std::vector<uint8_t> f;
-        f.reserve(8);
-        f.push_back(0xFF);
-        f.push_back(0x13);
-        f.push_back(0x04);
-        f.push_back(0x01);          // bank
-        f.push_back(cell);
-        f.push_back(byte5);
-        f.push_back(state);
-        uint32_t sum = 0;
-        for (size_t k = 1; k < f.size(); ++k) sum += f[k];
-        f.push_back(static_cast<uint8_t>(sum & 0xFF));
-        device_->send(std::move(f));
-    };
-
-    auto pushMeter = [&](uint8_t base, uint8_t byte5,
-                         float dbL, float dbR,
-                         uint8_t (&lastL)[kNleds],
-                         uint8_t (&lastR)[kNleds]) {
-        // Each LED i lights independently per channel when that channel's
-        // dB reaches the LED's threshold. LED 0 (-60 dBFS) lights as
-        // soon as audio is present.
-        //
-        // Tolerance: a signal at exactly the labelled level (e.g. a -18
-        // dBFS tone on the -18 LED) must light it. The measured peak sits
-        // a sliver BELOW the true level — discrete sample peaks rarely
-        // land on the sine crest, plus float rounding in 20*log10 — so a
-        // bare `>=` left the -18 LED dark until ~-17.9 (Frank 2026-06-01).
-        // 0.1 dB margin closes the gap; adjacent thresholds are >= 1 dB
-        // apart so it can't bleed into the next LED.
-        constexpr float kLedTolDb = 0.1f;
-        // Hysteresis: a steady tone sitting ON a threshold jitters a few
-        // tenths of a dB tick-to-tick (block-aligned peak sampling), so the
-        // boundary LED flickered (Frank 2026-06-01). Both channels now run
-        // the same meterTick ballistics upstream, but residual jitter still
-        // reaches the threshold compare. Once lit, an LED stays lit until the
-        // level drops kLedHystDb below its on-threshold; a separate off-
-        // threshold debounces the boundary without slowing the ballistics.
-        // 0.6 dB swallows the jitter and still clears the >= 1 dB LED gap.
-        constexpr float kLedHystDb = 0.6f;
-        auto ledOn = [&](float db, int i, uint8_t prev) -> uint8_t {
-            const float onTh = kThreshold[i] - kLedTolDb;
-            if (prev == 0x01) return (db >= onTh - kLedHystDb) ? 0x01 : 0x00;
-            return (db >= onTh) ? 0x01 : 0x00;
-        };
-        for (int i = 0; i < kNleds; ++i) {
-            const uint8_t targetL = ledOn(dbL, i, lastL[i]);
-            const uint8_t targetR = ledOn(dbR, i, lastR[i]);
-            const uint8_t cellL = static_cast<uint8_t>(base + 2 * i);
-            const uint8_t cellR = static_cast<uint8_t>(base + 2 * i + 1);
-            if (lastL[i] != targetL) {
-                lastL[i] = targetL;
-                sendVu(cellL, byte5, targetL);
-            }
-            if (lastR[i] != targetR) {
-                lastR[i] = targetR;
-                sendVu(cellR, byte5, targetR);
-            }
-        }
-    };
-
-    static uint8_t lastInL[kNleds],  lastInR[kNleds];
-    static uint8_t lastOutL[kNleds], lastOutR[kNleds];
+    // The cell map, the dBFS scale, tolerance and hysteresis: uc1::ioMeterFrames
+    // (Uc1Leds.h, shared with ORC since 04.12.2026).
+    static uint8_t lastInL[kIoMeterLeds],  lastInR[kIoMeterLeds];
+    static uint8_t lastOutL[kIoMeterLeds], lastOutR[kIoMeterLeds];
     static bool initOnce = false;
     if (!initOnce) {
-        for (int i = 0; i < kNleds; ++i) {
-            lastInL[i] = lastInR[i] = lastOutL[i] = lastOutR[i] = 0xFE;
+        for (int i = 0; i < kIoMeterLeds; ++i) {
+            lastInL[i] = lastInR[i] = lastOutL[i] = lastOutR[i] = kIoMeterUnknown;
         }
         initOnce = true;
     }
-    pushMeter(kInputBase,  0x00, inputL,  inputR,  lastInL,  lastInR);
-    pushMeter(kOutputBase, 0x01, outputL, outputR, lastOutL, lastOutR);
+    for (auto& f : ioMeterFrames(false, inputL, inputR, lastInL, lastInR))     device_->send(std::move(f));
+    for (auto& f : ioMeterFrames(true,  outputL, outputR, lastOutL, lastOutR)) device_->send(std::move(f));
 }
 
 } // namespace uc1
