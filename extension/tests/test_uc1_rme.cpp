@@ -56,8 +56,10 @@ int main()
     EXPECT(!orc::uc1rme::knob(k::kCSCompThreshold).busComp);
     // Dark: LPF, LF, gate hold and release, output, SC HPF, mix.
     for (std::uint8_t id : { k::kCSLowPass, k::kCSLfGain, k::kCSLfFreq, k::kCSGateHold,
-                             k::kCSGateRelease, k::kCSFaderLevel, k::kBCScHpf, k::kBCMix })
-        EXPECT(orc::uc1rme::knob(id).param == nullptr);
+                             k::kCSGateRelease, k::kBCScHpf, k::kBCMix })
+        EXPECT(orc::uc1rme::knob(id).param == nullptr && !orc::uc1rme::knob(id).level);
+    // The output pot is the channel's fader (Frank 04.12.2026).
+    EXPECT(orc::uc1rme::knob(k::kCSFaderLevel).level && orc::uc1rme::knob(k::kCSFaderLevel).param == nullptr);
     // The two encoders are the surface's, not a parameter's.
     EXPECT(orc::uc1rme::knob(k::kChannelEncoder).param == nullptr);
     EXPECT(orc::uc1rme::knob(k::kBcEncoder).param == nullptr);

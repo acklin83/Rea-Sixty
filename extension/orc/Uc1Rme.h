@@ -13,7 +13,9 @@
 //   · The bus-comp row is the channel's compressor (it has a stepless attack).
 //   · The channel strip's compressor pots are AutoLevel.
 //   · The gate's threshold and range are the expander.
-//   · Output (the channel-strip fader pot) and Gate Hold / Release dark.
+//   · Output (the channel-strip fader pot) is the channel's level, its fader in
+//     TotalMix (Frank 04.12.2026 after the first test; dark first).
+//   · Gate Hold / Release dark.
 // The UC1's own display names the parameter while it is turned, so a control
 // that means something else here says so.
 //
@@ -27,8 +29,11 @@
 namespace orc::uc1rme {
 
 // A knob: the parameter it turns, and whether it reads out in the bus-comp zone
-// (0x05) rather than the channel-strip zone (0x03). nullptr = the knob is dark.
-struct Knob { const char* param = nullptr; bool busComp = false; };
+// (0x05) rather than the channel-strip zone (0x03). `level`: not a parameter but
+// the channel's level, its fader (RmeInput::nudgeLevel). Neither = dark.
+struct Knob { const char* param = nullptr; bool busComp = false; bool level = false; };
+// What note_ records for the level, so the readout knows it is not a parameter.
+inline constexpr const char* kLevel = "level";
 
 inline Knob knob(std::uint8_t id)
 {
@@ -44,8 +49,9 @@ inline Knob knob(std::uint8_t id)
         case k::kCSLmfGain:   return { "b1gain" };
         case k::kCSLmfFreq:   return { "b1freq" };
         case k::kCSLmfQ:      return { "b1q" };
-        // Input
+        // Input, and the channel's fader on the output pot
         case k::kCSInputTrim: return { "gain" };
+        case k::kCSFaderLevel: return { nullptr, false, true };
         // Gate = expander
         case k::kCSGateThreshold: return { "expthres" };
         case k::kCSGateRange:     return { "expratio" };

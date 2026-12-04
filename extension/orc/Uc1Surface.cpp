@@ -3,6 +3,7 @@
 #include "Bindings.h"
 #include "Brightness.h"
 #include "OrcLog.h"
+#include "RmeFace.h"
 #include "RmeManager.h"
 #include "RmeSoftKeys.h"
 #include "RmeState.h"
@@ -241,7 +242,12 @@ void Uc1Surface::paint_()
         const rmes::Param* p = kn.param ? rmes::find(kn.param) : nullptr;
         double v = 0.0;
         auto& cache = cRing_[id];
-        if (h.ch >= 0 && p && rmes::available(st, h.r, h.ch, *p) && rmes::value(st, h.r, h.ch, *p, v)) {
+        if (kn.level && h.ch >= 0) {
+            bool known = false;
+            const double db = rmeu::levelDb(st, h.r, h.ch, rmeu::effectiveSubmix(st, in_.submix.load()), known);
+            if (known) for (auto& f : uc1::ringFrames(id, rme::dbToFaderlin(db), false, cache)) dev_.send(std::move(f));
+            else       for (auto& f : uc1::ringClearFrames(id, cache)) dev_.send(std::move(f));
+        } else if (h.ch >= 0 && p && rmes::available(st, h.r, h.ch, *p) && rmes::value(st, h.r, h.ch, *p, v)) {
             for (auto& f : uc1::ringFrames(id, rmes::norm(*p, h.r, v), false, cache)) dev_.send(std::move(f));
         } else {
             for (auto& f : uc1::ringClearFrames(id, cache)) dev_.send(std::move(f));
@@ -307,10 +313,19 @@ void Uc1Surface::paintMain_()
     if (fresh && h.ch >= 0) {
         const rmes::Param* p = rmes::find(param);
         double v = 0.0;
-        if (p && rmes::value(st, h.r, h.ch, *p, v)) {
+        std::string label, value;
+        if (param == uc1rme::kLevel) {
+            // The channel's level, as the UF8 shows it under its fader.
+            bool known = false;
+            const double db = rmeu::levelDb(st, h.r, h.ch, rmeu::effectiveSubmix(st, in_.submix.load()), known);
+            if (known) { label = "Level"; value = rme::face::dbText(db) + (db > -99.0 ? " dB" : ""); }
+        } else if (p && rmes::value(st, h.r, h.ch, *p, v)) {
+            label = utf8ToLatin1(rmes::label(st, h.r, h.ch, *p));
+            value = utf8ToLatin1(rmes::format(*p, h.r, v));
+        }
+        if (!label.empty()) {
             const int z = bus ? 1 : 0;
-            const std::string text = uc1::formatReadout(utf8ToLatin1(rmes::label(st, h.r, h.ch, *p)),
-                                                        utf8ToLatin1(rmes::format(*p, h.r, v)));
+            const std::string text = uc1::formatReadout(label, value);
             if (text != cReadout_[z]) {
                 cReadout_[z] = text;
                 // SSL 360°'s burst (Rea-Sixty's pushFocusedParamReadout_):
@@ -430,6 +445,17 @@ void Uc1Surface::onKnob_(const uc1::KnobEvent& e)
     }
 
     const uc1rme::Knob k = uc1rme::knob(e.id);
+    if (k.level) {
+        // The channel's fader: the step of a pot on the UF1 (Pot step on its page),
+        // finer with FINE (RmeInput::nudgeLevel, as the UF1's pots).
+        const Here h = here(in_, st);
+        if (h.ch < 0) return;
+        rmei::Writes w;
+        rmei::nudgeLevel(in_, st, h.r, h.ch, e.delta, cfg.vpotStepDb, fineHeld_.load() ? kFineFactor : 1.0, w);
+        send_(w);
+        note_(uc1rme::kLevel, false);
+        return;
+    }
     if (!k.param) return;
     const rmes::Param* p = rmes::find(k.param);
     const Here h = here(in_, st);
