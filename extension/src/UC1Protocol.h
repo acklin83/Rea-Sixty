@@ -16,8 +16,10 @@
 //
 
 #include <array>
+#include <chrono>
 #include <cstdint>
 #include <optional>
+#include <string>
 #include <span>
 #include <string_view>
 #include <vector>
@@ -490,6 +492,49 @@ namespace brightness {
     constexpr uint8_t kStatusHalf   = 0x19;
     constexpr uint8_t kStatusBright = 0x1E;
     constexpr uint8_t kStatusFull   = 0x32;
+}
+
+// Build a zone-0x03/0x05 readout matching SSL 360°'s captured format:
+//   [label][padding to 16 chars][value]
+//
+// Total length = 16 + value.size() (22 for 6-char values like "12.1dB",
+// 23 for 7-char values like "-10.0dB" or "102.5Hz"). UC1's value-zone
+// LCD slots start at position 16; right-justifying into a fixed 22-char
+// field shifted 7-char values one left of that anchor, causing the
+// split "1    02.5Hz" / "-        10.0dB" rendering on hardware.
+inline std::string formatReadout(std::string_view label, std::string_view value)
+{
+    constexpr size_t kLabelPad = 16;
+    std::string out;
+    out.reserve(kLabelPad + value.size());
+
+    // std::min is macro-shadowed by WDL/swell — wrap to suppress expansion.
+    const size_t lmax = (std::min)(label.size(), kLabelPad);
+    out.append(label.data(), lmax);
+    if (lmax < kLabelPad) {
+        out.append(kLabelPad - lmax, ' ');
+    }
+    out.append(value.data(), value.size());
+    return out;
+}
+
+// ⇨ COUNTS TO DETENTS for the two encoders (CHANNEL, the second one): they send
+// 3 or 4 counts per click. Gathered across events, ticksPerStep counts = one
+// step; a direction change or a >100 ms gap clears the rest, so the odd short
+// click does not drift (Rea-Sixty's UC1Surface since 2026-05-25, shared with
+// ORC since 04.12.2026). `acc` and `lastT` belong to the caller, one pair per
+// encoder.
+inline int stepDetents(int& acc, std::chrono::steady_clock::time_point& lastT, int delta,
+                       int ticksPerStep = 3)
+{
+    const auto now = std::chrono::steady_clock::now();
+    if (lastT.time_since_epoch().count() != 0 && now - lastT > std::chrono::milliseconds(100)) acc = 0;
+    lastT = now;
+    if ((delta > 0 && acc < 0) || (delta < 0 && acc > 0)) acc = 0;
+    acc += delta;
+    const int step = acc / ticksPerStep;
+    acc -= step * ticksPerStep;
+    return step;
 }
 
 // ---- Frame parser (UC1 → host, EP 0x81) ----

@@ -162,6 +162,7 @@ void showMenu(POINT at)
     // whether TotalMix is answering.
     addLine(m, lines.uf1);
     addLine(m, lines.uf8);
+    addLine(m, lines.uc1);
     addLine(m, lines.mixer);
     addLine(m, lines.moreme);
     if (!lines.address.empty()) {

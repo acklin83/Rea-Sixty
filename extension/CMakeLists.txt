@@ -1323,6 +1323,11 @@ if(APPLE OR WIN32)
         src/Protocol.cpp
         src/UF8Device.cpp
         src/Uf8Rme.cpp
+        # The UC1 (ORC DAW Bridge plan, block U, 04.12.2026): the device and its
+        # frames, the extension's own; no REAPER in either.
+        src/UC1Device.cpp
+        src/UC1Protocol.cpp
+        orc/Uc1DeviceHooks.cpp
         # Hue, DynaMount and OBS, the extension's managers (stage 6). No REAPER
         # in any of them; their settings live in ORC's own files (OrcModes).
         src/HueColor.cpp
@@ -1352,6 +1357,7 @@ if(APPLE)
         orc/Surface.cpp
         orc/Uf8Surface.cpp
         orc/Uf8Faces.cpp
+        orc/Uc1Surface.cpp
         orc/OrcModes.cpp
         orc/OrcConfig.cpp
         orc/OrcMenu.cpp
@@ -1599,6 +1605,18 @@ if(APPLE)
     target_compile_options(daw_sim PRIVATE -mmacosx-version-min=13.0)
     target_link_options(daw_sim PRIVATE -mmacosx-version-min=13.0)
 
+    # The UC1 on TotalMix: the approved table against RmeStrip's catalogue.
+    add_executable(test_uc1_rme tests/test_uc1_rme.cpp ${ORC_SHARED_SOURCES})
+    add_dependencies(test_uc1_rme orc_libusb)
+    target_include_directories(test_uc1_rme PRIVATE src orc vendor/WDL "${WDL_DIR}"
+        "${ORC_LIBUSB_PREFIX}/install/include/libusb-1.0")
+    target_compile_options(test_uc1_rme PRIVATE -mmacosx-version-min=13.0)
+    target_link_options(test_uc1_rme PRIVATE -mmacosx-version-min=13.0)
+    target_link_libraries(test_uc1_rme PRIVATE "${ORC_LIBUSB_DYLIB}" Threads::Threads
+        "-framework Foundation" "-framework CoreFoundation")
+    set_target_properties(test_uc1_rme PROPERTIES BUILD_RPATH "${ORC_LIBUSB_PREFIX}/install/lib")
+    add_test(NAME uc1_rme COMMAND test_uc1_rme)
+
     add_executable(orc_manual_dump tools/orc_manual_dump.cpp ${ORC_SHARED_SOURCES} ${ORC_DAW_SOURCES})
     add_dependencies(orc_manual_dump orc_libusb)
     target_include_directories(orc_manual_dump PRIVATE src orc vendor/WDL
@@ -1650,6 +1668,9 @@ if(WIN32 AND ORC_WINDOWS)
     add_executable(test_mcu_layer tests/test_mcu_layer.cpp)
     target_include_directories(test_mcu_layer PRIVATE src)
     add_test(NAME mcu_layer COMMAND test_mcu_layer)
+    add_executable(test_uc1_rme tests/test_uc1_rme.cpp ${ORC_SHARED_SOURCES})
+    orc_windows_program(test_uc1_rme)
+    add_test(NAME uc1_rme COMMAND test_uc1_rme)
 
     # WebView2's SDK with the static loader (no extra DLL), the QR code for the menu.
     # Pinned to one version and one checksum each. BSD-style and MIT, in the notices.
@@ -1679,6 +1700,7 @@ if(WIN32 AND ORC_WINDOWS)
         orc/Surface.cpp
         orc/Uf8Surface.cpp
         orc/Uf8Faces.cpp
+        orc/Uc1Surface.cpp
         orc/OrcModes.cpp
         orc/OrcConfig.cpp
         orc/OrcMenu.cpp
@@ -1716,7 +1738,7 @@ if(WIN32 AND ORC_WINDOWS)
         COMMAND ${CMAKE_COMMAND} -E copy_directory
             "${CMAKE_CURRENT_SOURCE_DIR}/orc/settings" "$<TARGET_FILE_DIR:orc>/settings")
 
-    add_custom_target(orc_windows_all DEPENDS orc test_orc_settings test_uf8_faces test_daw_bridge daw_sim test_mcu_layer test_orc_keys test_orc_handover
+    add_custom_target(orc_windows_all DEPENDS orc test_orc_settings test_uf8_faces test_daw_bridge daw_sim test_mcu_layer test_uc1_rme test_orc_keys test_orc_handover
         test_orc_phones test_orc_websocket test_orc_phones_server
         test_rme_osc test_rme_input test_rme_softkeys test_rme_face)
 endif()

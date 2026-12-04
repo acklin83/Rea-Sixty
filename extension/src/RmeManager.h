@@ -171,6 +171,9 @@ struct Config {
     // does not read these.
     bool uf1Enabled = true;
     bool uf8Enabled = true;
+    // The UC1 too since 04.12.2026 (ORC DAW Bridge plan, block U): TotalMix on
+    // the selected channel first. Rea-Sixty does not read it.
+    bool uc1Enabled = true;
     // ⇨ ORC's DAW BRIDGE (plan .local-docs/orc-daw-bridge-plan.md, Frank
     // 04.12.2026): off from the factory, an open protocol on a loopback port,
     // 49910 unless changed. Rea-Sixty does not read these.

@@ -28,6 +28,7 @@
 #include "Uf1Pacer.h"
 #include "UF1Device.h"
 #include "Uf1Spread.h"
+#include "Uc1Surface.h"
 #include "Uf8Surface.h"
 
 namespace orc {
@@ -55,6 +56,7 @@ class Surface {
 
     Status status() const;
     Uf8Status uf8Status() const { return uf8_ ? uf8_->status() : Uf8Status{}; }
+    Uc1Status uc1Status() const { return uc1_ ? uc1_->status() : Uc1Status{}; }
 
     // ⇨ THE VIEW IS PART OF THE INPUT STATE, not a flag of its own. The channel
     // encoder's push and the settings window are two ways to the same switch,
@@ -116,6 +118,7 @@ class Surface {
     // this surface's selection, soft-key bank and sleep clock. Created in
     // start(), after the members it points at.
     std::unique_ptr<Uf8Surface> uf8_;
+    std::unique_ptr<Uc1Surface> uc1_;   // ORC DAW Bridge plan, block U (04.12.2026)
 
     std::atomic<bool>     faderTouched_{false};
     std::atomic<uint16_t> faderPos_{0};

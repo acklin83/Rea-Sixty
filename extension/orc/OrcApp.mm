@@ -18,6 +18,7 @@ static orc::Surface* g_surface = nullptr;
 @property (nonatomic, strong) NSStatusItem* item;
 @property (nonatomic, strong) NSMenuItem*   uf1Line;
 @property (nonatomic, strong) NSMenuItem*   uf8Line;
+@property (nonatomic, strong) NSMenuItem*   uc1Line;
 @property (nonatomic, strong) NSMenuItem*   mixerLine;
 @property (nonatomic, strong) NSMenuItem*   moremeLine;
 @property (nonatomic, strong) NSMenuItem*   moremeAddress;
@@ -107,12 +108,15 @@ static NSImage* qrImage(NSString* text, CGFloat side)
         // nothing" nine times out of ten.
         _uf1Line   = [[NSMenuItem alloc] initWithTitle:@"UF1" action:nil keyEquivalent:@""];
         _uf8Line   = [[NSMenuItem alloc] initWithTitle:@"UF8" action:nil keyEquivalent:@""];
+        _uc1Line   = [[NSMenuItem alloc] initWithTitle:@"UC1" action:nil keyEquivalent:@""];
         _mixerLine = [[NSMenuItem alloc] initWithTitle:@"TotalMix" action:nil keyEquivalent:@""];
         _uf1Line.enabled = NO;
         _uf8Line.enabled = NO;
+        _uc1Line.enabled = NO;
         _mixerLine.enabled = NO;
         [menu addItem:_uf1Line];
         [menu addItem:_uf8Line];
+        [menu addItem:_uc1Line];
         [menu addItem:_mixerLine];
         // ⇨ ORC MOREME: its state, then the address and the PIN to give the
         // musicians, then the address to scan. The last two only while the page
@@ -162,6 +166,7 @@ static NSImage* qrImage(NSString* text, CGFloat side)
     const orc::MenuLines m = orc::menuLines(g_surface);
     self.uf1Line.title    = @(m.uf1.c_str());
     self.uf8Line.title    = @(m.uf8.c_str());
+    self.uc1Line.title    = @(m.uc1.c_str());
     self.mixerLine.title  = @(m.mixer.c_str());
     self.moremeLine.title = @(m.moreme.c_str());
     self.moremeDesk.hidden = !m.deskShown;

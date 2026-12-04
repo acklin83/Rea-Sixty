@@ -488,6 +488,7 @@ void applyRme(const wdl_json_element* m, Context& c)
     else if (f == "uf1Enabled") editRme(c, [&](rme::Config& x) { x.uf1Enabled = on; });
     else if (f == "uf8Enabled") editRme(c, [&](rme::Config& x) { x.uf8Enabled = on; });
     else if (f == "uf8ShowMainOnChange") editRme(c, [&](rme::Config& x) { x.uf8ShowMainOnChange = on; });
+    else if (f == "uc1Enabled") editRme(c, [&](rme::Config& x) { x.uc1Enabled = on; });
     // The DAW bridge (DawServer.h): Surface's loop starts or stops it on the next pass.
     else if (f == "dawEnabled") editRme(c, [&](rme::Config& x) { x.dawEnabled = on; });
     else if (f == "dawPort") {
@@ -776,6 +777,7 @@ namespace {
 const std::vector<winusb::Device> kUsbDevices = {
     { "VID_31E9&PID_0025", "UF1" },
     { "VID_31E9&PID_0021", "UF8" },
+    { "VID_31E9&PID_0023", "UC1" },   // ORC DAW Bridge plan, block U (Frank U3, 04.12.2026)
 };
 
 // A walk over the USB tree: every few seconds, and at once after anything happened.
@@ -964,6 +966,8 @@ std::string stateJson(const Context& c)
              keyColourOut(cfg.uf8SubmixLeds[i], false, rgb, bri);
              return "{\"on\":" + on + ",\"off\":" + ledSelected(rgb, bri) + "}";
          }) + "}";
+
+    o += ",\"uc1\":{\"use\":" + std::string(jbool(cfg.uc1Enabled)) + "}";
 
     o += ",\"banks\":" + softKeysJson(st, outs, actions);
 

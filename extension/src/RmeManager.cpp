@@ -200,9 +200,10 @@ std::string configToJson(const Config& c)
     j += "] },\n";
     snprintf(buf, sizeof(buf),
         "  \"brightness\": { \"led\": %d, \"lcd\": %d },\n"
-        "  \"surfaces\": { \"uf1\": %s, \"uf8\": %s },\n",
+        "  \"surfaces\": { \"uf1\": %s, \"uf8\": %s, \"uc1\": %s },\n",
         c.brightLed, c.brightLcd,
-        c.uf1Enabled ? "true" : "false", c.uf8Enabled ? "true" : "false");
+        c.uf1Enabled ? "true" : "false", c.uf8Enabled ? "true" : "false",
+        c.uc1Enabled ? "true" : "false");
     j += buf;
     snprintf(buf, sizeof(buf), "  \"daw\": { \"enabled\": %s, \"port\": %d },\n",
              c.dawEnabled ? "true" : "false", c.dawPort);
@@ -308,6 +309,8 @@ bool configFromJson(const std::string& json, Config& out)
             c.uf1Enabled = !(std::strcmp(v, "false") == 0 || std::strcmp(v, "0") == 0);
         if (const char* v = sf->get_string_by_name("uf8", true))
             c.uf8Enabled = !(std::strcmp(v, "false") == 0 || std::strcmp(v, "0") == 0);
+        if (const char* v = sf->get_string_by_name("uc1", true))
+            c.uc1Enabled = !(std::strcmp(v, "false") == 0 || std::strcmp(v, "0") == 0);
     }
     if (const wdl_json_element* dw = root->get_item_by_name("daw"); dw && dw->is_object()) {
         if (const char* v = dw->get_string_by_name("enabled", true))

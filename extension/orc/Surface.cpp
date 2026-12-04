@@ -326,6 +326,7 @@ void Surface::start()
     // the two can be compared frame for frame. ORC_TRACE=1 switches it on; it
     // writes to the same file name the extension does, in the same log folder.
     if (!uf8_) uf8_ = std::make_unique<Uf8Surface>(in_, uf8ScBank_, sleep_, settingsRequest_, settingsShown_);
+    if (!uc1_) uc1_ = std::make_unique<Uc1Surface>(in_, sleep_, settingsRequest_);
 
     if (const char* t = std::getenv("ORC_TRACE"); t && *t && std::string(t) != "0") {
         dev_.setFrameTrace(true);
@@ -348,6 +349,7 @@ void Surface::stop()
     if (th_.joinable()) th_.join();
     dev_.close();
     if (uf8_) uf8_->close();
+    if (uc1_) uc1_->close();
     orc::daw::server().keep(false, 0);
 }
 
@@ -367,7 +369,7 @@ void Surface::loop_()
     bool force = true;
     // What the surfaces were last lit at (Brightness.h steps), and whether each was open.
     int  lightLed = -1, lightLcd = -1;
-    bool lightUf1 = false, lightUf8 = false;
+    bool lightUf1 = false, lightUf8 = false, lightUc1 = false;
 
     // ⇨ THE HOST'S ANSWERS TO THE SHARED PAINTER. Each one is a thing the
     // extension answers from its own globals; unset ones are states (no MODE
@@ -541,8 +543,9 @@ void Surface::loop_()
                     cycleActive_.store(false);
                     dev_.close();
                 }
-                // The UF8 goes with it, before the receipt below.
+                // The UF8 and the UC1 go with it, before the receipt below.
                 if (uf8_) uf8_->tick(/*yielding*/ true);
+                if (uc1_) uc1_->tick(/*yielding*/ true);
                 {
                     std::lock_guard<std::mutex> lk(mu_);
                     st_.open = false;
@@ -644,7 +647,8 @@ void Surface::loop_()
         // Runs whenever either surface is open (a UF8 alone sleeps too).
         const bool uf1Open = dev_.isOpen();
         const bool uf8Open = uf8_ && uf8_->status().open;
-        if (uf1Open || uf8Open) {
+        const bool uc1Open = uc1_ && uc1_->status().open;
+        if (uf1Open || uf8Open || uc1Open) {
             const auto sc = rme::manager().config();
             // ⇨ THE BRIGHTNESS STEPS (Brightness.h, rme.json, the brightness_*
             // actions; Frank 29.10.2026), both surfaces alike, as in Rea-Sixty.
@@ -659,10 +663,12 @@ void Surface::loop_()
                     }
                 }
                 if (uf8_) uf8_->pushLight(a, led, lcd);
+                if (uc1_) uc1_->pushLight(a, led, lcd);
             };
             // A new step, or a surface that just came up at its own levels:
             // light it at the steps, unless the surfaces sleep.
-            if ((led != lightLed || lcd != lightLcd || (uf1Open && !lightUf1) || (uf8Open && !lightUf8))
+            if ((led != lightLed || lcd != lightLcd || (uf1Open && !lightUf1) || (uf8Open && !lightUf8)
+                 || (uc1Open && !lightUc1))
                 && !sleep_.asleep.load())
                 push(false);
             lightLed = led; lightLcd = lcd;
@@ -676,6 +682,7 @@ void Surface::loop_()
         }
         lightUf1 = uf1Open;
         lightUf8 = uf8Open;
+        lightUc1 = uc1Open;
 
         // ⇨ ONE PASS OF THE SIDE-CAR PAINTER, the extension's own. It paints
         // "no TotalMix" when the link is down, so it runs whenever the surface
@@ -693,6 +700,11 @@ void Surface::loop_()
         if (uf8_) {
             if (use.uf8Enabled) uf8_->tick(/*yielding*/ false);
             else                uf8_->off();
+        }
+        // ⇨ AND THE UC1 (block U): TotalMix on the selected channel.
+        if (uc1_) {
+            if (use.uc1Enabled) uc1_->tick(/*yielding*/ false);
+            else                uc1_->off();
         }
 
         // ⇨ THE DAW BRIDGE (ORC DAW Bridge plan, stage 2): listening while it is

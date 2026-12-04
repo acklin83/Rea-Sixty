@@ -179,12 +179,12 @@ Under Windows SSL 360° loses the surfaces for good once ORC's USB driver is ins
       about an unknown publisher: More info, Run anyway.</li>
   <li>Start ORC. Windows may put its icon in the hidden part of the taskbar, behind the small arrow.
       Drag it out if you want it in view.</li>
-  <li>Connect the UF1 or the UF8, open <em>Settings…</em>, page General, and press <em>Install</em>
+  <li>Connect the UF1, the UF8 or the UC1, open <em>Settings…</em>, page General, and press <em>Install</em>
       under USB driver. Windows asks for permission once. Unplug and replug the surface afterwards.</li>
 </ol>
-<p>The driver takes the UF1 and the UF8 away from SSL 360°; the UC1 stays with it. In Device Manager
-they move to Universal Serial Bus devices and are called <em>SSL UF1 (WinUSB)</em> and
-<em>SSL UF8 (WinUSB)</em>. A surface plugged in for the first time after that may land on SSL's driver:
+<p>The driver takes the UF1, the UF8 and the UC1 away from SSL 360°. In Device Manager
+they move to Universal Serial Bus devices and are called <em>SSL UF1 (WinUSB)</em>,
+<em>SSL UF8 (WinUSB)</em> and <em>SSL UC1 (WinUSB)</em>. A surface plugged in for the first time after that may land on SSL's driver:
 press <em>Install</em> again with it connected. <em>Remove</em> takes the driver off again, also for
 Rea-Sixty, if you use it. To get a surface back to SSL 360°, reinstall SSL 360° afterwards.</p>
 <p>With Smart App Control on, Windows refuses to run ORC because it has no signature. Turning Smart
@@ -213,7 +213,7 @@ transport, lamp included, also one that plays the computer's media in ORC.</p>
 switches the UF1 to this view and back, <em>RME: Ask TotalMix again</em> does what the button of the
 same name on the General page does.</p>
 <h3>Who holds the UF1</h3>
-<p>When REAPER starts, Rea-Sixty asks ORC for the UF1 and the UF8, and ORC lets go of both
+<p>When REAPER starts, Rea-Sixty asks ORC for the UF1, the UF8 and the UC1, and ORC lets go of the
 surfaces, the TotalMix port, and its connections to Hue, OBS and the DynaMount stands. REAPER opens
 the surfaces once ORC has confirmed. When REAPER quits, ORC takes everything back. The stands report
 no position of their own, so their positions go across with the surfaces, for every stand set up
@@ -251,6 +251,8 @@ another program is picked up by itself. For five seconds after a surface is pick
 encoders and V-Pots do nothing: a UF1 or UF8 that is starting up reports turns nobody made.</td></tr>
 <tr><th>UF8</th><td><em>held by ORC</em> and the unit's serial number, or <em>not open</em> and the reason. Tried again every two
 seconds like the UF1.</td></tr>
+<tr><th>UC1</th><td><em>held by ORC</em> and the unit's serial number, <em>off</em>, or <em>not open</em> and the reason.
+Tried again every two seconds like the UF1.</td></tr>
 <tr><th>TotalMix</th><td>The link to TotalMix, see <a href="#trouble">when something is off</a>.</td></tr>
 <tr><th>MoreMe</th><td>The headphone mixer (<a href="#moreme">MoreMe</a>): <em>off</em>, or how many
 phones are connected. While it is on, the address for the musicians and the PIN follow, and the
@@ -1052,6 +1054,34 @@ every mode.</p>
 </ul>
 </section>
 
+<section id="uc1">
+<h2>The UC1</h2>
+<p>The UC1 is the channel strip of the channel the UF1 and the UF8 have selected. Its display shows
+the row (IN, PB, OUT, FX), the channel's colour, its name with its neighbours and its number. A
+control you turn names its parameter and value in the display for three seconds. TotalMix has three
+EQ bands, a low cut, a compressor, an expander and AutoLevel, so some UC1 controls drive something
+other than their print says, and some are dark:</p>
+<table class="data"><thead><tr><th>UC1</th><th>TotalMix</th></tr></thead><tbody>
+<tr><td>HPF</td><td>Low Cut frequency. EQ TYPE switches the low cut on and off.</td></tr>
+<tr><td>HF, HMF, LF</td><td>EQ bands 3, 2 and 1. HF BELL and LF BELL switch their band between Bell and Shelf.</td></tr>
+<tr><td>EQ IN</td><td>The EQ on and off.</td></tr>
+<tr><td>Bus compressor row</td><td>The channel's compressor: Threshold, Ratio, Attack, Release, Makeup. BUS COMP IN and DYN IN switch the dynamics.</td></tr>
+<tr><td>Compressor (channel strip)</td><td>AutoLevel: Threshold is Headroom, Ratio is Max Gain, Release is Rise. EXPAND switches AutoLevel.</td></tr>
+<tr><td>Gate Threshold, Range</td><td>The expander's threshold and ratio.</td></tr>
+<tr><td>Input Trim</td><td>The input's gain.</td></tr>
+<tr><td>POLARITY, CHANNEL IN</td><td>Phase, 48V.</td></tr>
+<tr><td>SOLO, CUT</td><td>Solo into the current submix, mute.</td></tr>
+<tr><td>FINE</td><td>Held: smaller steps.</td></tr>
+<tr><td>CHANNEL encoder</td><td>The selected channel, as on the UF1.</td></tr>
+<tr><td>Second encoder</td><td>The row: Input, Playback, Output.</td></tr>
+<tr><td>360</td><td>Opens the settings.</td></tr>
+<tr><td>Dark</td><td>LPF, LMF, Gate Hold and Release, Output, PEAK, both FAST ATT, SC LISTEN, Routing.</td></tr>
+</tbody></table>
+<h3 id="uc1-presets">Snapshots and layouts</h3>
+<p>PRESETS opens TotalMix' snapshots and layouts. The second encoder picks one of the two, CONFIRM or
+a push on it opens the list, the second encoder moves through it, and CONFIRM loads. Turning alone
+loads nothing. The loaded snapshot or layout has a star. BACK goes up one step, PRESETS closes.</p>
+</section>
 <section id="uf8-modes">
 <h2>Hue, DynaMount and OBS on the UF8</h2>
 <h3 id="uf8-hue">Hue</h3>
@@ -1256,7 +1286,7 @@ before it are saved first, in the folder <code>profiles</code> next to ORC's fil
 What belongs to this computer stays as it is: the TotalMix link (on or off, host, ports), MoreMe's
 switch, ports and PIN, Hue, OBS and the DynaMount stands. So there is no password in a profile, and
 one made on another computer works here too.</td></tr>
-<tr><th>Sleep when idle, After</th><td>Off out of the box. On, the UF1 and the UF8 go dark after this
+<tr><th>Sleep when idle, After</th><td>Off out of the box. On, the UF1, the UF8 and the UC1 go dark after this
 many minutes (1 to 99) without a touch. They keep running behind the dark panels, so they wake with
 the same picture. Whatever you touch first only wakes them: that key or that turn does nothing else.
 A hand on a fader works at once. The action <em>Sleep the surface now</em> puts them to sleep from a
@@ -1311,6 +1341,10 @@ and FOCUS, as for the UF1's transport keys.</td></tr>
 TotalMix shows this remote. A role follows TotalMix, as on the pots. <em>Active</em> and
 <em>Inactive</em> are the key's lamp colours: Active for the submix in play, Inactive for the other
 outputs, <em>Off</em> dark. A cued output stays yellow.</td></tr>
+</tbody></table>
+<h3 id="set-uc1">UC1</h3>
+<table class="data"><tbody>
+<tr><th>Use the UC1</th><td>The same for the UC1.</td></tr>
 </tbody></table>
 <h3 id="set-softkeys">Soft Keys</h3>
 <table class="data"><tbody>
@@ -1421,6 +1455,16 @@ older than this ORC and may not pick the UF8 up. Update Rea-Sixty.</td></tr>
 <tr><td>needs the USB driver</td><td>Windows: the UF8 is connected and SSL's driver still has it
 (<a href="#windows">ORC under Windows</a>).</td></tr>
 <tr><td>not open, with another reason</td><td>Is the UF8 connected and switched on? Is SSL 360°
+still running? ORC tries again every two seconds.</td></tr>
+</tbody></table>
+<h3>The UC1 line</h3>
+<table class="data"><thead><tr><th>It says</th><th>What it means, what to do</th></tr></thead><tbody>
+<tr><td>held by ORC</td><td>All good.</td></tr>
+<tr><td>off</td><td><em>Use the UC1</em> is off on the settings page <a href="#set-uc1">UC1</a>.</td></tr>
+<tr><td>not open: handed over to REAPER</td><td>Rea-Sixty has the UC1 while REAPER runs.</td></tr>
+<tr><td>needs the USB driver</td><td>Windows: the UC1 is connected and SSL's driver still has it
+(<a href="#windows">ORC under Windows</a>).</td></tr>
+<tr><td>not open, with another reason</td><td>Is the UC1 connected and switched on? Is SSL 360°
 still running? ORC tries again every two seconds.</td></tr>
 </tbody></table>
 <h3>The MoreMe line</h3>

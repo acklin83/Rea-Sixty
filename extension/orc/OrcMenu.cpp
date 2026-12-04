@@ -15,6 +15,7 @@ MenuLines menuLines(const Surface* surface)
     MenuLines m;
     m.uf1 = "UF1";
     m.uf8 = "UF8";
+    m.uc1 = "UC1";
     if (surface) {
         const Status st = surface->status();
         // ⛔ The reason is repeated verbatim. libusb cannot tell an absent UF1
@@ -36,6 +37,14 @@ MenuLines menuLines(const Surface* surface)
             m.uf8 = "UF8   REAPER cannot take it yet: update the REAPER extension";
         else
             m.uf8 = "UF8   not open: " + u8.error;
+        // The UC1 (ORC DAW Bridge plan, block U, 04.12.2026), the same way.
+        const Uc1Status c1 = surface->uc1Status();
+        if (c1.off)
+            m.uc1 = "UC1   off";
+        else if (c1.open)
+            m.uc1 = "UC1   held by ORC, " + c1.serial;
+        else
+            m.uc1 = "UC1   not open: " + c1.error;
     }
 #if defined(_WIN32)
     // ⇨ PLUGGED IN, BUT SSL'S DRIVER HAS IT: libusb cannot open it, and "not open"
@@ -44,10 +53,13 @@ MenuLines menuLines(const Surface* surface)
     if (surface) {
         const Status st = surface->status();
         const Uf8Status u8 = surface->uf8Status();
-        if ((!st.off && !st.open) || (!u8.off && !u8.open)) {
-            const auto now = winusb::status({ { "VID_31E9&PID_0025", "UF1" }, { "VID_31E9&PID_0021", "UF8" } });
+        const Uc1Status c1 = surface->uc1Status();
+        if ((!st.off && !st.open) || (!u8.off && !u8.open) || (!c1.off && !c1.open)) {
+            const auto now = winusb::status({ { "VID_31E9&PID_0025", "UF1" }, { "VID_31E9&PID_0021", "UF8" },
+                                              { "VID_31E9&PID_0023", "UC1" } });
             if (!st.off && !st.open && now[0].connected && !now[0].ready) m.uf1 = "UF1   needs the USB driver";
             if (!u8.off && !u8.open && now[1].connected && !now[1].ready) m.uf8 = "UF8   needs the USB driver";
+            if (!c1.off && !c1.open && now[2].connected && !now[2].ready) m.uc1 = "UC1   needs the USB driver";
         }
     }
 #endif

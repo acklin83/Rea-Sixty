@@ -1,0 +1,485 @@
+#include "Uc1Surface.h"
+
+#include "Bindings.h"
+#include "Brightness.h"
+#include "OrcLog.h"
+#include "RmeManager.h"
+#include "RmeSoftKeys.h"
+#include "RmeState.h"
+#include "RmeStrip.h"
+#include "RmeUf1.h"
+#include "TrackName.h"
+#include "UC1Protocol.h"
+#include "Uc1Rme.h"
+
+#include <algorithm>
+#include <cstdio>
+
+namespace rme  = reasixty::rme;
+namespace rmeu = reasixty::rme::uf1;
+namespace rmei = reasixty::rme::input;
+namespace rmes = reasixty::rme::strip;
+namespace bnd  = uf8::bindings;
+
+namespace orc {
+
+namespace {
+
+constexpr double       kFineFactor      = 0.25;   // as the UF1 and the UF8 (Uf8Surface.h)
+constexpr std::int64_t kReadoutHoldMs   = 3000;   // SSL 360° releases the slot ~3 s after the last turn
+constexpr int          kNameChars       = 12;     // the small triple's slot
+
+using DK = bnd::DynamicBankKind;
+
+DK kindOf(int k) { return k == 0 ? DK::RmeSnapshots : DK::RmeLayouts; }
+int countOf(int k) { return k == 0 ? 8 : rme::kLayoutSlots; }
+
+std::string cut(std::string s, std::size_t n)
+{
+    if (s.size() > n) s.resize(n);
+    return s;
+}
+
+// The selected channel's row and number, and the parameter `id` on it if it has it.
+struct Here {
+    rmeu::Row r = rmeu::Row::Output;
+    int ch = -1;
+};
+Here here(const rmei::State& in, const rme::State& st)
+{
+    Here h;
+    h.r  = rmeu::rowAt(in.row.load());
+    h.ch = rmei::selected(in, st, h.r);
+    return h;
+}
+
+} // namespace
+
+Uc1Surface::Uc1Surface(rmei::State& in, surfsleep::Clock& sleep, std::atomic<bool>& settings)
+    : in_(in), sleep_(sleep), settings_(settings)
+{
+    cLamp_.fill(-1);
+    dev_.setButtonHandler([this](const uc1::ButtonEvent& e) { onButton_(e); });
+    dev_.setKnobHandler([this](const uc1::KnobEvent& e) { onKnob_(e); });
+}
+
+Uc1Surface::~Uc1Surface() { close(); }
+
+std::int64_t Uc1Surface::nowMs_() const
+{
+    return std::chrono::duration_cast<std::chrono::milliseconds>(
+        std::chrono::steady_clock::now().time_since_epoch()).count();
+}
+
+void Uc1Surface::close()
+{
+    if (dev_.isOpen()) dev_.close();
+    std::lock_guard<std::mutex> lk(mu_);
+    st_.open = false;
+    st_.serial.clear();
+}
+
+Uc1Status Uc1Surface::status() const
+{
+    std::lock_guard<std::mutex> lk(mu_);
+    return st_;
+}
+
+void Uc1Surface::off()
+{
+    if (dev_.isOpen()) {
+        dev_.close();
+        orc::logLine("ORC: UC1 switched off in the settings\n");
+    }
+    std::lock_guard<std::mutex> lk(mu_);
+    st_.open = false;
+    st_.serial.clear();
+    st_.error.clear();
+    st_.off = true;
+}
+
+void Uc1Surface::send_(const rmei::Writes& w)
+{
+    auto& mgr = rme::manager();
+    for (const auto& [addr, val] : w) mgr.send(addr, val);
+}
+
+void Uc1Surface::tick(bool yielding)
+{
+    {
+        std::lock_guard<std::mutex> lk(mu_);
+        st_.off = false;
+    }
+    if (yielding) {
+        if (dev_.isOpen()) {
+            dev_.close();
+            orc::logLine("ORC: UC1 handed over to REAPER\n");
+        }
+        std::lock_guard<std::mutex> lk(mu_);
+        st_.open  = false;
+        st_.serial.clear();
+        st_.error = "handed over to REAPER";
+        return;
+    }
+    if (dev_.isOpen() && dev_.needsReopen()) {
+        orc::logLine("ORC: reopening the UC1\n");
+        dev_.close();
+        lastTry_ = {};
+    }
+    if (!dev_.isOpen()) {
+        const auto now = std::chrono::steady_clock::now();
+        if (now - lastTry_ < std::chrono::seconds(2)) return;
+        lastTry_ = now;
+        const bool ok = dev_.open();
+        {
+            std::lock_guard<std::mutex> lk(mu_);
+            st_.open   = ok;
+            st_.serial = ok ? dev_.serial() : std::string();
+            st_.error  = ok ? std::string() : dev_.lastError();
+        }
+        if (!ok) {
+            if (dev_.lastError() != lastErr_) {
+                lastErr_ = dev_.lastError();
+                orc::logLine("ORC: UC1 not open: %s\n", lastErr_.c_str());
+            }
+            return;
+        }
+        lastErr_.clear();
+        orc::logLine("ORC: UC1 open, serial %s.\n", dev_.serial().c_str());
+        repaint_.store(true);
+        menuDirty_.store(true);
+        pushLight(sleep_.asleep.load(), led_.load(), lcd_.load());
+    }
+    paint_();
+}
+
+void Uc1Surface::pushLight(bool asleep, int led, int lcd)
+{
+    led_.store(brightness::clampLevel(led));
+    lcd_.store(brightness::clampLevel(lcd));
+    if (!dev_.isOpen()) return;
+    const auto& bl = brightness::kTable[led_.load()];
+    const auto& bs = brightness::kTable[lcd_.load()];
+    for (auto& f : surfsleep::uc1Frames(asleep, bl.uc1_led, bs.uc1_lcd, bs.uc1_status))
+        dev_.send(std::move(f));
+}
+
+// ── painting, on the loop thread ─────────────────────────────────────────────
+
+void Uc1Surface::paint_()
+{
+    if (repaint_.exchange(false)) {
+        shownMenu_ = -1;
+        cChannel_.clear();
+        cLarge_.clear();
+        cReadout_[0].clear(); cReadout_[1].clear();
+        cLamp_.fill(-1);
+        darkSent_ = false;
+        menuDirty_.store(true);
+    }
+    // The keys that do nothing here, dark once per open.
+    if (!darkSent_) {
+        for (const auto& c : uc1rme::kDarkCells) dev_.send(uc1::buildLedWrite(c.bank, c.cell, uc1::led::kStateOff));
+        darkSent_ = true;
+    }
+    const int m = menu_.load();
+    if (m != shownMenu_) {
+        // The banner and the menu dots, as Rea-Sixty's UC1Surface::setMode sends them.
+        dev_.send(uc1::buildCentralMode(m == kMain ? uc1::CentralMode::Main : uc1::CentralMode::Presets));
+        dev_.send(uc1::buildBcModeDot(m == kMain));
+        for (auto& f : uc1::buildMenuDot(uc1::kCellPresetsDot, m != kMain)) dev_.send(std::move(f));
+        if (m == kMain) {
+            // Back from the menu: everything of the main screen again.
+            cChannel_.clear();
+            cReadout_[0].clear(); cReadout_[1].clear();
+        }
+        shownMenu_ = m;
+        menuDirty_.store(true);
+    }
+    if (m == kMain) paintMain_();
+    else if (menuDirty_.exchange(false)) paintMenu_();
+
+    // The lamps, in every menu: they say what the channel does.
+    auto& mgr = rme::manager();
+    const rme::State st = mgr.snapshot();
+    const Here h = here(in_, st);
+    for (std::uint8_t id : uc1rme::kLampKeys) {
+        const uc1rme::Key k = uc1rme::key(id);
+        bool on = false;
+        if (h.ch >= 0) {
+            switch (k.kind) {
+                case uc1rme::Kind::Toggle:
+                case uc1rme::Kind::Shelf: {
+                    const rmes::Param* p = rmes::find(k.param);
+                    double v = 0.0;
+                    if (p && rmes::available(st, h.r, h.ch, *p) && rmes::value(st, h.r, h.ch, *p, v))
+                        on = (k.kind == uc1rme::Kind::Shelf) ? v < 0.5 : v >= 0.5;   // Shelf: lit on Bell (0)
+                    break;
+                }
+                case uc1rme::Kind::Solo: on = rmeu::soloed(st, h.r, h.ch, in_.submix.load()); break;
+                case uc1rme::Kind::Cut:  on = rmeu::muted(st, h.r, h.ch); break;
+                default: break;
+            }
+        }
+        if (k.kind == uc1rme::Kind::Fine) on = fineHeld_.load();
+        const int want = on ? 1 : 0;
+        if (cLamp_[id] == want) continue;
+        cLamp_[id] = want;
+        dev_.send(uc1::buildLedWrite(k.cell.bank, k.cell.cell, on ? uc1::led::kStateOn : uc1::led::kStateOff));
+    }
+}
+
+void Uc1Surface::paintMain_()
+{
+    auto& mgr = rme::manager();
+    const rme::State  st  = mgr.snapshot();
+    const rme::Config cfg = mgr.config();
+    const Here h = here(in_, st);
+    const std::int64_t now = nowMs_();
+
+    // ── the header: row, colour, the channel and its neighbours, its number ──
+    const std::vector<int> vis = rmeu::visibleChannels(st, h.r);
+    std::string prev, curr, next;
+    auto nameOf = [&](int ch) { return cut(utf8ToLatin1(rmeu::displayName(st, h.r, ch)), kNameChars); };
+    if (h.ch >= 0) {
+        curr = nameOf(h.ch);
+        const int at = static_cast<int>(std::find(vis.begin(), vis.end(), h.ch) - vis.begin());
+        if (at > 0 && at <= static_cast<int>(vis.size())) prev = nameOf(vis[static_cast<size_t>(at - 1)]);
+        if (at + 1 < static_cast<int>(vis.size())) next = nameOf(vis[static_cast<size_t>(at + 1)]);
+    } else {
+        curr = rme::manager().link() == rme::LinkState::Online ? "no channel" : "no TotalMix";
+    }
+    int palette = 0;
+    if (const rme::Channel* c = h.ch >= 0 ? rmeu::channelOf(st, h.r, h.ch) : nullptr; c && c->colour >= 0 && c->colour < 9)
+        palette = cfg.colourMap[c->colour];
+    const std::string key = std::to_string(static_cast<int>(h.r)) + "|" + std::to_string(h.ch) + "|"
+                          + prev + "|" + curr + "|" + next + "|" + std::to_string(palette);
+    if (key != cChannel_) {
+        const bool channelMoved = cChannel_.empty()
+            || cChannel_.substr(0, cChannel_.find('|', cChannel_.find('|') + 1))
+               != key.substr(0, key.find('|', key.find('|') + 1));
+        cChannel_ = key;
+        dev_.send(uc1::buildCentralLabel(uc1rme::rowTag(static_cast<int>(h.r))));
+        dev_.send(uc1::buildFocusedColour(static_cast<std::uint8_t>(palette)));
+        dev_.send(uc1::buildTrackNameTripleSmall(prev, curr, next));
+        cLarge_ = uc1::buildTrackNameTripleLarge(prev, curr, next);
+        dev_.send(std::vector<std::uint8_t>(cLarge_));
+        for (auto& f : uc1::buildSevenSeg(h.ch >= 0 ? static_cast<unsigned>(h.ch + 1) : 0u))
+            dev_.send(std::move(f));
+        // Another channel: the last readout belonged to the old one.
+        if (channelMoved) {
+            for (int z = 0; z < 2; ++z)
+                if (!cReadout_[z].empty()) {
+                    cReadout_[z].clear();
+                    dev_.send(uc1::buildDisplayInvalidate(z == 0 ? uc1::zone::kChannelStripReadout
+                                                                 : uc1::zone::kBusCompReadout));
+                }
+        }
+    }
+
+    // ── the readout: what the UC1 just changed ────────────────────────────────
+    std::string param;
+    bool bus = false, fresh = false;
+    {
+        std::lock_guard<std::mutex> lk(edMx_);
+        if (edDirty_) { param = edParam_; bus = edBus_; fresh = true; edDirty_ = false; }
+    }
+    if (fresh && h.ch >= 0) {
+        const rmes::Param* p = rmes::find(param);
+        double v = 0.0;
+        if (p && rmes::value(st, h.r, h.ch, *p, v)) {
+            const int z = bus ? 1 : 0;
+            const std::string text = uc1::formatReadout(utf8ToLatin1(rmes::label(st, h.r, h.ch, *p)),
+                                                        utf8ToLatin1(rmes::format(*p, h.r, v)));
+            if (text != cReadout_[z]) {
+                cReadout_[z] = text;
+                // SSL 360°'s burst (Rea-Sixty's pushFocusedParamReadout_):
+                // precursor, the large triple, the text.
+                dev_.send(uc1::buildReadoutPrecursor(0x00));
+                if (!cLarge_.empty()) dev_.send(std::vector<std::uint8_t>(cLarge_));
+                dev_.send(uc1::buildDisplayText(z == 0 ? uc1::zone::kChannelStripReadout
+                                                       : uc1::zone::kBusCompReadout, text, text.size()));
+            }
+            readoutMs_[z] = now;
+            // One line at a time: the other zone lets go.
+            const int o = 1 - z;
+            if (!cReadout_[o].empty()) {
+                cReadout_[o].clear();
+                dev_.send(uc1::buildDisplayInvalidate(o == 0 ? uc1::zone::kChannelStripReadout
+                                                             : uc1::zone::kBusCompReadout));
+            }
+        }
+    }
+    for (int z = 0; z < 2; ++z) {
+        if (cReadout_[z].empty() || now - readoutMs_[z] < kReadoutHoldMs) continue;
+        cReadout_[z].clear();
+        dev_.send(uc1::buildDisplayInvalidate(z == 0 ? uc1::zone::kChannelStripReadout
+                                                     : uc1::zone::kBusCompReadout));
+    }
+}
+
+// PRESETS: TotalMix' snapshots and layouts, the frames and their order as
+// Rea-Sixty's UC1Surface::renderPresetsSubscreen_ sends them.
+void Uc1Surface::paintMenu_()
+{
+    const int kind = presetKind_.load();
+    if (menu_.load() == kPick) {
+        dev_.send(uc1::buildLcdHeader("PRESETS"));
+        dev_.send(uc1::buildTrackNameTripleLarge("", kind == 0 ? "SNAPSHOTS" : "LAYOUTS",
+                                                 kind == 0 ? "LAYOUTS" : "SNAPSHOTS"));
+        dev_.send(uc1::buildMenuCommit());
+        return;
+    }
+    const int n   = countOf(kind);
+    const int sel = std::clamp(presetSel_.load(), 0, n - 1);
+    auto slot = [&](int i) -> std::string {
+        if (i < 0 || i >= n) return {};
+        const rme::softkeys::DynSlot d = rme::softkeys::dynSlot(kindOf(kind), i);
+        // The loaded one is marked; the list has no lamp of its own.
+        std::string s = (d.led == 2 ? "* " : "") + utf8ToLatin1(d.label);
+        return cut(s, 14);
+    };
+    dev_.send(uc1::buildCentralMode(uc1::CentralMode::PresetsSub));
+    dev_.send(uc1::buildLcdHeader(kind == 0 ? "SNAPSHOTS " : "LAYOUTS "));
+    dev_.send(uc1::buildPresetListScroll(slot(sel - 2), slot(sel - 1), slot(sel), slot(sel + 1), slot(sel + 2)));
+    dev_.send(uc1::buildLcdSubHeader("PRESETS"));
+    dev_.send(uc1::buildMenuIndicator08());
+    dev_.send(uc1::buildMenuCommit());
+}
+
+// ── input, on the device thread ──────────────────────────────────────────────
+
+void Uc1Surface::setMenu_(int m)
+{
+    if (m == kList) presetSel_.store(0);
+    menu_.store(m);
+    menuDirty_.store(true);
+}
+
+void Uc1Surface::note_(const char* param, bool busComp)
+{
+    std::lock_guard<std::mutex> lk(edMx_);
+    edParam_ = param;
+    edBus_   = busComp;
+    edDirty_ = true;
+}
+
+void Uc1Surface::onKnob_(const uc1::KnobEvent& e)
+{
+    if (sleep_.wake(nowMs_(), true)) return;       // a turn on a dark surface only wakes
+    if (e.delta == 0) return;
+    auto& mgr = rme::manager();
+    const rme::State  st  = mgr.snapshot();
+    const rme::Config cfg = mgr.config();
+
+    // The second encoder: the row, or in PRESETS the kind and then the entry.
+    // Both encoders count detents, not counts (uc1::stepDetents).
+    if (e.id == uc1::knob::kBcEncoder) {
+        const int delta = uc1::stepDetents(secAcc_, secLast_, e.delta);
+        if (delta == 0) return;
+        switch (menu_.load()) {
+            case kPick:
+                presetKind_.store(1 - presetKind_.load());
+                menuDirty_.store(true);
+                return;
+            case kList: {
+                const int n = countOf(presetKind_.load());
+                presetSel_.store(std::clamp(presetSel_.load() + (delta > 0 ? 1 : -1), 0, n - 1));
+                menuDirty_.store(true);
+                return;
+            }
+            default:
+                rmei::stepRow(in_, delta > 0 ? 1 : -1);
+                return;
+        }
+    }
+    if (menu_.load() != kMain) return;
+
+    // CHANNEL: the selected channel, as the UF1's channel encoder (RmeInput).
+    if (e.id == uc1::knob::kChannelEncoder) {
+        const int delta = uc1::stepDetents(chAcc_, chLast_, e.delta);
+        if (delta == 0) return;
+        const auto r = rmeu::rowAt(in_.row.load());
+        const int n = rmeu::stepChannel(rmeu::visibleChannels(st, r), rmei::selected(in_, st, r), delta,
+                                        [&](int ch) { return rmeu::orderKey(st, r, ch); });
+        if (n >= 0) {
+            rmei::select(in_, r, n);
+            rmei::followBank(in_, st, cfg, r, n);
+        }
+        return;
+    }
+
+    const uc1rme::Knob k = uc1rme::knob(e.id);
+    if (!k.param) return;
+    const rmes::Param* p = rmes::find(k.param);
+    const Here h = here(in_, st);
+    if (!p || h.ch < 0 || !rmes::available(st, h.r, h.ch, *p)) return;
+    // A pot: every count, as the UF1's pots in STRIP (RmeStrip::nudge scales it).
+    send_(rmes::nudge(st, h.r, h.ch, *p, e.delta, fineHeld_.load() ? kFineFactor : 1.0));
+    note_(k.param, k.busComp);
+}
+
+void Uc1Surface::onButton_(const uc1::ButtonEvent& e)
+{
+    const bool woke = sleep_.wake(nowMs_(), e.pressed);
+    if (wakeSwallow_.button(e.id, e.pressed, woke)) return;
+    const uc1rme::Key k = uc1rme::key(e.id);
+    if (k.kind == uc1rme::Kind::Fine) { fineHeld_.store(e.pressed); return; }
+    if (!e.pressed) return;
+
+    switch (k.kind) {
+        case uc1rme::Kind::Settings: settings_.store(true); return;
+        case uc1rme::Kind::Presets:  setMenu_(menu_.load() == kMain ? kPick : kMain); return;
+        case uc1rme::Kind::Back:
+            if (menu_.load() == kList)      setMenu_(kPick);
+            else if (menu_.load() == kPick) setMenu_(kMain);
+            return;
+        case uc1rme::Kind::Confirm:
+            if (menu_.load() == kPick) { setMenu_(kList); return; }
+            if (menu_.load() == kList) {
+                // Loaded on CONFIRM, never by turning: a snapshot moves the whole
+                // mix (Frank 04.12.2026).
+                rme::softkeys::loadDyn(kindOf(presetKind_.load()), presetSel_.load());
+                menuDirty_.store(true);
+            }
+            return;
+        default: break;
+    }
+    if (menu_.load() != kMain) return;
+
+    auto& mgr = rme::manager();
+    const rme::State st = mgr.snapshot();
+    const Here h = here(in_, st);
+    if (h.ch < 0) return;
+    switch (k.kind) {
+        case uc1rme::Kind::Toggle: {
+            const rmes::Param* p = rmes::find(k.param);
+            if (!p || !rmes::available(st, h.r, h.ch, *p)) return;
+            send_(rmes::press(st, h.r, h.ch, *p));
+            note_(k.param, false);
+            return;
+        }
+        case uc1rme::Kind::Shelf: {
+            const rmes::Param* p = rmes::find(k.param);
+            double v = 0.0;
+            if (!p || !rmes::available(st, h.r, h.ch, *p)) return;
+            rmes::value(st, h.r, h.ch, *p, v);
+            send_(rmes::setTo(st, h.r, h.ch, *p, v < 0.5 ? 1.0 : 0.0));   // Bell <-> Shelf
+            note_(k.param, false);
+            return;
+        }
+        case uc1rme::Kind::Solo: {
+            const std::string a = rmeu::soloAddress(h.r, h.ch, in_.submix.load());
+            if (!a.empty()) mgr.send(a, rmeu::soloed(st, h.r, h.ch, in_.submix.load()) ? 0.0f : 1.0f);
+            return;
+        }
+        case uc1rme::Kind::Cut: {
+            const auto t = rmeu::muteToggle(st, h.r, h.ch);
+            if (!t.first.empty()) mgr.send(t.first, t.second);
+            return;
+        }
+        default: return;
+    }
+}
+
+} // namespace orc

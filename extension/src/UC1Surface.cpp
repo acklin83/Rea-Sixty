@@ -448,29 +448,7 @@ const char* labelForKnob(uint8_t knobId, bool busCompContext)
     return "";
 }
 
-// Build a zone-0x03/0x05 readout matching SSL 360°'s captured format:
-//   [label][padding to 16 chars][value]
-//
-// Total length = 16 + value.size() (22 for 6-char values like "12.1dB",
-// 23 for 7-char values like "-10.0dB" or "102.5Hz"). UC1's value-zone
-// LCD slots start at position 16; right-justifying into a fixed 22-char
-// field shifted 7-char values one left of that anchor, causing the
-// split "1    02.5Hz" / "-        10.0dB" rendering on hardware.
-std::string formatReadout(std::string_view label, std::string_view value)
-{
-    constexpr size_t kLabelPad = 16;
-    std::string out;
-    out.reserve(kLabelPad + value.size());
-
-    // std::min is macro-shadowed by WDL/swell — wrap to suppress expansion.
-    const size_t lmax = (std::min)(label.size(), kLabelPad);
-    out.append(label.data(), lmax);
-    if (lmax < kLabelPad) {
-        out.append(kLabelPad - lmax, ' ');
-    }
-    out.append(value.data(), value.size());
-    return out;
-}
+// formatReadout: UC1Protocol.h (shared with ORC since 04.12.2026).
 
 // Which LED cell belongs to this button? Returns {0,0} if there's no
 // dedicated LED (Fine, Polarity without display, etc.).
@@ -1170,18 +1148,9 @@ void UC1Surface::handleKnob_(const KnobEvent& ev)
     // across events so N ticks = 1 physical click. Direction change
     // OR a >100 ms gap since the last event clears residual ticks,
     // so occasional short-tick clicks don't silently accumulate drift.
+    // The rule itself is uc1::stepDetents (UC1Protocol.h), shared with ORC.
     auto stepFromAccumulator = [&ev](int& acc, auto& lastT, int ticksPerStep) -> int {
-        auto now = std::chrono::steady_clock::now();
-        if (lastT.time_since_epoch().count() != 0
-            && now - lastT > std::chrono::milliseconds(100)) {
-            acc = 0;
-        }
-        lastT = now;
-        if ((ev.delta > 0 && acc < 0) || (ev.delta < 0 && acc > 0)) acc = 0;
-        acc += ev.delta;
-        int step = acc / ticksPerStep;
-        acc -= step * ticksPerStep;
-        return step;
+        return stepDetents(acc, lastT, ev.delta, ticksPerStep);
     };
 
     // CHANNEL encoder — scroll through ALL REAPER tracks. ~4 ticks/click.

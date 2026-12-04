@@ -122,7 +122,7 @@ td select,td input[type=text],.pick{min-width:96px}
 <script>
 const $=s=>document.querySelector(s);
 const esc=s=>String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-const PAGES=[['general','General'],['uf1','UF1'],['uf8','UF8'],['soft','Soft Keys'],['colours','Colours'],['modes','UF8 Modes'],['daw','DAW'],['moreme','MoreMe']];
+const PAGES=[['general','General'],['uf1','UF1'],['uf8','UF8'],['uc1','UC1'],['soft','Soft Keys'],['colours','Colours'],['modes','UF8 Modes'],['daw','DAW'],['moreme','MoreMe']];
 const KINDS=['Keys','TotalMix snapshots','TotalMix layouts','OBS scenes','TotalMix submixes'];
 let ws=null,S=null,page=PAGES.some(p=>p[0]===location.hash.slice(1))?location.hash.slice(1):'general';
 let curBank=0,menuOpen=false,menuAt=0,pending=false,deskSrc='',setupOpen=false;
@@ -185,7 +185,7 @@ const DRAW={
     +card('Profiles',(g.profile.pending
         ?'<p class="note">'+esc(g.profile.pending)+'<br>'+esc(g.profile.result)+' Replaces the current settings and restarts ORC.</p><div class="acts"><button type="button" class="b"'+M({t:'profileApply'})+'>Import and restart</button><button type="button" class="b"'+M({t:'profileCancel'})+'>Cancel</button></div>'
         :'<div class="acts"><button type="button" class="b"'+M({t:'profileExport'})+'>Export…</button><button type="button" class="b"'+M({t:'profileImport'})+'>Import…</button></div>'+(g.profile.result?'<p class="note">'+esc(g.profile.result)+'</p>':'')))
-    +(g.usb?card('USB driver',rows(g.usb.devices.map(d=>row(d.n,status(d.s,d.ok))))+(g.usb.busy?'':usbAsk?'<p class="note">'+esc(usbAsk==='usbInstall'?'SSL 360 will no longer see the UF1 and the UF8.':'Removes the driver for every program that uses it.')+'</p><div class="acts"><button type="button" class="b"'+M({t:usbAsk})+'>'+(usbAsk==='usbInstall'?'Install':'Remove')+'</button><button type="button" class="b" data-usbno="1">Cancel</button></div>':'<div class="acts"><button type="button" class="b" data-usbask="usbInstall">Install</button><button type="button" class="b" data-usbask="usbRemove">Remove</button><button type="button" class="b"'+M({t:'usbRefresh'})+'>Refresh</button></div>')+(g.usb.msg?'<p class="note">'+esc(g.usb.msg)+'</p>':'')):'')
+    +(g.usb?card('USB driver',rows(g.usb.devices.map(d=>row(d.n,status(d.s,d.ok))))+(g.usb.busy?'':usbAsk?'<p class="note">'+esc(usbAsk==='usbInstall'?'SSL 360 will no longer see the UF1, the UF8 and the UC1.':'Removes the driver for every program that uses it.')+'</p><div class="acts"><button type="button" class="b"'+M({t:usbAsk})+'>'+(usbAsk==='usbInstall'?'Install':'Remove')+'</button><button type="button" class="b" data-usbno="1">Cancel</button></div>':'<div class="acts"><button type="button" class="b" data-usbask="usbInstall">Install</button><button type="button" class="b" data-usbask="usbRemove">Remove</button><button type="button" class="b"'+M({t:'usbRefresh'})+'>Refresh</button></div>')+(g.usb.msg?'<p class="note">'+esc(g.usb.msg)+'</p>':'')):'')
     +'</div></div>'},
   uf1(){const u=S.uf1;
     const bank=b=>table(['Pot','Target','Push'],[0,1,2,3].map(i=>{const p=u.pots[b*4+i];
@@ -199,6 +199,9 @@ const DRAW={
     +card('UF8',rows([row('Use the UF8',onoff({t:'rme',f:'uf8Enabled'},u.use)),row('Show Main volume on change',onoff({t:'rme',f:'uf8ShowMainOnChange'},u.showMain)),row('V-Pot speed',unit(rme('uf8PotSpeed',u.speed,'class="num"'),'x'))]))
     +card('SEND/PLUG-IN',table(['Key','Output','Active','Inactive'],u.submix.map((s,i)=>'<td class="k">'+(i+1)+'</td><td>'+outputSel({t:'submixKey',i},s)+'</td><td style="width:112px">'+colour({t:'submixLed',i,active:1},u.submixLed[i].on)+'</td><td style="width:112px">'+colour({t:'submixLed',i,active:0},u.submixLed[i].off)+'</td>')))
     +card('Keys',table(['Key','Action','Active','Inactive'],S.keys.map((k,i)=>[k,i]).slice(S.transportCount).map(x=>keyRow(x[0],x[1]))),true)
+    +'</div>'},
+  uc1(){const u=S.uc1;return '<div class="cards">'
+    +card('UC1',rows([row('Use the UC1',onoff({t:'rme',f:'uc1Enabled'},u.use))]))
     +'</div>'},
   daw(){const d=S.daw;return '<div class="cards">'
     +card('DAW Bridge',rows([row('Use the DAW bridge',onoff({t:'rme',f:'dawEnabled'},d.use)),row('Port',rme('dawPort',d.port,'class="num"')),row('Status',status(d.status,d.ok))]))

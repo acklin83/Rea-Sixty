@@ -6538,9 +6538,9 @@ void pushSleepBrightness_(bool asleep)
     if (g_uc1_dev && g_uc1_dev->isOpen()) {
         const auto& bl = kBrightnessTable[clampLevel_(g_brightness.load())];
         const auto& bs = kBrightnessTable[clampLevel_(g_scribbleBrightness.load())];
-        g_uc1_dev->send(uc1::buildLedBrightness(asleep ? 0x00 : bl.uc1_led));
-        g_uc1_dev->send(uc1::buildLcdBrightness(asleep ? 0x00 : bs.uc1_lcd));
-        g_uc1_dev->send(uc1::buildStatusBrightness(asleep ? 0x00 : bs.uc1_status));
+        // The three frames are SurfaceSleep's (shared with ORC).
+        for (auto& fr : surfsleep::uc1Frames(asleep, bl.uc1_led, bs.uc1_lcd, bs.uc1_status))
+            g_uc1_dev->send(std::move(fr));
     }
     // The UF1 needs all THREE: the LED master, the big colour screen and the
     // small channel LCD beside the fader, which has its own backlight (0x47) and
@@ -26837,8 +26837,8 @@ void initDevices_()
     if (const char* v = GetExtState("rea_sixty", "uf8_second_unit"); v && *v)
         g_uf8Second.store(std::atoi(v) != 0);
     // ⇨ ASK ORC FIRST, BEFORE THE UF8 (29.10.2026): an ORC that holds the UF1
-    // and, from ORC 2.0 on, the UF8 lets go of both, and while it has not said
-    // so neither is opened here (orcAskAndWait_). The retry loop in onTimer
+    // and the UF8, and from ORC 2.0 on the UC1, lets go of them, and while it has
+    // not said so none is opened here (orcAskAndWait_). The retry loop in onTimer
     // opens them the moment the receipt is there.
     if (const char* v = GetExtState("rea_sixty", "uf1_take_from_orc"); v && *v)
         g_uf1TakeFromOrc.store(std::atoi(v) != 0);
@@ -26900,8 +26900,12 @@ void initDevices_()
     }
 
     // Best-effort UC1 attach — absence is fine, UF8 runs standalone.
+    // ⇨ NOT WHILE ORC HOLDS IT (04.12.2026, ORC 2.0 holds the UC1 too): the same
+    // wait as the UF8 above. The retry in onTimer opens it on ORC's receipt.
     g_uc1_dev = std::make_unique<uc1::UC1Device>();
-    if (g_uc1_dev->open()) {
+    if (orcHolds) {
+        g_uc1_dev.reset();   // waiting for ORC, not failed: no console line
+    } else if (g_uc1_dev->open()) {
         markDeviceSeen_(kSeenUc1);
         g_uc1_surface = std::make_unique<uc1::UC1Surface>();
         g_uc1_surface->attach(*g_uc1_dev);
@@ -26952,7 +26956,7 @@ void initDevices_()
     // ⇨ And when ORC holds it: a machine where the UF8 has only ever lived in
     // ORC never set kSeenUf8 here and would not ask again.
     if (!g_dev && ((seen & kSeenUf8) || orcHolds)) g_uf8WantRetry.store(true);
-    if (!g_uc1_dev && (seen & kSeenUc1)) g_uc1WantRetry.store(true);
+    if (!g_uc1_dev && ((seen & kSeenUc1) || orcHolds)) g_uc1WantRetry.store(true);
     if (!g_uf1_dev && (g_uf1TakeFromOrc.load() || (seen & kSeenUf1)))
         g_uf1WantRetry.store(true);
 }
@@ -50129,8 +50133,8 @@ void onTimerBody_()
                 sLastReopen = nowR - std::chrono::seconds(60);
             }
         }
-        // ⇨ WAITING FOR ORC'S RECEIPT (orcAskAndWait_): the UF1 and the UF8
-        // stay shut until ORC says it has let go, or the wait runs out. Then
+        // ⇨ WAITING FOR ORC'S RECEIPT (orcAskAndWait_): the UF1, the UF8 and
+        // the UC1 stay shut until ORC says it has let go, or the wait runs out. Then
         // the next pass tries at once rather than on the 5-s beat.
         bool holdForOrc = false;
         if (const int64_t until = g_orcWaitUntilMs.load(); until > 0) {
@@ -50149,7 +50153,7 @@ void onTimerBody_()
             }
         }
         const bool ucStale = (g_uc1_dev && g_uc1_dev->needsReopen())
-                          || ((sUc1Lost || g_uc1WantRetry.load()) && !g_uc1_dev);
+                          || ((sUc1Lost || g_uc1WantRetry.load()) && !g_uc1_dev && !holdForOrc);
         const bool ufStale = (g_dev     && g_dev->needsReopen())
                           || ((sUf8Lost || g_uf8WantRetry.load()) && !g_dev && !holdForOrc);
         const bool u1Stale = (g_uf1_dev && g_uf1_dev->needsReopen())

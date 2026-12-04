@@ -286,6 +286,10 @@ int main()
     {
         Config c;
         check(!c.dawEnabled && c.dawPort == 49910, "daw: off out of the box, port 49910");
+        check(c.uc1Enabled, "uc1: on out of the box");
+        Config u; u.uc1Enabled = false;
+        Config ur;
+        check(configFromJson(configToJson(u), ur) && !ur.uc1Enabled, "uc1: off survives the round trip");
         c.dawEnabled = true; c.dawPort = 50000;
         Config r;
         check(configFromJson(configToJson(c), r) && r.dawEnabled && r.dawPort == 50000,

@@ -87,6 +87,11 @@ def statuses():
         out.append(m.group(1).split(",")[0].split(":")[0].strip())
     for m in re.finditer(r'st_\.error\s*=\s*"([^"]+)"', src("orc/Uf8Surface.cpp")):
         out.append(m.group(1))
+    # The UC1 line (ORC DAW Bridge plan, block U, 04.12.2026).
+    for m in re.finditer(r'"UC1   ([^"%]+)', menu):
+        out.append(m.group(1).split(",")[0].split(":")[0].strip())
+    for m in re.finditer(r'st_\.error\s*=\s*"([^"]+)"', src("orc/Uc1Surface.cpp")):
+        out.append(m.group(1))
     # ORC MoreMe's line (docs/orc-phones-plan.md): summary() and the page's own errors.
     ps = src("orc/PhonesServer.cpp")
     body = ps[ps.index("std::string summary(const Status& st)"):]
@@ -294,8 +299,11 @@ def build(dump_json, check_only):
     for c in encs:
         if not re.search(rf'data-enc="[^"]*\b{c}\b', t):
             problems.append(f"UF1 encoder uf1::enc::{c} has no section (data-enc)")
-    # Every UF8 key ORC acts on (the ids in orc/Uf8Surface.cpp) has its place.
-    for k in sorted(set(re.findall(r"constexpr std::uint8_t (k\w+)\s*=", src("orc/Uf8Surface.cpp")))):
+    # Every UF8 key ORC acts on has its place: the ids in orc/Uf8Surface.cpp and,
+    # since the faces (04.12.2026), the shared ones in orc/Uf8Faces.h. ⛔ Reading
+    # only Uf8Surface.cpp after the move let 20 keys out of the check unseen.
+    uf8ids = src("orc/Uf8Surface.cpp") + src("orc/Uf8Faces.h")
+    for k in sorted(set(re.findall(r"constexpr std::uint8_t (k\w+)\s*=", uf8ids))):
         if not re.search(rf'data-uf8="[^"]*\b{k}\b', t):
             problems.append(f"UF8 key {k} (orc/Uf8Surface.cpp) has no section (data-uf8)")
     text = html.unescape(re.sub(r"<[^>]+>", " ", out))

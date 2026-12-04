@@ -16,6 +16,7 @@
 // does the device writes.
 
 #include "Protocol.h"
+#include "UC1Protocol.h"
 #include "UF1Protocol.h"
 
 #include <atomic>
@@ -108,6 +109,17 @@ inline std::vector<std::vector<uint8_t>> uf8Frames(bool asleep, uint8_t led, uin
 {
     return { uf8::buildLedBrightness(asleep ? 0x00 : led),
              uf8::buildLcdBrightness(asleep ? 0x00 : lcd) };
+}
+
+// ⇨ THE UC1's THREE LIGHTS (04.12.2026, out of main.cpp's pushSleepBrightness_,
+// shared with ORC): LED master, display and the status/GR area. Asleep all go to
+// a real 0; awake the Brightness table's uc1_led / uc1_lcd / uc1_status.
+inline std::vector<std::vector<uint8_t>> uc1Frames(bool asleep, uint8_t led, uint8_t lcd,
+                                                   uint8_t status)
+{
+    return { uc1::buildLedBrightness(asleep ? 0x00 : led),
+             uc1::buildLcdBrightness(asleep ? 0x00 : lcd),
+             uc1::buildStatusBrightness(asleep ? 0x00 : status) };
 }
 
 // The press that woke the surface is swallowed with its release. Keyed by the
