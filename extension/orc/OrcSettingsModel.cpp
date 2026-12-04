@@ -972,7 +972,8 @@ std::string stateJson(const Context& c)
     o += ",\"banks\":" + softKeysJson(st, outs, actions);
 
     // ⇨ THE DAW BRIDGE: on, the port, whether it listens, and who is on each slot.
-    {
+    // Not sent before ORC ships it (DawBridge.h, kShipped): no "daw", no page.
+    if (orc::daw::kShipped) {
         auto& srv = orc::daw::server();
         auto& br  = orc::daw::bridge();
         std::string status;

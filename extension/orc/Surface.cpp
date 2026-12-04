@@ -298,8 +298,8 @@ void Surface::start()
     orc::registerBrightnessBuiltins(stepLight);
     // ⇨ THE MEDIA KEYS AND THE SYSTEM VOLUME (OrcMedia.h, Frank 15.11.2026).
     media::registerBuiltins(media::press);
-    // ⇨ THE DAW BRIDGE's SLOTS (DawBridge.h, Frank 04.12.2026).
-    orc::daw::registerBuiltins();
+    // ⇨ THE DAW BRIDGE's SLOTS (DawBridge.h, Frank 04.12.2026), from ORC 2.0.
+    if (orc::daw::kShipped) orc::daw::registerBuiltins();
     seedTransportKeys();
     // Sleep on the UF8's QUICK 1 from the factory (Frank 29.10.2026).
     Uf8Surface::seedUserKeys();
@@ -709,7 +709,8 @@ void Surface::loop_()
 
         // ⇨ THE DAW BRIDGE (ORC DAW Bridge plan, stage 2): listening while it is
         // switched on and the UF8 is in use, on the port rme.json says.
-        orc::daw::server().keep(use.dawEnabled && use.uf8Enabled, use.dawPort);
+        orc::daw::server().keep(orc::daw::kShipped && use.dawEnabled && use.uf8Enabled,
+                                use.dawPort);
 
         // Hue, OBS and DynaMount: whatever a manager marked changed, to ORC's
         // own files (OrcModes).

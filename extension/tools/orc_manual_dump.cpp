@@ -158,8 +158,8 @@ int main()
     orc::registerBrightnessBuiltins({});
     // And the media keys, the same table ORC registers (orc/OrcMedia.h).
     orc::media::registerBuiltins({});
-    // And the DAW bridge's slots (orc/DawBridge.h).
-    orc::daw::registerBuiltins();
+    // And the DAW bridge's slots (orc/DawBridge.h), once ORC ships the bridge.
+    if (orc::daw::kShipped) orc::daw::registerBuiltins();
 
     std::string j = "{\n";
 
