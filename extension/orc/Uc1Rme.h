@@ -73,6 +73,10 @@ inline Knob knob(std::uint8_t id)
 // Bell (0) and Shelf (1), its lamp lit on Bell, as SSL's HF / LF BELL.
 enum class Kind : std::uint8_t {
     None, Toggle, Shelf, Solo, Cut, Fine, Settings, Presets, Back, Confirm,
+    // The second encoder's push: in PRESETS a confirm, otherwise TotalMix' window
+    // shown or hidden, as the nav cross centre on the UF1 and the UF8 (Frank
+    // 04.12.2026).
+    EncPush,
 };
 // `lamp`: the key's lamp shows a state here. Its cell and frames are
 // uc1::buttonLedFrames' (Uc1Leds.h), shared with Rea-Sixty.
@@ -98,7 +102,7 @@ inline Key key(std::uint8_t id)
         case b::kPresets:   return { Kind::Presets };
         case b::kBack:      return { Kind::Back };
         case b::kConfirm:   return { Kind::Confirm };
-        case b::kSecEncPush:return { Kind::Confirm };
+        case b::kSecEncPush:return { Kind::EncPush };
         default:            return {};
     }
 }

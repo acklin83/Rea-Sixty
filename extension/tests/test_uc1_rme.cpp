@@ -76,7 +76,7 @@ int main()
     EXPECT(std::string(orc::uc1rme::key(b::kBusCompIn).param) == "dyn_on");
     EXPECT(orc::uc1rme::key(b::kHfBell).kind == Kind::Shelf && std::string(orc::uc1rme::key(b::kHfBell).param) == "b3type");
     EXPECT(orc::uc1rme::key(b::kPresets).kind == Kind::Presets);
-    EXPECT(orc::uc1rme::key(b::kSecEncPush).kind == Kind::Confirm);
+    EXPECT(orc::uc1rme::key(b::kSecEncPush).kind == Kind::EncPush);
     EXPECT(orc::uc1rme::key(b::kPeak).kind == Kind::None);
     EXPECT(orc::uc1rme::key(b::kScListen).kind == Kind::None);
 

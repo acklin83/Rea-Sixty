@@ -505,6 +505,18 @@ void Uc1Surface::onButton_(const uc1::ButtonEvent& e)
             if (menu_.load() == kList)      setMenu_(kPick);
             else if (menu_.load() == kPick) setMenu_(kMain);
             return;
+        case uc1rme::Kind::EncPush:
+            if (menu_.load() == kMain) {
+                // TotalMix' window, the same decision as the nav cross centre
+                // (RmeInput::toggleWindow, Uf8Faces' TotalMix face).
+                rmei::Host host;
+                host.online = [] { return rme::manager().link() == rme::LinkState::Online; };
+                rmei::Writes w;
+                rmei::toggleWindow(in_, host, w);
+                send_(w);
+                return;
+            }
+            [[fallthrough]];   // in PRESETS: a confirm
         case uc1rme::Kind::Confirm:
             if (menu_.load() == kPick) { setMenu_(kList); return; }
             if (menu_.load() == kList) {
