@@ -1581,6 +1581,17 @@ if(APPLE)
         "-framework Foundation" "-framework CoreFoundation")
     set_target_properties(test_daw_bridge PROPERTIES BUILD_RPATH "${ORC_LIBUSB_PREFIX}/install/lib")
     add_test(NAME daw_bridge COMMAND test_daw_bridge)
+    # MCU as the fork wrote it (src/McuLayer.h, m3lotunes, branch mcu-layer):
+    # the parser, the shadow, the key tables. Header only.
+    add_executable(test_mcu_layer tests/test_mcu_layer.cpp)
+    target_include_directories(test_mcu_layer PRIVATE src)
+    add_test(NAME mcu_layer COMMAND test_mcu_layer)
+    # Measurement M2 (DAW Bridge plan): what a Mackie Control host sends to a
+    # surface. A virtual CoreMIDI port that only listens, or answers the
+    # handshake with --answer. Never sends a fader or a key.
+    add_executable(mcu_port_probe tools/mcu_port_probe.cpp)
+    target_include_directories(mcu_port_probe PRIVATE src)
+    target_link_libraries(mcu_port_probe PRIVATE "-framework CoreMIDI" "-framework CoreFoundation")
     # A DAW that is not one, for a look at the bridge on the real ORC. Header only
     # on ORC's side (OrcSock.h, DawJson.h).
     add_executable(daw_sim tools/daw_sim.cpp)
@@ -1636,6 +1647,9 @@ if(WIN32 AND ORC_WINDOWS)
     add_executable(daw_sim tools/daw_sim.cpp)
     target_include_directories(daw_sim PRIVATE orc)
     target_link_libraries(daw_sim PRIVATE ws2_32)
+    add_executable(test_mcu_layer tests/test_mcu_layer.cpp)
+    target_include_directories(test_mcu_layer PRIVATE src)
+    add_test(NAME mcu_layer COMMAND test_mcu_layer)
 
     # WebView2's SDK with the static loader (no extra DLL), the QR code for the menu.
     # Pinned to one version and one checksum each. BSD-style and MIT, in the notices.
@@ -1702,7 +1716,7 @@ if(WIN32 AND ORC_WINDOWS)
         COMMAND ${CMAKE_COMMAND} -E copy_directory
             "${CMAKE_CURRENT_SOURCE_DIR}/orc/settings" "$<TARGET_FILE_DIR:orc>/settings")
 
-    add_custom_target(orc_windows_all DEPENDS orc test_orc_settings test_uf8_faces test_daw_bridge daw_sim test_orc_keys test_orc_handover
+    add_custom_target(orc_windows_all DEPENDS orc test_orc_settings test_uf8_faces test_daw_bridge daw_sim test_mcu_layer test_orc_keys test_orc_handover
         test_orc_phones test_orc_websocket test_orc_phones_server
         test_rme_osc test_rme_input test_rme_softkeys test_rme_face)
 endif()
