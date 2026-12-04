@@ -15,6 +15,7 @@
 // Threads: fromDaw() runs on the MIDI thread, tick() on the ports' ticker. One
 // mutex for both; the Bridge has its own.
 
+#include "DawProfiles.h"   // mcuId, noteOfId
 #include "McuLayer.h"
 
 #include <array>
@@ -91,10 +92,6 @@ public:
 
 // The pan an MCU ring shows, 0 left .. 1 right; -1 for a ring that shows none.
 double panOfRing(std::uint8_t cc);
-
-// A profile key's action id for an MCU note, "mcu:0x5E", and back (-1: not one).
-std::string mcuId(int note);
-int noteOfId(const std::string& id);
 
 // An X-Touch strip colour (SysEx 0x72) as RGB, "" for 0 (none) or out of range.
 std::string rgbOfColour(int c);

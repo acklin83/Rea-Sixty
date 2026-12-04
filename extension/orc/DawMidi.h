@@ -15,6 +15,8 @@
 
 #include <array>
 #include <string>
+#include <utility>
+#include <vector>
 
 namespace orc::daw {
 
@@ -47,5 +49,8 @@ std::string portName(int slot);
 // Whether a program with this bundle identifier runs (Mac, DawAppsMac.mm). MCU
 // says nothing when the DAW quits; the profile names the program instead.
 bool appRunning(const std::string& bundleId);
+// The programs running now that have a window, as (bundle identifier, name):
+// the choice for an own profile's program (settings page DAW > Keys).
+std::vector<std::pair<std::string, std::string>> runningApps();
 
 } // namespace orc::daw

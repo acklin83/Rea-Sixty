@@ -132,11 +132,13 @@ const esc=s=>String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;'
 const GROUPS=[
   {h:'ORC',p:[['general','General'],['surfaces','Surfaces'],['keys','Keys']]},
   {h:'RME TotalMix',rme:true,p:[['connection','Connection'],['uf1','UF1'],['uf8','UF8'],['soft','Soft Keys'],['colours','Colours'],['moreme','MoreMe']]},
-  {h:'DAW',daw:true,p:[['daw','Bridge']]},
+  {h:'DAW',daw:true,p:[['daw','Bridge'],['dawkeys','Keys']]},
   {h:'Studio',p:[['hue','Hue'],['dyna','DynaMount'],['obs','OBS']]}];
 const PAGES=GROUPS.flatMap(g=>g.p);
 const KINDS=['Keys','TotalMix snapshots','TotalMix layouts','OBS scenes','TotalMix submixes'];
 let ws=null,S=null,page=PAGES.some(p=>p[0]===location.hash.slice(1))?location.hash.slice(1):'general';
+// The DAW Keys page: the profile and soft-key bank showing, and a delete asked once.
+let dawProf=null,dawBank=0,dawDelAsk=false;
 let curBank=0,menuOpen=false,menuAt=0,pending=false,deskSrc='',setupOpen=false;
 const halves={},last={};
 
@@ -226,6 +228,35 @@ const DRAW={
     +card('DAW Bridge',rows([row('Use the DAW bridge',onoff({t:'rme',f:'dawEnabled'},d.use)),row('Port',rme('dawPort',d.port,'class="num"')),row('Status',status(d.status,d.ok))].concat(d.midiErr?[row('MIDI ports',status(d.midiErr,false))]:[])))
     +card('Slots',table(['Slot','On','Profile','MIDI port','DAW','Problems'],d.slots.map((s,i)=>'<td class="k">'+(i+1)+(s.active?' (on the UF8)':'')+'</td><td>'+onoff({t:'rme',f:'dawSlot'+i+'On'},s.use)+'</td><td>'+sel({t:'rme',f:'dawSlot'+i+'Profile'},d.profiles.map(n=>opt(n,n,s.profile)).join(''),d.profiles.includes(s.profile)?s.profile:null,!s.use)+'</td><td>'+status(s.port,s.portOk)+'</td><td>'+esc(s.who)+'</td><td>'+esc(s.err)+'</td>')),true)
     +'</div>'},
+  // ⇨ DAW > KEYS (bridge plan step C, Frank 04.12.2026): factory profiles are shown
+  // and never change; a copy of one is the user's own, with its own program and keys.
+  dawkeys(){const d=S.dawKeys;
+    const P=d.profiles.find(p=>p.n===dawProf)||d.profiles[0];if(!P)return '';
+    dawProf=P.n;
+    const K=d.keys[P.n],own=P.own;
+    const nameOf=a=>{if(!a)return '—';const m=d.mcu.find(x=>x.a===a);if(m)return 'MCU: '+m.l;const o=S.actions.find(x=>x.a===a);return o?o.l:a};
+    const actSel=(m,cur)=>{const list=['',...d.mcu.map(x=>x.a),...S.actions.map(x=>x.a)];
+      return sel(m,opt('','None',cur)+'<optgroup label="MCU">'+d.mcu.map(x=>opt(x.a,x.l,cur)).join('')+'</optgroup><optgroup label="ORC">'+S.actions.map(x=>opt(x.a,x.l,cur)).join('')+'</optgroup>',list.includes(cur)?cur:null,!own)};
+    const reset=(k,c)=>c?'<button type="button" class="b sm"'+M({t:'dawKeyReset',p:P.n,k})+'>Factory</button>':'';
+    const apps=d.apps.some(a=>a.id===P.app)||!P.app?d.apps:[{id:P.app,n:P.app}].concat(d.apps);
+    const head=card('Profile',rows([
+      row('Profile','<select data-dawprof="1">'+d.profiles.map(p=>opt(p.n,p.n+(p.own?'':' (factory)'),P.n)).join('')+'</select>'),
+      row('New profile from this one',field({t:'dawProfDup',p:P.n},'','placeholder="Name"'))]
+      .concat(own?[
+        row('Name',field({t:'dawProfRename',p:P.n},P.n)),
+        row('Program',sel({t:'dawProfApp',p:P.n},opt('','None',P.app)+apps.map(a=>opt(a.id,a.n+' ('+a.id+')',P.app)).join(''),P.app)),
+        row('Comes from',esc(P.base)),
+        row('',dawDelAsk?'<span class="note">Delete '+esc(P.n)+'? Slots using it go back to '+esc(P.base)+'.</span> <button type="button" class="b sm danger"'+M({t:'dawProfDel',p:P.n})+'>Delete</button> <button type="button" class="b sm" data-dawdel="0">Cancel</button>':'<button type="button" class="b sm" data-dawdel="1">Delete profile</button>')]
+      :[row('','<span class="note">A factory profile does not change. Make a new profile from it to set your own keys.</span>')])));
+    const banks='<span class="seg">'+['V-POT','1','2','3','4','5'].map((t,i)=>'<button type="button" data-dawbank="'+i+'" class="'+(i===dawBank?'on':'')+'">'+t+'</button>').join('')+'</span>';
+    const soft=K.soft[dawBank].map((k,i)=>{const id='s'+dawBank+'.'+i;
+      return '<td class="k">'+(i+1)+'</td><td style="width:110px">'+field({t:'dawKeyLabel',p:P.n,k:id},k.l,'maxlength="8"'+(own?'':' disabled'))+'</td><td>'+actSel({t:'dawKeyAction',p:P.n,k:id},k.a)+'</td><td class="dimtext">'+esc(k.fl?k.fl+' · ':'')+esc(nameOf(k.fa))+'</td><td class="w">'+reset(id,k.c)+'</td>'});
+    const glob=d.globals.map(g=>{const k=K.global[g.k];
+      return '<td class="k">'+esc(g.n)+'</td><td>'+actSel({t:'dawKeyAction',p:P.n,k:g.k},k.a)+'</td><td class="dimtext">'+esc(nameOf(k.fa))+'</td><td class="w">'+reset(g.k,k.c)+'</td>'});
+    return '<div class="cards">'+head
+      +card('Soft keys','<div class="acts" style="margin-bottom:10px">'+banks+'</div>'+table(['Key','Label','Action','Factory',''],soft),true)
+      +card('Global keys',table(['Key','Action','Factory',''],glob),true)
+      +'</div>'},
   soft(){
     const b=S.banks[curBank],half=halves[curBank]||0,dyn=b.kind>=1&&b.kind<=3,sub=b.kind===4;
     const list=S.banks.map((x,i)=>'<button type="button" class="bk'+(i===curBank?' on':'')+'" data-bank="'+i+'"><b>Bank '+(i+1)+'</b><small>'+esc(x.name||KINDS[x.kind]||'')+'</small></button>').join('');
@@ -338,10 +369,14 @@ function edited(el,v){
   const m=JSON.parse(el.dataset.m);
   if(v!==undefined)m.v=v;
   send(m);
+  // A new or renamed DAW profile is the one showing next; a deleted one gives way.
+  if(m.t==='dawProfDup'||m.t==='dawProfRename')dawProf=m.v;
+  if(m.t==='dawProfDel'){dawProf=null;dawDelAsk=false}
   delete last[page];   // refused or clamped: the answer draws over what was typed
 }
 document.addEventListener('change',e=>{
   const el=e.target;
+  if(el.dataset&&el.dataset.dawprof){dawProf=el.value;dawDelAsk=false;delete last.dawkeys;draw();return}
   if(!el.dataset||!el.dataset.m)return;
   edited(el,el.value);
   menuOpen=false;
@@ -360,6 +395,10 @@ document.addEventListener('click',e=>{
   if(e.target.closest('[data-setup]')){setupOpen=!setupOpen;delete last.moreme;draw();return}
   const bank=e.target.closest('[data-bank]');
   if(bank){curBank=+bank.dataset.bank;delete last.soft;draw();return}
+  const db=e.target.closest('[data-dawbank]');
+  if(db){dawBank=+db.dataset.dawbank;delete last.dawkeys;draw();return}
+  const dd=e.target.closest('[data-dawdel]');
+  if(dd){dawDelAsk=dd.dataset.dawdel==='1';delete last.dawkeys;draw();return}
   const half=e.target.closest('[data-half]');
   if(half){halves[curBank]=+half.dataset.half;delete last.soft;draw();return}
   const pick=e.target.closest('.pick');

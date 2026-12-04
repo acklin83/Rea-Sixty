@@ -14,4 +14,16 @@ bool appRunning(const std::string& bundleId)
     }
 }
 
+std::vector<std::pair<std::string, std::string>> runningApps()
+{
+    std::vector<std::pair<std::string, std::string>> v;
+    @autoreleasepool {
+        for (NSRunningApplication* a in NSWorkspace.sharedWorkspace.runningApplications) {
+            if (a.activationPolicy != NSApplicationActivationPolicyRegular || !a.bundleIdentifier) continue;
+            v.emplace_back(a.bundleIdentifier.UTF8String ?: "", a.localizedName.UTF8String ?: "");
+        }
+    }
+    return v;
+}
+
 } // namespace orc::daw

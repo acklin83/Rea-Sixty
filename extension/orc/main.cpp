@@ -48,6 +48,7 @@
 
 #include "Bindings.h"
 #include "BindingsHost.h"
+#include "DawProfileStore.h"
 #include "LogPath.h"
 #include "OrcConfig.h"
 #include "OrcFiles.h"
@@ -180,6 +181,8 @@ int main()
     // one writer per file (Frank, 2026-09-25). See OrcConfig.h.
     rme::Config cfg;
     const bool hadFile = orc::loadRmeConfig(cfg);
+    // The DAW bridge's own profiles (DawProfileStore.h), next to rme.json.
+    orc::daw::profiles().load(orc::supportDir() + "/daw-profiles.json");
     // A fresh install has no file and the extension's default is "off", because
     // there the TotalMix link is a side-car. In ORC it is the whole job, so the
     // first run comes up talking.

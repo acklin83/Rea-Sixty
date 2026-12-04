@@ -11,6 +11,7 @@
 //
 //   <supportDir>/orc.json   the bindings (stage 6)
 //   <supportDir>/rme.json   the TotalMix link
+//   <supportDir>/daw-profiles.json   the DAW bridge's own profiles (DawProfileStore.h)
 // supportDir is ~/Library/Application Support/ORC, %APPDATA%\ORC under Windows.
 //
 // The format is the extension's, byte for byte: configToJson / configFromJson

@@ -17,5 +17,6 @@ MidiPorts& midiPorts()
 std::string portName(int slot) { return "ORC DAW " + std::to_string(slot + 1); }
 
 bool appRunning(const std::string&) { return true; }
+std::vector<std::pair<std::string, std::string>> runningApps() { return {}; }
 
 } // namespace orc::daw

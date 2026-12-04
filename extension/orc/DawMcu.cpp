@@ -38,21 +38,6 @@ double panOfRing(std::uint8_t cc)
     return -1.0;
 }
 
-std::string mcuId(int note)
-{
-    char b[16];
-    snprintf(b, sizeof(b), "mcu:0x%02X", note & 0x7F);
-    return b;
-}
-
-int noteOfId(const std::string& id)
-{
-    if (id.rfind("mcu:", 0) != 0) return -1;
-    char* end = nullptr;
-    const long n = std::strtol(id.c_str() + 4, &end, 0);
-    return (end && *end == 0 && n >= 0 && n < 0x80) ? static_cast<int>(n) : -1;
-}
-
 std::string rgbOfColour(int c)
 {
     static const char* const k[8] = { "", "FF0000", "00FF00", "FFFF00", "0000FF", "FF00FF", "00FFFF", "FFFFFF" };

@@ -14,7 +14,7 @@
 #include "BindingsHost.h"
 #include "DawBridge.h"
 #include "DawMcu.h"
-#include "DawProfiles.h"
+#include "DawProfileStore.h"
 #include "DawServer.h"
 #include "Uf8Faces.h"
 #include "Uf8Sim.h"
@@ -458,6 +458,43 @@ int main()
         EXPECT(!br.connected(1));
         EXPECT(daw::panOfRing(0x00) < 0.0 && daw::panOfRing(0x16) > 0.49 && daw::panOfRing(0x16) < 0.51);
         br.reset();
+    }
+
+    // ── 5. own profiles (step C, DawProfileStore.h) ─────────────────────────────
+    {
+        namespace k = mcu::uf8key;
+        const std::string dir  = testscratch::makeDir("rs_dawprofiles");
+        const std::string file = dir + "/daw-profiles.json";
+        daw::ProfileStore st;
+        st.load(file);                                              // no file yet: factory only
+        EXPECT(st.list().size() == 1 && !st.list()[0].own && st.find("Logic"));
+        EXPECT(!st.setAction("Logic", "g84", "").empty());          // a factory profile does not change
+        EXPECT(st.duplicate("Logic", "  Logic Frank ").empty());    // trimmed
+        EXPECT(!st.duplicate("Logic", "Logic").empty());             // the name is taken
+        auto p = st.find("Logic Frank");
+        EXPECT(p && p->app == "com.apple.logic10" && p->global[k::Flip] == daw::mcuId(mcu::note::Flip));
+        EXPECT(st.setAction("Logic Frank", "g" + std::to_string(k::Quick1), daw::mcuId(mcu::note::Play)).empty());
+        EXPECT(st.setAction("Logic Frank", "s1.6", "sleep_now").empty());
+        EXPECT(st.setLabel("Logic Frank", "s1.6", "Sleeping long").empty());   // 8 characters at most
+        EXPECT(!st.setAction("Logic Frank", "g64", "x").empty());   // LAYER 1 is ORC's, no profile key
+        p = st.find("Logic Frank");
+        EXPECT(p->global[k::Quick1] == daw::mcuId(mcu::note::Play));
+        EXPECT(p->soft[1][6].action == "sleep_now" && p->soft[1][6].label == "Sleeping");
+        EXPECT(st.changed("Logic Frank", "s1.6") && !st.changed("Logic Frank", "s1.0"));
+        // The factory value again counts as no change.
+        EXPECT(st.setAction("Logic Frank", "g84", "").empty() && st.changed("Logic Frank", "g84"));
+        EXPECT(st.setAction("Logic Frank", "g84", daw::mcuId(mcu::note::Flip)).empty() && !st.changed("Logic Frank", "g84"));
+        EXPECT(st.reset("Logic Frank", "s1.6").empty() && st.find("Logic Frank")->soft[1][6].action.empty());
+        EXPECT(st.setApp("Logic Frank", "com.example.daw").empty());
+        // Kept in the file: a second store reads the same.
+        daw::ProfileStore again;
+        again.load(file);
+        auto q = again.find("Logic Frank");
+        EXPECT(q && q->app == "com.example.daw" && q->global[k::Quick1] == daw::mcuId(mcu::note::Play));
+        EXPECT(again.base("Logic Frank") && again.base("Logic Frank")->name == "Logic");
+        EXPECT(again.rename("Logic Frank", "Mine").empty() && again.find("Mine") && !again.find("Logic Frank"));
+        EXPECT(again.duplicate("Mine", "Mine 2").empty() && again.find("Mine 2")->global[k::Quick1] == daw::mcuId(mcu::note::Play));
+        EXPECT(again.remove("Mine").empty() && !again.find("Mine") && !again.remove("Logic").empty());
     }
 
     if (g_fail) { std::printf("%d failure(s)\n", g_fail); return 1; }

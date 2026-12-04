@@ -3,7 +3,7 @@
 #include "Bindings.h"
 #include "DawBridge.h"
 #include "DawMidi.h"
-#include "DawProfiles.h"
+#include "DawProfileStore.h"
 #include "DawServer.h"
 #include "DynaMountManager.h"
 #include "HueManager.h"
@@ -510,6 +510,91 @@ void applyRme(const wdl_json_element* m, Context& c)
     }
 }
 
+// The DAW Keys page's data: every profile with its keys (an own profile's also
+// with its factory key, to show what "back to factory" gives), the MCU keys and
+// the global keys to pick from, and the programs running now (for an own
+// profile's program).
+std::string dawKeysJson()
+{
+    namespace dw = orc::daw;
+    auto& ps = dw::profiles();
+    auto key = [&](const dw::ProfileKey& now, const dw::ProfileKey& was, bool own, const std::string& id,
+                   const std::string& name) {
+        return "{\"a\":" + jstr(now.action) + ",\"l\":" + jstr(now.label)
+             + ",\"fa\":" + jstr(was.action) + ",\"fl\":" + jstr(was.label)
+             + ",\"c\":" + jbool(own && ps.changed(name, id)) + "}";
+    };
+    std::string profs, keys;
+    for (const auto& info : ps.list()) {
+        const auto p = ps.find(info.name);
+        const auto b = ps.base(info.name);
+        if (!p || !b) continue;
+        profs += std::string(profs.empty() ? "" : ",") + "{\"n\":" + jstr(info.name) + ",\"own\":"
+               + jbool(info.own) + ",\"base\":" + jstr(info.base) + ",\"app\":" + jstr(info.app) + "}";
+        std::string soft;
+        for (int bk = 0; bk < dw::kSoftBanks; ++bk) {
+            std::string row;
+            for (int k = 0; k < 8; ++k) {
+                const std::string id = "s" + std::to_string(bk) + "." + std::to_string(k);
+                row += std::string(k ? "," : "") + key(p->soft[static_cast<size_t>(bk)][static_cast<size_t>(k)],
+                                                       b->soft[static_cast<size_t>(bk)][static_cast<size_t>(k)],
+                                                       info.own, id, info.name);
+            }
+            soft += std::string(bk ? "," : "") + "[" + row + "]";
+        }
+        std::string glob;
+        for (const auto& g : dw::globalKeys()) {
+            const std::string id = "g" + std::to_string(g.id);
+            glob += std::string(glob.empty() ? "" : ",") + jstr(id) + ":"
+                  + key({ p->global[g.id], "" }, { b->global[g.id], "" }, info.own, id, info.name);
+        }
+        keys += std::string(keys.empty() ? "" : ",") + jstr(info.name) + ":{\"soft\":[" + soft + "],\"global\":{" + glob + "}}";
+    }
+    std::string mcu;
+    for (const auto& m : dw::mcuKeyNames())
+        mcu += std::string(mcu.empty() ? "" : ",") + "{\"a\":" + jstr(dw::mcuId(m.note)) + ",\"l\":" + jstr(m.name) + "}";
+    std::string globals;
+    for (const auto& g : dw::globalKeys())
+        globals += std::string(globals.empty() ? "" : ",") + "{\"k\":" + jstr("g" + std::to_string(g.id)) + ",\"n\":" + jstr(g.name) + "}";
+    std::string apps;
+    for (const auto& a : dw::runningApps())
+        apps += std::string(apps.empty() ? "" : ",") + "{\"id\":" + jstr(a.first) + ",\"n\":" + jstr(a.second) + "}";
+    return "{\"profiles\":[" + profs + "],\"keys\":{" + keys + "},\"mcu\":[" + mcu + "],\"globals\":["
+         + globals + "],\"apps\":[" + apps + "]}";
+}
+
+// ⇨ THE DAW KEYS PAGE (bridge plan step C, Frank 04.12.2026): own profiles, their
+// program and their keys (DawProfileStore.h). A renamed or deleted profile takes
+// the DAW slots that used it along (rme.json "daw" "slots").
+void applyDawProfile(const std::string& t, const wdl_json_element* m, Context& c)
+{
+    auto& ps = orc::daw::profiles();
+    const std::string p = text(m, "p"), v = text(m, "v"), k = text(m, "k");
+    std::string err;
+    auto slotsFollow = [&](const std::string& from, const std::string& to) {
+        const auto cfg = rme::manager().config();
+        bool any = false;
+        for (const auto& s : cfg.dawSlots) any |= s.profile == from;
+        if (any)
+            editRme(c, [&](rme::Config& x) { for (auto& s : x.dawSlots) if (s.profile == from) s.profile = to; });
+    };
+    if (t == "dawProfDup")            err = ps.duplicate(p, v);
+    else if (t == "dawProfRename") {
+        err = ps.rename(p, v);
+        if (err.empty()) slotsFollow(p, v);
+    }
+    else if (t == "dawProfDel") {
+        const auto base = ps.base(p);
+        err = ps.remove(p);
+        if (err.empty() && base) slotsFollow(p, base->name);
+    }
+    else if (t == "dawProfApp")       err = ps.setApp(p, v);
+    else if (t == "dawKeyAction")     err = ps.setAction(p, k, v);
+    else if (t == "dawKeyLabel")      err = ps.setLabel(p, k, v);
+    else if (t == "dawKeyReset")      err = ps.reset(p, k);
+    if (!err.empty()) c.error = err;
+}
+
 void applySoftKey(const std::string& t, const wdl_json_element* m)
 {
     const int rel = std::atoi(text(m, "b").c_str());
@@ -837,6 +922,7 @@ void apply(const std::string& json, Context& c)
 
     if (t == "rme")        applyRme(m, c);
     else if (t == "ask")   rme::manager().refresh();
+    else if (starts("dawProf") || starts("dawKey")) applyDawProfile(t, m, c);
 #if defined(_WIN32)
     else if (t == "usbInstall") {
         // ORC binds what it can use. The UC1 stays with SSL 360.
@@ -996,8 +1082,8 @@ std::string stateJson(const Context& c)
         else                         status = "Starting";
         const auto& mp = orc::daw::midiPorts();
         std::string profiles;
-        for (const auto& n : orc::daw::profileNames())
-            profiles += std::string(profiles.empty() ? "" : ",") + jstr(n);
+        for (const auto& n : orc::daw::profiles().list())
+            profiles += std::string(profiles.empty() ? "" : ",") + jstr(n.name);
         o += ",\"daw\":{\"use\":" + std::string(jbool(cfg.dawEnabled))
            + ",\"midiErr\":" + jstr(mp.lastError())
            + ",\"profiles\":[" + profiles + "]"
@@ -1029,6 +1115,7 @@ std::string stateJson(const Context& c)
                       + ",\"err\":" + jstr(s.dropped ? std::to_string(s.dropped) + " dropped, " + s.lastError
                                                          : s.lastError) + "}";
              }) + "}";
+        o += ",\"dawKeys\":" + dawKeysJson();
     }
 
     // Who wears a TotalMix colour: mixer channels only. The effects carry a

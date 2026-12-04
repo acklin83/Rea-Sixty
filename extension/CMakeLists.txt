@@ -1352,7 +1352,7 @@ if(APPLE OR WIN32)
     # ⇨ ORC's DAW BRIDGE (plan .local-docs/orc-daw-bridge-plan.md, stage 2): the
     # model, the protocol and the socket. ORC only, but the settings page, its
     # test and the manual's dump all need them, so they travel as one list.
-    set(ORC_DAW_SOURCES orc/DawBridge.cpp orc/DawServer.cpp orc/DawMcu.cpp)
+    set(ORC_DAW_SOURCES orc/DawBridge.cpp orc/DawServer.cpp orc/DawMcu.cpp orc/DawProfileStore.cpp)
 endif()
 
 if(APPLE)
