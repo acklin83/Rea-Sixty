@@ -10,6 +10,8 @@
 
 namespace orc::daw {
 
+// ⛔ plain snprintf, never std::snprintf: WDL (wdlcstring.h) makes it a macro on
+// Windows, and std::WDL_snprintf does not exist (CI 04.12.2026).
 inline std::string jsonString(const std::string& utf8)
 {
     std::string o = "\"";
@@ -17,7 +19,7 @@ inline std::string jsonString(const std::string& utf8)
     const auto* e = p + utf8.size();
     auto hex4 = [&o](unsigned v) {
         char b[8];
-        std::snprintf(b, sizeof(b), "\\u%04x", v & 0xFFFFu);
+        snprintf(b, sizeof(b), "\\u%04x", v & 0xFFFFu);
         o += b;
     };
     while (p < e) {

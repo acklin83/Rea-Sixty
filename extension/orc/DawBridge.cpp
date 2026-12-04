@@ -22,7 +22,7 @@ constexpr std::uint32_t bit(Field f) { return 1u << static_cast<int>(f); }
 std::string num(double v)
 {
     char b[32];
-    std::snprintf(b, sizeof(b), "%.4f", v);
+    snprintf(b, sizeof(b), "%.4f", v);
     // "0.7100" → "0.71", "1.0000" → "1": shorter lines, same value.
     std::string s(b);
     if (s.find('.') != std::string::npos) {

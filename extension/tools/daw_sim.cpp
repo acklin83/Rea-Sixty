@@ -36,7 +36,7 @@ struct Track {
 std::string num(double v)
 {
     char b[32];
-    std::snprintf(b, sizeof(b), "%.3f", v);
+    snprintf(b, sizeof(b), "%.3f", v);
     return b;
 }
 
@@ -46,7 +46,7 @@ std::string faderText(double f)
     if (f <= 0.001) return "-inf";
     const double db = 40.0 * std::log10(f / 0.75);
     char b[16];
-    std::snprintf(b, sizeof(b), "%.1f", db);
+    snprintf(b, sizeof(b), "%.1f", db);
     return b;
 }
 std::string panText(double p)
@@ -54,7 +54,7 @@ std::string panText(double p)
     const int v = static_cast<int>(std::lround((p - 0.5) * 200.0));
     if (v == 0) return "C";
     char b[8];
-    std::snprintf(b, sizeof(b), "%d%c", std::abs(v), v < 0 ? 'L' : 'R');
+    snprintf(b, sizeof(b), "%d%c", std::abs(v), v < 0 ? 'L' : 'R');
     return b;
 }
 
@@ -127,7 +127,7 @@ int main(int argc, char** argv)
         if (i >= tracks) return send("{\"ev\":\"clear\",\"strip\":" + std::to_string(s) + "}");
         const Track& k = t[static_cast<std::size_t>(i)];
         char rgb[8];
-        std::snprintf(rgb, sizeof(rgb), "%06X", k.rgb);
+        snprintf(rgb, sizeof(rgb), "%06X", k.rgb);
         return send("{\"ev\":\"ch\",\"strip\":" + std::to_string(s) + ",\"id\":\"t" + std::to_string(i)
                     + "\",\"name\":" + orc::daw::jsonString(k.name) + ",\"rgb\":\"" + rgb
                     + "\",\"fader\":" + num(k.fader) + ",\"ft\":\"" + faderText(k.fader)

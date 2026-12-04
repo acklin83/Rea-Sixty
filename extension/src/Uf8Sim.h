@@ -1,7 +1,8 @@
 #pragma once
 //
 // ⇨ TAKEN FROM THE FORK m3lotunes/Rea-Sixty, branch mcu-layer (02.11.2026),
-// unchanged below this note. MIT, as Rea-Sixty (LICENSE). Brought in for the
+// unchanged below this note except plain snprintf (WDL makes it a macro on
+// Windows, std::snprintf breaks there). MIT, as Rea-Sixty (LICENSE). Brought in for the
 // ORC DAW Bridge (plan, stage 2, Frank F7 04.12.2026): it lets a test drive the
 // whole chain, bridge to frames to what the glass would show, without a UF8.
 //
@@ -193,7 +194,7 @@ struct Uf8 {
     {
         auto col = [](const std::string& s) {
             char b[16];
-            std::snprintf(b, sizeof(b), "%-9.8s", s.c_str());
+            snprintf(b, sizeof(b), "%-9.8s", s.c_str());
             return std::string(b);
         };
         auto lampCh = [](Lamp l) { return l == Lamp::On ? "##" : l == Lamp::Dim ? "--" : "  "; };
@@ -210,8 +211,8 @@ struct Uf8 {
             char b[16];
             const auto i = static_cast<std::size_t>(s);
             if (barMode[i] == 0x03 || barMode[i] == 0) return std::string("");
-            if (barMode[i] == 0x02) std::snprintf(b, sizeof(b), "%+d", static_cast<std::int8_t>(bar[i] & 0xFF));
-            else                    std::snprintf(b, sizeof(b), "%d%%", bar[i] & 0xFF);
+            if (barMode[i] == 0x02) snprintf(b, sizeof(b), "%+d", static_cast<std::int8_t>(bar[i] & 0xFF));
+            else                    snprintf(b, sizeof(b), "%d%%", bar[i] & 0xFF);
             return std::string(b);
         });
         row("meter |", [&](int s) {
