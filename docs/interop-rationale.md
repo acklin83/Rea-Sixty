@@ -98,6 +98,50 @@ for Rea-Sixty, its artefacts, or its distribution channels.
 | SSL branded strings, graphics, UI assets | **Not reproduced, not redistributed** |
 | Capture files containing the above | Kept local, `.pcapng` gitignored; occasional small reference captures committed only after inspection confirms no creative content |
 
+## ORC and Its DAW Bridge
+
+ORC is a standalone program from this repository that drives the
+same surfaces (UF1, UF8) without REAPER, for RME TotalMix FX and,
+with its DAW bridge, for other DAWs. It sends the same functional
+USB frames as Rea-Sixty, obtained by the method above; nothing about
+the surfaces is learned in a different way.
+
+The DAW bridge lets a DAW other than REAPER use the surfaces through
+ORC. The purpose is the same interoperability as above, between the
+surfaces and the DAW the user owns. It has three inputs:
+
+1. **Mackie Control (MCU)** over a virtual MIDI port that ORC
+   creates. The protocol is publicly documented in Apple's Logic
+   manual (Logic Control, appendix B). ORC's MCU code
+   (`extension/src/McuLayer.h`) was written by a contributor in a fork
+   of this repository and is MIT licensed like the rest. Its header
+   names that documentation as the source of the wire format and
+   Ardour's Mackie support as a cross-check.
+2. **HUI** over a virtual MIDI port (planned, not built yet). There is
+   no official public specification. The implementation will follow
+   publicly circulated community documentation of the protocol,
+   permissively licensed (MIT) open-source code read for reference,
+   and observation of what a DAW sends to a port ORC opens on the
+   user's own machine. Code under the GNU GPL will be read at most,
+   not reproduced.
+3. **An open local protocol** (line-based JSON over a loopback
+   socket), designed for this project and documented in the
+   repository. Clients that connect a particular DAW are written by
+   third parties; this project does not ship or maintain such clients.
+
+What the bridge does **not** do:
+
+- No use of SSL 360°, SSL plug-ins, or SSL's plug-in communication.
+  The bridge talks only to the surfaces (as above) and to the DAW.
+- No decompilation or binary analysis of any DAW.
+- No SDK, scripting interface, or protocol that requires a licence
+  agreement (for example Avid's EUCON or PTSL) is used by ORC itself.
+- No circumvention of any technological protection measure.
+
+The marks "Mackie Control", "HUI", "Logic", "Pro Tools" and the names
+of other DAWs are used only to identify the protocols and programs the
+bridge interoperates with (nominative fair use, as above).
+
 ## Commercial Status
 
 This project is non-commercial open source, released under the MIT
@@ -113,6 +157,8 @@ This document should be revisited if any of the following change:
 - The project begins redistributing SSL firmware, installers, or
   binaries (out of scope today).
 - The project is commercialised or bundled with paid software.
+- ORC's DAW bridge starts using a DAW vendor's SDK or scripting
+  interface that comes with its own licence terms.
 - A SSL cease-and-desist or legal inquiry is received.
 - EU Software Directive is revised, or German / US law meaningfully
   changes around interoperability exceptions.
