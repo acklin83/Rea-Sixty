@@ -1,5 +1,9 @@
 #include "UC1Device.h"
 
+#if defined(_WIN32)
+#  include <winsock2.h>   // timeval, which a lean windows.h leaves out (as UF8Device / UF1Device)
+#endif
+
 // Detent census (main.cpp) — see g_uc1KnobCount.
 void reasixty_uc1KnobCensus(int id, int mag, bool wire);
 #include "LogPath.h"
