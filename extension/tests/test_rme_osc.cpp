@@ -297,6 +297,15 @@ int main()
         Config bad;
         configFromJson("{\"daw\": {\"enabled\": true, \"port\": 0}}", bad);
         check(bad.dawEnabled && bad.dawPort == 49910, "daw: an impossible port falls back");
+        // The three slots: slot 1 Logic from the factory, the rest off; kept.
+        check(c.dawSlots[0].on && c.dawSlots[0].profile == "Logic" && !c.dawSlots[1].on
+              && c.dawSlots[2].dialect == "mcu", "daw: slot 1 on with Logic out of the box");
+        c.dawSlots[1].on = true; c.dawSlots[1].profile = "Logic \"Frank\"";
+        c.dawSlots[0].on = false;
+        Config rs;
+        check(configFromJson(configToJson(c), rs) && !rs.dawSlots[0].on && rs.dawSlots[1].on
+              && rs.dawSlots[1].profile == "Logic Frank", "daw: slots round trip, quotes dropped");
+        check(bad.dawSlots[0].on && bad.dawSlots[0].profile == "Logic", "daw: a file without slots keeps the factory");
     }
 
     // ── each surface switched on its own (Frank 30.10.2026) ─────────────────

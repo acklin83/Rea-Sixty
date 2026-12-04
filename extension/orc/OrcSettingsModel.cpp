@@ -3,6 +3,7 @@
 #include "Bindings.h"
 #include "DawBridge.h"
 #include "DawMidi.h"
+#include "DawProfiles.h"
 #include "DawServer.h"
 #include "DynaMountManager.h"
 #include "HueManager.h"
@@ -497,6 +498,16 @@ void applyRme(const wdl_json_element* m, Context& c)
         if (!validPort(v, p)) { c.error = "A port is a number from 1 to 65535."; return; }
         editRme(c, [&](rme::Config& x) { x.dawPort = p; });
     }
+    // A DAW slot: "dawSlot<n>On" / "dawSlot<n>Profile", n 0-2. The ports follow on
+    // Surface's next pass (DawMidi.h, keep).
+    else if (f.rfind("dawSlot", 0) == 0 && f.size() > 8) {
+        const int i = f[7] - '0';
+        const std::string what = f.substr(8);
+        if (i < 0 || i >= rme::Config::kDawSlots) return;
+        if (what == "On") editRme(c, [&](rme::Config& x) { x.dawSlots[static_cast<size_t>(i)].on = on; });
+        else if (what == "Profile" && orc::daw::findProfile(v))
+            editRme(c, [&](rme::Config& x) { x.dawSlots[static_cast<size_t>(i)].profile = v; });
+    }
 }
 
 void applySoftKey(const std::string& t, const wdl_json_element* m)
@@ -983,12 +994,13 @@ std::string stateJson(const Context& c)
         else if (srv.running())      status = "Listening on 127.0.0.1:" + std::to_string(srv.port());
         else if (!srv.lastError().empty()) status = "Not started: " + srv.lastError();
         else                         status = "Starting";
-        // The MCU port (DawMidi.h): its name while it is there, else why not.
         const auto& mp = orc::daw::midiPorts();
-        const std::string midi = mp.running() ? orc::daw::portName(0) + " (Mackie Control)"
-                               : !mp.lastError().empty() ? mp.lastError() : std::string("Off");
+        std::string profiles;
+        for (const auto& n : orc::daw::profileNames())
+            profiles += std::string(profiles.empty() ? "" : ",") + jstr(n);
         o += ",\"daw\":{\"use\":" + std::string(jbool(cfg.dawEnabled))
-           + ",\"midi\":" + jstr(midi) + ",\"midiOk\":" + jbool(mp.running())
+           + ",\"midiErr\":" + jstr(mp.lastError())
+           + ",\"profiles\":[" + profiles + "]"
            + ",\"port\":" + jstr(std::to_string(cfg.dawPort))
            + ",\"status\":" + jstr(status)
            + ",\"ok\":" + jbool(srv.running())
@@ -1001,7 +1013,16 @@ std::string stateJson(const Context& c)
                                + orc::daw::fieldName(static_cast<orc::daw::Field>(f));
                  std::string who = s.connected ? (s.daw.empty() ? std::string("Connected") : s.daw) : std::string("Free");
                  if (s.connected && !s.ver.empty()) who += " " + s.ver;
+                 // The slot's settings and its MIDI port (DawMidi.h).
+                 const rme::Config::DawSlot& ds = cfg.dawSlots[static_cast<size_t>(i)];
+                 const std::string port = !ds.on ? std::string("Off")
+                                        : mp.open(i) ? orc::daw::portName(i) + " (Mackie Control)"
+                                        : cfg.dawEnabled ? std::string("Not open") : std::string("Bridge off");
                  return "{\"who\":" + jstr(who)
+                      + ",\"use\":" + jbool(ds.on)
+                      + ",\"profile\":" + jstr(ds.profile)
+                      + ",\"dialect\":" + jstr(ds.dialect == "hui" ? "HUI" : "MCU")
+                      + ",\"port\":" + jstr(port) + ",\"portOk\":" + jbool(mp.open(i))
                       + ",\"on\":" + jbool(s.connected)
                       + ",\"active\":" + jbool(s.connected && br.active() == i)
                       + ",\"owns\":" + jstr(s.connected ? owns : std::string())

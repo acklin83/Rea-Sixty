@@ -204,8 +204,8 @@ const DRAW={
     +card('UC1',rows([row('Use the UC1',onoff({t:'rme',f:'uc1Enabled'},u.use))]))
     +'</div>'},
   daw(){const d=S.daw;return '<div class="cards">'
-    +card('DAW Bridge',rows([row('Use the DAW bridge',onoff({t:'rme',f:'dawEnabled'},d.use)),row('Port',rme('dawPort',d.port,'class="num"')),row('Status',status(d.status,d.ok)),row('MIDI port',status(d.midi,d.midiOk))]))
-    +card('Slots',table(['Slot','DAW','Fields','Problems'],d.slots.map((s,i)=>'<td class="k">'+(i+1)+(s.active?' (on the UF8)':'')+'</td><td>'+esc(s.who)+'</td><td>'+esc(s.owns)+'</td><td>'+esc(s.err)+'</td>')),true)
+    +card('DAW Bridge',rows([row('Use the DAW bridge',onoff({t:'rme',f:'dawEnabled'},d.use)),row('Port',rme('dawPort',d.port,'class="num"')),row('Status',status(d.status,d.ok))].concat(d.midiErr?[row('MIDI ports',status(d.midiErr,false))]:[])))
+    +card('Slots',table(['Slot','On','Profile','MIDI port','DAW','Problems'],d.slots.map((s,i)=>'<td class="k">'+(i+1)+(s.active?' (on the UF8)':'')+'</td><td>'+onoff({t:'rme',f:'dawSlot'+i+'On'},s.use)+'</td><td>'+sel({t:'rme',f:'dawSlot'+i+'Profile'},d.profiles.map(n=>opt(n,n,s.profile)).join(''),d.profiles.includes(s.profile)?s.profile:null,!s.use)+'</td><td>'+status(s.port,s.portOk)+'</td><td>'+esc(s.who)+'</td><td>'+esc(s.err)+'</td>')),true)
     +'</div>'},
   soft(){
     const b=S.banks[curBank],half=halves[curBank]||0,dyn=b.kind>=1&&b.kind<=3,sub=b.kind===4;

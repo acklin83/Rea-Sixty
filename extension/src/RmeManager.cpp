@@ -205,9 +205,15 @@ std::string configToJson(const Config& c)
         c.uf1Enabled ? "true" : "false", c.uf8Enabled ? "true" : "false",
         c.uc1Enabled ? "true" : "false");
     j += buf;
-    snprintf(buf, sizeof(buf), "  \"daw\": { \"enabled\": %s, \"port\": %d },\n",
+    snprintf(buf, sizeof(buf), "  \"daw\": { \"enabled\": %s, \"port\": %d, \"slots\": [",
              c.dawEnabled ? "true" : "false", c.dawPort);
     j += buf;
+    for (int i = 0; i < Config::kDawSlots; ++i) {
+        const Config::DawSlot& s = c.dawSlots[static_cast<size_t>(i)];
+        j += std::string(i ? ", " : " ") + "{ \"on\": " + (s.on ? "true" : "false")
+           + ", \"dialect\": \"" + clean(s.dialect) + "\", \"profile\": \"" + clean(s.profile) + "\" }";
+    }
+    j += " ] },\n";
     j += "  \"colours\": [";
     for (int i = 0; i < 9; ++i) {
         snprintf(buf, sizeof(buf), "%s%d", i ? ", " : "", c.colourMap[i]);
@@ -319,6 +325,16 @@ bool configFromJson(const std::string& json, Config& out)
             const int p = std::atoi(v);
             c.dawPort = (p >= 1 && p <= 65535) ? p : Config::kDawPortDefault;
         }
+        if (const wdl_json_element* sl = dw->get_item_by_name("slots"); sl && sl->is_array())
+            for (int i = 0; i < Config::kDawSlots; ++i) {
+                const wdl_json_element* e = sl->enum_item(i);
+                if (!e || !e->is_object()) continue;
+                Config::DawSlot& s = c.dawSlots[static_cast<size_t>(i)];
+                if (const char* v = e->get_string_by_name("on", true))
+                    s.on = (std::strcmp(v, "true") == 0 || std::strcmp(v, "1") == 0);
+                if (const char* v = e->get_string_by_name("dialect"); v && *v) s.dialect = v;
+                if (const char* v = e->get_string_by_name("profile"); v && *v) s.profile = v;
+            }
     }
     if (const wdl_json_element* arr = root->get_item_by_name("colours"); arr && arr->is_array())
         for (int i = 0; i < 9; ++i)

@@ -18,6 +18,7 @@
 #include <array>
 #include <cstdint>
 #include <string>
+#include <vector>
 
 namespace orc::daw {
 
@@ -91,6 +92,9 @@ inline Profile logicProfile()
     p.global[k::Foot2]      = n::UserB;
     return p;
 }
+
+// The profiles a slot can pick, in the settings page's order.
+inline std::vector<std::string> profileNames() { return { "Logic" }; }
 
 // The profile a slot names ("daw" in its hello), nullptr for one ORC does not have.
 inline const Profile* findProfile(const std::string& name)

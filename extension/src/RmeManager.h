@@ -31,6 +31,7 @@
 
 #include "RmeState.h"
 
+#include <array>
 #include <atomic>
 #include <cstdint>
 #include <mutex>
@@ -180,6 +181,18 @@ struct Config {
     static constexpr int kDawPortDefault = 49910;
     bool dawEnabled = false;
     int  dawPort    = kDawPortDefault;
+    // The three DAW slots (Frank 04.12.2026): each on or off (its MIDI port
+    // "ORC DAW n" exists only when on), its dialect ("mcu"; "hui" with stage
+    // 4) and its profile by name (orc/DawProfiles.h). Slot 1 is on with Logic
+    // from the factory, so the bridge does something the moment it is on.
+    struct DawSlot {
+        bool        on = false;
+        std::string dialect = "mcu";
+        std::string profile = "Logic";
+        bool operator==(const DawSlot&) const = default;
+    };
+    static constexpr int kDawSlots = 3;
+    std::array<DawSlot, kDawSlots> dawSlots = { DawSlot{ true }, DawSlot{}, DawSlot{} };
 
     // Host and ports only. A pot or a colour changing must not drop the link.
     bool sameConnection(const Config& o) const

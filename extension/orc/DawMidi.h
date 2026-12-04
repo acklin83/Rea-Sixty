@@ -13,17 +13,29 @@
 // Mac: CoreMIDI (DawMidiMac.cpp). Windows: nothing yet (DawMidiNone.cpp); Windows
 // MIDI Services come with block H.
 
+#include <array>
 #include <string>
 
 namespace orc::daw {
 
+// What one slot wants from the ports (rme.json "daw" "slots", Frank 04.12.2026).
+struct PortSlot {
+    bool        on = false;
+    std::string dialect;   // "mcu"; "hui" with stage 4
+    std::string profile;   // DawProfiles.h, by name
+    bool operator==(const PortSlot&) const = default;
+};
+using PortPlan = std::array<PortSlot, 3>;
+
 class MidiPorts {
   public:
     // ⇨ THE ONE PLACE THAT DECIDES WHETHER THE PORTS EXIST (Surface's loop, every
-    // pass): there while `want`, gone otherwise, and their slots empty with them.
-    void keep(bool want);
+    // pass): while `want`, one pair per slot that is on, built again when the
+    // plan changes; gone otherwise, and their slots empty with them.
+    void keep(bool want, const PortPlan& plan);
 
-    bool        running() const;
+    bool        running() const;          // any port open
+    bool        open(int slot) const;     // this slot's port
     std::string lastError() const;
 };
 

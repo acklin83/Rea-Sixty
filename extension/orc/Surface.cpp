@@ -352,7 +352,7 @@ void Surface::stop()
     if (uf8_) uf8_->close();
     if (uc1_) uc1_->close();
     orc::daw::server().keep(false, 0);
-    orc::daw::midiPorts().keep(false);
+    orc::daw::midiPorts().keep(false, {});
 }
 
 Status Surface::status() const
@@ -570,7 +570,7 @@ void Surface::loop_()
                 // The DAW bridge is ORC's only while ORC has the surfaces, its
                 // MIDI ports too (Frank F3: not in REAPER's MIDI list).
                 orc::daw::server().keep(false, 0);
-                orc::daw::midiPorts().keep(false);
+                orc::daw::midiPorts().keep(false, {});
                 std::this_thread::sleep_for(std::chrono::milliseconds(33));
                 continue;
             }
@@ -716,8 +716,13 @@ void Surface::loop_()
         orc::daw::server().keep(orc::daw::kShipped && use.dawEnabled && use.uf8Enabled,
                                 use.dawPort);
         // And its MIDI ports (DawMidi.h), on the same terms: only while ORC has
-        // the UF8, so REAPER's MIDI list never shows them.
-        orc::daw::midiPorts().keep(orc::daw::kShipped && use.dawEnabled && use.uf8Enabled);
+        // the UF8, so REAPER's MIDI list never shows them. One per slot that is on.
+        {
+            orc::daw::PortPlan plan;
+            for (size_t i = 0; i < plan.size(); ++i)
+                plan[i] = { use.dawSlots[i].on, use.dawSlots[i].dialect, use.dawSlots[i].profile };
+            orc::daw::midiPorts().keep(orc::daw::kShipped && use.dawEnabled && use.uf8Enabled, plan);
+        }
 
         // Hue, OBS and DynaMount: whatever a manager marked changed, to ORC's
         // own files (OrcModes).

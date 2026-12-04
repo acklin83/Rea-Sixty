@@ -3,8 +3,9 @@
 
 namespace orc::daw {
 
-void MidiPorts::keep(bool) {}
+void MidiPorts::keep(bool, const PortPlan&) {}
 bool MidiPorts::running() const { return false; }
+bool MidiPorts::open(int) const { return false; }
 std::string MidiPorts::lastError() const { return "MIDI ports come later on Windows"; }
 
 MidiPorts& midiPorts()
