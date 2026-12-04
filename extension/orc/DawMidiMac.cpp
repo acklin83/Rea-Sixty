@@ -60,21 +60,28 @@ void send(MIDIEndpointRef src, const std::vector<mcu::Bytes>& msgs)
     }
 }
 
-// ⇨ WHAT THE DAW WRITES ON THE LCD (Frank 04.12.2026: names lose their spaces,
-// a touched fader shows "Lautsta"): every LCD SysEx as text with its offset, to
-// /tmp/orc_mcu.log. Only those: faders and meters would fill it in seconds.
-void traceLcd(const MIDIPacket* pkt)
+// ⇨ WHAT THE DAW SAYS IN SYSEX (Frank 04.12.2026: names lose their spaces, a
+// touched fader shows "Lautsta", the UF8 stays on the DAW after Logic quits):
+// every SysEx to /tmp/orc_mcu.log, LCD writes as text with their place, the rest
+// as hex. No notes, faders or meters: those would fill it in seconds.
+void traceSysex(const MIDIPacket* pkt)
 {
     const Byte* d = pkt->data;
     const UInt16 n = pkt->length;
-    if (n < 8 || d[0] != 0xF0 || d[3] != 0x66 || d[5] != 0x12) return;
-    std::string t;
-    for (UInt16 i = 7; i < n && d[i] != 0xF7; ++i) t.push_back(d[i] >= 0x20 && d[i] < 0x7F ? char(d[i]) : '?');
-    if (FILE* f = std::fopen("/tmp/orc_mcu.log", "a")) {
+    if (n < 6 || d[0] != 0xF0) return;
+    FILE* f = std::fopen("/tmp/orc_mcu.log", "a");
+    if (!f) return;
+    if (n >= 8 && d[3] == 0x66 && d[5] == 0x12) {
+        std::string t;
+        for (UInt16 i = 7; i < n && d[i] != 0xF7; ++i) t.push_back(d[i] >= 0x20 && d[i] < 0x7F ? char(d[i]) : '?');
         std::fprintf(f, "%lld LCD row %d col %2d |%s|\n", static_cast<long long>(nowMs()),
                      d[6] / 56 + 1, d[6] % 56, t.c_str());
-        std::fclose(f);
+    } else {
+        std::fprintf(f, "%lld SYSEX", static_cast<long long>(nowMs()));
+        for (UInt16 i = 0; i < n && i < 48; ++i) std::fprintf(f, " %02X", d[i]);
+        std::fprintf(f, "\n");
     }
+    std::fclose(f);
 }
 
 void readProc(const MIDIPacketList* list, void* refCon, void*)
@@ -82,7 +89,7 @@ void readProc(const MIDIPacketList* list, void* refCon, void*)
     auto* pair = static_cast<Pair*>(refCon);
     const MIDIPacket* pkt = &list->packet[0];
     for (UInt32 i = 0; i < list->numPackets; ++i) {
-        traceLcd(pkt);
+        traceSysex(pkt);
         send(pair->src, pair->client->fromDaw(pkt->data, pkt->length, nowMs()));
         pkt = MIDIPacketNext(pkt);
     }
