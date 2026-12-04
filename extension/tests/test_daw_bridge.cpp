@@ -377,6 +377,24 @@ int main()
         EXPECT(has(out, B{0x90, 0x5E, 0x7F}));                      // the profile's PLAY
         EXPECT(br.snapshot(0).first == 0);                          // the DAW moves, not ORC
 
+        // A hand on the strip: Logic writes "Lautstaerke" over the name row, into
+        // the next cell too. Strip 1 was just moved, strip 2 is still touched:
+        // both keep their names. After the hand, a new write is a name again.
+        auto lcd = [](int off, const std::string& t) {
+            B b{0xF0, 0x00, 0x00, 0x66, 0x14, 0x12, static_cast<uint8_t>(off)};
+            b.insert(b.end(), t.begin(), t.end());
+            b.push_back(0xF7);
+            return b;
+        };
+        feed(mc, lcd(0, "Lautstaerke"), 1250);
+        s = br.snapshot(0);
+        EXPECT(s.ch[0].name == "Kick" && s.ch[1].name.empty());
+        br.touch(1, false);
+        (void)mc.tick(1300);
+        feed(mc, lcd(0, "Kick   Snare  "), 3000);
+        s = br.snapshot(0);
+        EXPECT(s.ch[0].name == "Kick" && s.ch[1].name == "Snare");
+
         // A second MCU port asks for slot 1 too and gets the next free one.
         daw::McuClient mc2(0, "Studio Pro");
         feed(mc2, B{0x90, 0x5E, 0x00}, 1300);

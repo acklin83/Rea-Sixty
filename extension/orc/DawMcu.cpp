@@ -50,6 +50,14 @@ int McuClient::slot() const
     return slot_;
 }
 
+bool McuClient::transient_(int strip, std::int64_t nowMs) const
+{
+    auto busy = [&](int s) {
+        return s >= 0 && (touched_[static_cast<size_t>(s)] || nowMs < quietUntil_[static_cast<size_t>(s)]);
+    };
+    return busy(strip) || busy(strip - 1);
+}
+
 void McuClient::attach_()
 {
     if (slot_ >= 0) return;
@@ -62,6 +70,7 @@ void McuClient::attach_()
     const Bridge::Result r = bridge().line(-1, hello);
     slot_ = r.slot;
     sent_ = {};
+    nameDirty_.fill(true);
     meterSent_.fill(-1);
     transportSent_ = -1;
 }
@@ -79,6 +88,16 @@ std::vector<mcu::Bytes> McuClient::fromDaw(const std::uint8_t* p, std::size_t n,
     std::size_t used = 0;
     for (const auto& m : msgs) {
         if (m.size() > 4 && m[0] == 0xF0 && m[4] != kModel) continue;
+        // The cells of the name row this LCD write reaches: a name, unless the
+        // strip is in a hand (transient_).
+        if (m.size() > 7 && m[0] == 0xF0 && m[5] == 0x12) {
+            const int from = m[6];
+            const int len  = static_cast<int>(m.size()) - 8;   // after the offset, before F7
+            for (int pos = from; pos < from + len && pos < mcu::kLcdCols; ++pos) {
+                const int s = pos / mcu::kLcdCell;
+                if (s < mcu::kStrips && !transient_(s, nowMs)) nameDirty_[static_cast<size_t>(s)] = true;
+            }
+        }
         mcu::apply(sh_, m, nowMs, id_, reply);
         ++used;
     }
@@ -100,7 +119,9 @@ void McuClient::push_(std::int64_t nowMs)
         Sent& was = sent_[static_cast<size_t>(s)];
         Sent now;
         now.known = true;
-        now.name  = mcu::trimRight(sh_.lcd.cell(0, s));
+        // The name only from a write that reached this cell outside a hand.
+        now.name  = nameDirty_[static_cast<size_t>(s)] ? mcu::trimRight(sh_.lcd.cell(0, s)) : was.name;
+        nameDirty_[static_cast<size_t>(s)] = false;
         now.fader = sh_.faderKnown[static_cast<size_t>(s)] ? sh_.fader[static_cast<size_t>(s)] : -1;
         now.ring  = sh_.ring[static_cast<size_t>(s)];
         now.mute  = lit(mcu::cutLed(sh_, s));
@@ -171,11 +192,11 @@ std::vector<mcu::Bytes> McuClient::tick(std::int64_t nowMs)
             bridge().line(slot_, "{\"ev\":\"m\",\"v\":[" + v + "]}");
         }
     }
-    for (const std::string& line : bridge().takeOutgoing(slot_)) toMcu_(line, out);
+    for (const std::string& line : bridge().takeOutgoing(slot_)) toMcu_(line, out, nowMs);
     return out;
 }
 
-void McuClient::toMcu_(const std::string& line, std::vector<mcu::Bytes>& out)
+void McuClient::toMcu_(const std::string& line, std::vector<mcu::Bytes>& out, std::int64_t nowMs)
 {
     wdl_json_parser jp;
     const wdl_json_element* root = jp.parse(line.c_str(), static_cast<int>(line.size()));
@@ -192,6 +213,7 @@ void McuClient::toMcu_(const std::string& line, std::vector<mcu::Bytes>& out)
     };
 
     if (ev == "set" && stripOk) {
+        quietUntil_[static_cast<size_t>(strip)] = nowMs + kNameQuietMs;
         const std::string f = strOf(root, "f");
         const char* vs = raw(root, "v");
         const double v = vs ? std::atof(vs) : 0.0;
@@ -211,7 +233,10 @@ void McuClient::toMcu_(const std::string& line, std::vector<mcu::Bytes>& out)
         }
     } else if (ev == "touch" && stripOk) {
         const char* on = raw(root, "on");
-        out.push_back(mcu::touchMsg(strip, on && std::strcmp(on, "true") == 0));
+        const bool t = on && std::strcmp(on, "true") == 0;
+        touched_[static_cast<size_t>(strip)] = t;
+        if (!t) quietUntil_[static_cast<size_t>(strip)] = nowMs + kNameQuietMs;
+        out.push_back(mcu::touchMsg(strip, t));
     } else if (ev == "key" && stripOk) {
         const std::string k = strOf(root, "k");
         if (k == "mute")      press(static_cast<std::uint8_t>(mcu::note::Mute + strip));
@@ -243,6 +268,8 @@ void McuClient::close()
     slot_ = -1;
     sh_.reset();
     parser_.reset();
+    touched_.fill(false);
+    quietUntil_.fill(0);
 }
 
 } // namespace orc::daw

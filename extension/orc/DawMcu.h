@@ -49,7 +49,8 @@ class McuClient {
   private:
     void attach_();
     void push_(std::int64_t nowMs);
-    void toMcu_(const std::string& line, std::vector<mcu::Bytes>& out);
+    void toMcu_(const std::string& line, std::vector<mcu::Bytes>& out, std::int64_t nowMs);
+    bool transient_(int strip, std::int64_t nowMs) const;
 
     struct Sent {
         bool        known = false;
@@ -71,6 +72,16 @@ class McuClient {
     std::array<int, mcu::kStrips>    meterSent_{};
     int                      transportSent_ = -1;   // play | rec<<1 | cycle<<2
     std::int64_t             meterAtMs_ = 0;
+    // ⇨ THE NAME STAYS WHILE A HAND IS ON THE STRIP (Frank 04.12.2026): Logic
+    // writes the parameter ("Lautstaerke") over the name row while a fader is
+    // touched, and it runs on into the next cell. The UF8 has its own lines for
+    // name and value, so a name-row write to a strip that is being touched or
+    // turned, or to its right neighbour, is not a name.
+    std::array<bool, mcu::kStrips>         touched_{};
+    std::array<std::int64_t, mcu::kStrips> quietUntil_{};
+    std::array<bool, mcu::kStrips>         nameDirty_{};
+public:
+    static constexpr std::int64_t kNameQuietMs = 1500;
 };
 
 // The pan an MCU ring shows, 0 left .. 1 right; -1 for a ring that shows none.

@@ -8,6 +8,7 @@
 #include <CoreMIDI/CoreMIDI.h>
 
 #include <atomic>
+#include <cstdio>
 #include <chrono>
 #include <memory>
 #include <mutex>
@@ -59,11 +60,29 @@ void send(MIDIEndpointRef src, const std::vector<mcu::Bytes>& msgs)
     }
 }
 
+// ⇨ WHAT THE DAW WRITES ON THE LCD (Frank 04.12.2026: names lose their spaces,
+// a touched fader shows "Lautsta"): every LCD SysEx as text with its offset, to
+// /tmp/orc_mcu.log. Only those: faders and meters would fill it in seconds.
+void traceLcd(const MIDIPacket* pkt)
+{
+    const Byte* d = pkt->data;
+    const UInt16 n = pkt->length;
+    if (n < 8 || d[0] != 0xF0 || d[3] != 0x66 || d[5] != 0x12) return;
+    std::string t;
+    for (UInt16 i = 7; i < n && d[i] != 0xF7; ++i) t.push_back(d[i] >= 0x20 && d[i] < 0x7F ? char(d[i]) : '?');
+    if (FILE* f = std::fopen("/tmp/orc_mcu.log", "a")) {
+        std::fprintf(f, "%lld LCD row %d col %2d |%s|\n", static_cast<long long>(nowMs()),
+                     d[6] / 56 + 1, d[6] % 56, t.c_str());
+        std::fclose(f);
+    }
+}
+
 void readProc(const MIDIPacketList* list, void* refCon, void*)
 {
     auto* pair = static_cast<Pair*>(refCon);
     const MIDIPacket* pkt = &list->packet[0];
     for (UInt32 i = 0; i < list->numPackets; ++i) {
+        traceLcd(pkt);
         send(pair->src, pair->client->fromDaw(pkt->data, pkt->length, nowMs()));
         pkt = MIDIPacketNext(pkt);
     }
