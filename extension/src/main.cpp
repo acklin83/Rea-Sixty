@@ -26837,7 +26837,7 @@ void initDevices_()
     if (const char* v = GetExtState("rea_sixty", "uf8_second_unit"); v && *v)
         g_uf8Second.store(std::atoi(v) != 0);
     // ⇨ ASK ORC FIRST, BEFORE THE UF8 (29.10.2026): an ORC that holds the UF1
-    // and the UF8, and from ORC 2.0 on the UC1, lets go of them, and while it has
+    // and the UF8, and from ORC 1.8.3 on the UC1, lets go of them, and while it has
     // not said so none is opened here (orcAskAndWait_). The retry loop in onTimer
     // opens them the moment the receipt is there.
     if (const char* v = GetExtState("rea_sixty", "uf1_take_from_orc"); v && *v)
@@ -26900,7 +26900,7 @@ void initDevices_()
     }
 
     // Best-effort UC1 attach — absence is fine, UF8 runs standalone.
-    // ⇨ NOT WHILE ORC HOLDS IT (04.12.2026, ORC 2.0 holds the UC1 too): the same
+    // ⇨ NOT WHILE ORC HOLDS IT (04.12.2026, ORC 1.8.3 holds the UC1 too): the same
     // wait as the UF8 above. The retry in onTimer opens it on ORC's receipt.
     g_uc1_dev = std::make_unique<uc1::UC1Device>();
     if (orcHolds) {
