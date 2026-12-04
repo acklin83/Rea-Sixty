@@ -30,6 +30,7 @@
 #include <atomic>
 #include <cstdint>
 #include <deque>
+#include <map>
 #include <mutex>
 #include <string>
 #include <vector>
@@ -74,6 +75,11 @@ struct Slot {
     // The DAW moves its own window (MCU, HUI: "banks":"daw" in hello). BANK and
     // PAGE then go to it as "bank" with the steps, and `first` stays 0.
     bool          dawBanks = false;
+    // "mcu" for a slot an MCU port fills (DawMcu.h): the UF8's keys then follow
+    // the slot's profile (DawProfiles.h). "" for a socket client.
+    std::string   dialect;
+    // Lamps by action id ("mcu:0x5E" = PLAY): 0 off, 1 on, 2 blinking.
+    std::map<std::string, int> lamps;
     std::string   focusName;
     std::vector<Param>  params;
     std::vector<Send>   sends;
@@ -96,6 +102,8 @@ std::string setLine(int strip, Field f, double v);
 std::string touchLine(int strip, bool on);
 std::string keyLine(int strip, const char* key);   // "mute", "solo", "sel", "arm"
 std::string actionLine(const std::string& id);
+std::string pressLine(const std::string& id, bool down);   // a key held, then let go
+std::string jogLine(int delta);
 std::string errorLine(const std::string& msg);
 std::string pongLine();
 
@@ -137,6 +145,11 @@ class Bridge {
     void key(int strip, Field f);        // Mute, Solo, Sel, Arm: a press
     void moveWindow(int delta);           // BANK = 8, PAGE = 1
     void runAction(const std::string& id);
+    // A key of the active slot's profile pressed or let go ("mcu:<note>"), for
+    // keys that are held (modifiers, transport wind).
+    void press(const std::string& id, bool down);
+    // The DAW's jog wheel (the CHANNEL encoder in NAV), in detents.
+    void jog(int delta);
 
     // Everything back to nothing (tests, and ORC switching the bridge off).
     void reset();

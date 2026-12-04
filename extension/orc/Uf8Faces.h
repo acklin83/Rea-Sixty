@@ -89,6 +89,9 @@ struct Uf8FaceLamps {
     reasixty::rme::uf8side::PageLamps page{};         // PAGE ◄ ►
     reasixty::rme::uf8side::PageLamps bank{};         // BANK ◄ ►
     bool                              panOffered = false;   // PAN means something here
+    // A face that owns the global keys (the DAW profile) lights them itself, by
+    // UF8 key id: 0 dark, 1 dim, 2 bright, -1 = the surface's usual lamp.
+    std::array<int, 128>              key = [] { std::array<int, 128> a{}; a.fill(-1); return a; }();
 };
 
 class Uf8Face {
@@ -109,6 +112,12 @@ class Uf8Face {
     virtual void softKey(int key, bool pressed) = 0; // the eight keys above the strips
     // A press (never a release) of a key the surface does not handle itself.
     virtual void button(std::uint8_t id) = 0;
+    // A key the face takes for itself, pressed and let go: the DAW profile owns
+    // every key but LAYER 1-3, 360 and the soft keys (softKey). False = the
+    // surface's usual way.
+    virtual bool key(std::uint8_t /*id*/, bool /*pressed*/) { return false; }
+    // The CHANNEL encoder, if the face has it (the DAW profile). False = Main.
+    virtual bool channelTurn(int /*delta*/) { return false; }
 
     // The surface switches to another face: drop what was half done.
     virtual void leave() {}

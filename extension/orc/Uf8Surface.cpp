@@ -251,14 +251,26 @@ void Uf8Surface::paintLeds_()
         bk[b] = { bri == uf8::bindings::Brightness::Bright ? 2 : bri == uf8::bindings::Brightness::Dim ? 1 : 0,
                   (std::int64_t(c[0]) << 16) | (std::int64_t(c[1]) << 8) | std::int64_t(c[2]) };
     }
+    // A face that owns the global keys (the DAW profile) says how they light.
+    auto own = [&](std::uint8_t id, Lamp dflt) {
+        const int k = fl.key[id];
+        return k >= 0 ? Lamp{ k } : dflt;
+    };
     const struct { G led; Lamp lamp; } want[] = {
         { G::Layer1,   { mode == 0 ? 2 : 1 } },
         { G::Layer2,   { mode == 1 ? 2 : 1 } },
         { G::Layer3,   { mode == 2 ? 2 : 1 } },
-        { G::Flip,     { flip_.load() ? 2 : 1 } },
-        { G::Plugin,   { side_.chanView.load() ? 2 : 1 } },
-        { G::Fine,     { fineHeld_.load() ? 2 : 1 } },
-        { G::Pan,      { !fl.panOffered ? 0 : side_.panOnPots.load() ? 2 : 1 } },
+        { G::Flip,     own(kFlip,   { flip_.load() ? 2 : 1 }) },
+        { G::Plugin,   own(kPlugin, { side_.chanView.load() ? 2 : 1 }) },
+        { G::Fine,     own(kFine,   { fineHeld_.load() ? 2 : 1 }) },
+        { G::Pan,      own(kPan,    { !fl.panOffered ? 0 : side_.panOnPots.load() ? 2 : 1 }) },
+        // Automation and the cursor: only a DAW profile uses them, dark elsewhere.
+        { G::AutoOff,   own(0x58, {}) }, { G::AutoRead,  own(0x59, {}) },
+        { G::AutoWrite, own(0x5A, {}) }, { G::AutoTrim,  own(0x5B, {}) },
+        { G::AutoLatch, own(0x5C, {}) }, { G::AutoTouch, own(0x5D, {}) },
+        { G::ZoomUp,    own(kZoomUp, {}) },   { G::ZoomLeft,  own(kZoomLeft, {}) },
+        { G::ZoomCenter, own(kZoomCenter, {}) }, { G::ZoomRight, own(kZoomRight, {}) },
+        { G::ZoomDown,  own(kZoomDown, {}) },
         // 360: lit while the settings window it opens is showing.
         { G::Btn360,   { settingsShown_.load() ? 2 : 1 } },
         { G::VPotBank, bk[0] },
@@ -303,7 +315,12 @@ void Uf8Surface::paintLeds_()
         std::int64_t want = 0;
         S state = S::Off;
         std::uint32_t rgb = 0;
-        if (const bnd::ActionSlot* sl = orcSlot(bd, mod)) {
+        const int ownLamp = fl.key[u.id];
+        if (ownLamp >= 0) {
+            // The DAW profile's key: its lamp in white, as the global keys.
+            state = ownLamp == 2 ? S::Bright : ownLamp == 1 ? S::Dim : S::Off;
+            rgb = 0xFFFFFFu;
+        } else if (const bnd::ActionSlot* sl = orcSlot(bd, mod)) {
             const bool on = bnd::bindingHasActiveSlotForSet(bd, mod);
             rgb = uf1sk::bindingLedColour(bd, *sl, on);
             if (rgb) state = on ? S::Bright : S::Dim;
@@ -486,6 +503,8 @@ void Uf8Surface::onFrame_(const uf8frames::Frame& f)
         // The channel encoder is Main in every mode: monitor volume never hides
         // behind a light.
         if (pot == kChannelEncoder) {
+            // The DAW profile has the encoder (CHANNEL / NAV); everywhere else it is Main.
+            if (face.channelTurn(delta)) return;
             auto& mgr = rme::manager();
             const rme::State st = mgr.snapshot();
             const rme::Config cfg = mgr.config();
@@ -522,7 +541,16 @@ void Uf8Surface::onButton_(std::uint8_t id, bool pressed)
 {
     Uf8Face& face = face_();
 
-    if (id == kFine) { fineHeld_.store(pressed); return; }
+    if (id == kFine) {
+        fineHeld_.store(pressed);
+        (void)face.key(id, pressed);   // in a DAW profile also its modifier (Cmd/Alt in Logic)
+        return;
+    }
+    // ⇨ A FACE THAT OWNS THE KEYS (the DAW profile, Frank B1/B2): everything but
+    // LAYER 1-3 and 360, pressed and let go. The soft keys go below, as always.
+    const bool orcsOwn = id == kLayer1 || id == kLayer2 || id == kLayer3 || id == kBtn360
+                      || (id >= kTopSoft1 && id < kTopSoft1 + 8);
+    if (!orcsOwn && face.key(id, pressed)) return;
     for (const auto& u : kUserKeys) {
         if (u.id != id) continue;
         namespace bnd = uf8::bindings;

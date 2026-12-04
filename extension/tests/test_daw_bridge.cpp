@@ -14,6 +14,7 @@
 #include "BindingsHost.h"
 #include "DawBridge.h"
 #include "DawMcu.h"
+#include "DawProfiles.h"
 #include "DawServer.h"
 #include "Uf8Faces.h"
 #include "Uf8Sim.h"
@@ -400,6 +401,50 @@ int main()
         EXPECT(s.ch[0].name == "Kick" && s.ch[1].name == "Snare");
         EXPECT(s.ch[1].hasRgb && s.ch[1].rgb == 0xFF00FFu);         // a name: its colour now
         EXPECT(daw::rgbOfColour(0).empty() && daw::rgbOfColour(7) == "FFFFFF" && daw::rgbOfColour(9).empty());
+
+        // ⇨ THE LOGIC PROFILE ON THE UF8 (E2): the face sends the profile's MCU
+        // keys, held and let go, and lights the global keys from the DAW's lamps.
+        {
+            (void)mc.tick(3100);                                    // drain
+            reasixty::rme::input::State in;
+            std::atomic<int>  scBank{0};
+            reasixty::rme::uf8side::Side side;
+            std::atomic<bool> flip{false}, fine{false};
+            orc::Uf8FaceCtx ctx{ in, scBank, side, flip, fine,
+                                 [] { return false; }, [] { return std::int64_t(0); }, 0.25 };
+            auto face = orc::makeDawFace(ctx);
+            namespace k = mcu::uf8key;
+            EXPECT(face->key(k::Flip, true) && face->key(k::Flip, false));
+            EXPECT(!face->key(k::Layer1, true) && !face->key(k::Btn360, true));   // ORC's, not the profile's
+            face->softKey(3, true);                                 // V-POT bank, key 4: TRACK
+            face->softKey(3, false);
+            EXPECT(face->key(k::VPotBank + 1, true));               // bank 1: transport
+            face->softKey(3, true);                                 // PLAY
+            EXPECT(face->key(k::Rec, true));                        // SEL arms now
+            EXPECT(face->key(k::StripFirst + 2, true));             // SEL of strip 1
+            EXPECT(face->channelTurn(+2));                          // CHANNEL: two tracks right
+            EXPECT(face->key(k::Nav, true) && face->channelTurn(-1));   // NAV: the jog
+            EXPECT(face->key(k::Fine, true));                       // Cmd/Alt held
+            const auto o = mc.tick(3200);
+            EXPECT(has(o, B{0x90, 0x32, 0x7F}) && has(o, B{0x90, 0x32, 0x00}));   // FLIP, both edges
+            EXPECT(has(o, B{0x90, 0x28, 0x7F}) && has(o, B{0x90, 0x28, 0x00}));   // TRACK
+            EXPECT(has(o, B{0x90, 0x5E, 0x7F}) && !has(o, B{0x90, 0x5E, 0x00}));  // PLAY, still held
+            EXPECT(has(o, B{0x90, 0x00, 0x7F}));                    // strip 1 armed (REC note)
+            EXPECT(has(o, B{0x90, 0x31, 0x7F}));                    // CHANNEL right
+            EXPECT(has(o, B{0xB0, 0x3C, 0x41}));                    // jog one to the left
+            EXPECT(has(o, B{0x90, 0x49, 0x7F}));                    // Alt
+            // Lamps: READ lit by Logic; NAV and REC are the face's own.
+            feed(mc, B{0x90, 0x4A, 0x7F}, 3300);
+            orc::Uf8FaceLamps l;
+            face->lamps(l);
+            EXPECT(l.key[k::AutoRead] == 2 && l.key[k::AutoWrite] == 1 && l.key[k::AutoOff] == 0);
+            EXPECT(l.key[k::Nav] == 2 && l.key[k::Rec] == 2 && l.key[k::Norm] == 1);
+            EXPECT(face->bankKeyLamp(1) == 2 && face->bankKeyLamp(0) == 1);
+            orc::Uf8FaceFrame fr;
+            face->frame(fr);
+            EXPECT(fr.views[3].slotLabel == "PLAY" && fr.views[0].slotLabel == "REW");
+            EXPECT(daw::findProfile("Logic") && !daw::findProfile("Cubase"));
+        }
 
         // A second MCU port asks for slot 1 too and gets the next free one.
         daw::McuClient mc2(0, "Studio Pro");

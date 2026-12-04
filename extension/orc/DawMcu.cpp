@@ -38,6 +38,21 @@ double panOfRing(std::uint8_t cc)
     return -1.0;
 }
 
+std::string mcuId(int note)
+{
+    char b[16];
+    snprintf(b, sizeof(b), "mcu:0x%02X", note & 0x7F);
+    return b;
+}
+
+int noteOfId(const std::string& id)
+{
+    if (id.rfind("mcu:", 0) != 0) return -1;
+    char* end = nullptr;
+    const long n = std::strtol(id.c_str() + 4, &end, 0);
+    return (end && *end == 0 && n >= 0 && n < 0x80) ? static_cast<int>(n) : -1;
+}
+
 std::string rgbOfColour(int c)
 {
     static const char* const k[8] = { "", "FF0000", "00FF00", "FFFF00", "0000FF", "FF00FF", "00FFFF", "FFFFFF" };
@@ -72,7 +87,7 @@ void McuClient::attach_()
     // carry, and the DAW moves its own window. "actions" is the profile's keys
     // ("mcu:<note>"), not a list from the DAW.
     const std::string hello = "{\"ev\":\"hello\",\"proto\":1,\"slot\":" + std::to_string(want_ + 1)
-        + ",\"daw\":" + jsonString(daw_) + ",\"ver\":\"MCU\",\"banks\":\"daw\""
+        + ",\"daw\":" + jsonString(daw_) + ",\"ver\":\"MCU\",\"banks\":\"daw\",\"dialect\":\"mcu\""
         + ",\"owns\":[\"name\",\"rgb\",\"fader\",\"pan\",\"mute\",\"solo\",\"sel\",\"arm\",\"meter\",\"transport\",\"actions\"]}";
     const Bridge::Result r = bridge().line(-1, hello);
     slot_ = r.slot;
@@ -80,6 +95,7 @@ void McuClient::attach_()
     nameDirty_.fill(true);
     meterSent_.fill(-1);
     transportSent_ = -1;
+    lampSent_.fill(0);
 }
 
 std::vector<mcu::Bytes> McuClient::fromDaw(const std::uint8_t* p, std::size_t n, std::int64_t nowMs)
@@ -168,6 +184,16 @@ void McuClient::push_(std::int64_t nowMs)
         if (!f.empty())
             bridge().line(slot_, "{\"ev\":\"ch\",\"strip\":" + std::to_string(s) + f + "}");
         was = now;
+    }
+    // The global keys' LEDs (assignment, automation, transport, views, the
+    // cursor's zoom ...): everything above the strips' own rows, as lamps by
+    // the id a profile key sends.
+    for (int n = mcu::note::Track; n < mcu::note::FaderTouch; ++n) {
+        const mcu::Led l = sh_.led[static_cast<size_t>(n)];
+        const int v = l == mcu::Led::On ? 1 : l == mcu::Led::Blink ? 2 : 0;
+        if (v == lampSent_[static_cast<size_t>(n)]) continue;
+        lampSent_[static_cast<size_t>(n)] = v;
+        bridge().line(slot_, "{\"ev\":\"lamp\",\"id\":" + jsonString(mcuId(n)) + ",\"v\":" + std::to_string(v) + "}");
     }
     const int tr = (lit(sh_.led[mcu::note::Play]) ? 1 : 0) | (lit(sh_.led[mcu::note::Record]) ? 2 : 0)
                  | (lit(sh_.led[mcu::note::Cycle]) ? 4 : 0);
@@ -266,13 +292,19 @@ void McuClient::toMcu_(const std::string& line, std::vector<mcu::Bytes>& out, st
         while (d <= -mcu::kStrips) { press(mcu::note::BankLeft);  d += mcu::kStrips; }
         for (; d > 0; --d) press(mcu::note::ChannelRight);
         for (; d < 0; ++d) press(mcu::note::ChannelLeft);
+    } else if (ev == "press") {
+        const std::string id = strOf(root, "id");
+        const char* dn = raw(root, "down");
+        const int n = noteOfId(id);
+        if (n >= 0) out.push_back(mcu::noteMsg(static_cast<std::uint8_t>(n), dn && std::strcmp(dn, "true") == 0));
+    } else if (ev == "jog") {
+        const char* ds = raw(root, "d");
+        const int d = ds ? std::atoi(ds) : 0;
+        if (d) out.push_back({ 0xB0, 0x3C, mcu::relByte(d) });
     } else if (ev == "action") {
         // "mcu:<note>": a key of the profile (block E1), pressed and let go.
-        const std::string id = strOf(root, "id");
-        if (id.rfind("mcu:", 0) == 0) {
-            const long n = std::strtol(id.c_str() + 4, nullptr, 0);
-            if (n >= 0 && n < 0x80) press(static_cast<std::uint8_t>(n));
-        }
+        const int n = noteOfId(strOf(root, "id"));
+        if (n >= 0) press(static_cast<std::uint8_t>(n));
     }
 }
 

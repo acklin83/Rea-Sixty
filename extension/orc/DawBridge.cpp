@@ -96,6 +96,14 @@ std::string actionLine(const std::string& id)
 {
     return "{\"ev\":\"action\",\"id\":" + jsonString(id) + "}";
 }
+std::string pressLine(const std::string& id, bool down)
+{
+    return "{\"ev\":\"press\",\"id\":" + jsonString(id) + ",\"down\":" + (down ? "true" : "false") + "}";
+}
+std::string jogLine(int delta)
+{
+    return "{\"ev\":\"jog\",\"d\":" + std::to_string(delta) + "}";
+}
 std::string errorLine(const std::string& msg)
 {
     return "{\"ev\":\"error\",\"msg\":" + jsonString(msg) + "}";
@@ -171,6 +179,7 @@ Bridge::Result Bridge::line(int slot, const std::string& text)
         s.daw = strOf(root, "daw");
         s.ver = strOf(root, "ver");
         s.dawBanks = strOf(root, "banks") == "daw";
+        s.dialect  = strOf(root, "dialect");
         s.owns = kAllFields;
         if (const wdl_json_element* o = root->get_item_by_name("owns"); o && o->is_array()) {
             s.owns = 0;
@@ -279,6 +288,14 @@ Bridge::Result Bridge::line(int slot, const std::string& text)
         if (const wdl_json_element* a = root->get_item_by_name("list"); a && a->is_array())
             for (int i = 0; const wdl_json_element* e = a->enum_item(i); ++i)
                 s.actions.push_back(Action{ strOf(e, "id"), strOf(e, "name"), flagOf(e, "toggle"), false });
+        return r;
+    }
+    if (ev == "lamp") {
+        if (!(s.owns & bit(Field::Actions))) { ++s.dropped; s.lastError = "not owned: actions"; return r; }
+        const std::string id = strOf(root, "id");
+        const int v = has(root, "v") ? std::atoi(raw(root, "v")) : 0;
+        if (v) s.lamps[id] = v;
+        else   s.lamps.erase(id);
         return r;
     }
     if (ev == "state") {
@@ -417,6 +434,21 @@ void Bridge::moveWindow(int delta)
     // The strips' old contents belong to the old window; the client sends the new.
     for (auto& c : s.ch) c = Channel{};
     queue_(active_, windowLine(f, kStrips));
+}
+
+void Bridge::press(const std::string& id, bool down)
+{
+    std::lock_guard<std::mutex> lk(mx_);
+    if (!slots_[static_cast<size_t>(active_)].connected || !owns_(active_, Field::Actions)) return;
+    queue_(active_, pressLine(id, down));
+}
+
+void Bridge::jog(int delta)
+{
+    if (delta == 0) return;
+    std::lock_guard<std::mutex> lk(mx_);
+    if (!slots_[static_cast<size_t>(active_)].connected || !owns_(active_, Field::Transport)) return;
+    queue_(active_, jogLine(delta));
 }
 
 void Bridge::runAction(const std::string& id)

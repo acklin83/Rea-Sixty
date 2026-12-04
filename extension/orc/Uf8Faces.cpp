@@ -2,6 +2,8 @@
 
 #include "Bindings.h"
 #include "DawBridge.h"
+#include "DawMcu.h"
+#include "DawProfiles.h"
 #include "DynaMountManager.h"
 #include "HueManager.h"
 #include "Palette.h"
@@ -390,11 +392,20 @@ class DawFace final : public Uf8Face {
     void frame(Uf8FaceFrame& out) override
     {
         const daw::Slot sl = daw::bridge().activeSnapshot();
+        const daw::Profile* prof = profileOf_(sl);
         std::string dawName = utf8ToLatin1(sl.daw.empty()
             ? "DAW " + std::to_string(daw::bridge().active() + 1) : sl.daw);
         if (dawName.size() > 12) dawName.resize(12);
+        const int bank = softBank_.load();
         for (int s = 0; s < 8; ++s) {
             uf8strips::View& v = out.views[static_cast<size_t>(s)];
+            // The profile's soft key above the strip, also over a strip without a
+            // track: its label, lit while the DAW lights that key.
+            if (prof) {
+                const daw::ProfileKey& k = prof->soft[static_cast<size_t>(bank)][static_cast<size_t>(s)];
+                v.slotLabel = k.label;
+                v.topKey    = k.note < 0 ? 0 : lamp_(sl, k.note) ? 2 : 1;
+            }
             const daw::Channel& ch = sl.ch[static_cast<size_t>(s)];
             if (!ch.present) { v.ringMode = 0x03; continue; }
             v.upper = utf8ToLatin1(ch.name);
@@ -406,7 +417,8 @@ class DawFace final : public Uf8Face {
             v.valueLine = uf8ValueLine("Pan", utf8ToLatin1(ch.panText));
             v.ring      = uf8::vpotPosPan(ch.pan * 2.0 - 1.0);
             v.ringMode  = 0x01;   // pan is a line, unipolar (Frank 2026-08-19)
-            v.sel       = ch.sel;
+            // SEL shows arming in REC (SSL's profiles, UF8 User Guide p. 41).
+            v.sel       = prof && selRec_.load() ? ch.arm : ch.sel;
             v.selRgb    = ch.hasRgb ? ch.rgb : 0xFFFFFFu;
             v.cut       = ch.mute;
             v.solo      = ch.solo;
@@ -419,22 +431,49 @@ class DawFace final : public Uf8Face {
     }
 
     // BANK and PAGE lit where the window can move: left once it has, right while
-    // the DAW has more tracks (or has not said how many).
+    // the DAW has more tracks (or has not said how many). With a profile, the
+    // global keys light from the DAW's own lamps.
     void lamps(Uf8FaceLamps& out) override
     {
         const daw::Slot sl = daw::bridge().activeSnapshot();
         if (!sl.connected) return;
-        const bool left  = sl.first > 0;
-        const bool right = sl.total == 0 || sl.first + daw::kStrips < sl.total;
-        out.bank = { left, right };
-        out.page = { left, right };
+        const daw::Profile* prof = profileOf_(sl);
+        if (!prof) {
+            const bool left  = sl.first > 0;
+            const bool right = sl.total == 0 || sl.first + daw::kStrips < sl.total;
+            out.bank = { left, right };
+            out.page = { left, right };
+            return;
+        }
+        // The DAW moves its own window and does not say where it is: all four lit.
+        out.bank = { true, true };
+        out.page = { true, true };
+        out.panOffered = true;
+        // Every key the profile does not use is dark, every key it uses dim, a
+        // key whose lamp the DAW lights bright (a blinking one blinks).
+        const std::int64_t now = c_.nowMs ? c_.nowMs() : 0;
+        for (int id = 0; id < 128; ++id) {
+            const int note = prof->global[static_cast<size_t>(id)];
+            out.key[static_cast<size_t>(id)] = note < 0 ? 0 : lampAt_(sl, note, now) ? 2 : 1;
+        }
+        // The surface's own: SEND/PLUG-IN stays dark (Logic has none), FINE
+        // shows the hand on it, the layers and 360 are ORC's.
+        out.key[kFine] = -1;
+        out.key[mcu::uf8key::Norm] = selRec_.load() ? 1 : 2;
+        out.key[mcu::uf8key::Rec]  = selRec_.load() ? 2 : 1;
+        out.key[mcu::uf8key::Nav]  = encNav_.load() ? 2 : 1;
+    }
+
+    int bankKeyLamp(int idx) const override
+    {
+        if (!profileOf_(daw::bridge().activeSnapshot())) return 0;
+        return idx == softBank_.load() ? 2 : 1;
     }
 
     void faderMoved(int s, double lin) override { daw::bridge().setFader(s, lin); }
     void faderTouched(int s) override           { daw::bridge().touch(s, true); }
     void faderReleased(int s) override          { daw::bridge().touch(s, false); }
 
-    // One percent of the pan per detent, FINE a quarter of that.
     void vpot(int pot, int delta) override
     {
         const daw::Slot sl = daw::bridge().activeSnapshot();
@@ -443,7 +482,67 @@ class DawFace final : public Uf8Face {
         daw::bridge().setPan(pot, ch.pan + delta * 0.01 * c_.scale());
     }
 
-    void softKey(int, bool) override {}
+    void softKey(int k, bool pressed) override
+    {
+        const daw::Profile* prof = profileOf_(daw::bridge().activeSnapshot());
+        if (!prof || k < 0 || k >= 8) return;
+        const int note = prof->soft[static_cast<size_t>(softBank_.load())][static_cast<size_t>(k)].note;
+        if (note >= 0) daw::bridge().press(daw::mcuId(note), pressed);
+    }
+
+    // ⇨ THE PROFILE OWNS THE UF8 (Frank B1/B2, 04.12.2026): every key but LAYER
+    // 1-3 and 360, pressed and let go, and the CHANNEL encoder.
+    bool key(std::uint8_t id, bool pressed) override
+    {
+        const daw::Slot sl = daw::bridge().activeSnapshot();
+        const daw::Profile* prof = profileOf_(sl);
+        if (!prof) return false;
+        namespace k = mcu::uf8key;
+        if (id == k::Layer1 || id == k::Layer2 || id == k::Layer3 || id == k::Btn360) return false;
+        auto& br = daw::bridge();
+        if (id >= kStripKeys && id < kStripKeys + 24) {
+            if (pressed) {
+                const int s = (id - kStripKeys) / 3;
+                switch ((id - kStripKeys) % 3) {
+                    case 0: br.key(s, daw::Field::Solo); break;
+                    case 1: br.key(s, daw::Field::Mute); break;
+                    case 2: br.key(s, selRec_.load() ? daw::Field::Arm : daw::Field::Sel); break;
+                }
+            }
+            return true;
+        }
+        if (id >= kVpotPush1 && id < kVpotPush1 + 8) {   // MCU's V-Select
+            br.press(daw::mcuId(mcu::note::VSelect + (id - kVpotPush1)), pressed);
+            return true;
+        }
+        if (id >= kVpotBank && id < kVpotBank + daw::kSoftBanks) {
+            if (pressed) softBank_.store(id - kVpotBank);
+            return true;
+        }
+        switch (id) {
+            case k::Norm:    if (pressed) selRec_.store(false); return true;
+            case k::Rec:     if (pressed) selRec_.store(true);  return true;
+            case k::Nav:     if (pressed) encNav_.store(true);  return true;
+            case k::EncPush: if (pressed) encNav_.store(false); return true;   // back to CHANNEL (p. 42)
+            case kBankLeft:  if (pressed) br.moveWindow(-daw::kStrips); return true;
+            case kBankRight: if (pressed) br.moveWindow(+daw::kStrips); return true;
+            case kPageLeft:  if (pressed) br.moveWindow(-1); return true;
+            case kPageRight: if (pressed) br.moveWindow(+1); return true;
+            default: break;
+        }
+        const int note = prof->global[id & 0x7F];
+        if (note >= 0) br.press(daw::mcuId(note), pressed);
+        return true;   // the profile's, even where it sends nothing
+    }
+
+    // CHANNEL moves the tracks one at a time, NAV jogs the playhead (p. 42).
+    bool channelTurn(int delta) override
+    {
+        if (!profileOf_(daw::bridge().activeSnapshot())) return false;
+        if (encNav_.load()) daw::bridge().jog(delta);
+        else                daw::bridge().moveWindow(delta);
+        return true;
+    }
 
     void button(std::uint8_t id) override
     {
@@ -470,8 +569,30 @@ class DawFace final : public Uf8Face {
         }
     }
 
+    void leave() override { encNav_.store(false); }
+
   private:
-    Uf8FaceCtx& c_;
+    // The profile when the active slot is an MCU port, else none: a socket
+    // client keeps the stage-2 keys.
+    static const daw::Profile* profileOf_(const daw::Slot& sl)
+    {
+        return sl.connected && sl.dialect == "mcu" ? daw::findProfile(sl.daw) : nullptr;
+    }
+    static bool lamp_(const daw::Slot& sl, int note)
+    {
+        return sl.lamps.count(daw::mcuId(note)) != 0;
+    }
+    static bool lampAt_(const daw::Slot& sl, int note, std::int64_t now)
+    {
+        const auto it = sl.lamps.find(daw::mcuId(note));
+        if (it == sl.lamps.end()) return false;
+        return it->second != 2 || ((now / mcu::kBlinkHalfMs) & 1) == 0;
+    }
+
+    Uf8FaceCtx&       c_;
+    std::atomic<int>  softBank_{0};
+    std::atomic<bool> selRec_{false};
+    std::atomic<bool> encNav_{false};
 };
 
 } // namespace

@@ -72,6 +72,7 @@ class McuClient {
     std::array<double, mcu::kStrips> pan_{};     // where the DAW's pan is, for V-Pot steps
     std::array<int, mcu::kStrips>    meterSent_{};
     int                      transportSent_ = -1;   // play | rec<<1 | cycle<<2
+    std::array<int, 128>     lampSent_{};          // the global keys' LEDs as last told
     std::int64_t             meterAtMs_ = 0;
     // ⇨ THE NAME STAYS WHILE A HAND IS ON THE STRIP (Frank 04.12.2026): Logic
     // writes the parameter ("Lautstaerke") over the name row while a fader is
@@ -90,6 +91,10 @@ public:
 
 // The pan an MCU ring shows, 0 left .. 1 right; -1 for a ring that shows none.
 double panOfRing(std::uint8_t cc);
+
+// A profile key's action id for an MCU note, "mcu:0x5E", and back (-1: not one).
+std::string mcuId(int note);
+int noteOfId(const std::string& id);
 
 // An X-Touch strip colour (SysEx 0x72) as RGB, "" for 0 (none) or out of range.
 std::string rgbOfColour(int c);
