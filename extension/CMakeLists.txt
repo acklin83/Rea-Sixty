@@ -1347,6 +1347,7 @@ if(APPLE)
         # OrcWebWindow have AppKit and neither of the other two.
         orc/Surface.cpp
         orc/Uf8Surface.cpp
+        orc/Uf8Faces.cpp
         orc/OrcModes.cpp
         orc/OrcConfig.cpp
         orc/OrcMenu.cpp
@@ -1551,6 +1552,18 @@ if(APPLE)
         ORC_SETTINGS_DIR="${CMAKE_CURRENT_SOURCE_DIR}/orc/settings")
     add_test(NAME orc_settings COMMAND test_orc_settings)
 
+    # ORC's UF8 faces, each mode without a device (ORC DAW Bridge plan, stage 1).
+    add_executable(test_uf8_faces tests/test_uf8_faces.cpp orc/Uf8Faces.cpp ${ORC_SHARED_SOURCES})
+    add_dependencies(test_uf8_faces orc_libusb)
+    target_include_directories(test_uf8_faces PRIVATE src orc vendor/WDL "${WDL_DIR}"
+        "${ORC_LIBUSB_PREFIX}/install/include/libusb-1.0")
+    target_compile_options(test_uf8_faces PRIVATE -mmacosx-version-min=13.0)
+    target_link_options(test_uf8_faces PRIVATE -mmacosx-version-min=13.0)
+    target_link_libraries(test_uf8_faces PRIVATE "${ORC_LIBUSB_DYLIB}" Threads::Threads
+        "-framework Foundation" "-framework CoreFoundation")
+    set_target_properties(test_uf8_faces PROPERTIES BUILD_RPATH "${ORC_LIBUSB_PREFIX}/install/lib")
+    add_test(NAME uf8_faces COMMAND test_uf8_faces)
+
     add_executable(orc_manual_dump tools/orc_manual_dump.cpp ${ORC_SHARED_SOURCES})
     add_dependencies(orc_manual_dump orc_libusb)
     target_include_directories(orc_manual_dump PRIVATE src vendor/WDL
@@ -1589,6 +1602,10 @@ if(WIN32 AND ORC_WINDOWS)
         ORC_SETTINGS_DIR="${CMAKE_CURRENT_SOURCE_DIR}/orc/settings")
     add_test(NAME orc_settings COMMAND test_orc_settings)
 
+    add_executable(test_uf8_faces tests/test_uf8_faces.cpp orc/Uf8Faces.cpp ${ORC_SHARED_SOURCES})
+    orc_windows_program(test_uf8_faces)
+    add_test(NAME uf8_faces COMMAND test_uf8_faces)
+
     # WebView2's SDK with the static loader (no extra DLL), the QR code for the menu.
     # Pinned to one version and one checksum each. BSD-style and MIT, in the notices.
     include(FetchContent)
@@ -1616,6 +1633,7 @@ if(WIN32 AND ORC_WINDOWS)
         orc/main.cpp
         orc/Surface.cpp
         orc/Uf8Surface.cpp
+        orc/Uf8Faces.cpp
         orc/OrcModes.cpp
         orc/OrcConfig.cpp
         orc/OrcMenu.cpp
@@ -1652,7 +1670,7 @@ if(WIN32 AND ORC_WINDOWS)
         COMMAND ${CMAKE_COMMAND} -E copy_directory
             "${CMAKE_CURRENT_SOURCE_DIR}/orc/settings" "$<TARGET_FILE_DIR:orc>/settings")
 
-    add_custom_target(orc_windows_all DEPENDS orc test_orc_settings test_orc_keys test_orc_handover
+    add_custom_target(orc_windows_all DEPENDS orc test_orc_settings test_uf8_faces test_orc_keys test_orc_handover
         test_orc_phones test_orc_websocket test_orc_phones_server
         test_rme_osc test_rme_input test_rme_softkeys test_rme_face)
 endif()

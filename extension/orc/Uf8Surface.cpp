@@ -4,20 +4,12 @@
 #include "OrcActions.h"
 #include "OrcMedia.h"
 #include "Brightness.h"
-#include "DynaMountManager.h"
-#include "HueManager.h"
-#include "ObsManager.h"
 #include "OrcConfig.h"
 #include "OrcKeyboard.h"
 #include "OrcLog.h"
-#include "Palette.h"
 #include "Protocol.h"
-#include "RoomCells.h"
-#include "RmeSoftKeys.h"
-#include "SelsetBank.h"
 #include "Uf1SoftKeys.h"
 #include "Uf8Fader.h"
-#include "Uf8ModeViews.h"
 #include "Uf8Strips.h"
 
 #include <algorithm>
@@ -32,37 +24,10 @@ namespace orc {
 
 namespace {
 
-// UF8 button ids (Bindings.cpp fromUf8DeviceId, Protocol.h).
-constexpr std::uint8_t kVpotPush1  = 0x08;   // ..0x0F
-constexpr std::uint8_t kTopSoft1   = 0x18;   // ..0x1F
-constexpr std::uint8_t kSendPlugin1 = 0x48;  // ..0x4F: SEND/PLUG-IN, the submix
-constexpr std::uint8_t kStripKeys  = 0x20;   // ..0x37: per strip SOLO, CUT, SEL
-constexpr std::uint8_t kLayer1     = 0x40;
-constexpr std::uint8_t kLayer2     = 0x41;
-constexpr std::uint8_t kLayer3     = 0x42;
-constexpr std::uint8_t kBtn360     = 0x46;
-constexpr std::uint8_t kPlugin     = 0x50;
-constexpr std::uint8_t kChannelPush = 0x76;   // a push on the CHANNEL encoder
-constexpr std::uint8_t kPageLeft   = 0x52;
-constexpr std::uint8_t kPageRight  = 0x53;
-constexpr std::uint8_t kFlip       = 0x54;
-constexpr std::uint8_t kVpotBank   = 0x68;   // V-POT, then 1-5 = 0x69..0x6D
-constexpr std::uint8_t kPan        = 0x6E;
-constexpr std::uint8_t kFine       = 0x6F;
-constexpr std::uint8_t kBankLeft   = 0x78;
-constexpr std::uint8_t kBankRight  = 0x79;
-constexpr std::uint8_t kZoomUp     = 0x7A;
-constexpr std::uint8_t kZoomLeft   = 0x7B;
-constexpr std::uint8_t kZoomCenter = 0x7C;
-constexpr std::uint8_t kZoomRight  = 0x7D;
-constexpr std::uint8_t kZoomDown   = 0x7E;
-constexpr std::uint8_t kChannelEncoder = 0x08;   // V-Pot rotation id
+using namespace uf8key;   // the button ids, Uf8Faces.h
 
 // Release held this long counts as touched still (RmeFace, the UF1 side-car).
 constexpr std::int64_t kTouchHoldMs = 150;
-// A soft key held this long is a long press (the bindings engine's 500 ms).
-constexpr std::int64_t kLongPressMs = 500;
-
 constexpr int kPages = 6;   // V-POT, 1-5
 
 // ⇨ THE KEYS THE USER BINDS (Frank 29.10.2026): QUICK 1-3, NAV / NUDGE / FOCUS,
@@ -88,19 +53,18 @@ const uf8::bindings::ActionSlot* orcSlot(const uf8::bindings::Binding& bd, int m
     return orc::runsSlot(bd, mod);
 }
 
-// The colour bar's palette index for an RGB, as ColorSync does it.
-std::uint8_t barIndex(std::uint32_t rgb)
-{
-    return rgb == 0 ? 0x00 : uf8::quantize(rgb);
-}
-
 } // namespace
 
 Uf8Surface::Uf8Surface(rmei::State& in, std::atomic<int>& scBank,
                        surfsleep::Clock& sleep, std::atomic<bool>& settings,
                        const std::atomic<bool>& settingsShown)
-    : in_(in), scBank_(scBank), sleep_(sleep), settings_(settings), settingsShown_(settingsShown)
+    : in_(in), scBank_(scBank), sleep_(sleep), settings_(settings), settingsShown_(settingsShown),
+      ctx_{ in_, scBank_, side_, flip_, fineHeld_,
+            [this] { return shiftNow_(); }, [this] { return nowMs_(); }, kFineFactor }
 {
+    faces_[static_cast<size_t>(Mode::TotalMix)] = makeTotalMixFace(ctx_);
+    faces_[static_cast<size_t>(Mode::Hue)]      = makeHueFace(ctx_);
+    faces_[static_cast<size_t>(Mode::Dyna)]     = makeDynaFace(ctx_);
     resetCache_();
     dev_.setRawInputHandler([this](const std::uint8_t* d, std::size_t n) { onRaw_(d, n); });
 }
@@ -157,9 +121,9 @@ void Uf8Surface::setMode_(Mode m)
     // The same key again: back to TotalMix, ORC's ground state (plan 2.2).
     const Mode next = (m == cur && m != Mode::TotalMix) ? Mode::TotalMix : m;
     if (next == cur) return;
+    face_().leave();
     mode_.store(static_cast<int>(next));
     side_.chanView.store(false);
-    for (int s = 0; s < 8; ++s) dynPending_[s].store(false);
     // ⛔ THE EDGE REPAINTS EVERYTHING: both painters dedup against what they
     // believe the device shows, so leaving one mode without this would leave its
     // text on the glass (the Hue lesson of 27.08.2026).
@@ -248,114 +212,25 @@ void Uf8Surface::pushLight(bool asleep, int led, int lcd)
         dev_.send(std::move(f));
 }
 
-// ⇨ THE SOFT KEYS BELONG TO THE MODE (Frank 29.10.2026: "Hue Presets sollten im
-// Hue mode erscheinen ... Dyna Sachen im Dyna Mode"). TotalMix: the bank V-POT /
-// 1-5 picked, which is the UF1's bank too, both halves at once (keys 1-4 the
-// first, 5-8 the second); OBS scenes are a bank kind there. Hue: the eight
-// scenes. DynaMount: the eight presets. The same three-state lamps as everywhere.
-std::array<u8s::SoftCell, 8> Uf8Surface::softCells_(Mode m)
-{
-    namespace bnd = uf8::bindings;
-    if (m == Mode::TotalMix) {
-        // A bank that went out of use (ORC's Soft Keys page) falls back to the first.
-        if (scBank_.load() >= bnd::uf1SideCarBankInUseCount(bnd::kUf1SideCarSetRme)) scBank_.store(0);
-        return rme::softkeys::uf8Row(bnd::uf1SideCarBankBase(bnd::kUf1SideCarSetRme) + scBank_.load(), &in_);
-    }
-    std::array<u8s::SoftCell, 8> soft{};
-    for (int k = 0; k < 8; ++k) {
-        const roomcells::Cell c = (m == Mode::Hue) ? roomcells::hueScene(k)
-                                                   : roomcells::dynaPreset(k);
-        if (!c.present) continue;
-        auto& o = soft[static_cast<size_t>(k)];
-        o.label = c.label;
-        o.lamp  = c.led;
-        o.rgb   = c.hasRgb ? c.rgb : 0xFFFFFFu;
-    }
-    return soft;
-}
-
-void Uf8Surface::paintTotalMix_(std::array<uf8strips::View, 8>& views, std::array<int, 8>& colour,
-                                std::array<std::uint8_t, 16>& vu)
-{
-    auto& mgr = rme::manager();
-    const rme::Config cfg = mgr.config();
-    const rme::State  st  = mgr.snapshot();
-    u8s::follow(st, in_, side_);
-    const u8s::Frame fr = u8s::frame(st, in_, side_, cfg, softCells_(Mode::TotalMix));
-    views  = fr.strips;
-    colour = fr.colour;
-    vu     = fr.vu;
-}
-
-// Hue and DynaMount: the cells are Uf8ModeViews' (Rea-Sixty's own), the strips
-// without a lamp or a stand dark, the soft keys the current page.
-void Uf8Surface::paintMode_(Mode m, std::array<uf8strips::View, 8>& views, std::array<int, 8>& colour)
-{
-    const auto soft = softCells_(m);
-    const bool flip = flip_.load();
-    for (int s = 0; s < 8; ++s) {
-        uf8strips::View& v = views[static_cast<size_t>(s)];
-        const auto& k = soft[static_cast<size_t>(s)];
-        v.slotLabel = utf8ToLatin1(k.label);
-        if (v.slotLabel.size() > uf8::kUf8ScribbleChars) v.slotLabel.resize(uf8::kUf8ScribbleChars);
-        v.topKey    = k.lamp;
-        v.topKeyRgb = k.rgb;
-        uf8modes::Cells c;
-        std::uint32_t rgb = 0;
-        if (m == Mode::Hue) {
-            auto& hm = uf8::hue::manager();
-            const int slot = hm.slotForStrip(s);
-            if (slot < 0) { v.ringMode = 0x03; continue; }
-            c   = uf8modes::hue(hm, slot, flip);
-            rgb = uf8modes::hueRgb(hm, slot);
-        } else {
-            auto& dm = uf8::dynamount::manager();
-            const int mnt = dm.mountForStrip(s);
-            if (mnt < 0) { v.ringMode = 0x03; continue; }
-            c   = uf8modes::dyna(dm, mnt, flip, dynPending_[s].load(), dynPendingNorm_[s].load());
-            rgb = uf8modes::dynaRgb(dm, mnt);
-        }
-        v.upper     = c.upper;
-        v.csType    = c.csType;
-        v.chanNum   = c.chanNum;
-        v.faderText = c.faderText;
-        v.faderUnit = "";
-        v.valueLine = c.valueLine;
-        v.drive     = true;
-        v.faderPb   = static_cast<std::uint16_t>(std::clamp(c.fader01, 0.0, 1.0) * uf8fader::kPbMax + 0.5);
-        v.ring      = uf8::vpotPosUnipolar(c.ring);
-        v.ringMode  = 0x01;
-        colour[static_cast<size_t>(s)] = barIndex(rgb);
-    }
-}
-
 void Uf8Surface::paintLeds_()
 {
     using G = uf8::Uf8GlobalLed;
     using S = uf8::GlobalLedState;
     // A lamp: state 0 dark, 1 dim, 2 bright, and its colour: an RGB, kTable for
     // the key's own table colour, kCue for the cue's yellow.
-    constexpr std::int64_t kTable = -1, kCue = -2;
-    struct Lamp { int state = 0; std::int64_t col = kTable; };
+    constexpr std::int64_t kTable = kLampTable, kCue = kLampCue;
+    using Lamp = Uf8Lamp;
     const int mode = mode_.load();
-    Lamp sp[8], bk[6];
-    u8s::PageLamps pl, bl;
-    if (mode == static_cast<int>(Mode::TotalMix)) {
-        const rme::State  st  = rme::manager().snapshot();
-        const rme::Config cfg = rme::manager().config();
-        // SEND/PLUG-IN: the submix keys with their colours (Uf8Rme::submixKeyLed,
-        // shared with Rea-Sixty).
-        for (int k = 0; k < 8; ++k) {
-            const u8s::KeyLed l = u8s::submixKeyLed(st, in_, cfg, k);
-            sp[k] = { l.state, l.cue ? kCue : static_cast<std::int64_t>(l.rgb) };
-        }
-        pl = u8s::pageLamps(st, in_, side_, cfg);
-        bl = u8s::bankLamps(st, in_, side_);
-    }
+    // SEND/PLUG-IN, PAGE, BANK and whether PAN means anything: the face's.
+    Uf8FaceLamps fl;
+    face_().lamps(fl);
+    const auto& sp = fl.sendPlugin;
+    const u8s::PageLamps pl = fl.page, bl = fl.bank;
+    Lamp bk[6];
     // V-POT / 1-5: the bank's own colours (Frank 23.11.2026), Active for the
     // bank showing, Inactive for another bank in use.
     for (int b = 0; b < 6; ++b) {
-        const int lamp = bankKeyLamp_(b);
+        const int lamp = face_().bankKeyLamp(b);
         if (!lamp) continue;
         const uf8::bindings::SubBankLed led = uf8::bindings::getRmeBankLed(b);
         const bool on = (lamp == 2);
@@ -371,7 +246,7 @@ void Uf8Surface::paintLeds_()
         { G::Flip,     { flip_.load() ? 2 : 1 } },
         { G::Plugin,   { side_.chanView.load() ? 2 : 1 } },
         { G::Fine,     { fineHeld_.load() ? 2 : 1 } },
-        { G::Pan,      { mode != 0 ? 0 : side_.panOnPots.load() ? 2 : 1 } },
+        { G::Pan,      { !fl.panOffered ? 0 : side_.panOnPots.load() ? 2 : 1 } },
         // 360: lit while the settings window it opens is showing.
         { G::Btn360,   { settingsShown_.load() ? 2 : 1 } },
         { G::VPotBank, bk[0] },
@@ -456,12 +331,11 @@ void Uf8Surface::paint_()
         for (auto& f : uf8::blankUnitFrames()) dev_.send(std::move(f));
         resetCache_();
     }
-    const Mode m = static_cast<Mode>(mode_.load());
-    std::array<uf8strips::View, 8> views{};
-    std::array<int, 8>             colour{};
-    std::array<std::uint8_t, 16>   vu{};
-    if (m == Mode::TotalMix) paintTotalMix_(views, colour, vu);
-    else                     paintMode_(m, views, colour);
+    Uf8FaceFrame fr;
+    face_().frame(fr);
+    const auto& views  = fr.views;
+    const auto& colour = fr.colour;
+    const auto& vu     = fr.vu;
 
     const std::int64_t now = nowMs_();
     std::array<std::uint16_t, 8> bar{};
@@ -531,8 +405,7 @@ void Uf8Surface::onRaw_(const std::uint8_t* data, std::size_t len)
 void Uf8Surface::onFrame_(const uf8frames::Frame& f)
 {
     const std::uint8_t cmd = f.b[1];
-    auto& mgr = rme::manager();
-    const Mode m = static_cast<Mode>(mode_.load());
+    Uf8Face& face = face_();
 
     if (cmd == 0x20 && f.b[2] == 0x02) {               // fader touch: FF 20 02 strip state
         const int s = f.b[3];
@@ -548,21 +421,9 @@ void Uf8Surface::onFrame_(const uf8frames::Frame& f)
         }
         touched_[s].store(false);
         releasedMs_[s].store(nowMs_());
-        // Release: a stand moves once now (FLIP picks the axis); a lamp gets its
-        // last value as the released one, as Rea-Sixty does.
-        if (m == Mode::Dyna) {
-            auto& dm = uf8::dynamount::manager();
-            const int mnt = dm.mountForStrip(s);
-            if (mnt >= 0 && dynPending_[s].exchange(false)) {
-                const double norm = dynPendingNorm_[s].load();
-                if (flip_.load()) dm.setDistance(mnt, norm);
-                else              dm.setHorizontal(mnt, norm);
-            }
-        } else if (m == Mode::Hue) {
-            auto& hm = uf8::hue::manager();
-            const int slot = hm.slotForStrip(s);
-            if (slot >= 0) hm.setFader(slot, hm.liveBri01(slot), /*released=*/true);
-        }
+        // Release: the face decides (a stand moves once now, a lamp gets its last
+        // value as the released one).
+        face.faderReleased(s);
         return;
     }
     if (cmd == 0x21 && f.b[2] == 0x03) {               // fader position, under the hand only
@@ -575,19 +436,7 @@ void Uf8Surface::onFrame_(const uf8frames::Frame& f)
         if (!rd.usable) return;
         dev_.send(uf8fader::echo(static_cast<std::uint8_t>(s), rd.pbOut));
         const double lin = static_cast<double>(rd.pbOut) / static_cast<double>(uf8fader::kPbMax);
-        if (m == Mode::Hue) {
-            auto& hm = uf8::hue::manager();
-            const int slot = hm.slotForStrip(s);
-            if (slot >= 0) hm.setFader(slot, lin, /*released=*/false);   // streamed, the manager paces it
-        } else if (m == Mode::Dyna) {
-            if (uf8::dynamount::manager().mountForStrip(s) >= 0) {
-                dynPendingNorm_[s].store(lin);
-                dynPending_[s].store(true);
-            }
-        } else {
-            const rme::State st = mgr.snapshot();
-            send_(u8s::fader(st, in_, side_, s, lin));
-        }
+        face.faderMoved(s, lin);
         return;
     }
     if (cmd == 0x24 && f.b[2] == 0x02) {               // V-Pot rotation
@@ -603,11 +452,12 @@ void Uf8Surface::onFrame_(const uf8frames::Frame& f)
             return;
         }
         if (sleep_.wake(nowMs_(), true)) return;       // a turn on a dark surface only wakes
-        const rme::State st = mgr.snapshot();
-        const rme::Config cfg = mgr.config();
         // The channel encoder is Main in every mode: monitor volume never hides
         // behind a light.
         if (pot == kChannelEncoder) {
+            auto& mgr = rme::manager();
+            const rme::State st = mgr.snapshot();
+            const rme::Config cfg = mgr.config();
             // The jog wheel's target, the system volume too (OrcMedia.h).
             if (media::jogIsSystem(cfg.jogTarget)) {
                 media::stepSystemVolume(delta * media::kJogSystemStep * scale_());
@@ -617,17 +467,7 @@ void Uf8Surface::onFrame_(const uf8frames::Frame& f)
             return;
         }
         if (pot >= 8) return;
-        if (m == Mode::Hue) {
-            auto& hm = uf8::hue::manager();
-            const int slot = hm.slotForStrip(pot);
-            if (slot >= 0) hm.nudgePot(slot, delta, flip_.load());
-        } else if (m == Mode::Dyna) {
-            auto& dm = uf8::dynamount::manager();
-            const int mnt = dm.mountForStrip(pot);
-            if (mnt >= 0) dm.nudgeRotation(mnt, delta);
-        } else {
-            send_(u8s::vpot(st, in_, side_, cfg, pot, delta, potScale_(cfg.uf8PotSpeed), nowMs_()));
-        }
+        face.vpot(pot, delta);
         return;
     }
     if (cmd == 0x22 && f.b[2] == 0x03) {               // button: FF 22 03 id 00 state
@@ -640,47 +480,6 @@ void Uf8Surface::onFrame_(const uf8frames::Frame& f)
     }
 }
 
-// A soft key of the mode. TotalMix keys follow press and release (the bindings
-// decide); scenes and presets act on release, so a long press can mean
-// something else.
-void Uf8Surface::softKey_(Mode m, int k, bool pressed)
-{
-    if (m == Mode::TotalMix) {
-        namespace bnd = uf8::bindings;
-        rme::softkeys::press(bnd::uf1SideCarBankBase(bnd::kUf1SideCarSetRme) + scBank_.load(),
-                             k / 4, k % 4, pressed, {}, &in_, shiftNow_());
-        return;
-    }
-    if (pressed) { keyDownMs_[k].store(nowMs_()); return; }
-    const bool longPress = nowMs_() - keyDownMs_[k].load() >= kLongPressMs;
-    if (m == Mode::Hue) {
-        // Hue: push recalls, long starts it moving (Rea-Sixty's HueScenes bank).
-        uf8::hue::manager().recallSceneSlot(k, /*dynamic=*/longPress);
-    } else if (m == Mode::Dyna) {
-        // DynaMount: the Selection Sets' gestures (selbank::op, as Rea-Sixty's
-        // DynaMountPresets bank): push recalls, long stores into an empty slot,
-        // FINE + push stores over.
-        auto& dm = uf8::dynamount::manager();
-        const int gesture = longPress ? 4 : (fineHeld_.load() ? 1 : 0);
-        switch (selbank::op(gesture, dm.preset(k).defined())) {
-            case selbank::Op::Recall: dm.recallPreset(k); break;
-            case selbank::Op::Save:   if (dm.definedCount() > 0) dm.storePreset(k); break;
-            case selbank::Op::Clear:  dm.clearPreset(k); break;
-            default: break;
-        }
-    }
-}
-
-// V-POT / 1-5 in TotalMix: the bank, 1-6, when there is one (Soft Keys page).
-// The UF1 shows the same bank, from its first half, as after its own < >.
-int Uf8Surface::bankKeyLamp_(int idx) const
-{
-    namespace bnd = uf8::bindings;
-    if (static_cast<Mode>(mode_.load()) != Mode::TotalMix) return 0;
-    if (idx >= bnd::uf1SideCarBankInUseCount(bnd::kUf1SideCarSetRme)) return 0;
-    return scBank_.load() == idx ? 2 : 1;
-}
-
 bool Uf8Surface::shiftNow_() const
 {
     return fineHeld_.load()
@@ -690,10 +489,7 @@ bool Uf8Surface::shiftNow_() const
 
 void Uf8Surface::onButton_(std::uint8_t id, bool pressed)
 {
-    auto& mgr = rme::manager();
-    const rme::State  st  = mgr.snapshot();
-    const rme::Config cfg = mgr.config();
-    const Mode m = static_cast<Mode>(mode_.load());
+    Uf8Face& face = face_();
 
     if (id == kFine) { fineHeld_.store(pressed); return; }
     for (const auto& u : kUserKeys) {
@@ -705,12 +501,7 @@ void Uf8Surface::onButton_(std::uint8_t id, bool pressed)
         return;
     }
     if (id >= kTopSoft1 && id < kTopSoft1 + 8) {
-        const int k = id - kTopSoft1;
-        if (m == Mode::TotalMix && side_.chanView.load()) {
-            if (pressed) send_(u8s::pickPage(st, in_, side_, cfg, k));
-            return;
-        }
-        softKey_(m, k, pressed);
+        face.softKey(id - kTopSoft1, pressed);
         return;
     }
     if (!pressed) return;
@@ -725,83 +516,15 @@ void Uf8Surface::onButton_(std::uint8_t id, bool pressed)
         default: break;
     }
     if (id >= kVpotBank && id < kVpotBank + kPages) {   // V-POT, 1-5: the TotalMix bank
-        if (bankKeyLamp_(id - kVpotBank) != 0) {
+        if (face.bankKeyLamp(id - kVpotBank) != 0) {
             scBank_.store(id - kVpotBank);
         }
         return;
     }
 
-    if (m == Mode::Hue) {
-        auto& hm = uf8::hue::manager();
-        if (id >= kStripKeys && id < kStripKeys + 24) {
-            const int slot = hm.slotForStrip((id - kStripKeys) / 3);
-            if (slot < 0) return;
-            switch ((id - kStripKeys) % 3) {
-                case 0: hm.soloLight(slot); break;   // SOLO: this one on, the others dark
-                case 1: hm.toggleOn(slot);  break;   // CUT: on / off
-                default: break;                       // SEL picks the UF1's lamp in Rea-Sixty only
-            }
-            return;
-        }
-        if (id >= kVpotPush1 && id < kVpotPush1 + 8) {
-            const int slot = hm.slotForStrip(id - kVpotPush1);
-            if (slot >= 0) hm.pushPot(slot);
-        }
-        return;
-    }
-    if (m == Mode::Dyna) return;   // a stand has no keys of its own (as in Rea-Sixty)
-
-    // TotalMix.
-    if (id >= kStripKeys && id < kStripKeys + 24) {
-        const int s = (id - kStripKeys) / 3;
-        switch ((id - kStripKeys) % 3) {
-            case 0: send_(u8s::solo(st, in_, side_, s)); break;
-            case 1: send_(u8s::cut(st, in_, side_, s));  break;
-            case 2: u8s::sel(st, in_, side_, s);          break;
-        }
-        return;
-    }
-    if (id >= kVpotPush1 && id < kVpotPush1 + 8) {
-        send_(u8s::vpotPush(st, in_, side_, cfg, id - kVpotPush1, nowMs_()));
-        return;
-    }
-    if (id >= kSendPlugin1 && id < kSendPlugin1 + 8) {
-        if (shiftNow_()) send_(u8s::cueKey(st, cfg, id - kSendPlugin1));
-        else             u8s::pickSubmix(st, in_, cfg, id - kSendPlugin1);
-        return;
-    }
-    rmei::Writes w;
-    switch (id) {
-        case kBankLeft:   u8s::shiftWindow(st, in_, side_, -8); break;
-        case kBankRight:  u8s::shiftWindow(st, in_, side_, +8); break;
-        case kPageLeft:
-            if (side_.chanView.load()) u8s::stepPage(st, in_, side_, cfg, -1);
-            else                       u8s::shiftWindow(st, in_, side_, -1);
-            break;
-        case kPageRight:
-            if (side_.chanView.load()) u8s::stepPage(st, in_, side_, cfg, +1);
-            else                       u8s::shiftWindow(st, in_, side_, +1);
-            break;
-        // The nav cross, as on the UF1 (RmeInput::button, Frank 29.10.): rows,
-        // submix, TotalMix' window.
-        case kZoomUp:     rmei::stepRow(in_, -1); break;
-        case kZoomDown:   rmei::stepRow(in_, +1); break;
-        case kZoomLeft:   rmei::stepSubmix(in_, st, cfg, -1); break;
-        case kZoomRight:  rmei::stepSubmix(in_, st, cfg, +1); break;
-        case kZoomCenter: {
-            rmei::Host h;
-            h.online = [] { return rme::manager().link() == rme::LinkState::Online; };
-            rmei::toggleWindow(in_, h, w);
-            break;
-        }
-        // A push on the CHANNEL encoder too, as on the UF1, where it opens
-        // STRIP (Frank 29.10.2026).
-        case kPlugin:
-        case kChannelPush: u8s::toggleChannelView(st, in_, side_); break;
-        case kPan:         u8s::togglePanOnPots(side_); break;
-        default: break;
-    }
-    send_(w);
+    // Everything else is the mode's: strip keys, V-Pot pushes, the submix keys,
+    // BANK / PAGE, the cross.
+    face.button(id);
 }
 
 } // namespace orc

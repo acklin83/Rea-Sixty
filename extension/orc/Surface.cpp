@@ -320,12 +320,16 @@ void Surface::start()
     // ⇨ THE SAME FRAME TRACE THE EXTENSION HAS (UF1Device::setFrameTrace), so
     // the two can be compared frame for frame. ORC_TRACE=1 switches it on; it
     // writes to the same file name the extension does, in the same log folder.
+    if (!uf8_) uf8_ = std::make_unique<Uf8Surface>(in_, uf8ScBank_, sleep_, settingsRequest_, settingsShown_);
+
     if (const char* t = std::getenv("ORC_TRACE"); t && *t && std::string(t) != "0") {
         dev_.setFrameTrace(true);
         rme::setOscTrace(true);   // the mixer's side too: rme_osc_trace.log
+        // And the UF8's frames, as the extension writes them (UF8Device's trace
+        // log). Without it a report from the UF8 in ORC was blind (DAW Bridge
+        // plan, stage 1).
+        uf8_->setFrameTrace(true);
     }
-
-    if (!uf8_) uf8_ = std::make_unique<Uf8Surface>(in_, uf8ScBank_, sleep_, settingsRequest_, settingsShown_);
 
     quit_.store(false);
     th_    = std::thread([this] { loop_(); });

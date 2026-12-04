@@ -18,6 +18,7 @@
 #include "RmeManager.h"
 #include "SurfaceSleep.h"
 #include "UF8Device.h"
+#include "Uf8Faces.h"
 #include "Uf8Frames.h"
 #include "Uf8Rme.h"
 #include "Uf8Strips.h"
@@ -26,6 +27,7 @@
 #include <atomic>
 #include <chrono>
 #include <cstdint>
+#include <memory>
 #include <mutex>
 #include <string>
 
@@ -67,9 +69,14 @@ class Uf8Surface {
 
     Uf8Status status() const;
 
+    // ORC_TRACE: every frame to and from the UF8 into the trace log, as the UF1's.
+    void setFrameTrace(bool on) { dev_.setFrameTrace(on); }
+
     // ⇨ THE UF8's SIDE-CARS IN ORC (plan 2.2): Layer 1 TotalMix, 2 Hue, 3
     // DynaMount; the same key again goes back to TotalMix, ORC's ground state.
+    // Each is a Face (Uf8Faces.h), indexed by this value.
     enum class Mode : int { TotalMix = 0, Hue = 1, Dyna = 2 };
+    static constexpr int kModeCount = 3;
 
     // QUICK 1-3, NAV / NUDGE / FOCUS, NORM / REC / AUTO: bound on the Soft Keys
     // page. Puts Sleep on QUICK 1 where orc.json still has the factory layer it
@@ -79,12 +86,8 @@ class Uf8Surface {
 
   private:
     void onRaw_(const std::uint8_t* data, std::size_t len);
-    void paintTotalMix_(std::array<uf8strips::View, 8>& views, std::array<int, 8>& colour,
-                        std::array<std::uint8_t, 16>& vu);
-    void paintMode_(Mode m, std::array<uf8strips::View, 8>& views, std::array<int, 8>& colour);
-    std::array<reasixty::rme::uf8side::SoftCell, 8> softCells_(Mode m);
-    void softKey_(Mode m, int key, bool pressed);
-    int  bankKeyLamp_(int idx) const;
+    // The face of the mode the surface is in. Exactly one per pass.
+    Uf8Face& face_() const { return *faces_[static_cast<size_t>(mode_.load())]; }
     void paintLeds_();
     void setMode_(Mode m);
     void onFrame_(const uf8frames::Frame& f);
@@ -121,11 +124,6 @@ class Uf8Surface {
     std::atomic<bool>                        fineHeld_{false};
     std::atomic<int>                         mode_{0};       // Mode
     std::atomic<bool>                        flip_{false};
-    std::array<std::atomic<std::int64_t>, 8> keyDownMs_{};    // soft keys, for the long press
-    // A stand's fader is sent on release (Frank 2026-06-28): the position under
-    // the hand waits here.
-    std::array<std::atomic<bool>, 8>         dynPending_{};
-    std::array<std::atomic<double>, 8>       dynPendingNorm_{};
     // A lamp's state and colour in one key (paintLeds_), -1 = not sent yet.
     std::array<std::int64_t, 26>             cLed_{};
     std::array<std::int64_t, kUserKeyCount>  cUser_{};
@@ -149,6 +147,10 @@ class Uf8Surface {
     std::string                            lastErr_;
     mutable std::mutex                     mu_;
     Uf8Status                              st_;
+
+    // Last: they refer to the members above.
+    Uf8FaceCtx                                       ctx_;
+    std::array<std::unique_ptr<Uf8Face>, kModeCount> faces_;
 };
 
 } // namespace orc
