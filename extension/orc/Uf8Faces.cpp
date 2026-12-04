@@ -576,19 +576,14 @@ class DawFace final : public Uf8Face {
     {
         return sl.connected && sl.dialect == "mcu" ? daw::findProfile(sl.daw) : nullptr;
     }
-    // A profile key's action: an MCU key held and let go, or an ORC builtin on
-    // the press (as a bound key fires it, Uf8Surface::onButton_).
+    // A profile key's action: its MCU key, held and let go.
     static void run_(const std::string& action, bool pressed)
     {
-        if (action.empty()) return;
         if (daw::noteOfId(action) >= 0) daw::bridge().press(action, pressed);
-        else if (pressed)               uf8::bindings::invokeBuiltin(action, 0);
     }
-    // Lit: an MCU key while the DAW lights it (blinking blinks), an ORC builtin
-    // while its state is on.
+    // Lit while the DAW lights that MCU key (a blinking one blinks).
     static bool lit_(const daw::Slot& sl, const std::string& action, std::int64_t now)
     {
-        if (daw::noteOfId(action) < 0) return uf8::bindings::builtinStateOf(action, 0);
         const auto it = sl.lamps.find(action);
         if (it == sl.lamps.end()) return false;
         return it->second != 2 || ((now / mcu::kBlinkHalfMs) & 1) == 0;

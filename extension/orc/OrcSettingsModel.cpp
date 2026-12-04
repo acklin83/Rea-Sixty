@@ -511,9 +511,9 @@ void applyRme(const wdl_json_element* m, Context& c)
 }
 
 // The DAW Keys page's data: every profile with its keys (an own profile's also
-// with its factory key, to show what "back to factory" gives), the MCU keys and
-// the global keys to pick from, and the programs running now (for an own
-// profile's program).
+// with its factory key, to show what "back to factory" gives) and its DAW's MCU
+// commands to pick from, the global keys, and the programs running now (for an
+// own profile's program).
 std::string dawKeysJson()
 {
     namespace dw = orc::daw;
@@ -548,18 +548,19 @@ std::string dawKeysJson()
             glob += std::string(glob.empty() ? "" : ",") + jstr(id) + ":"
                   + key({ p->global[g.id], "" }, { b->global[g.id], "" }, info.own, id, info.name);
         }
-        keys += std::string(keys.empty() ? "" : ",") + jstr(info.name) + ":{\"soft\":[" + soft + "],\"global\":{" + glob + "}}";
+        std::string cmds;
+        for (const auto& c : p->commands)
+            cmds += std::string(cmds.empty() ? "" : ",") + "{\"a\":" + jstr(dw::mcuId(c.note)) + ",\"l\":" + jstr(c.name) + "}";
+        keys += std::string(keys.empty() ? "" : ",") + jstr(info.name) + ":{\"soft\":[" + soft + "],\"global\":{" + glob
+              + "},\"cmds\":[" + cmds + "]}";
     }
-    std::string mcu;
-    for (const auto& m : dw::mcuKeyNames())
-        mcu += std::string(mcu.empty() ? "" : ",") + "{\"a\":" + jstr(dw::mcuId(m.note)) + ",\"l\":" + jstr(m.name) + "}";
     std::string globals;
     for (const auto& g : dw::globalKeys())
         globals += std::string(globals.empty() ? "" : ",") + "{\"k\":" + jstr("g" + std::to_string(g.id)) + ",\"n\":" + jstr(g.name) + "}";
     std::string apps;
     for (const auto& a : dw::runningApps())
         apps += std::string(apps.empty() ? "" : ",") + "{\"id\":" + jstr(a.first) + ",\"n\":" + jstr(a.second) + "}";
-    return "{\"profiles\":[" + profs + "],\"keys\":{" + keys + "},\"mcu\":[" + mcu + "],\"globals\":["
+    return "{\"profiles\":[" + profs + "],\"keys\":{" + keys + "},\"globals\":["
          + globals + "],\"apps\":[" + apps + "]}";
 }
 

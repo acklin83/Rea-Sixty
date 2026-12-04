@@ -234,9 +234,9 @@ const DRAW={
     const P=d.profiles.find(p=>p.n===dawProf)||d.profiles[0];if(!P)return '';
     dawProf=P.n;
     const K=d.keys[P.n],own=P.own;
-    const nameOf=a=>{if(!a)return '—';const m=d.mcu.find(x=>x.a===a);if(m)return 'MCU: '+m.l;const o=S.actions.find(x=>x.a===a);return o?o.l:a};
-    const actSel=(m,cur)=>{const list=['',...d.mcu.map(x=>x.a),...S.actions.map(x=>x.a)];
-      return sel(m,opt('','None',cur)+'<optgroup label="MCU">'+d.mcu.map(x=>opt(x.a,x.l,cur)).join('')+'</optgroup><optgroup label="ORC">'+S.actions.map(x=>opt(x.a,x.l,cur)).join('')+'</optgroup>',list.includes(cur)?cur:null,!own)};
+    // Only this DAW's MCU commands, under its own names (Frank 04.12.2026).
+    const nameOf=a=>{if(!a)return '—';const m=K.cmds.find(x=>x.a===a);return m?m.l:a};
+    const actSel=(m,cur)=>sel(m,opt('','None',cur)+K.cmds.map(x=>opt(x.a,x.l,cur)).join(''),!cur||K.cmds.some(x=>x.a===cur)?cur:null,!own);
     const reset=(k,c)=>c?'<button type="button" class="b sm"'+M({t:'dawKeyReset',p:P.n,k})+'>Factory</button>':'';
     const apps=d.apps.some(a=>a.id===P.app)||!P.app?d.apps:[{id:P.app,n:P.app}].concat(d.apps);
     const head=card('Profile',rows([

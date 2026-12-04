@@ -245,6 +245,8 @@ std::string ProfileStore::setAction(const std::string& name, const std::string& 
     Own* o = own_(name);
     if (!o) return "A factory profile does not change; duplicate it first.";
     const Profile* f = factory_(o->base);
+    // Only what this DAW's MCU knows (Frank 04.12.2026): its command list.
+    if (f && !f->offers(action)) return "That is no command of " + f->name + ".";
     ProfileKey now = o->keys.count(key) ? o->keys[key] : (f ? keyOf(*f, b, k, id) : ProfileKey{});
     now.action = action;
     if (f && now == keyOf(*f, b, k, id)) o->keys.erase(key);

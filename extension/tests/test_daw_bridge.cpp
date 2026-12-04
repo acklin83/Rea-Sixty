@@ -467,19 +467,31 @@ int main()
         const std::string file = dir + "/daw-profiles.json";
         daw::ProfileStore st;
         st.load(file);                                              // no file yet: factory only
-        EXPECT(st.list().size() == 1 && !st.list()[0].own && st.find("Logic"));
+        EXPECT(st.list().size() == daw::factoryProfiles().size() && !st.list()[0].own && st.find("Logic"));
+        // Every factory key is one of its profile's own commands, and every label fits the UF8.
+        for (const auto& f : daw::factoryProfiles()) {
+            for (const auto& bank : f.soft)
+                for (const auto& sk : bank) {
+                    EXPECT(f.offers(sk.action));
+                    EXPECT(sk.label.size() <= 8);
+                    if (!f.offers(sk.action) || sk.label.size() > 8) std::printf("  %s: %s %s\n", f.name.c_str(), sk.action.c_str(), sk.label.c_str());
+                }
+            for (const auto& g : f.global) EXPECT(f.offers(g));
+        }
         EXPECT(!st.setAction("Logic", "g84", "").empty());          // a factory profile does not change
         EXPECT(st.duplicate("Logic", "  Logic Frank ").empty());    // trimmed
         EXPECT(!st.duplicate("Logic", "Logic").empty());             // the name is taken
         auto p = st.find("Logic Frank");
         EXPECT(p && p->app == "com.apple.logic10" && p->global[k::Flip] == daw::mcuId(mcu::note::Flip));
         EXPECT(st.setAction("Logic Frank", "g" + std::to_string(k::Quick1), daw::mcuId(mcu::note::Play)).empty());
-        EXPECT(st.setAction("Logic Frank", "s1.6", "sleep_now").empty());
+        EXPECT(!st.setAction("Logic Frank", "s1.6", "sleep_now").empty());     // ORC's, not Logic's MCU
+        EXPECT(!st.setAction("Logic Frank", "s1.6", daw::mcuId(mcu::note::BankLeft)).empty());   // not in Logic's list
+        EXPECT(st.setAction("Logic Frank", "s1.6", daw::mcuId(mcu::note::Scrub)).empty());
         EXPECT(st.setLabel("Logic Frank", "s1.6", "Sleeping long").empty());   // 8 characters at most
         EXPECT(!st.setAction("Logic Frank", "g64", "x").empty());   // LAYER 1 is ORC's, no profile key
         p = st.find("Logic Frank");
         EXPECT(p->global[k::Quick1] == daw::mcuId(mcu::note::Play));
-        EXPECT(p->soft[1][6].action == "sleep_now" && p->soft[1][6].label == "Sleeping");
+        EXPECT(p->soft[1][6].action == daw::mcuId(mcu::note::Scrub) && p->soft[1][6].label == "Sleeping");
         EXPECT(st.changed("Logic Frank", "s1.6") && !st.changed("Logic Frank", "s1.0"));
         // The factory value again counts as no change.
         EXPECT(st.setAction("Logic Frank", "g84", "").empty() && st.changed("Logic Frank", "g84"));

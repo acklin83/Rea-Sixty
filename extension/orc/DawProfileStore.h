@@ -37,7 +37,7 @@ class ProfileStore {
     std::shared_ptr<const Profile> base(const std::string& name) const;
     std::vector<ProfileInfo> list() const;   // factory first, then own, each in its order
 
-    // ⇨ EDITS: own profiles only. Each returns "" or what was wrong, and saves.
+    // ⇨ EDITS: own profiles only; an action must be one of the profile's commands. Each returns "" or what was wrong, and saves.
     // `key`: "s<bank>.<key>" for a soft key (bank 0-5, key 0-7), "g<id>" for a
     // global key (UF8 id, decimal).
     std::string duplicate(const std::string& from, const std::string& name);
