@@ -129,15 +129,4 @@ inline constexpr std::uint8_t kRingKnobs[] = {
     ::uc1::knob::kBCThreshold, ::uc1::knob::kBCMakeup, ::uc1::knob::kBCMix,
 };
 
-// Four characters for the model field: which row the channel is on.
-inline const char* rowTag(int row)
-{
-    switch (row) {
-        case 0:  return "IN  ";
-        case 1:  return "PB  ";
-        case 2:  return "OUT ";
-        default: return "FX  ";
-    }
-}
-
 } // namespace orc::uc1rme

@@ -299,14 +299,18 @@ void Uc1Surface::paintMain_()
     int palette = 0;
     if (const rme::Channel* c = h.ch >= 0 ? rmeu::channelOf(st, h.r, h.ch) : nullptr; c && c->colour >= 0 && c->colour < 9)
         palette = cfg.colourMap[c->colour];
+    // ⇨ THE COLOUR BAR SAYS WHERE THE LEVEL GOES, as on the UF8 and the UF1
+    // (rmeu::barText): "> Phones 2" on inputs and playbacks, OUTPUT, FX (Frank
+    // 04.12.2026). Twelve characters, as the UF8's cell.
+    const std::string bar = cut(utf8ToLatin1(rmeu::barText(st, h.r, rmeu::effectiveSubmix(st, in_.submix.load()))), 12);
     const std::string key = std::to_string(static_cast<int>(h.r)) + "|" + std::to_string(h.ch) + "|"
-                          + prev + "|" + curr + "|" + next + "|" + std::to_string(palette);
+                          + prev + "|" + curr + "|" + next + "|" + std::to_string(palette) + "|" + bar;
     if (key != cChannel_) {
         const bool channelMoved = cChannel_.empty()
             || cChannel_.substr(0, cChannel_.find('|', cChannel_.find('|') + 1))
                != key.substr(0, key.find('|', key.find('|') + 1));
         cChannel_ = key;
-        dev_.send(uc1::buildCentralLabel(uc1rme::rowTag(static_cast<int>(h.r))));
+        dev_.send(uc1::buildCentralLabel(bar));
         dev_.send(uc1::buildFocusedColour(static_cast<std::uint8_t>(palette)));
         dev_.send(uc1::buildTrackNameTripleSmall(prev, curr, next));
         cLarge_ = uc1::buildTrackNameTripleLarge(prev, curr, next);
