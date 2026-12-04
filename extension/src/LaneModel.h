@@ -189,7 +189,7 @@ inline std::string razorEntry(double start, double end, int lane, int n)
 {
     const Span y = laneSpan(lane, n);
     char buf[160];
-    std::snprintf(buf, sizeof(buf), "%.15g %.15g \"\" %.6f %.6f", start, end, y.top, y.bottom);
+    snprintf(buf, sizeof(buf), "%.15g %.15g \"\" %.6f %.6f", start, end, y.top, y.bottom);
     return buf;
 }
 

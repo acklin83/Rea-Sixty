@@ -123,8 +123,8 @@ struct DstModel {
 };
 
 // --- helpers to build models -----------------------------------------------
-static std::string fmt1(double x) { char b[32]; std::snprintf(b, sizeof(b), "%.1f", x); return b; }
-static std::string fmt1sign(double x) { char b[32]; std::snprintf(b, sizeof(b), "%+.1f", x); return b; }
+static std::string fmt1(double x) { char b[32]; snprintf(b, sizeof(b), "%.1f", x); return b; }
+static std::string fmt1sign(double x) { char b[32]; snprintf(b, sizeof(b), "%+.1f", x); return b; }
 
 // Continuous linear dB [-20,20], one-decimal, "+x.x" sign format (bx-like display).
 static DstModel modelLinearDbBx(double lo, double hi) {
@@ -155,8 +155,8 @@ static DstModel modelLogFreq(double lo, double hi) {
     m.display = [lo,hi](double n){
         double f = lo * std::pow(hi/lo, n);
         char b[32];
-        if (f >= 1000.0) std::snprintf(b, sizeof(b), "%.3gk", f/1000.0);
-        else             std::snprintf(b, sizeof(b), "%.1f", f);
+        if (f >= 1000.0) snprintf(b, sizeof(b), "%.3gk", f/1000.0);
+        else             snprintf(b, sizeof(b), "%.1f", f);
         return std::string(b);
     };
     return m;

@@ -60,13 +60,13 @@ using namespace reasixty::rme;
 
 static const char* roleText(const State& st, int ch, char* buf, std::size_t n)
 {
-    if (!State::roleAssigned(ch)) { std::snprintf(buf, n, "unassigned"); return buf; }
+    if (!State::roleAssigned(ch)) { snprintf(buf, n, "unassigned"); return buf; }
     if (st.roleHidden(ch)) {
-        std::snprintf(buf, n, "channel %d — HIDDEN from this OSC remote", ch);
+        snprintf(buf, n, "channel %d — HIDDEN from this OSC remote", ch);
         return buf;
     }
     const Channel* c = st.outputForRole(ch);
-    std::snprintf(buf, n, "channel %d  \"%s\"  %.2f dB", ch,
+    snprintf(buf, n, "channel %d  \"%s\"  %.2f dB", ch,
                   c ? c->name.c_str() : "", c ? c->volume : 0.0);
     return buf;
 }
@@ -161,9 +161,9 @@ int main(int argc, char** argv)
                 for (const Arg& a : m.args) {
                     char t[64];
                     if (a.type == Arg::Type::String)
-                        std::snprintf(t, sizeof(t), " \"%s\"", a.s.c_str());
+                        snprintf(t, sizeof(t), " \"%s\"", a.s.c_str());
                     else
-                        std::snprintf(t, sizeof(t), " %g", a.number());
+                        snprintf(t, sizeof(t), " %g", a.number());
                     v += t;
                 }
                 auto it = last.find(m.address);

@@ -1873,7 +1873,7 @@ static bool orcHandoverMark_(bool want)
     // pid and stops there.
     if (orc_handover::writeFile(path, orc_handover::formatMarker(orc_files::currentPid()))) {
         char line[96];
-        std::snprintf(line, sizeof(line), "handover marker set (REAPER pid %d), asking ORC for the UF1",
+        snprintf(line, sizeof(line), "handover marker set (REAPER pid %d), asking ORC for the UF1",
                       orc_files::currentPid());
         orcLogLine_(line);
         return true;
@@ -7516,7 +7516,7 @@ inline void uf1EncoderRingPersist_()
 inline void uf1EncoderPersistMode_(EncoderMode m)
 {
     char eb[8];
-    std::snprintf(eb, sizeof(eb), "%d", static_cast<int>(m));
+    snprintf(eb, sizeof(eb), "%d", static_cast<int>(m));
     SetExtState("rea_sixty", "uf1EncoderMode", eb, true);
 }
 
@@ -8339,7 +8339,7 @@ std::map<std::string, int> g_sendCsurfMap;
 std::map<std::string, int> g_sendCsurfCnt;   // send/recv count when the index was probed
 static std::string routeCacheKey_(const StripRoute& r)
 {
-    char b[48]; std::snprintf(b, sizeof(b), "\t%d\t%d", r.sendCategory, r.sendIndex);
+    char b[48]; snprintf(b, sizeof(b), "\t%d\t%d", r.sendCategory, r.sendIndex);
     return trackGuidStr_(r.track) + b;
 }
 
@@ -8707,7 +8707,7 @@ std::string routeName_(const StripRoute& r)
             return std::string(a);
         }
         char buf[24];
-        std::snprintf(buf, sizeof(buf), "Out %d", base + 1);
+        snprintf(buf, sizeof(buf), "Out %d", base + 1);
         return std::string(buf);
     }
     MediaTrack* other = routeTargetTrack_(r);
@@ -8721,7 +8721,7 @@ std::string routeName_(const StripRoute& r)
     const int trkNo = static_cast<int>(
         GetMediaTrackInfo_Value(other, "IP_TRACKNUMBER"));
     char buf[16];
-    std::snprintf(buf, sizeof(buf), "CH %d", trkNo > 0 ? trkNo : 0);
+    snprintf(buf, sizeof(buf), "CH %d", trkNo > 0 ? trkNo : 0);
     return std::string(buf);
 }
 
@@ -8888,12 +8888,12 @@ static void ensureDynCfgLoaded_()
     if (done) return;
     done = true;
     for (int i = 0; i < 8; ++i) {
-        char k[32]; std::snprintf(k, sizeof(k), "pg_col_%d", i);
+        char k[32]; snprintf(k, sizeof(k), "pg_col_%d", i);
         if (const char* v = GetExtState("rea_sixty", k); v && v[0]) {
             const long c = std::strtol(v, nullptr, 16);
             g_paramGroupColour[i].store(static_cast<uint32_t>(c) & 0xFFFFFFu);
         }
-        std::snprintf(k, sizeof(k), "selset_col_%d", i + 1);
+        snprintf(k, sizeof(k), "selset_col_%d", i + 1);
         if (const char* v = GetExtState("rea_sixty", k); v && v[0]) {
             const long c = std::strtol(v, nullptr, 16);
             g_selsetColour[i].store(static_cast<uint32_t>(c) & 0xFFFFFFu);
@@ -8912,12 +8912,12 @@ static void ensureDynCfgLoaded_()
             if (o[i] >= 0 && o[i] < kFxBankOpCount) g_fxBankOp[i].store(o[i]);
     }
     for (int i = 0; i < 8; ++i) {
-        char k[32]; std::snprintf(k, sizeof(k), "track_bank_col_%d", i);
+        char k[32]; snprintf(k, sizeof(k), "track_bank_col_%d", i);
         if (const char* v = GetExtState("rea_sixty", k); v && v[0]) {
             const long c = std::strtol(v, nullptr, 16);
             g_trackBankColour[i].store(static_cast<uint32_t>(c) & 0xFFFFFFu);
         }
-        char nk[40]; std::snprintf(nk, sizeof(nk), "track_bank_col_name_%d", i);
+        char nk[40]; snprintf(nk, sizeof(nk), "track_bank_col_name_%d", i);
         if (const char* nv = GetExtState("rea_sixty", nk); nv && nv[0]) {
             std::lock_guard<std::mutex> lk(g_trackBankColourNameMx);
             g_trackBankColourName[i] = nv;
@@ -8961,13 +8961,13 @@ static void ensureDynCfgLoaded_()
                 g_trackBankColourName[i] = now;
             }
             char nk2[40];
-            std::snprintf(nk2, sizeof(nk2), "track_bank_col_name_%d", i);
+            snprintf(nk2, sizeof(nk2), "track_bank_col_name_%d", i);
             SetExtState("rea_sixty", nk2, now, true);
         }
         SetExtState("rea_sixty", "track_bank_col_names_fixed", "2", true);
     }
     for (int i = 0; i < kDynKindCount; ++i) {
-        char k[32]; std::snprintf(k, sizeof(k), "dyn_bank_ctrl_%d", i);
+        char k[32]; snprintf(k, sizeof(k), "dyn_bank_ctrl_%d", i);
         if (const char* v = GetExtState("rea_sixty", k); v && v[0]) {
             const int c = std::atoi(v);
             if (c >= 0 && c < kBankControlCount) g_dynBankCtrl[i].store(c);
@@ -9339,7 +9339,7 @@ static DynSlotInfo dynamicBankSlot_(uf8::bindings::DynamicBankKind kind,
             info.present = true;
             const auto& st = uf8::param_groups::state();
             std::string nm = st.slots[slot].name;
-            if (nm.empty()) { char b[12]; std::snprintf(b, sizeof(b), "Grp %d", slot + 1); nm = b; }
+            if (nm.empty()) { char b[12]; snprintf(b, sizeof(b), "Grp %d", slot + 1); nm = b; }
             info.label = nm;
             const uint8_t mask = uf8::param_groups::getMaskForTrack(tr);
             const bool member = (mask & (1u << slot)) != 0;
@@ -9366,7 +9366,7 @@ static DynSlotInfo dynamicBankSlot_(uf8::bindings::DynamicBankKind kind,
                 info.label = favDisplayName_(addName, favLbl);
             } else {
                 char b[12];
-                std::snprintf(b, sizeof(b), "%s Fav %d", isBc ? "BC" : "CS",
+                snprintf(b, sizeof(b), "%s Fav %d", isBc ? "BC" : "CS",
                               slot + 1);
                 info.label = b;
             }
@@ -9790,12 +9790,12 @@ static void applyDynBankDynaPresetOp_(int slot, int gesture)
             if (dm.definedCount() == 0) break;   // no stand set up, nothing to store
             dm.storePreset(slot);
             // Seven segments: no K, M, V, W or X, so "STORED", not "SAVED".
-            std::snprintf(fl, sizeof(fl), "STORED %d", slot + 1);
+            snprintf(fl, sizeof(fl), "STORED %d", slot + 1);
             uf1FlashTimecode_(fl, 1200);
             break;
         case selbank::Op::Clear:
             dm.clearPreset(slot);
-            std::snprintf(fl, sizeof(fl), "CLEAR %d", slot + 1);
+            snprintf(fl, sizeof(fl), "CLEAR %d", slot + 1);
             uf1FlashTimecode_(fl, 1200);
             break;
         default:
@@ -9849,19 +9849,19 @@ static void applyDynBankSelsetOp_(int slot0, int gesture)
             saveCurrentSelectionToSlot_(n1);
             g_selsetBankAnnounce.store((1 << 8) | n1);
             // Seven segments: no K, M, V, W or X, so "STORED", not "SAVED".
-            std::snprintf(fl, sizeof(fl), "STORED %d", n1);
+            snprintf(fl, sizeof(fl), "STORED %d", n1);
             uf1FlashTimecode_(fl, 1200);
             break;
         case selbank::Op::Select:
             selsetSelectTracks_(n1);
             g_selsetBankAnnounce.store((3 << 8) | n1);
-            std::snprintf(fl, sizeof(fl), "SELECT %d", n1);
+            snprintf(fl, sizeof(fl), "SELECT %d", n1);
             uf1FlashTimecode_(fl, 1200);
             break;
         case selbank::Op::Clear:
             reasixty_selsetClear(n1);
             g_selsetBankAnnounce.store((2 << 8) | n1);
-            std::snprintf(fl, sizeof(fl), "CLEAR %d", n1);
+            snprintf(fl, sizeof(fl), "CLEAR %d", n1);
             uf1FlashTimecode_(fl, 1200);
             break;
         case selbank::Op::None:
@@ -11861,7 +11861,7 @@ static void fxSetSlotHint_(MediaTrack* tr, int idx, int slot)
 {
     if (!tr || idx < 0) return;
     char v[16];
-    std::snprintf(v, sizeof(v), "%d", slot);
+    snprintf(v, sizeof(v), "%d", slot);
     TrackFX_SetNamedConfigParm(tr, idx, "slot_hint", v);
 }
 
@@ -12021,7 +12021,7 @@ void applyFxMove_(int step) { applyFxMoveSlotAware_(step, /*carousel*/ true); }
 // Persist the live Jog Mode (shared by the picker + the builtins). Main thread.
 inline void uf1JogPersistMode_(Uf1JogMode m)
 {
-    char b[8]; std::snprintf(b, sizeof(b), "%d", static_cast<int>(m));
+    char b[8]; snprintf(b, sizeof(b), "%d", static_cast<int>(m));
     SetExtState("rea_sixty", "uf1JogMode", b, true);
 }
 
@@ -13100,8 +13100,8 @@ static std::string uf1RazorSerialize_(const std::vector<Uf1RzTriple>& t)
     std::string out; char num[64];
     for (const auto& tp : t) {
         if (!out.empty()) out += ' ';
-        std::snprintf(num, sizeof(num), "%.15g", tp.s); out += num; out += ' ';
-        std::snprintf(num, sizeof(num), "%.15g", tp.e); out += num; out += ' ';
+        snprintf(num, sizeof(num), "%.15g", tp.s); out += num; out += ' ';
+        snprintf(num, sizeof(num), "%.15g", tp.e); out += num; out += ' ';
         out += tp.guid;
     }
     return out;
@@ -13200,7 +13200,7 @@ static int uf1EnvToggleCmd_(TrackEnvelope* env, char* nameOut, int nameOutSz)
     if (nameOut && nameOutSz) nameOut[0] = 0;
     char nm[256]; nm[0] = 0;
     if (!GetEnvelopeName(env, nm, int(sizeof(nm))) || !nm[0]) return 0;
-    if (nameOut && nameOutSz) { std::snprintf(nameOut, size_t(nameOutSz), "%s", nm); }
+    if (nameOut && nameOutSz) { snprintf(nameOut, size_t(nameOutSz), "%s", nm); }
     std::string low(nm);
     std::transform(low.begin(), low.end(), low.begin(),
                    [](unsigned char c) { return char(std::tolower(c)); });
@@ -13431,8 +13431,8 @@ static void uf1RazorApplyOcc_(const std::vector<Uf1RzLane>& lanes,
         if (it == build.end()) { build.push_back({ L.tr, std::string() }); it = build.end() - 1; }
         char num[64];
         if (!it->second.empty()) it->second += ' ';
-        std::snprintf(num, sizeof(num), "%.15g", o.s); it->second += num; it->second += ' ';
-        std::snprintf(num, sizeof(num), "%.15g", o.e); it->second += num; it->second += ' ';
+        snprintf(num, sizeof(num), "%.15g", o.s); it->second += num; it->second += ' ';
+        snprintf(num, sizeof(num), "%.15g", o.e); it->second += num; it->second += ' ';
         it->second += L.guid;
     }
     for (auto& rt : uf1RazorTracks_()) uf1RazorSet_(rt.tr, "");   // clear first, then write
@@ -13509,8 +13509,8 @@ static void uf1RazorShiftTracksOnce_(int dir)
         if (it == build.end()) { build.push_back({ m.dst, std::string() }); it = build.end() - 1; }
         char num[64];
         if (!it->second.empty()) it->second += ' ';
-        std::snprintf(num, sizeof(num), "%.15g", m.s); it->second += num; it->second += ' ';
-        std::snprintf(num, sizeof(num), "%.15g", m.e); it->second += num; it->second += ' ';
+        snprintf(num, sizeof(num), "%.15g", m.s); it->second += num; it->second += ' ';
+        snprintf(num, sizeof(num), "%.15g", m.e); it->second += num; it->second += ' ';
         it->second += m.guid;
     }
     for (auto& kv : build) uf1RazorSet_(kv.first, kv.second);
@@ -14881,12 +14881,12 @@ static bool uf1RazorCreateAtCursor_(double delta)
         const std::string g = uf1EnvGuid_(env);
         MediaTrack* et = uf1TrackOfEnvelope_(env);
         if (et && !g.empty()) {
-            std::snprintf(buf, sizeof(buf), "%.15g %.15g \"%s\"", a, a + w, g.c_str());
+            snprintf(buf, sizeof(buf), "%.15g %.15g \"%s\"", a, a + w, g.c_str());
             uf1RazorSet_(et, buf);
             return true;
         }
     }
-    std::snprintf(buf, sizeof(buf), "%.15g %.15g \"\"", a, a + w);
+    snprintf(buf, sizeof(buf), "%.15g %.15g \"\"", a, a + w);
     std::vector<MediaTrack*> tracks;
     const int nsel = CountSelectedTracks(nullptr);
     for (int i = 0; i < nsel; ++i)
@@ -14937,7 +14937,7 @@ static lanes::PlaySet lanePlaySet_(MediaTrack* tr)
     std::vector<int> v(static_cast<size_t>(n), 0);
     char key[32];
     for (int i = 0; i < n; ++i) {
-        std::snprintf(key, sizeof(key), "C_LANEPLAYS:%d", i);
+        snprintf(key, sizeof(key), "C_LANEPLAYS:%d", i);
         v[static_cast<size_t>(i)] = static_cast<int>(GetMediaTrackInfo_Value(tr, key));
     }
     return lanes::fromLanePlays(v);
@@ -14945,9 +14945,9 @@ static lanes::PlaySet lanePlaySet_(MediaTrack* tr)
 static std::string laneName_(MediaTrack* tr, int lane)
 {
     char key[32], buf[256] = {0};
-    std::snprintf(key, sizeof(key), "P_LANENAME:%d", lane);
+    snprintf(key, sizeof(key), "P_LANENAME:%d", lane);
     GetSetMediaTrackInfo_String(tr, key, buf, false);
-    if (!*buf) std::snprintf(buf, sizeof(buf), "%d", lane + 1);
+    if (!*buf) snprintf(buf, sizeof(buf), "%d", lane + 1);
     return buf;
 }
 
@@ -14966,7 +14966,7 @@ static void laneWritePlaySet_(MediaTrack* tr, const lanes::PlaySet& set)
         for (int i = 0; i < n; ++i) {
             const int val = v[static_cast<size_t>(i)];
             if ((pass == 0) != (val == 0)) continue;
-            std::snprintf(key, sizeof(key), "C_LANEPLAYS:%d", i);
+            snprintf(key, sizeof(key), "C_LANEPLAYS:%d", i);
             SetMediaTrackInfo_Value(tr, key, val);
         }
     UpdateArrange();
@@ -15060,7 +15060,7 @@ std::atomic<bool> g_laneSkipComp{true};   // "Lane steps skip comp lanes", facto
 static void laneFlash_(MediaTrack* tr, int lane)
 {
     char key[32], buf[256] = {0};
-    std::snprintf(key, sizeof(key), "P_LANENAME:%d", lane);
+    snprintf(key, sizeof(key), "P_LANENAME:%d", lane);
     GetSetMediaTrackInfo_String(tr, key, buf, false);
     std::string txt = buf;
     if (txt.empty() || txt == std::to_string(lane + 1)) txt = "LANE " + std::to_string(lane + 1);
@@ -16353,10 +16353,10 @@ static int csScanStates_(MediaTrack* tr, int fx, int param, CsState* out, int ma
         if (cnt == 0 || std::strcmp(b, prev) != 0) {
             if (cnt < maxStates) {
                 out[cnt].loN = out[cnt].hiN = out[cnt].repN = n;
-                std::snprintf(out[cnt].disp, sizeof(out[cnt].disp), "%s", b);
+                snprintf(out[cnt].disp, sizeof(out[cnt].disp), "%s", b);
                 ++cnt;
             }
-            std::snprintf(prev, sizeof(prev), "%s", b);
+            snprintf(prev, sizeof(prev), "%s", b);
         } else if (cnt > 0 && cnt <= maxStates) {
             out[cnt - 1].hiN = n;
             out[cnt - 1].repN = 0.5 * (out[cnt - 1].loN + n);
@@ -16917,7 +16917,7 @@ static CsVal readParamValue_(MediaTrack* tr, int fx, int param, uc1::CsQuantityK
     v.norm = TrackFX_GetParamNormalized(tr, fx, param);
     char s[64];
     if (TrackFX_GetFormattedParamValue(tr, fx, param, s, sizeof(s))) {
-        std::snprintf(v.text, sizeof(v.text), "%s", s);
+        snprintf(v.text, sizeof(v.text), "%s", s);
         const CsUnitVal u = parseUnitValue_(s);
         if (u.ok) { v.numeric = true; v.eng = u.base; v.dim = u.dim; }
         if (v.numeric && kind == uc1::CsQuantityKind::Q && fxWidthIsOctaves_(tr, fx))
@@ -16986,7 +16986,7 @@ static double applyParamValue_(MediaTrack* tr, int dstFx, int dstParam,
         //     default instead of switching the filter ON at 2 kHz.
         if (useIdx < 0 && csStateActive_(v.text) == 0) {
             TrackFX_SetParamNormalized(tr, dstFx, dstParam, origN);
-            char lg[200]; std::snprintf(lg, sizeof(lg),
+            char lg[200]; snprintf(lg, sizeof(lg),
                 "[cs] k=%d DISCRETE src='%s' OFF, no dst off-state -> kept default n=%.5f",
                 ctrlKey, v.text, origN);
             csLog_(lg);
@@ -17007,8 +17007,8 @@ static double applyParamValue_(MediaTrack* tr, int dstFx, int dstParam,
         TrackFX_SetParamNormalized(tr, dstFx, dstParam, outN);
         char states[160] = {0}; int sl = 0;
         for (int i = 0; i < dc && sl < (int)sizeof(states) - 18; ++i)
-            sl += std::snprintf(states + sl, sizeof(states) - sl, "%s|", st[i].disp);
-        char lg[340]; std::snprintf(lg, sizeof(lg),
+            sl += snprintf(states + sl, sizeof(states) - sl, "%s|", st[i].disp);
+        char lg[340]; snprintf(lg, sizeof(lg),
             "[cs] k=%d DISCRETE src='%s'(%d/%d) -> dp=p%d'%s' %s idx=%d n=%.5f states=[%s]",
             ctrlKey, v.text, v.stateIdx, v.stateCount, dstParam, dpName,
             how, useIdx, outN, states);
@@ -17021,7 +17021,7 @@ static double applyParamValue_(MediaTrack* tr, int dstFx, int dstParam,
     // NUMBER matching here is exactly what slams a frequency value into a dB gain
     // and rails it. Trust the normalised position instead — never garbage.
     if (v.kind == uc1::CsQuantityKind::Generic) {
-        char lg[200]; std::snprintf(lg, sizeof(lg),
+        char lg[200]; snprintf(lg, sizeof(lg),
             "[cs] k=%d GENERIC src=%.4g -> normalised n=%.5f", ctrlKey, v.eng, v.norm);
         csLog_(lg);
         return v.norm;
@@ -17058,7 +17058,7 @@ static double applyParamValue_(MediaTrack* tr, int dstFx, int dstParam,
     if (resolvable && !dstDimMixed && dstDim != CsUnit::None
         && v.dim != CsUnit::None && v.dim != dstDim) {
         TrackFX_SetParamNormalized(tr, dstFx, dstParam, v.norm);
-        char lg[200]; std::snprintf(lg, sizeof(lg),
+        char lg[200]; snprintf(lg, sizeof(lg),
             "[cs] k=%d DIMX src=%.4g(%d) vs dst(%d) -> normalised n=%.5f",
             ctrlKey, v.eng, (int)v.dim, (int)dstDim, v.norm);
         csLog_(lg);
@@ -17073,7 +17073,7 @@ static double applyParamValue_(MediaTrack* tr, int dstFx, int dstParam,
         if (dstAt(v.norm, e0, b0, sizeof(b0))
             && std::fabs(e0.base - v.eng) <= unitTol_(e0.dim, v.eng)) {
             TrackFX_SetParamNormalized(tr, dstFx, dstParam, v.norm);
-            char lg[260]; std::snprintf(lg, sizeof(lg),
+            char lg[260]; snprintf(lg, sizeof(lg),
                 "[cs] k=%d EXACT src=%.4g -> dp=p%d'%s' n=%.5f dst='%s'",
                 ctrlKey, v.eng, dstParam, dpName, v.norm, b0);
             csLog_(lg);
@@ -17121,7 +17121,7 @@ static double applyParamValue_(MediaTrack* tr, int dstFx, int dstParam,
             target = clamped;   // fall through to the display scan → lands nearest
         } else {
             TrackFX_SetParamNormalized(tr, dstFx, dstParam, origN);
-            char lg[220]; std::snprintf(lg, sizeof(lg),
+            char lg[220]; snprintf(lg, sizeof(lg),
                 "[cs] k=%d kind=%d src=%.4g OUT-OF-RANGE rng=[%.4g,%.4g] -> kept default n=%.5f",
                 ctrlKey, (int)v.kind, target, gMin, gMax, origN);
             csLog_(lg);
@@ -17161,7 +17161,7 @@ static double applyParamValue_(MediaTrack* tr, int dstFx, int dstParam,
         bestN = v.norm;
     }
 
-    { CsUnitVal e; char b[64]; if (dstAt(bestN, e, b, sizeof(b))) std::snprintf(dstr, sizeof(dstr), "%s", b); }
+    { CsUnitVal e; char b[64]; if (dstAt(bestN, e, b, sizeof(b))) snprintf(dstr, sizeof(dstr), "%s", b); }
 
     // Read-back witness (diagnostic only, NOT used to settle the value): write
     // bestN, read the committed norm + re-format AT it. If the plug-in snaps or
@@ -17173,7 +17173,7 @@ static double applyParamValue_(MediaTrack* tr, int dstFx, int dstParam,
     char cb[64] = {0};
     TrackFX_GetFormattedParamValue(tr, dstFx, dstParam, cb, sizeof(cb));
 
-    char lg[440]; std::snprintf(lg, sizeof(lg),
+    char lg[440]; snprintf(lg, sizeof(lg),
         "[cs] k=%d kind=%d src=%.4g -> dp=p%d'%s' n=%.5f dst='%s'(%.4g) err=%.4g "
         "commit_n=%.5f commit='%s' rng=[%.4g,%.4g] %s",
         ctrlKey, (int)v.kind, v.eng, dstParam, dpName, bestN, dstr, bestBase, bestErr,
@@ -17489,17 +17489,17 @@ static bool switchCsTo_(MediaTrack* tr, const char* addName,
     if (const char* en = GetExtState("rea_sixty", "cs_log"); en && en[0] == '1') {
         char tn[128] = {0}; GetTrackName(tr, tn, sizeof(tn));
         char oldnm[256] = {0}; TrackFX_GetFXName(tr, oldIdx, oldnm, sizeof(oldnm));
-        char th[480]; std::snprintf(th, sizeof(th),
+        char th[480]; snprintf(th, sizeof(th),
             "[cs] === SWITCH track='%s' guid=%s old(fx%d)='%s' ===",
             tn, trackGuidStr_(tr).c_str(), oldIdx, oldnm);
         csLog_(th);
         char fxnm[256] = {0}; TrackFX_GetFXName(tr, newIdx, fxnm, sizeof(fxnm));
-        char hdr[320]; std::snprintf(hdr, sizeof(hdr), "[cs] DSTPARAMS %s", fxnm); csLog_(hdr);
+        char hdr[320]; snprintf(hdr, sizeof(hdr), "[cs] DSTPARAMS %s", fxnm); csLog_(hdr);
         const int np = TrackFX_GetNumParams(tr, newIdx);
         for (int p = 0; p < np; ++p) {
             char nm[128];
             if (TrackFX_GetParamName(tr, newIdx, p, nm, sizeof(nm))) {
-                char l[200]; std::snprintf(l, sizeof(l), "[cs]   p%d='%s'", p, nm); csLog_(l);
+                char l[200]; snprintf(l, sizeof(l), "[cs]   p%d='%s'", p, nm); csLog_(l);
             }
         }
     }
@@ -17625,7 +17625,7 @@ static bool switchCsTo_(MediaTrack* tr, const char* addName,
                             reapply.push_back({ dp, key, (*newFavMem)[key] });
                         if (const char* en = GetExtState("rea_sixty", "cs_log");
                             en && en[0] == '1') {
-                            char lg[160]; std::snprintf(lg, sizeof(lg),
+                            char lg[160]; snprintf(lg, sizeof(lg),
                                 "[cs] k=%d FAVMEM restore '%s' dp=p%d", key, addName, dp);
                             csLog_(lg);
                         }
@@ -17668,7 +17668,7 @@ static bool switchCsTo_(MediaTrack* tr, const char* addName,
                 val = untouched ? mem : live;
                 if (const char* en = GetExtState("rea_sixty", "cs_log"); en && en[0] == '1') {
                     char sn[96] = {0}; TrackFX_GetParamName(tr, oldIdx, sp, sn, sizeof(sn));
-                    char lg[260]; std::snprintf(lg, sizeof(lg),
+                    char lg[260]; snprintf(lg, sizeof(lg),
                         "[cs] k=%d RD sp=p%d'%s' live=%.4g('%s') %s", key, sp, sn,
                         live.eng, live.text, untouched ? "carry-intent" : "live");
                     csLog_(lg);
@@ -17696,7 +17696,7 @@ static bool switchCsTo_(MediaTrack* tr, const char* addName,
                 // separate "written" set — not dstClaimed — gates this.
                 if (const char* en = GetExtState("rea_sixty", "cs_log");
                     en && en[0] == '1') {
-                    char lg[160]; std::snprintf(lg, sizeof(lg),
+                    char lg[160]; snprintf(lg, sizeof(lg),
                         "[cs] k=%d SKIP dp=p%d already written this switch", key, dp);
                     csLog_(lg);
                 }
@@ -17722,7 +17722,7 @@ static bool switchCsTo_(MediaTrack* tr, const char* addName,
                             didFilterOff = true;
                             if (const char* en = GetExtState("rea_sixty", "cs_log");
                                 en && en[0] == '1') {
-                                char lg[200]; std::snprintf(lg, sizeof(lg),
+                                char lg[200]; snprintf(lg, sizeof(lg),
                                     "[cs] k=%d FILTER-OPEN src norm=%.3f -> dst off '%s' n=%.5f",
                                     key, val.norm, st[i].disp, st[i].repN);
                                 csLog_(lg);
@@ -17752,7 +17752,7 @@ static bool switchCsTo_(MediaTrack* tr, const char* addName,
                     didPolarity = true;
                     if (const char* en = GetExtState("rea_sixty", "cs_log");
                         en && en[0] == '1') {
-                        char lg[200]; std::snprintf(lg, sizeof(lg),
+                        char lg[200]; snprintf(lg, sizeof(lg),
                             "[cs] k=%d POLARITY srcInv=%d dstInv=%d raw=%d -> means=%d n=%.1f",
                             key, int(srcInv), int(dstInv), int(rawOn), int(meaning), outN);
                         csLog_(lg);
@@ -17867,7 +17867,7 @@ static bool switchCsTo_(MediaTrack* tr, const char* addName,
             char nm[96] = {0}, b[64] = {0};
             TrackFX_GetParamName(tr, finalIdx, r.dp, nm, sizeof(nm));
             TrackFX_GetFormattedParamValue(tr, finalIdx, r.dp, b, sizeof(b));
-            char lg[260]; std::snprintf(lg, sizeof(lg),
+            char lg[260]; snprintf(lg, sizeof(lg),
                 "[cs] REAPPLY p%d'%s' src=%.4g -> n=%.5f now='%s'",
                 r.dp, nm, r.val.eng, finalN, b);
             csLog_(lg);
@@ -18128,7 +18128,7 @@ static bool switchBcTo_(MediaTrack* tr, const char* addName,
                     appliedN = outN; appliedH = newHash;
                     if (const char* en = GetExtState("rea_sixty", "cs_log");
                         en && en[0] == '1') {
-                        char lg[200]; std::snprintf(lg, sizeof(lg),
+                        char lg[200]; snprintf(lg, sizeof(lg),
                             "[bc] k=%d POLARITY srcInv=%d dstInv=%d raw=%d -> means=%d n=%.1f",
                             key, int(srcInv), int(dstInv), int(rawOn), int(meaning), outN);
                         csLog_(lg);
@@ -18285,7 +18285,7 @@ static void applyCsSwitch_(int slot, bool ownSettings)
             char b[64] = {0};
             if (hp != uc1::kParamNone)
                 TrackFX_GetFormattedParamValue(tr, vb.channelFxIdx, hp, b, sizeof(b));
-            char lg[260]; std::snprintf(lg, sizeof(lg),
+            char lg[260]; snprintf(lg, sizeof(lg),
                 "[cs] FINAL track='%s' fx%d HFgain(p%d)='%s'", tn, vb.channelFxIdx, hp, b);
             csLog_(lg);
         }
@@ -19403,7 +19403,7 @@ void appendOverlayEntry_(MediaTrack* tr, int csFx, int bcFx, int selFx, std::str
     // its click-to-open target are published separately, already from the chain
     // index, precisely because reading this field as one used to break them.
     char buf[160];
-    std::snprintf(buf, sizeof(buf), "%s,%d,%d,%d;", guid.c_str(), csFx, bcFx, selFx);
+    snprintf(buf, sizeof(buf), "%s,%d,%d,%d;", guid.c_str(), csFx, bcFx, selFx);
     out += buf;
 }
 
@@ -19448,7 +19448,7 @@ void publishOverlayState_()
     // with a gap (2026-07-19), and that is not a lesson worth relearning.
     std::string sig = (on ? "1|" : "0|") + body;
     char sl[64];
-    std::snprintf(sl, sizeof(sl), "|%d,%d,%d",
+    snprintf(sl, sizeof(sl), "|%d,%d,%d",
                   (csTr && csFx >= 0) ? fxChainIndexToSlot_(csTr, csFx) : -1,
                   (bcTr && bcFx >= 0) ? fxChainIndexToSlot_(bcTr, bcFx) : -1,
                   (csTr && selFx >= 0) ? fxChainIndexToSlot_(csTr, selFx) : -1);
@@ -19470,7 +19470,7 @@ void publishOverlayState_()
     if (sig == g_overlayPublishedSig) return;   // nothing changed
     g_overlayPublishedSig = sig;
     char head[64];
-    std::snprintf(head, sizeof(head), "%d;%d;%d;", on ? 1 : 0, ++g_overlayRev,
+    snprintf(head, sizeof(head), "%d;%d;%d;", on ? 1 : 0, ++g_overlayRev,
                   g_overlayLayoutRev);
     SetExtState("rea_sixty", "overlay", (std::string(head) + body).c_str(), false);
 }
@@ -19664,12 +19664,12 @@ static std::string hudLcdString_(MediaTrack* tr, int line3Fx)
     char seg[8], line1[16];
     std::string raw;
     if (num == -1) {                       // master track
-        std::snprintf(seg, sizeof(seg), "M");
-        std::snprintf(line1, sizeof(line1), "MASTER");
+        snprintf(seg, sizeof(seg), "M");
+        snprintf(line1, sizeof(line1), "MASTER");
         raw = nm[0] ? nm : "Master";
     } else {
-        std::snprintf(seg, sizeof(seg), "%03d", num);
-        std::snprintf(line1, sizeof(line1), "TRACK");
+        snprintf(seg, sizeof(seg), "%03d", num);
+        snprintf(line1, sizeof(line1), "TRACK");
         raw = nm[0] ? std::string(nm) : ("Track " + std::to_string(num));
     }
     // Track name: always Smart-Abbreviate on the LCD (12-char budget), so it
@@ -19682,7 +19682,7 @@ static std::string hudLcdString_(MediaTrack* tr, int line3Fx)
                        : hudActiveFxName_(tr);
     for (char& c : fx) if (c == ';' || c == '\n') c = ' ';
     char out[384];
-    std::snprintf(out, sizeof(out), "%s;%s;%s;%s",
+    snprintf(out, sizeof(out), "%s;%s;%s;%s",
                   seg, line1, name.c_str(), fx.c_str());
     return out;
 }
@@ -19851,8 +19851,8 @@ void publishHud_()
         return (n < 0) ? 0 : static_cast<int>(n);
     };
     char tgt[64];
-    if (boot) std::snprintf(tgt, sizeof(tgt), "-1;-1;-1;-1");   // no param-list target
-    else      std::snprintf(tgt, sizeof(tgt), "%d;%d;%d;%d",
+    if (boot) snprintf(tgt, sizeof(tgt), "-1;-1;-1;-1");   // no param-list target
+    else      snprintf(tgt, sizeof(tgt), "%d;%d;%d;%d",
                             hudTrNum_(csTr), csFx, hudTrNum_(bcTr), bcFx);
     if (tgt != g_hudTargetPublished) {
         g_hudTargetPublished = tgt;
@@ -19999,7 +19999,7 @@ void publishHud_()
         // cursor FX. Lets the companion's Parameter List enumerate + software-bind.
         {
             char ut[48];
-            std::snprintf(ut, sizeof(ut), "%d;%d", hudTrNum_(uf8TgtTr), uf8TgtFx);
+            snprintf(ut, sizeof(ut), "%d;%d", hudTrNum_(uf8TgtTr), uf8TgtFx);
             if (ut != g_hudUf8TargetPublished) {
                 g_hudUf8TargetPublished = ut;
                 SetExtState("rea_sixty", "hud_uf8_target", ut, false);
@@ -20134,7 +20134,7 @@ void publishHud_()
             // on this tab and simply wasn't drawn (Frank 2026-08-09).
             {
                 char u1t[48];
-                std::snprintf(u1t, sizeof(u1t), "%d;%d",
+                snprintf(u1t, sizeof(u1t), "%d;%d",
                               (u1Type >= 0) ? hudTrNum_(u1Tr) : -1,
                               (u1Type >= 0) ? u1Fx : -1);
                 if (u1t != g_hudUf1TargetPublished) {
@@ -22179,7 +22179,7 @@ void uf1EmitMeterInstanceLabel_(bool force = true)
                 if (mtr == GetMasterTrack(nullptr)) nm = "MASTER";
                 else {
                     const int no = int(GetMediaTrackInfo_Value(mtr, "IP_TRACKNUMBER"));
-                    char fb[16]; std::snprintf(fb, sizeof(fb), "CH %d", no > 0 ? no : 0);
+                    char fb[16]; snprintf(fb, sizeof(fb), "CH %d", no > 0 ? no : 0);
                     nm = fb;
                 }
             }
@@ -22212,7 +22212,7 @@ void uf1EmitMeterInstanceLabel_(bool force = true)
     // AUTO is the only position there is, and its name is the useful thing, which
     // is also what SSL shows.
     if (count > 1 && sslcore::meterSelection() < 0) {
-        std::snprintf(lbl, sizeof(lbl), "AUTO");
+        snprintf(lbl, sizeof(lbl), "AUTO");
     }
     else if (!nm.empty()) {
         // Two Meters on ONE track announce the same track name, so the label read
@@ -22221,16 +22221,16 @@ void uf1EmitMeterInstanceLabel_(bool force = true)
         int onTrack = 0;
         const int ord = sslcore::currentMeterInstanceOnTrack(&onTrack);
         if (onTrack > 1 && ord >= 0)
-            std::snprintf(lbl, sizeof(lbl), "%.7s %d", nm.c_str(), ord + 1);
+            snprintf(lbl, sizeof(lbl), "%.7s %d", nm.c_str(), ord + 1);
         else
-            std::snprintf(lbl, sizeof(lbl), "%.9s", nm.c_str());
+            snprintf(lbl, sizeof(lbl), "%.9s", nm.c_str());
     }
     else if (count <= 1)
-        std::snprintf(lbl, sizeof(lbl), "MASTER");
+        snprintf(lbl, sizeof(lbl), "MASTER");
     else if (sslcore::meterSelection() < 0)
-        std::snprintf(lbl, sizeof(lbl), "AUTO");
+        snprintf(lbl, sizeof(lbl), "AUTO");
     else
-        std::snprintf(lbl, sizeof(lbl), "%d/%d", sslcore::meterSelection() + 1, count);
+        snprintf(lbl, sizeof(lbl), "%d/%d", sslcore::meterSelection() + 1, count);
     // ⚠ DEDUPED, BUT NEVER AGAINST A BURST. Every existing caller sits right
     // after a screen entry or a state change that may have wiped the cell, so
     // they all force. Only the per-tick rename watch dedupes — otherwise this
@@ -22380,7 +22380,7 @@ static void uf1RefreshMeterPresetList_(MediaTrack* tr, int fx)
     char loaded[512] = {0};
     {   // SSL's own attribute, or TrackFX_GetPreset for a host-preset plug-in.
         const std::string cur = sslpreset::currentNameFor(tr, fx);
-        std::snprintf(loaded, sizeof(loaded), "%s", cur.c_str());
+        snprintf(loaded, sizeof(loaded), "%s", cur.c_str());
     }
     if (*loaded) {
         for (size_t i = 0; i < g_uf1PresetList.size(); ++i) {
@@ -29132,8 +29132,8 @@ static void onUf8InputUnit_(const uint8_t* dataIn, size_t lenIn, int unit)
             if (((hwPot < 8 && tmOwnsStrip_(strip)) || (hwPot == 8 && unit == 0 && tmOwnsStrip_(0)))
                 && reasixty::inputSettling()) {
                 char src[32];
-                if (hwPot == 8) std::snprintf(src, sizeof(src), "UF8 channel encoder");
-                else std::snprintf(src, sizeof(src), "UF8 V-Pot %d", strip + 1);
+                if (hwPot == 8) snprintf(src, sizeof(src), "UF8 channel encoder");
+                else snprintf(src, sizeof(src), "UF8 V-Pot %d", strip + 1);
                 reasixty::rme::uf1::logSettlingTurn(src, signed6);
                 i += frameSize;
                 continue;
@@ -29482,8 +29482,8 @@ static bool uf1RmeEncoder_(uint8_t id, int delta)
     // Used up, so it reaches nothing else either.
     if (reasixty::inputSettling()) {
         char src[32];
-        if (id == uf1::enc::kJog) std::snprintf(src, sizeof(src), "UF1 jog");
-        else std::snprintf(src, sizeof(src), "UF1 encoder 0x%02X", id);
+        if (id == uf1::enc::kJog) snprintf(src, sizeof(src), "UF1 jog");
+        else snprintf(src, sizeof(src), "UF1 encoder 0x%02X", id);
         reasixty::rme::uf1::logSettlingTurn(src, delta);
         return true;
     }
@@ -31092,7 +31092,7 @@ std::string uf1FormatMeterDb_(float db)
 {
     if (db <= -120.f) return "-inf";
     char buf[16];
-    std::snprintf(buf, sizeof(buf), "%.1f", db);
+    snprintf(buf, sizeof(buf), "%.1f", db);
     // SSL never prints "-0.0": %.1f rounds any value in (-0.05, 0) to negative zero,
     // but the plug-in shows "0.0" for that band (cap110/cap80/cap107). Normalise so
     // our bytes match the wire. "%.1f" only ever yields the single form "-0.0".
@@ -32554,7 +32554,7 @@ void uf1PaintMeter_(MediaTrack* tr, bool force)
                                              : std::lround(double(lu) + target);
                     char lab[16];
                     // No plus sign: the captured frames print "4", not "+4".
-                    std::snprintf(lab, sizeof(lab), "%ld", v);
+                    snprintf(lab, sizeof(lab), "%ld", v);
                     for (int c = 0; c < 3; ++c)
                         sf0[size_t(2 + 3 * t + c)] =
                             lab[c] ? uint8_t(lab[c]) : 0;   // field is 3 wide
@@ -36009,7 +36009,7 @@ static void uf1PaintChannelStrip_(MediaTrack* tr, bool changed,
         // to be open for it to be readable.
         if (swatch >= 0) {
             char idxTxt[12];
-            std::snprintf(idxTxt, sizeof(idxTxt), "IDX %02X", swatch);
+            snprintf(idxTxt, sizeof(idxTxt), "IDX %02X", swatch);
             sendZoneText(uf1::scr::kTrackName, idxTxt);
         }
     }
@@ -36409,7 +36409,7 @@ static void uf1PaintHue_()
         if (force || cs != sCs) { sCs = cs; sendText(uf1::scr::kCsType, cs); }
 
         char chb[8];
-        std::snprintf(chb, sizeof(chb), "%d", (slot < 0) ? 0 : slot + 1);
+        snprintf(chb, sizeof(chb), "%d", (slot < 0) ? 0 : slot + 1);
         static std::string sCh;
         if (force || chb != sCh) { sCh = chb; sendText(uf1::scr::kChNumber, sCh); }
 
@@ -36417,8 +36417,8 @@ static void uf1PaintHue_()
         // then two unit bytes the channel painter fills with 'd' and 'B'. Two
         // spaces here — a brightness is not a level and must not read as one.
         char db[12];
-        if (slot < 0 || !hm.liveOn(slot)) std::snprintf(db, sizeof(db), "OFF");
-        else std::snprintf(db, sizeof(db), "%d%%",
+        if (slot < 0 || !hm.liveOn(slot)) snprintf(db, sizeof(db), "OFF");
+        else snprintf(db, sizeof(db), "%d%%",
                            static_cast<int>(hm.liveBri01(slot) * 100.0 + 0.5));
         static std::string sDb;
         if (force || db != sDb) {
@@ -36472,15 +36472,15 @@ static void uf1PaintHue_()
         } else {
             char v[24];
             const double hue = hm.liveHueDeg(slot);
-            std::snprintf(v, sizeof(v), "%d", static_cast<int>(hue + 0.5));
+            snprintf(v, sizeof(v), "%d", static_cast<int>(hue + 0.5));
             sendVpot(0, "Hue", v, hue / 360.0, false);
 
             const double sat = hm.liveSat(slot);
-            std::snprintf(v, sizeof(v), "%d%%", static_cast<int>(sat * 100.0 + 0.5));
+            snprintf(v, sizeof(v), "%d%%", static_cast<int>(sat * 100.0 + 0.5));
             sendVpot(1, "Sat", v, sat, false);
 
             const double warm = hm.liveWarm(slot);
-            std::snprintf(v, sizeof(v), "%dK",
+            snprintf(v, sizeof(v), "%dK",
                           static_cast<int>(1000000.0
                               / static_cast<double>(
                                   uf8::hue::mirekFromWarmth(warm))));
@@ -36801,7 +36801,7 @@ static void uf1PaintLayoutProbe_()
     std::array<uint8_t, 200> hdr{};
     for (int c = 0; c < 8; ++c) {
         char cell[8];
-        std::snprintf(cell, sizeof(cell), "CELL%d", c + 1);
+        snprintf(cell, sizeof(cell), "CELL%d", c + 1);
         for (int i = 0; cell[i] && i < 24; ++i)
             hdr[static_cast<size_t>(c) * 25 + static_cast<size_t>(i)] =
                 static_cast<uint8_t>(cell[i]);
@@ -40613,7 +40613,7 @@ std::string splitFaderUnit_(std::string v, std::string* unitOut)
         if (hz >= 1000.0) {
             char b[32];
             for (int dec = 2; dec >= 0; --dec) {
-                std::snprintf(b, sizeof(b), "%.*fk", dec, hz / 1000.0);
+                snprintf(b, sizeof(b), "%.*fk", dec, hz / 1000.0);
                 if (std::string(b).size() <= 6) break;
             }
             val = b;
@@ -40621,7 +40621,7 @@ std::string splitFaderUnit_(std::string v, std::string* unitOut)
             // Sub-kHz written WITH a prefix ("0.98kHz") — spell it out rather
             // than leave the one plug-in that does this looking different.
             char b[32];
-            std::snprintf(b, sizeof(b), "%g", hz);
+            snprintf(b, sizeof(b), "%g", hz);
             val = b;
         }
     }
@@ -47188,7 +47188,7 @@ static void sdBridgeTick_()
     // --- meter push (throttled ~15 Hz; only when meter keys are active) ---
     if (!s_meterTargets.empty() && (g_tickCounter % 2) == 0) {
         auto f1 = [](double v) {
-            char b[24]; std::snprintf(b, sizeof b, "%.1f", v); return std::string(b);
+            char b[24]; snprintf(b, sizeof b, "%.1f", v); return std::string(b);
         };
         std::string ml = "{\"ev\":\"meter\",\"t\":[";
         bool f = true;
@@ -47779,7 +47779,7 @@ void onTimerBody_()
             const int v = uf1ViewMode_();
             if (v != s_lastViewSeen) {
                 s_lastViewSeen = v;
-                char b[8]; std::snprintf(b, sizeof(b), "%d", v);
+                char b[8]; snprintf(b, sizeof(b), "%d", v);
                 SetExtState("rea_sixty", "uf1_last_view", b, true);
             }
         }
@@ -50577,7 +50577,7 @@ void onTimerBody_()
             g_dev->send(uf8::buildColorCommand(idx));
             for (int i = 0; i < int(uf8::kStripCount); ++i) {
                 char t[8];
-                std::snprintf(t, sizeof(t), "%02X", idx[size_t(i)]);
+                snprintf(t, sizeof(t), "%02X", idx[size_t(i)]);
                 g_dev->send(uf8::buildStripTextUpper(uint8_t(i), t));
                 g_dev->send(uf8::buildStripTextLower(uint8_t(i), "SWATCH"));
             }
@@ -52427,7 +52427,7 @@ static void midiInProbeStop_()
 {
     for (auto& p : g_midiProbeInputs_) {
         char b[512];
-        std::snprintf(b, sizeof(b), "dev %d '%s': %d events logged, %d clock/sensing skipped",
+        snprintf(b, sizeof(b), "dev %d '%s': %d events logged, %d clock/sensing skipped",
                       p.dev, p.name.c_str(), p.events, p.skipped);
         midiProbeLog_(b);
         if (p.in) { p.in->stop(); p.in->Destroy(); }
@@ -52443,13 +52443,13 @@ static void midiInProbeStart_()
     midiProbeHeader_("MIDI input probe, 10 s");
     const int n = GetNumMIDIInputs();
     char b[512];
-    std::snprintf(b, sizeof(b), "GetNumMIDIInputs = %d, GetMaxMidiInputs = %d", n, GetMaxMidiInputs());
+    snprintf(b, sizeof(b), "GetNumMIDIInputs = %d, GetMaxMidiInputs = %d", n, GetMaxMidiInputs());
     midiProbeLog_(b);
     for (int i = 0; i < n; ++i) {
         char nm[256] = {0};
         if (!GetMIDIInputName(i, nm, sizeof(nm)) || !*nm) continue;
         midi_Input* in = CreateMIDIInput(i);
-        std::snprintf(b, sizeof(b), "dev %d '%s': CreateMIDIInput %s", i, nm,
+        snprintf(b, sizeof(b), "dev %d '%s': CreateMIDIInput %s", i, nm,
                       in ? "OK" : "returned nullptr");
         midiProbeLog_(b);
         if (in) in->start();
@@ -52475,7 +52475,7 @@ static void midiProbeTick_()
                 if (p.events >= 2000) { ++p.skipped; continue; }
                 ++p.events;
                 char b[256];
-                std::snprintf(b, sizeof(b), "+%5lld ms dev %d: %02X %02X %02X (size %d)",
+                snprintf(b, sizeof(b), "+%5lld ms dev %d: %02X %02X %02X (size %d)",
                               static_cast<long long>(now - g_midiProbeInStartMs_), p.dev,
                               st, ev->size > 1 ? ev->midi_message[1] : 0,
                               ev->size > 2 ? ev->midi_message[2] : 0, ev->size);
@@ -52553,7 +52553,7 @@ bool hookCommand2(KbdSectionInfo* /*sec*/, int command,
         // left / right with one UF8, left / middle / right with two
         const int s = uf8units::nextExtSide(g_uf1ExtenderSide.load(), uf8ExtSideUnits_());
         g_uf1ExtenderSide.store(s);
-        char sb[4]; std::snprintf(sb, sizeof(sb), "%d", s);
+        char sb[4]; snprintf(sb, sizeof(sb), "%d", s);
         SetExtState("rea_sixty", "uf1ExtenderSide", sb, true);
         g_bankDirty.store(true);
         g_pageDirty.store(true);
@@ -52585,7 +52585,7 @@ bool hookCommand2(KbdSectionInfo* /*sec*/, int command,
                 jm = static_cast<int>(Uf1JogMode::User1) + u;
         if (jm >= 0) {
             g_uf1JogMode.store(static_cast<Uf1JogMode>(jm));
-            char b[8]; std::snprintf(b, sizeof(b), "%d", jm);
+            char b[8]; snprintf(b, sizeof(b), "%d", jm);
             SetExtState("rea_sixty", "uf1JogMode", b, true);
             g_pageDirty.store(true);
             return true;
@@ -52758,11 +52758,11 @@ int toggleActionState(int command)
         char nm[24];
         for (int i = 0; i < 8; ++i) {
             if (g_cmdCsSwitch[i] != 0 && command == g_cmdCsSwitch[i]) {
-                std::snprintf(nm, sizeof(nm), "switch_cs_%d", i + 1);
+                snprintf(nm, sizeof(nm), "switch_cs_%d", i + 1);
                 return uf8::bindings::builtinStateOf(nm, 0) ? 1 : 0;
             }
             if (g_cmdBcSwitch[i] != 0 && command == g_cmdBcSwitch[i]) {
-                std::snprintf(nm, sizeof(nm), "switch_bc_%d", i + 1);
+                snprintf(nm, sizeof(nm), "switch_bc_%d", i + 1);
                 return uf8::bindings::builtinStateOf(nm, 0) ? 1 : 0;
             }
         }
@@ -53801,7 +53801,7 @@ void reasixty_setUf1BcGrLeds(int fullScaleDb)
 {
     const int v = std::clamp(fullScaleDb, 0, 20);
     g_uf1BcGrLeds.store(v);
-    char b[8]; std::snprintf(b, sizeof(b), "%d", v);
+    char b[8]; snprintf(b, sizeof(b), "%d", v);
     SetExtState("rea_sixty", "uf1_bc_gr_leds", b, true);
     g_pageDirty.store(true);   // release the soft-key LEDs back to their labels
 }
@@ -53810,7 +53810,7 @@ void reasixty_setUf1BcGrSteps(int stepsPerLed)
 {
     const int v = (stepsPerLed >= 4) ? 4 : 2;
     g_uf1BcGrSteps.store(v);
-    char b[8]; std::snprintf(b, sizeof(b), "%d", v);
+    char b[8]; snprintf(b, sizeof(b), "%d", v);
     SetExtState("rea_sixty", "uf1_bc_gr_steps", b, true);
     g_pageDirty.store(true);
 }
@@ -54311,7 +54311,7 @@ void reasixty_setFxBankOp(int gesture, int op)
     ensureDynCfgLoaded_();
     g_fxBankOp[gesture].store(op);
     char buf[48];
-    std::snprintf(buf, sizeof(buf), "%d,%d,%d,%d,%d",
+    snprintf(buf, sizeof(buf), "%d,%d,%d,%d,%d",
                   g_fxBankOp[0].load(), g_fxBankOp[1].load(),
                   g_fxBankOp[2].load(), g_fxBankOp[3].load(),
                   g_fxBankOp[4].load());
@@ -54327,8 +54327,8 @@ void reasixty_setParamGroupColour(int i, uint32_t rgb)
     if (i < 0 || i >= 8) return;
     ensureDynCfgLoaded_();
     g_paramGroupColour[i].store(rgb & 0xFFFFFFu);
-    char k[32]; std::snprintf(k, sizeof(k), "pg_col_%d", i);
-    char v[16]; std::snprintf(v, sizeof(v), "%06X", rgb & 0xFFFFFFu);
+    char k[32]; snprintf(k, sizeof(k), "pg_col_%d", i);
+    char v[16]; snprintf(v, sizeof(v), "%06X", rgb & 0xFFFFFFu);
     SetExtState("rea_sixty", k, v, true);
     g_softKeyDirty.store(true);
     g_pageDirty.store(true);
@@ -54343,8 +54343,8 @@ void reasixty_setSelsetColour(int i, uint32_t rgb)
     if (i < 0 || i >= 8) return;
     ensureDynCfgLoaded_();
     g_selsetColour[i].store(rgb & 0xFFFFFFu);
-    char k[32]; std::snprintf(k, sizeof(k), "selset_col_%d", i + 1);
-    char v[16]; std::snprintf(v, sizeof(v), "%06X", rgb & 0xFFFFFFu);
+    char k[32]; snprintf(k, sizeof(k), "selset_col_%d", i + 1);
+    char v[16]; snprintf(v, sizeof(v), "%06X", rgb & 0xFFFFFFu);
     SetExtState("rea_sixty", k, v, true);
     g_softKeyDirty.store(true);
     g_pageDirty.store(true);
@@ -54360,7 +54360,7 @@ void reasixty_setPgBankOp(int gesture, int op)
     ensureDynCfgLoaded_();
     g_pgBankOp[gesture].store(op);
     char buf[48];
-    std::snprintf(buf, sizeof(buf), "%d,%d,%d,%d,%d",
+    snprintf(buf, sizeof(buf), "%d,%d,%d,%d,%d",
                   g_pgBankOp[0].load(), g_pgBankOp[1].load(),
                   g_pgBankOp[2].load(), g_pgBankOp[3].load(),
                   g_pgBankOp[4].load());
@@ -54376,8 +54376,8 @@ void reasixty_setTrackBankColour(int i, uint32_t rgb)
     if (i < 0 || i >= 8) return;
     ensureDynCfgLoaded_();
     g_trackBankColour[i].store(rgb & 0xFFFFFFu);
-    char k[32]; std::snprintf(k, sizeof(k), "track_bank_col_%d", i);
-    char v[16]; std::snprintf(v, sizeof(v), "%06X", rgb & 0xFFFFFFu);
+    char k[32]; snprintf(k, sizeof(k), "track_bank_col_%d", i);
+    char v[16]; snprintf(v, sizeof(v), "%06X", rgb & 0xFFFFFFu);
     SetExtState("rea_sixty", k, v, true);
 }
 std::string reasixty_trackBankColourName(int i)
@@ -54394,7 +54394,7 @@ std::string reasixty_trackBankColourName(int i)
         if (const char* cn = trackColourNameFor_(g_trackBankColour[i].load()))
             return cn;
     }
-    char b[16]; std::snprintf(b, sizeof(b), "Col %d",
+    char b[16]; snprintf(b, sizeof(b), "Col %d",
                               (i >= 0 && i < 8) ? i + 1 : 1);
     return b;
 }
@@ -54406,7 +54406,7 @@ void reasixty_setTrackBankColourName(int i, const char* name)
         std::lock_guard<std::mutex> lk(g_trackBankColourNameMx);
         g_trackBankColourName[i] = (name ? name : "");
     }
-    char k[40]; std::snprintf(k, sizeof(k), "track_bank_col_name_%d", i);
+    char k[40]; snprintf(k, sizeof(k), "track_bank_col_name_%d", i);
     SetExtState("rea_sixty", k, (name ? name : ""), true);
 }
 int  reasixty_dynBankCtrl(int kind)
@@ -54420,8 +54420,8 @@ void reasixty_setDynBankCtrl(int kind, int ctrl)
     if (kind < 0 || kind >= kDynKindCount || ctrl < 0 || ctrl >= kBankControlCount) return;
     ensureDynCfgLoaded_();
     g_dynBankCtrl[kind].store(ctrl);
-    char k[32]; std::snprintf(k, sizeof(k), "dyn_bank_ctrl_%d", kind);
-    char v[8]; std::snprintf(v, sizeof(v), "%d", ctrl);
+    char k[32]; snprintf(k, sizeof(k), "dyn_bank_ctrl_%d", kind);
+    char v[8]; snprintf(v, sizeof(v), "%d", ctrl);
     SetExtState("rea_sixty", k, v, true);
 }
 bool reasixty_dynBankPageControl(int control, int delta)
@@ -54454,7 +54454,7 @@ void reasixty_setStartupBank(bool on, int layer, int quick, int sub)
     if (!on) { SetExtState("rea_sixty", "startup_bank", "", true); return; }
     if (layer < 0 || layer > 2 || quick < 0 || quick > 2) return;
     if (sub < 0 || sub > 5) sub = 0;
-    char b[24]; std::snprintf(b, sizeof(b), "%d,%d,%d", layer, quick, sub);
+    char b[24]; snprintf(b, sizeof(b), "%d,%d,%d", layer, quick, sub);
     SetExtState("rea_sixty", "startup_bank", b, true);
 }
 
@@ -54475,7 +54475,7 @@ void reasixty_setUf1StartupView(bool on, int view)
 {
     if (!on) { SetExtState("rea_sixty", "uf1_startup_view", "", true); return; }
     if (view < 0 || view > kUf1StartupRme) return;
-    char b[16]; std::snprintf(b, sizeof(b), "%d", view);
+    char b[16]; snprintf(b, sizeof(b), "%d", view);
     SetExtState("rea_sixty", "uf1_startup_view", b, true);
 }
 
@@ -54496,7 +54496,7 @@ void reasixty_setUf1StartupBank(bool on, int bank)
 {
     if (!on) { SetExtState("rea_sixty", "uf1_startup_bank", "", true); return; }
     if (bank < 0 || bank >= uf8::bindings::kUf1SoftBankCount) return;
-    char b[16]; std::snprintf(b, sizeof(b), "%d", bank);
+    char b[16]; snprintf(b, sizeof(b), "%d", bank);
     SetExtState("rea_sixty", "uf1_startup_bank", b, true);
 }
 int reasixty_uf1ViewMode() { return uf1ViewMode_(); }
@@ -55613,7 +55613,7 @@ void reasixty_setUf1JogStep(int mode, double v)
     if (mode < 0 || mode >= kUf1JogModeCount) return;
     if (!(v > 0.0)) v = 0.0001;
     g_uf1JogStep[mode].store(v);
-    char key[24]; std::snprintf(key, sizeof(key), "uf1JogStep%d", mode);
+    char key[24]; snprintf(key, sizeof(key), "uf1JogStep%d", mode);
     SetExtState("rea_sixty", key, std::to_string(v).c_str(), true);
 }
 int  reasixty_uf1JogUnit(int mode)
@@ -55636,7 +55636,7 @@ void reasixty_setUf1JogUnit(int mode, int unit)
     if (mode < 0 || mode >= kUf1JogModeCount) return;
     if (unit < 0 || unit > 2) unit = 0;
     if (g_uf1JogUnit[mode].exchange(unit) == unit) return;   // no change
-    char key[24]; std::snprintf(key, sizeof(key), "uf1JogUnit%d", mode);
+    char key[24]; snprintf(key, sizeof(key), "uf1JogUnit%d", mode);
     SetExtState("rea_sixty", key, std::to_string(unit).c_str(), true);
     // Reseed the amount to the new unit's default (0.01 view ≠ 0.25 grid ≠ 0.02 s).
     // Back on the mode's own unit, the mode's own factory amount.
@@ -55644,7 +55644,7 @@ void reasixty_setUf1JogUnit(int mode, int unit)
                    ? g_uf1JogFactoryStep[mode]
                    : uf1JogUnitDefault_(unit);
     g_uf1JogStep[mode].store(v);
-    char skey[24]; std::snprintf(skey, sizeof(skey), "uf1JogStep%d", mode);
+    char skey[24]; snprintf(skey, sizeof(skey), "uf1JogStep%d", mode);
     SetExtState("rea_sixty", skey, std::to_string(v).c_str(), true);
 }
 bool reasixty_uf1JogModeVisible(int mode)
@@ -55655,7 +55655,7 @@ void reasixty_setUf1JogModeVisible(int mode, bool on)
 {
     if (mode < 0 || mode >= kUf1JogModeCount) return;
     g_uf1JogRing.vis[mode].store(on);
-    char key[24]; std::snprintf(key, sizeof(key), "uf1JogVis%d", mode);
+    char key[24]; snprintf(key, sizeof(key), "uf1JogVis%d", mode);
     SetExtState("rea_sixty", key, on ? "1" : "0", true);
 }
 int reasixty_uf1JogModeCount() { return kUf1JogModeCount; }
@@ -55681,7 +55681,7 @@ void reasixty_setUf1JogFaderTarget(int mode, int t)
     if (mode < 0 || mode >= kUf1JogModeCount) return;
     if (t < 0 || t >= static_cast<int>(Uf1JogFaderTarget::Count)) return;
     g_uf1JogFaderTarget[mode].store(t);
-    char key[24]; std::snprintf(key, sizeof(key), "uf1JogFaderT%d", mode);
+    char key[24]; snprintf(key, sizeof(key), "uf1JogFaderT%d", mode);
     SetExtState("rea_sixty", key, std::to_string(t).c_str(), true);
     g_pageDirty.store(true);
 }
@@ -55737,7 +55737,7 @@ void reasixty_setUf1ExtenderSide(int side)
     // 0 left, 1 right, 2 middle (between two UF8s; with one it acts as right).
     const int s = (side == 0 || side == 2) ? side : 1;
     if (s == g_uf1ExtenderSide.exchange(s)) return;
-    char sb[4]; std::snprintf(sb, sizeof(sb), "%d", s);
+    char sb[4]; snprintf(sb, sizeof(sb), "%d", s);
     SetExtState("rea_sixty", "uf1ExtenderSide", sb, true);
     g_bankDirty.store(true);
     g_pageDirty.store(true);
@@ -56236,7 +56236,7 @@ void reasixty_setTheme(int t)
 {
     g_themeSelection.store(t);
     char buf[16];
-    std::snprintf(buf, sizeof(buf), "%d", t);
+    snprintf(buf, sizeof(buf), "%d", t);
     SetExtState("rea_sixty", "theme", buf, true);
 }
 int  reasixty_fontScale()             { return g_fontScale.load(); }
@@ -56246,7 +56246,7 @@ void reasixty_setFontScale(int s)
     if (s > 2) s = 2;
     g_fontScale.store(s);
     char buf[16];
-    std::snprintf(buf, sizeof(buf), "%d", s);
+    snprintf(buf, sizeof(buf), "%d", s);
     SetExtState("rea_sixty", "font_scale", buf, true);
 }
 bool reasixty_tcpFollowsSelection()   { return g_tcpFollowsSelection.load(); }
@@ -58577,7 +58577,7 @@ void registerBindingHandlers()
             // left / right with one UF8, left / middle / right with two
             const int s = uf8units::nextExtSide(g_uf1ExtenderSide.load(), uf8ExtSideUnits_());
             g_uf1ExtenderSide.store(s);
-            char sb[4]; std::snprintf(sb, sizeof(sb), "%d", s);
+            char sb[4]; snprintf(sb, sizeof(sb), "%d", s);
             SetExtState("rea_sixty", "uf1ExtenderSide", sb, true);
             g_bankDirty.store(true);
             g_pageDirty.store(true);
@@ -58592,7 +58592,7 @@ void registerBindingHandlers()
     // bindable to any button too (every new action is a builtin).
     auto setJogMode = [](Uf1JogMode m) {
         if (g_uf1JogMode.exchange(m) == m) return;
-        char b[8]; std::snprintf(b, sizeof(b), "%d", static_cast<int>(m));
+        char b[8]; snprintf(b, sizeof(b), "%d", static_cast<int>(m));
         SetExtState("rea_sixty", "uf1JogMode", b, true);
         g_pageDirty.store(true);
     };
@@ -58601,7 +58601,7 @@ void registerBindingHandlers()
             if (!firing) return;
             const int m = static_cast<int>(uf1JogCycleNext_());
             g_uf1JogMode.store(static_cast<Uf1JogMode>(m));
-            char b[8]; std::snprintf(b, sizeof(b), "%d", m);
+            char b[8]; snprintf(b, sizeof(b), "%d", m);
             SetExtState("rea_sixty", "uf1JogMode", b, true);
             g_pageDirty.store(true);
         },
@@ -61923,20 +61923,20 @@ extern "C" REAPER_PLUGIN_DLL_EXPORT int REAPER_PLUGIN_ENTRYPOINT(
         const double d = std::atof(v); if (d > 0.0) g_uf1FadeFollowMinSec.store(d);
     }
     for (int m = 0; m < kUf1JogModeCount; ++m) {
-        char key[24]; std::snprintf(key, sizeof(key), "uf1JogStep%d", m);
+        char key[24]; snprintf(key, sizeof(key), "uf1JogStep%d", m);
         if (const char* v = GetExtState("rea_sixty", key); v && *v) {
             const double d = std::atof(v); if (d > 0.0) g_uf1JogStep[m].store(d);
         }
-        char ukey[24]; std::snprintf(ukey, sizeof(ukey), "uf1JogUnit%d", m);
+        char ukey[24]; snprintf(ukey, sizeof(ukey), "uf1JogUnit%d", m);
         if (const char* v = GetExtState("rea_sixty", ukey); v && *v) {
             const int u = std::atoi(v); if (u >= 0 && u <= 2) g_uf1JogUnit[m].store(u);
         }
-        char vkey[24]; std::snprintf(vkey, sizeof(vkey), "uf1JogVis%d", m);
+        char vkey[24]; snprintf(vkey, sizeof(vkey), "uf1JogVis%d", m);
         if (const char* v = GetExtState("rea_sixty", vkey); v && *v)
             g_uf1JogRing.vis[m].store(std::atoi(v) != 0);
         // The target; a file from before 16.11.2026 has only the Items bool.
-        char tkey[24]; std::snprintf(tkey, sizeof(tkey), "uf1JogFaderT%d", m);
-        char fkey[24]; std::snprintf(fkey, sizeof(fkey), "uf1JogFader%d", m);
+        char tkey[24]; snprintf(tkey, sizeof(tkey), "uf1JogFaderT%d", m);
+        char fkey[24]; snprintf(fkey, sizeof(fkey), "uf1JogFader%d", m);
         if (const char* v = GetExtState("rea_sixty", tkey); v && *v) {
             const int t = std::atoi(v);
             if (t >= 0 && t < static_cast<int>(Uf1JogFaderTarget::Count))

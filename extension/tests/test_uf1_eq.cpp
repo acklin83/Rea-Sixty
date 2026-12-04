@@ -157,7 +157,7 @@ int main()
             hp.order = n;
             const double oct = uf1eq::bandDb(hp, 31.25) - uf1eq::bandDb(hp, 62.5);
             char what[80];
-            std::snprintf(what, sizeof(what), "order %d falls %d dB per octave", n, 6 * n);
+            snprintf(what, sizeof(what), "order %d falls %d dB per octave", n, 6 * n);
             check(std::fabs(oct - (-6.0206 * n)) < 0.05, what);
         }
         Band lp; lp.kind = Band::Kind::LowPass; lp.freq = 1000.0; lp.order = 4;

@@ -173,9 +173,9 @@ void loadOnce() {
     if (g_loaded) return;
     g_loaded = true;
     const char* url = GetExtState(kExtSection, kKeyApiUrl);
-    std::snprintf(g_apiUrl, sizeof(g_apiUrl), "%s", (url && *url) ? url : kDefaultApiUrl);
+    snprintf(g_apiUrl, sizeof(g_apiUrl), "%s", (url && *url) ? url : kDefaultApiUrl);
     const char* tok = GetExtState(kExtSection, kKeyApiToken);
-    std::snprintf(g_token, sizeof(g_token), "%s", tok ? tok : "");
+    snprintf(g_token, sizeof(g_token), "%s", tok ? tok : "");
 }
 
 std::string baseUrl() {
@@ -398,7 +398,7 @@ void pumpLink() {
     const std::string token = jstr(root, "token");
     if (token.empty()) { stopLink("The server sent no token.", 0xCC4444FF); return; }
 
-    std::snprintf(g_token, sizeof(g_token), "%s", token.c_str());
+    snprintf(g_token, sizeof(g_token), "%s", token.c_str());
     SetExtState(kExtSection, kKeyApiToken, g_token, true);
 
     const std::string who = jstr(root, "displayName");
@@ -795,7 +795,7 @@ void drawSettings(ImGui_Context* ctx) {
         ImGui_TextColored(ctx, 0x999999FF, "opens your browser — no copying");
     } else {
         char code[96];
-        std::snprintf(code, sizeof(code), "Code:  %s", g_linkUserCode.c_str());
+        snprintf(code, sizeof(code), "Code:  %s", g_linkUserCode.c_str());
         ImGui_Text(ctx, g_linkUserCode.empty() ? "Starting…" : code);
         ImGui_SameLine(ctx, nullptr, nullptr);
         if (!g_linkUrl.empty()
@@ -891,7 +891,7 @@ void drawList(ImGui_Context* ctx) {
             if (!h.key) { ImGui_TableHeader(ctx, h.label); continue; }
             char lbl[64];
             const char* arrow = (g_sort == h.key) ? (g_sortAsc ? " ^" : " v") : "";
-            std::snprintf(lbl, sizeof(lbl), "%s%s##hdr%d", h.label, arrow, h.col);
+            snprintf(lbl, sizeof(lbl), "%s%s##hdr%d", h.label, arrow, h.col);
             if (ImGui_Selectable(ctx, lbl, nullptr, nullptr, nullptr, nullptr)) {
                 if (g_sort == h.key) g_sortAsc = !g_sortAsc;
                 else { g_sort = h.key; g_sortAsc = true; }
@@ -904,7 +904,7 @@ void drawList(ImGui_Context* ctx) {
             ImGui_TableNextRow(ctx, nullptr, nullptr);
 
             ImGui_TableSetColumnIndex(ctx, 0);
-            std::snprintf(buf, sizeof(buf), "%s##exch_p_%s",
+            snprintf(buf, sizeof(buf), "%s##exch_p_%s",
                           p.name.c_str(), p.slug.c_str());
             int selFlags = ImGui_SelectableFlags_SpanAllColumns;
             if (ImGui_Selectable(ctx, buf, nullptr, &selFlags, nullptr, nullptr))
@@ -914,7 +914,7 @@ void drawList(ImGui_Context* ctx) {
             ImGui_Text(ctx, p.vendor.empty() ? "—" : p.vendor.c_str());
 
             ImGui_TableSetColumnIndex(ctx, 2);
-            std::snprintf(buf, sizeof(buf), "%d", p.mapCount);
+            snprintf(buf, sizeof(buf), "%d", p.mapCount);
             ImGui_Text(ctx, buf);
 
             ImGui_TableSetColumnIndex(ctx, 3);
@@ -927,7 +927,7 @@ void drawList(ImGui_Context* ctx) {
                 // Plain number, no bar. The index row only carries a
                 // percentage — n/d exists per MAP, and this row is one
                 // PLUG-IN, which may have several with different totals.
-                char lbl[16]; std::snprintf(lbl, sizeof(lbl), "%d%%", p.bestParamCoverage);
+                char lbl[16]; snprintf(lbl, sizeof(lbl), "%d%%", p.bestParamCoverage);
                 ImGui_Text(ctx, lbl);
             }
         }
@@ -942,7 +942,7 @@ void drawPlugin(ImGui_Context* ctx) {
     }
     ImGui_SameLine(ctx, nullptr, nullptr);
     char hdr[384];
-    std::snprintf(hdr, sizeof(hdr), "   %s%s%s",
+    snprintf(hdr, sizeof(hdr), "   %s%s%s",
                   g_pluginName.empty() ? g_pluginSlug.c_str() : g_pluginName.c_str(),
                   g_pluginVendor.empty() ? "" : "  —  ",
                   g_pluginVendor.c_str());
@@ -987,7 +987,7 @@ void drawPlugin(ImGui_Context* ctx) {
             ImGui_TableNextRow(ctx, nullptr, nullptr);
 
             ImGui_TableSetColumnIndex(ctx, 0);
-            std::snprintf(buf, sizeof(buf), "%s##exch_m_%d",
+            snprintf(buf, sizeof(buf), "%s##exch_m_%d",
                           m.author.empty() ? "—" : m.author.c_str(), m.id);
             int selFlags = ImGui_SelectableFlags_SpanAllColumns;
             if (ImGui_Selectable(ctx, buf, nullptr, &selFlags, nullptr, nullptr))
@@ -1002,12 +1002,12 @@ void drawPlugin(ImGui_Context* ctx) {
             if (m.paramD < 0) {
                 ImGui_Text(ctx, "—");
             } else {
-                std::snprintf(buf, sizeof(buf), "%d/%d", m.paramN, m.paramD);
+                snprintf(buf, sizeof(buf), "%d/%d", m.paramN, m.paramD);
                 ImGui_Text(ctx, buf);
             }
 
             ImGui_TableSetColumnIndex(ctx, 3);
-            std::snprintf(buf, sizeof(buf), "%d", m.works);
+            snprintf(buf, sizeof(buf), "%d", m.works);
             ImGui_Text(ctx, buf);
         }
         ImGui_EndTable(ctx);
@@ -1058,7 +1058,7 @@ void drawUf8Grids(ImGui_Context* ctx, const MapDetail& d) {
     if (has[0] && has[1]) {
         for (int fb = 0; fb < 2; ++fb) {
             char b[32];
-            std::snprintf(b, sizeof(b), "%sFader bank %d##uf8fbsel%d",
+            snprintf(b, sizeof(b), "%sFader bank %d##uf8fbsel%d",
                           fb == g_uf8FaderSel ? "▸ " : "", fb + 1, fb);
             if (ImGui_Button(ctx, b, nullptr, nullptr)) g_uf8FaderSel = fb;
             if (fb == 0) ImGui_SameLine(ctx, nullptr, nullptr);
@@ -1068,7 +1068,7 @@ void drawUf8Grids(ImGui_Context* ctx, const MapDetail& d) {
 
     const int fb = g_uf8FaderSel;
     char h[96];
-    std::snprintf(h, sizeof(h), "Fader bank %d   (strips %d–%d)",
+    snprintf(h, sizeof(h), "Fader bank %d   (strips %d–%d)",
                   fb + 1, fb * 8 + 1, fb * 8 + 8);
     ImGui_Text(ctx, h);
 
@@ -1082,7 +1082,7 @@ void drawUf8Grids(ImGui_Context* ctx, const MapDetail& d) {
         double wLbl = 78.0, wCol = 116.0;
         ImGui_TableSetupColumn(ctx, "", &fixed, &wLbl, nullptr);
         for (int s = 0; s < 8; ++s) {
-            char cn[12]; std::snprintf(cn, sizeof(cn), "Strip %d", fb * 8 + s + 1);
+            char cn[12]; snprintf(cn, sizeof(cn), "Strip %d", fb * 8 + s + 1);
             ImGui_TableSetupColumn(ctx, cn, &fixed, &wCol, nullptr);
         }
         ImGui_TableHeadersRow(ctx);
@@ -1106,7 +1106,7 @@ void drawUf8Grids(ImGui_Context* ctx, const MapDetail& d) {
             if (!anyVb) continue;
             ImGui_TableNextRow(ctx, nullptr, nullptr);
             ImGui_TableSetColumnIndex(ctx, 0);
-            char rl[24]; std::snprintf(rl, sizeof(rl), "V-Pot B%d", vb + 1);
+            char rl[24]; snprintf(rl, sizeof(rl), "V-Pot B%d", vb + 1);
             ImGui_Text(ctx, rl);
             for (int s = 0; s < 8; ++s) {
                 ImGui_TableSetColumnIndex(ctx, s + 1);
@@ -1133,7 +1133,7 @@ void drawMap(ImGui_Context* ctx) {
     const MapDetail& d = g_mapDetail;
     ImGui_SameLine(ctx, nullptr, nullptr);
     char hdr[384];
-    std::snprintf(hdr, sizeof(hdr), "   %s%s%s",
+    snprintf(hdr, sizeof(hdr), "   %s%s%s",
                   d.pluginName.c_str(),
                   d.vendor.empty() ? "" : "  —  ", d.vendor.c_str());
     ImGui_Text(ctx, hdr);
@@ -1147,7 +1147,7 @@ void drawMap(ImGui_Context* ctx) {
 
     ImGui_Spacing(ctx);
     char meta[384];
-    std::snprintf(meta, sizeof(meta), "by %s   ·   %s   ·   %s",
+    snprintf(meta, sizeof(meta), "by %s   ·   %s   ·   %s",
                   d.author.empty() ? "—" : d.author.c_str(),
                   d.surfaces.c_str(), d.licence.empty() ? "—" : d.licence.c_str());
     ImGui_Text(ctx, meta);
@@ -1156,7 +1156,7 @@ void drawMap(ImGui_Context* ctx) {
     // Coverage: how much of the PLUG-IN the map controls (functional params).
     ImGui_Spacing(ctx);
     if (d.paramD >= 0) {
-        char lbl[96]; std::snprintf(lbl, sizeof(lbl), "Coverage: %d of %d plug-in params",
+        char lbl[96]; snprintf(lbl, sizeof(lbl), "Coverage: %d of %d plug-in params",
                                     d.paramN, d.paramD);
         ImGui_Text(ctx, lbl);
     }
@@ -1200,10 +1200,10 @@ void drawMap(ImGui_Context* ctx) {
     {
         char lbl[96];
         if (d.works > 0)
-            std::snprintf(lbl, sizeof(lbl), "Works for %d %s",
+            snprintf(lbl, sizeof(lbl), "Works for %d %s",
                           d.works, d.works == 1 ? "person" : "people");
         else
-            std::snprintf(lbl, sizeof(lbl), "Nobody has confirmed this yet");
+            snprintf(lbl, sizeof(lbl), "Nobody has confirmed this yet");
         ImGui_Text(ctx, lbl);
 
         const bool busy = g_worksReq != 0;
@@ -1242,7 +1242,7 @@ void drawMap(ImGui_Context* ctx) {
         for (const auto& s : d.sections) {
             ImGui_Text(ctx, s.name.c_str());
             char tid[64];
-            std::snprintf(tid, sizeof(tid), "##exch_sec_%s", s.name.c_str());
+            snprintf(tid, sizeof(tid), "##exch_sec_%s", s.name.c_str());
             int tFlags = ImGui_TableFlags_RowBg | ImGui_TableFlags_BordersInnerH;
             if (ImGui_BeginTable(ctx, tid, 2, &tFlags, nullptr, nullptr, nullptr)) {
                 int stretch = ImGui_TableColumnFlags_WidthStretch;
@@ -1281,10 +1281,10 @@ void drawMap(ImGui_Context* ctx) {
                 closeTable();
                 lastPage = u.page;
                 char hdr[32];
-                std::snprintf(hdr, sizeof(hdr), "Page %d", u.page + 1);
+                snprintf(hdr, sizeof(hdr), "Page %d", u.page + 1);
                 ImGui_Text(ctx, hdr);
                 char tid[48];
-                std::snprintf(tid, sizeof(tid), "##exch_uf1_p%d", u.page);
+                snprintf(tid, sizeof(tid), "##exch_uf1_p%d", u.page);
                 int tFlags = ImGui_TableFlags_RowBg | ImGui_TableFlags_BordersInnerH;
                 double wA = 1.0, wB = 2.0;
                 int stretch = ImGui_TableColumnFlags_WidthStretch;
@@ -1300,7 +1300,7 @@ void drawMap(ImGui_Context* ctx) {
             ImGui_TableSetColumnIndex(ctx, 0);
             // "V-Pot 3" / "Soft-key 2" — idx is 0-based within the page.
             char ctrl[48];
-            std::snprintf(ctrl, sizeof(ctrl), "%s %d",
+            snprintf(ctrl, sizeof(ctrl), "%s %d",
                           u.kind == "softkey" ? "Soft-key" : "V-Pot",
                           u.idx + 1);
             ImGui_Text(ctx, ctrl);
@@ -1323,7 +1323,7 @@ void drawMap(ImGui_Context* ctx) {
         ImGui_Text(ctx, "Also mapped (no fixed control):");
         char row[256];
         for (const auto& a : d.alsoMapped) {
-            std::snprintf(row, sizeof(row), "    linkIdx %d  ->  %s",
+            snprintf(row, sizeof(row), "    linkIdx %d  ->  %s",
                           a.first, a.second.empty() ? "(bound)" : a.second.c_str());
             ImGui_Text(ctx, row);
         }
@@ -1347,7 +1347,7 @@ void drawMap(ImGui_Context* ctx) {
             ImGui_Spacing(ctx);
             ImGui_Text(ctx, L.title);
             char tid[64];
-            std::snprintf(tid, sizeof(tid), "##exch_mod_%s", L.key);
+            snprintf(tid, sizeof(tid), "##exch_mod_%s", L.key);
             int tFlags = ImGui_TableFlags_RowBg | ImGui_TableFlags_BordersInnerH;
             if (ImGui_BeginTable(ctx, tid, 2, &tFlags, nullptr, nullptr, nullptr)) {
                 int stretch = ImGui_TableColumnFlags_WidthStretch;

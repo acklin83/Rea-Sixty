@@ -834,7 +834,7 @@ void probeTcpFrame_(int conn, uint32_t ftype, const uint8_t* pay, size_t avail)
     std::string sig;
     char part[24];
     pbWalk_(pay + 8, avail - 8, [&](uint32_t fld, uint32_t w, const uint8_t*, size_t) {
-        std::snprintf(part, sizeof(part), "%u/%u,", fld, w);
+        snprintf(part, sizeof(part), "%u/%u,", fld, w);
         if (sig.size() < 200) sig += part;
     });
     if (sig.empty()) sig = "(empty body)";
@@ -851,7 +851,7 @@ void probeTcpFrame_(int conn, uint32_t ftype, const uint8_t* pay, size_t avail)
     const bool handshake = (ftype == 4 || ftype == 5 || ftype == 19);
     if (!handshake) {
         char key[280];
-        std::snprintf(key, sizeof(key), "%u|%016llx|%s", ftype,
+        snprintf(key, sizeof(key), "%u|%016llx|%s", ftype,
                       static_cast<unsigned long long>(scope), sig.c_str());
         static std::set<std::string> seen;
         if (!seen.insert(key).second) return;
@@ -1733,13 +1733,13 @@ void workerMain(uint16_t tcpPort, uint16_t dataPort) {
                             // channel-strip line's dt4/dt5 are Comp/Gate GR.
                             for (const auto& kv : g_inst) {
                                 char line[512]; int off = 0;
-                                off += std::snprintf(line + off, sizeof(line) - off,
+                                off += snprintf(line + off, sizeof(line) - off,
                                     "[%.1f] src=%-5u %-9s:", t, unsigned(kv.first),
                                     kindName_(kv.second.kind));
                                 for (int d = 0; d < int(sslmeter::DataType::Count); ++d) {
                                     const Slot& s = kv.second.meter[d];
                                     if (!s.have || s.current.empty()) continue;
-                                    off += std::snprintf(line + off, sizeof(line) - off,
+                                    off += snprintf(line + off, sizeof(line) - off,
                                         " %d[%zu]=%.1f", d, s.current.size(),
                                         double(s.current[0]));
                                     if (off > int(sizeof(line)) - 32) break;
@@ -1764,7 +1764,7 @@ void workerMain(uint16_t tcpPort, uint16_t dataPort) {
                                     if (v > mx) mx = v;
                                     if (v != 0.f) ++nz;
                                 }
-                                o += std::snprintf(line + o, sizeof(line) - o,
+                                o += snprintf(line + o, sizeof(line) - o,
                                     "[%.1f] t10 src=%u n=%zu nonzero=%zu min=%.3f max=%.3f",
                                     t, unsigned(kv.first), s.current.size(), nz,
                                     double(mn), double(mx));
@@ -1998,7 +1998,7 @@ void workerMain(uint16_t tcpPort, uint16_t dataPort) {
                                         reinterpret_cast<const char*>(pay + k + 2), sl);
                                     if (g_objDump.load(std::memory_order_relaxed)) {
                                         char line[640];
-                                        std::snprintf(line, sizeof(line),
+                                        snprintf(line, sizeof(line),
                                             "decl %02x%02x%02x%02x%02x%02x%02x%02x  %s",
                                             pay[0], pay[1], pay[2], pay[3],
                                             pay[4], pay[5], pay[6], pay[7], nm.c_str());
@@ -2013,7 +2013,7 @@ void workerMain(uint16_t tcpPort, uint16_t dataPort) {
                                             // then unnecessary.
                                             std::string h; char bb[4];
                                             for (size_t q = 0; q < avail && q < 160; ++q) {
-                                                std::snprintf(bb, sizeof(bb), "%02x", pay[q]);
+                                                snprintf(bb, sizeof(bb), "%02x", pay[q]);
                                                 h += bb;
                                             }
                                             objLog("decl+ %s", h.c_str());
@@ -2057,7 +2057,7 @@ void workerMain(uint16_t tcpPort, uint16_t dataPort) {
                                 h.reserve(80);
                                 char bb[4];
                                 for (size_t k = 0; k < avail && k < 40; ++k) {
-                                    std::snprintf(bb, sizeof(bb), "%02x", pay[k]);
+                                    snprintf(bb, sizeof(bb), "%02x", pay[k]);
                                     h += bb;
                                 }
                                 static std::mutex smx;
@@ -2218,7 +2218,7 @@ void workerMain(uint16_t tcpPort, uint16_t dataPort) {
                                             // The whole document, once, so the parser
                                             // can be written against the real thing.
                                             char fn[64];
-                                            std::snprintf(fn, sizeof(fn),
+                                            snprintf(fn, sizeof(fn),
                                                           "reasixty_presetlist_%d.xml", int(c));
                                             if (FILE* f = std::fopen(uf8::logPath(fn).c_str(), "w")) {
                                                 std::fwrite(v.data(), 1, v.size(), f);
@@ -2292,7 +2292,7 @@ void workerMain(uint16_t tcpPort, uint16_t dataPort) {
                                     if (g_namedClients.count(c) == 0) {
                                         char hex[64] = {0}; int o = 0;
                                         for (size_t q = 9; q < avail && q < 19 && o < 57; ++q)
-                                            o += std::snprintf(hex + o, sizeof(hex) - o,
+                                            o += snprintf(hex + o, sizeof(hex) - o,
                                                                "%02x", unsigned(pay[q]));
                                         slogAlways("index varint: avail=%zu bytes=%s -> %d",
                                                    avail, hex, v);
@@ -2341,23 +2341,23 @@ void workerMain(uint16_t tcpPort, uint16_t dataPort) {
 
                             if (g_trace) {
                                 char line[512]; int o = 0;
-                                o += std::snprintf(line + o, sizeof(line) - o,
+                                o += snprintf(line + o, sizeof(line) - o,
                                                    "[%.1f] PLUGIN->us type=%-3u paylen=%-4u", t,
                                                    unsigned(ftype), unsigned(paylen));
                                 if (avail >= 8) {
-                                    o += std::snprintf(line + o, sizeof(line) - o, " obj=");
+                                    o += snprintf(line + o, sizeof(line) - o, " obj=");
                                     for (int k = 0; k < 8; ++k)
-                                        o += std::snprintf(line + o, sizeof(line) - o, "%02x", pay[k]);
+                                        o += snprintf(line + o, sizeof(line) - o, "%02x", pay[k]);
                                 }
                                 if (avail > 8) {
-                                    o += std::snprintf(line + o, sizeof(line) - o, " pb=");
+                                    o += snprintf(line + o, sizeof(line) - o, " pb=");
                                     for (size_t k = 8; k < avail && o < int(sizeof(line)) - 96; ++k)
-                                        o += std::snprintf(line + o, sizeof(line) - o, "%02x", pay[k]);
+                                        o += snprintf(line + o, sizeof(line) - o, "%02x", pay[k]);
                                     std::string txt;
                                     for (size_t k = 8; k < avail; ++k)
                                         txt += (pay[k] >= 0x20 && pay[k] < 0x7f)
                                                  ? char(pay[k]) : '.';
-                                    o += std::snprintf(line + o, sizeof(line) - o, " |%s|", txt.c_str());
+                                    o += snprintf(line + o, sizeof(line) - o, " |%s|", txt.c_str());
                                 }
                                 slog("%s", line);
                             }

@@ -409,7 +409,7 @@ Writes vpot(const State& st, const rmei::State& in, Side& u, const Config& cfg,
     const double nv = rmeu::panTurn(cur, delta, scale, rmeu::panIsWidth(rs));
     if (nv != cur) {
         char src[32];
-        std::snprintf(src, sizeof(src), "UF8 V-Pot %d", strip + 1);
+        snprintf(src, sizeof(src), "UF8 V-Pot %d", strip + 1);
         rmeu::logOutputPan(a, cur, nv, src);
         out.push_back({ a, static_cast<float>(nv) });
     }
@@ -448,7 +448,7 @@ Writes vpotPush(const State& st, const rmei::State& in, Side& u, const Config& c
     if (!a.empty()) {
         bool known = false;
         char src[40];
-        std::snprintf(src, sizeof(src), "UF8 V-Pot %d, push", strip + 1);
+        snprintf(src, sizeof(src), "UF8 V-Pot %d, push", strip + 1);
         rmeu::logOutputPan(a, rmeu::panValue(st, rs, ch, sub, known), 0.0, src);
         out.push_back({ a, rmeu::panIsWidth(rs) ? 1.0f : 0.0f });
     }

@@ -386,7 +386,7 @@ void paint(Cache& cc, input::State& in, const Host& h, const Out& o, bool force)
             if (fx) {
                 // Die Breite, 0 mono .. 1 stereo, geschrieben wie TotalMix ("+0.60").
                 char w[16];
-                std::snprintf(w, sizeof(w), "%+.2f", pan);
+                snprintf(w, sizeof(w), "%+.2f", pan);
                 line   = composeValueLine("Width", pk ? std::string(w) : std::string());
                 barPos = pk ? std::clamp(static_cast<int>(std::lround(pan * 100.0)), 0, 100) : -1;
             } else if (pk) {

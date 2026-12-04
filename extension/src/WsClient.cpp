@@ -77,7 +77,7 @@ void setNonBlocking(socket_t s, bool on)
 socket_t connectTimeout(const std::string& host, int port, int timeoutMs)
 {
     char portStr[16];
-    std::snprintf(portStr, sizeof(portStr), "%d", port);
+    snprintf(portStr, sizeof(portStr), "%d", port);
 
     addrinfo hints{};
     hints.ai_family   = AF_INET;          // obs-websocket binds v4 by default

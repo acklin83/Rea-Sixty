@@ -211,18 +211,18 @@ bool install(const std::vector<Device>& devices, std::string* errOut)
     // this folder becomes an input to the next run's hashing and throws. That is
     // what locked out every user who pressed the button twice; see below.
     char workDir[MAX_PATH];
-    std::snprintf(workDir, sizeof(workDir), "%srea_sixty_winusb", tmpDir);
+    snprintf(workDir, sizeof(workDir), "%srea_sixty_winusb", tmpDir);
     CreateDirectoryA(workDir, nullptr);  // OK if it already exists
 
     char infPath[MAX_PATH];
-    std::snprintf(infPath, sizeof(infPath), "%s\\rea_sixty_winusb.inf", workDir);
+    snprintf(infPath, sizeof(infPath), "%s\\rea_sixty_winusb.inf", workDir);
 
     // Belt and braces: clear a catalog left by a build that still wrote it in
     // here, so upgrading to this fix repairs a machine that is already poisoned
     // instead of needing the user to empty %TEMP% by hand.
     {
         char staleCat[MAX_PATH];
-        std::snprintf(staleCat, sizeof(staleCat), "%s\\rea_sixty_winusb.cat", workDir);
+        snprintf(staleCat, sizeof(staleCat), "%s\\rea_sixty_winusb.cat", workDir);
         DeleteFileA(staleCat);
     }
 
@@ -236,7 +236,7 @@ bool install(const std::vector<Device>& devices, std::string* errOut)
     }
 
     char psPath[MAX_PATH];
-    std::snprintf(psPath, sizeof(psPath),
+    snprintf(psPath, sizeof(psPath),
              "%sssl_winusb_install.ps1", tmpDir);
 
     // PowerShell helper. ASCII-safe (no UTF8/BOM concerns when written
@@ -491,7 +491,7 @@ exit 0
         return false;
     }
     char psPath[MAX_PATH];
-    std::snprintf(psPath, sizeof(psPath), "%sssl_winusb_uninstall.ps1", tmpDir);
+    snprintf(psPath, sizeof(psPath), "%sssl_winusb_uninstall.ps1", tmpDir);
 
     if (FILE* f = std::fopen(psPath, "wb")) {
         std::fwrite(kPsUninstall, 1, std::strlen(kPsUninstall), f);

@@ -6467,12 +6467,12 @@ void drawTrackColourPalette_(ImGui_Context* ctx)
         // frame, or edited elsewhere) so it never fights the user typing.
         std::string cur = reasixty_trackBankColourName(i);
         if (cur != lastName[i]) {
-            std::snprintf(nameBuf[i], sizeof(nameBuf[i]), "%s", cur.c_str());
+            snprintf(nameBuf[i], sizeof(nameBuf[i]), "%s", cur.c_str());
             lastName[i] = cur;
         }
 
         int col = static_cast<int>(reasixty_trackBankColour(i));
-        char cid[24]; std::snprintf(cid, sizeof(cid), "##tcpcol%d", i);
+        char cid[24]; snprintf(cid, sizeof(cid), "##tcpcol%d", i);
         ImGui_SetNextItemWidth(ctx, 160.0);
         if (ImGui_ColorEdit3(ctx, cid, &col, &ceFlags))
             reasixty_setTrackBankColour(
@@ -6480,7 +6480,7 @@ void drawTrackColourPalette_(ImGui_Context* ctx)
 
         double sameOffs = 190.0;
         ImGui_SameLine(ctx, &sameOffs, nullptr);
-        char nid[24]; std::snprintf(nid, sizeof(nid), "##tcpname%d", i);
+        char nid[24]; snprintf(nid, sizeof(nid), "##tcpname%d", i);
         int inFlags = 0;
         ImGui_SetNextItemWidth(ctx, 200.0);
         if (ImGui_InputText(ctx, nid, nameBuf[i], sizeof(nameBuf[i]),
@@ -6525,13 +6525,13 @@ static void drawFxBankGestures_(ImGui_Context* ctx,
             why = "this bank's Shift set is a bank of its own";
         if (why) {
             char line[160];
-            std::snprintf(line, sizeof(line), "%s   not on this bank: %s",
+            snprintf(line, sizeof(line), "%s   not on this bank: %s",
                           kGesture[g], why);
             ImGui_TextDisabled(ctx, line);
             continue;
         }
         const int cur = reasixty_fxBankOp(g);
-        char cid[24]; std::snprintf(cid, sizeof(cid), "##fxop%d", g);
+        char cid[24]; snprintf(cid, sizeof(cid), "##fxop%d", g);
         ImGui_Text(ctx, kGesture[g]);
         double sameOffs = 90.0;
         ImGui_SameLine(ctx, &sameOffs, nullptr);
@@ -6578,13 +6578,13 @@ static void drawParamGroupBankGestures_(ImGui_Context* ctx,
             why = "this bank's Shift set is a bank of its own";
         if (why) {
             char line[160];
-            std::snprintf(line, sizeof(line), "%s   not on this bank: %s",
+            snprintf(line, sizeof(line), "%s   not on this bank: %s",
                           kGesture[g], why);
             ImGui_TextDisabled(ctx, line);
             continue;
         }
         const int cur = reasixty_pgBankOp(g);
-        char cid[24]; std::snprintf(cid, sizeof(cid), "##pgop%d", g);
+        char cid[24]; snprintf(cid, sizeof(cid), "##pgop%d", g);
         ImGui_Text(ctx, kGesture[g]);
         double sameOffs = 90.0;
         ImGui_SameLine(ctx, &sameOffs, nullptr);
@@ -6693,7 +6693,7 @@ static void drawDynamicBankSettings_(ImGui_Context* ctx, int layer, int quick,
             }
             if (shadowed > 0) {
                 char msg[220];
-                std::snprintf(msg, sizeof(msg),
+                snprintf(msg, sizeof(msg),
                     "%d of the 8 keys still carry a stored action under a held "
                     "modifier. Those win over the computed key, label and press "
                     "both, so holding Shift here shows the old bank, "
@@ -13068,7 +13068,7 @@ std::string hudGeometryUc1_()
         // section so older parsers that read section greedily still work if they
         // stop at the first ';' — the HUD mockup reads cap (knob colour) + legend
         // (compact fixed label) to mirror the colour-coded hardware face.
-        std::snprintf(buf, sizeof(buf),
+        snprintf(buf, sizeof(buf),
                       "%d;%d;%.1f;%.1f;%.1f;%.1f;%.1f;%c;%s;%s;%u;%s\n",
                       i, shape, c.cx, c.cy, c.r, c.w, c.h, dom,
                       lbl, hudSectionFor_(c),
@@ -13148,7 +13148,7 @@ void hudPublishUc1_(void* csTrV, int csFx, void* bcTrV, int bcFx, int focusDom,
     int layer = reasixty_fxLearnActiveLayer();
     if (layer < 0 || layer >= kNumFxLayers) layer = FxLayer::Normal;
     char head[160];
-    std::snprintf(head, sizeof(head), "UC1;%d;%d;%c;%d;%s;%s",
+    snprintf(head, sizeof(head), "UC1;%d;%d;%c;%d;%s;%s",
                   csB ? 1 : 0, bcB ? 1 : 0, fdom, layer, csShort, bcShort);
     stateOut = head;
 
@@ -13172,15 +13172,15 @@ void hudPublishUc1_(void* csTrV, int csFx, void* bcTrV, int bcFx, int focusDom,
         if (!uc1::hudControlExplicitOnLayer(b, c.linkIdx)) continue;
         char pname[128] = {0};
         if (c.linkIdx == 0 && isButton) {
-            std::snprintf(pname, sizeof(pname), "In / Bypass");
+            snprintf(pname, sizeof(pname), "In / Bypass");
         } else {
             const char* fxn = isBc ? bcName : csName;
             const std::string nm = hudDisplayName_(tr, fx, fxn, c.linkIdx, layer, p);
-            std::snprintf(pname, sizeof(pname), "%s", nm.c_str());
+            snprintf(pname, sizeof(pname), "%s", nm.c_str());
         }
         // Sanitise the field separators out of the param name.
         for (char* q = pname; *q; ++q) if (*q == ';' || *q == '\n') *q = ' ';
-        std::snprintf(line, sizeof(line), "%d;%s;%d\n", i, pname, inv ? 1 : 0);
+        snprintf(line, sizeof(line), "%d;%s;%d\n", i, pname, inv ? 1 : 0);
         assignOut += line;
     }
 }
@@ -13224,7 +13224,7 @@ void hudPublishUf8_(void* trV, int fxIdx, const void* mapV,
     if (valid) {
         for (int s = 0; s < 8; ++s) {
             char c[8];
-            std::snprintf(c, sizeof(c), "%06X",
+            snprintf(c, sizeof(c), "%06X",
                           um->uf8.banks.banks[fb][vb][s].stripColour & 0x00FFFFFFu);
             stripColsOut += c;
             if (s < 7) stripColsOut += ';';
@@ -13235,7 +13235,7 @@ void hudPublishUf8_(void* trV, int fxIdx, const void* mapV,
                         ? (um->displayShort.empty() ? "" : um->displayShort.c_str())
                         : (boot ? bootShort : "");
     char head[224];
-    std::snprintf(head, sizeof(head), "UF8;%d;%d;%d;%d;%d;%s",
+    snprintf(head, sizeof(head), "UF8;%d;%d;%d;%d;%d;%s",
                   valid ? 1 : 0, fb, vb, boot ? 1 : 0,
                   (valid && focus) ? 1 : 0, shortNm);
     stateOut = head;
@@ -13251,7 +13251,7 @@ void hudPublishUf8_(void* trV, int fxIdx, const void* mapV,
         TrackFX_GetParamName(tr, fxIdx, vst3Param, pn, sizeof(pn));
         for (char* q = pn; *q; ++q) if (*q == ';' || *q == '\n') *q = ' ';
         char line[320];
-        std::snprintf(line, sizeof(line), "%d;%d;%s;%d;%d\n",
+        snprintf(line, sizeof(line), "%d;%d;%s;%d;%d\n",
                       strip, kind, pn, inv ? 1 : 0, mode);
         assignOut += line;
     };
@@ -13278,7 +13278,7 @@ void hudPublishUf8_(void* trV, int fxIdx, const void* mapV,
         std::string lbl = um->uf8.topSoftKeyLeds[b].label;
         for (char& c : lbl) if (c == ';' || c == '\n') c = ' ';
         char col[8];
-        std::snprintf(col, sizeof(col), "%06X",
+        snprintf(col, sizeof(col), "%06X",
                       um->uf8.topSoftKeyLeds[b].colour & 0x00FFFFFFu);
         banksOut += lbl;
         banksOut += ';';
@@ -13921,7 +13921,7 @@ std::string hudBuildUf1Detail_(void* trV, int fx)
                 }
             }
             char head[176];
-            std::snprintf(head, sizeof(head),
+            snprintf(head, sizeof(head),
                 "%d;0;%d;%.4f;%.4f;%.3f;%.4f;%d;%d;",
                 s.pos,
                 (s.polarity == uf8::VPotPolarity::Bipolar) ? 1 : 0,
@@ -13930,7 +13930,7 @@ std::string hudBuildUf1Detail_(void* trV, int fx)
             out += head;
             for (size_t k = 0; k < s.curvePoints.size(); ++k) {
                 char pc[48];
-                std::snprintf(pc, sizeof(pc), "%s%.4f:%.4f", k ? "," : "",
+                snprintf(pc, sizeof(pc), "%s%.4f:%.4f", k ? "," : "",
                               s.curvePoints[k].first, s.curvePoints[k].second);
                 out += pc;
             }
@@ -14363,7 +14363,7 @@ void hudPublishUf1_(void* trV, int fx, int page, std::string& out)
     // the device's page is clamped to 0 and following it undid every click
     // (Frank 22.09.). Before the name, which stays last.
     const int linked = reasixty_uf1ShowsStripPages() ? 1 : 0;
-    std::snprintf(hdr, sizeof(hdr), "P;%d;%d;%d;%d;%d;%d;%d;%s",
+    snprintf(hdr, sizeof(hdr), "P;%d;%d;%d;%d;%d;%d;%d;%s",
                   haveMap ? uf1MapPageCount(um->uf1) : 1, page,
                   haveMap ? 1 : 0, isBc, factory, eqg, linked, shortName.c_str());
     out = hdr;
@@ -14391,7 +14391,7 @@ void hudPublishUf1_(void* trV, int fx, int page, std::string& out)
             // the numeric fields — the Lua splits the leading numerics, rest =
             // label. `ledRgb` (v12) and the inherited flag join them as numbers.
             char row[320];
-            std::snprintf(row, sizeof(row), "\n%d;%d;%d;%d;%u;0;%s",
+            snprintf(row, sizeof(row), "\n%d;%d;%d;%d;%u;0;%s",
                           s.pos, sk, s.vst3Param, s.inverted ? 1 : 0,
                           s.ledRgb, label.c_str());
             out += row;
@@ -14436,7 +14436,7 @@ void hudPublishUf1_(void* trV, int fx, int page, std::string& out)
                 }
             }
             char row[320];
-            std::snprintf(row, sizeof(row), "\n%d;%d;%d;0;0;1;%s",
+            snprintf(row, sizeof(row), "\n%d;%d;%d;0;0;1;%s",
                           flat, sk, p, label.c_str());
             out += row;
         }
@@ -16339,7 +16339,7 @@ std::string hudBuildDetail_(void* csTrV, int csFx, void* bcTrV, int bcFx,
                 nsteps  = uf8::numStepsFor(static_cast<float>(pS));
             }
         }
-        std::snprintf(head, sizeof(head), "%d;%d;%.4f;%.4f;%.3f;%.4f;%d;%d;",
+        snprintf(head, sizeof(head), "%d;%d;%.4f;%.4f;%.3f;%.4f;%d;%d;",
             i,
             (lay.polarity == uf8::VPotPolarity::Bipolar) ? 1 : 0,
             lay.rangeMin, lay.rangeMax, lay.sensitivity, lay.defaultNorm,
@@ -16347,7 +16347,7 @@ std::string hudBuildDetail_(void* csTrV, int csFx, void* bcTrV, int bcFx,
         out += head;
         for (size_t k = 0; k < lay.curvePoints.size(); ++k) {
             char pc[48];
-            std::snprintf(pc, sizeof(pc), "%s%.4f:%.4f",
+            snprintf(pc, sizeof(pc), "%s%.4f:%.4f",
                           k ? "," : "",
                           lay.curvePoints[k].first, lay.curvePoints[k].second);
             out += pc;
@@ -16423,7 +16423,7 @@ std::string hudBuildUsedBy_(void* csTrV, int csFx, void* bcTrV, int bcFx,
                 for (int st = 0; st < 8; ++st) {
                     const auto& bs = m->uf8.banks.banks[fb][vb][st];
                     if (bs.vst3Param < 0) continue;
-                    std::snprintf(buf, sizeof(buf), "V-Pot %d.%d.%d",
+                    snprintf(buf, sizeof(buf), "V-Pot %d.%d.%d",
                                   fb + 1, vb + 1, st + 1);
                     note(bs.vst3Param, buf);
                 }
@@ -16432,13 +16432,13 @@ std::string hudBuildUsedBy_(void* csTrV, int csFx, void* bcTrV, int bcFx,
         for (int fb = 0; fb < kUserUf8FaderBankCount; ++fb) {
             for (int st = 0; st < 8; ++st) {
                 const auto& sb = m->uf8.strips[fb][st];
-                std::snprintf(buf, sizeof(buf), "Fader %d.%d", fb + 1, st + 1);
+                snprintf(buf, sizeof(buf), "Fader %d.%d", fb + 1, st + 1);
                 note(sb.faderVst3Param, buf);
-                std::snprintf(buf, sizeof(buf), "Solo %d.%d",  fb + 1, st + 1);
+                snprintf(buf, sizeof(buf), "Solo %d.%d",  fb + 1, st + 1);
                 note(sb.soloVst3Param, buf);
-                std::snprintf(buf, sizeof(buf), "Cut %d.%d",   fb + 1, st + 1);
+                snprintf(buf, sizeof(buf), "Cut %d.%d",   fb + 1, st + 1);
                 note(sb.cutVst3Param,  buf);
-                std::snprintf(buf, sizeof(buf), "Sel %d.%d",   fb + 1, st + 1);
+                snprintf(buf, sizeof(buf), "Sel %d.%d",   fb + 1, st + 1);
                 note(sb.selVst3Param,  buf);
             }
         }
@@ -16986,7 +16986,7 @@ std::string hudBuildFeel_()
         std::string nm = arr[i].name;
         for (char& ch : nm) if (ch == ';' || ch == '\n') ch = ' ';
         char line[160];
-        std::snprintf(line, sizeof(line), "%d;%d;%s\n",
+        snprintf(line, sizeof(line), "%d;%d;%s\n",
                       i, arr[i].used ? 1 : 0, nm.c_str());
         out += line;
     }
@@ -17142,7 +17142,7 @@ std::string hudBuildUf8Detail_(void* trV, int fx, int fb, int vb)
                     nsteps  = uf8::numStepsFor(static_cast<float>(pS));
                 }
             }
-            std::snprintf(head, sizeof(head),
+            snprintf(head, sizeof(head),
                 "%d;%d;%.4f;%.4f;%.3f;%.4f;%d;%d;%d;",
                 strip,
                 (bs.polarity == uf8::VPotPolarity::Bipolar) ? 1 : 0,
@@ -17152,7 +17152,7 @@ std::string hudBuildUf8Detail_(void* trV, int fx, int fb, int vb)
             out += head;
             for (size_t k = 0; k < bs.travel.curvePoints.size(); ++k) {
                 char pc[48];
-                std::snprintf(pc, sizeof(pc), "%s%.4f:%.4f", k ? "," : "",
+                snprintf(pc, sizeof(pc), "%s%.4f:%.4f", k ? "," : "",
                               bs.travel.curvePoints[k].first,
                               bs.travel.curvePoints[k].second);
                 out += pc;
@@ -17744,7 +17744,7 @@ std::string hudUf1Uc1Slots_(void* trV, int fx, int layer)
             if (boundParam >= 0 && liveFx)
                 TrackFX_GetParamName(tr, fx, boundParam, bn, sizeof(bn));
             char line[224];
-            std::snprintf(line, sizeof(line), "%d;%d;%s;%s\n",
+            snprintf(line, sizeof(line), "%d;%d;%s;%s\n",
                           ls.linkIdx, boundParam,
                           sanitize(ls.name ? ls.name : "(slot)").c_str(),
                           sanitize(bn).c_str());
@@ -19880,7 +19880,7 @@ void drawFxLearnUf1Schematic_(ImGui_Context* ctx, const EditingFx& fx)
         int eqm = uf1EqGraphMode_(g_editingMatch);
         const bool glob = globOn;
         char follow[64];
-        std::snprintf(follow, sizeof(follow), "Follow global (%s)",
+        snprintf(follow, sizeof(follow), "Follow global (%s)",
                       glob ? "on" : "off");
         ImGui_SetNextItemWidth(ctx, 240.0);
         if (ImGui_BeginCombo(ctx, "EQ Graph on the UF1",
@@ -24431,7 +24431,7 @@ static void drawObsTab_(ImGui_Context* ctx)
         static std::string s_hostSeen;
         if (s_hostSeen != cfg.host) {          // adopt what the config holds
             s_hostSeen = cfg.host;
-            std::snprintf(s_obsHost, sizeof(s_obsHost), "%s", cfg.host.c_str());
+            snprintf(s_obsHost, sizeof(s_obsHost), "%s", cfg.host.c_str());
         }
         int f = 0;
         ImGui_SetNextItemWidth(ctx, 200.0);
@@ -24455,7 +24455,7 @@ static void drawObsTab_(ImGui_Context* ctx)
         const std::string pw = om.password();
         if (s_pwSeen != pw) {
             s_pwSeen = pw;
-            std::snprintf(s_pw, sizeof(s_pw), "%s", pw.c_str());
+            snprintf(s_pw, sizeof(s_pw), "%s", pw.c_str());
         }
         int f = ImGui_InputTextFlags_Password;   // enum, not a getter here
         ImGui_SetNextItemWidth(ctx, 200.0);
@@ -24477,7 +24477,7 @@ static void drawObsTab_(ImGui_Context* ctx)
         const std::vector<std::string> sc = om.scenes();
         const std::string cur = om.currentScene();
         char hdr[64];
-        std::snprintf(hdr, sizeof(hdr), "Scenes (%d)", static_cast<int>(sc.size()));
+        snprintf(hdr, sizeof(hdr), "Scenes (%d)", static_cast<int>(sc.size()));
         ImGui_Text(ctx, hdr);
         if (sc.empty()) {
             ImGui_TextDisabled(ctx, "None yet, they arrive when the link is up.");
@@ -24485,7 +24485,7 @@ static void drawObsTab_(ImGui_Context* ctx)
             for (size_t i = 0; i < sc.size(); ++i) {
                 const bool live = (sc[i] == cur);
                 char row[160];
-                std::snprintf(row, sizeof(row), "%s %d  %s",
+                snprintf(row, sizeof(row), "%s %d  %s",
                               live ? "\xE2\x96\xB6" : " ",
                               static_cast<int>(i) + 1, sc[i].c_str());
                 if (live) ImGui_TextColored(ctx, 0x5EC27AFF, row);
@@ -24635,7 +24635,7 @@ static void drawHueTab_(ImGui_Context* ctx)
         const std::string cur = mgr.bridgeIp();
         if (cur != s_shown) {
             s_shown = cur;
-            std::snprintf(s_ip, sizeof(s_ip), "%s", cur.c_str());
+            snprintf(s_ip, sizeof(s_ip), "%s", cur.c_str());
         }
         ImGui_Text(ctx, "IP");
         ImGui_SameLine(ctx, nullptr, nullptr);
@@ -24659,7 +24659,7 @@ static void drawHueTab_(ImGui_Context* ctx)
             ImGui_TextDisabled(ctx, "Found on this network:");
             for (size_t k = 0; k < found.size(); ++k) {
                 char bid[64];
-                std::snprintf(bid, sizeof(bid), "%s##hue_pick%zu",
+                snprintf(bid, sizeof(bid), "%s##hue_pick%zu",
                               found[k].ip.c_str(), k);
                 if (ImGui_Button(ctx, bid, nullptr, nullptr)) {
                     mgr.setBridgeIp(found[k].ip);
@@ -24718,7 +24718,7 @@ static void drawHueTab_(ImGui_Context* ctx)
             // On.
             ImGui_TableNextColumn(ctx);
             bool en = c.enabled;
-            std::snprintf(id, sizeof(id), "##hue_en_%d", i);
+            snprintf(id, sizeof(id), "##hue_en_%d", i);
             if (ImGui_Checkbox(ctx, id, &en)) {
                 c.enabled = en;
                 mgr.setSlot(i, c);
@@ -24731,11 +24731,11 @@ static void drawHueTab_(ImGui_Context* ctx)
                 static std::string s_shown[kMaxSlots];
                 if (c.label != s_shown[i]) {
                     s_shown[i] = c.label;
-                    std::snprintf(s_label[i], sizeof(s_label[i]), "%s",
+                    snprintf(s_label[i], sizeof(s_label[i]), "%s",
                                   c.label.c_str());
                 }
                 ImGui_SetNextItemWidth(ctx, -1.0);
-                std::snprintf(id, sizeof(id), "##hue_lbl_%d", i);
+                snprintf(id, sizeof(id), "##hue_lbl_%d", i);
                 int tf = 0;
                 if (ImGui_InputTextWithHint(ctx, id, "label", s_label[i],
                                             sizeof(s_label[i]), &tf, nullptr)) {
@@ -24753,7 +24753,7 @@ static void drawHueTab_(ImGui_Context* ctx)
                 std::string preview = mgr.targetNameFor(c);
                 if (preview.empty()) preview = "pick a lamp, room or zone";
                 ImGui_SetNextItemWidth(ctx, -1.0);
-                std::snprintf(id, sizeof(id), "##hue_tgt_%d", i);
+                snprintf(id, sizeof(id), "##hue_tgt_%d", i);
                 if (ImGui_BeginCombo(ctx, id, preview.c_str(), nullptr)) {
                     bool none = c.rid.empty();
                     if (ImGui_Selectable(ctx, "(none)", &none, nullptr,
@@ -24803,10 +24803,10 @@ static void drawHueTab_(ImGui_Context* ctx)
                     ? pal[ci] : uf8::PaletteRgb{128, 128, 128};
                 const int curRgba = (int(cur.r) << 24) | (int(cur.g) << 16)
                                   | (int(cur.b) << 8) | 0xFF;
-                std::snprintf(id, sizeof(id), "##hue_colbtn_%d", i);
+                snprintf(id, sizeof(id), "##hue_colbtn_%d", i);
                 int btnFlags = 0; double bw = scaleW_(ctx, 56.0), bh = 22.0;
                 char popId[24];
-                std::snprintf(popId, sizeof(popId), "hue_pal_%d", i);
+                snprintf(popId, sizeof(popId), "hue_pal_%d", i);
                 if (ImGui_ColorButton(ctx, id, curRgba, &btnFlags, &bw, &bh))
                     ImGui_OpenPopup(ctx, popId, nullptr);
                 if (ImGui_BeginPopup(ctx, popId, nullptr)) {
@@ -24816,7 +24816,7 @@ static void drawHueTab_(ImGui_Context* ctx)
                         const int packed = (int(p.r) << 24) | (int(p.g) << 16)
                                          | (int(p.b) << 8) | 0xFF;
                         char swId[28];
-                        std::snprintf(swId, sizeof(swId), "##hue_sw%d_%d", i, k);
+                        snprintf(swId, sizeof(swId), "##hue_sw%d_%d", i, k);
                         int swFlags = 0; double w = sw, h = sw;
                         if (ImGui_ColorButton(ctx, swId, packed, &swFlags, &w, &h)) {
                             c.colour = k;
@@ -24834,7 +24834,7 @@ static void drawHueTab_(ImGui_Context* ctx)
             ImGui_TableNextColumn(ctx);
             {
                 bool rec = c.recLight;
-                std::snprintf(id, sizeof(id), "##hue_rec_%d", i);
+                snprintf(id, sizeof(id), "##hue_rec_%d", i);
                 if (ImGui_Checkbox(ctx, id, &rec)) {
                     c.recLight = rec;
                     mgr.setSlot(i, c);
@@ -24964,7 +24964,7 @@ static void drawHueTab_(ImGui_Context* ctx)
             char id[40];
 
             ImGui_TableNextColumn(ctx);
-            char num[8]; std::snprintf(num, sizeof(num), "%d", i + 1);
+            char num[8]; snprintf(num, sizeof(num), "%d", i + 1);
             ImGui_TextDisabled(ctx, num);
 
             ImGui_TableNextColumn(ctx);
@@ -24975,7 +24975,7 @@ static void drawHueTab_(ImGui_Context* ctx)
                 if (preview.empty() && !s.bridgeName.empty()) preview = s.bridgeName;
                 if (preview.empty()) preview = "pick a scene";
                 ImGui_SetNextItemWidth(ctx, -1.0);
-                std::snprintf(id, sizeof(id), "##hue_scn_%d", i);
+                snprintf(id, sizeof(id), "##hue_scn_%d", i);
                 if (ImGui_BeginCombo(ctx, id, preview.c_str(), nullptr)) {
                     bool none = s.id.empty();
                     if (ImGui_Selectable(ctx, "(none)", &none, nullptr,
@@ -25002,10 +25002,10 @@ static void drawHueTab_(ImGui_Context* ctx)
                 static std::string s_shown[kMaxScenes];
                 if (s.label != s_shown[i]) {
                     s_shown[i] = s.label;
-                    std::snprintf(s_lbl[i], sizeof(s_lbl[i]), "%s", s.label.c_str());
+                    snprintf(s_lbl[i], sizeof(s_lbl[i]), "%s", s.label.c_str());
                 }
                 ImGui_SetNextItemWidth(ctx, -1.0);
-                std::snprintf(id, sizeof(id), "##hue_scnlbl_%d", i);
+                snprintf(id, sizeof(id), "##hue_scnlbl_%d", i);
                 int tf = 0;
                 if (ImGui_InputTextWithHint(ctx, id, "label", s_lbl[i],
                                             sizeof(s_lbl[i]), &tf, nullptr)) {
@@ -25019,7 +25019,7 @@ static void drawHueTab_(ImGui_Context* ctx)
             {
                 int col = static_cast<int>(s.rgb & 0xFFFFFFu);
                 int ceFlags = 0;
-                std::snprintf(id, sizeof(id), "##hue_scncol_%d", i);
+                snprintf(id, sizeof(id), "##hue_scncol_%d", i);
                 ImGui_SetNextItemWidth(ctx, -1.0);
                 if (ImGui_ColorEdit3(ctx, id, &col, &ceFlags)) {
                     s.rgb = static_cast<uint32_t>(col) & 0xFFFFFFu;
@@ -25226,7 +25226,7 @@ static void drawHueTab_(ImGui_Context* ctx)
             static std::string s_shown;
             if (mc.prefix != s_shown) {
                 s_shown = mc.prefix;
-                std::snprintf(s_prefix, sizeof(s_prefix), "%s", mc.prefix.c_str());
+                snprintf(s_prefix, sizeof(s_prefix), "%s", mc.prefix.c_str());
             }
             ImGui_SetNextItemWidth(ctx, scaleW_(ctx, 90.0));
             int tf = 0;
@@ -26190,7 +26190,7 @@ void SettingsScreen::drawFavourites(ImGui_Context* ctx)
     if (const int dangling = reasixty_pruneDanglingFavourites(/*apply*/ false);
         dangling > 0) {
         char msg[220];
-        std::snprintf(msg, sizeof(msg),
+        snprintf(msg, sizeof(msg),
             "%d favourite %s at a plug-in with no mapping, usually one that was "
             "un-learned. Without a mapping it is not a strip, so the slot "
             "cannot switch to it.",

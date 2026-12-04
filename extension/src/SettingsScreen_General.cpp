@@ -923,7 +923,7 @@ void SettingsScreen::drawDevices(ImGui_Context* ctx)
             // The number that actually matters when judging it on the hardware.
             {
                 char res[64];
-                std::snprintf(res, sizeof(res), "  %.2f dB per step",
+                snprintf(res, sizeof(res), "  %.2f dB per step",
                               static_cast<double>(fullDb) / (4.0 * (steps >= 4 ? 4 : 2)));
                 ImGui_Text(ctx, res);
             }

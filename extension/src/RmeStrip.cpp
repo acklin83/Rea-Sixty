@@ -371,39 +371,39 @@ std::string format(const Param& p, Row r, double v)
             const auto& n = namesFor(p, r);
             const int i = static_cast<int>(std::lround(v));
             if (i >= 0 && i < static_cast<int>(n.size())) return n[static_cast<std::size_t>(i)];
-            std::snprintf(b, sizeof(b), "%d", i);
+            snprintf(b, sizeof(b), "%d", i);
             return b;
         }
         case Kind::Db:
             // Off reads "-", as in TotalMix and on the side-car's levels (Frank
             // 25.09.2026: "ja, dort auch -").
             if (v <= -64.9 && p.lo <= -60.0) return "-";
-            std::snprintf(b, sizeof(b), p.step >= 1.0 ? "%+.0f dB" : "%+.1f dB", v);
+            snprintf(b, sizeof(b), p.step >= 1.0 ? "%+.0f dB" : "%+.1f dB", v);
             return b;
         case Kind::Hz:
-            if (v >= 1000.0) std::snprintf(b, sizeof(b), "%.2f kHz", v / 1000.0);
-            else             std::snprintf(b, sizeof(b), "%.0f Hz", v);
+            if (v >= 1000.0) snprintf(b, sizeof(b), "%.2f kHz", v / 1000.0);
+            else             snprintf(b, sizeof(b), "%.0f Hz", v);
             return b;
-        case Kind::Q:     std::snprintf(b, sizeof(b), "%.1f", v); return b;
+        case Kind::Q:     snprintf(b, sizeof(b), "%.1f", v); return b;
         case Kind::Ms:
-            std::snprintf(b, sizeof(b), p.step >= 1.0 ? "%.0f ms" : "%.1f ms", v);
+            snprintf(b, sizeof(b), p.step >= 1.0 ? "%.0f ms" : "%.1f ms", v);
             return b;
         case Kind::Sec:
-            std::snprintf(b, sizeof(b), p.step < 0.1 ? "%.2f s" : "%.1f s", v);
+            snprintf(b, sizeof(b), p.step < 0.1 ? "%.2f s" : "%.1f s", v);
             return b;
-        case Kind::Ratio: std::snprintf(b, sizeof(b), "%.1f:1", v); return b;
-        case Kind::Width: std::snprintf(b, sizeof(b), "%.2f", v); return b;
+        case Kind::Ratio: snprintf(b, sizeof(b), "%.1f:1", v); return b;
+        case Kind::Width: snprintf(b, sizeof(b), "%.2f", v); return b;
         case Kind::Pan: {
             const int pc = static_cast<int>(std::lround(v * 100.0));
             if (pc == 0) return "C";
-            std::snprintf(b, sizeof(b), "%c%d", pc < 0 ? 'L' : 'R', pc < 0 ? -pc : pc);
+            snprintf(b, sizeof(b), "%c%d", pc < 0 ? 'L' : 'R', pc < 0 ? -pc : pc);
             return b;
         }
-        case Kind::Int:   std::snprintf(b, sizeof(b), "%.0f", v); return b;
-        case Kind::Pct:   std::snprintf(b, sizeof(b), "%.0f%%", v); return b;
-        case Kind::Factor: std::snprintf(b, sizeof(b), "%.2f", v); return b;
-        case Kind::FxWidth: std::snprintf(b, sizeof(b), "%+.2f", v); return b;
-        case Kind::Bpm:   std::snprintf(b, sizeof(b), "%.0f bpm", v); return b;
+        case Kind::Int:   snprintf(b, sizeof(b), "%.0f", v); return b;
+        case Kind::Pct:   snprintf(b, sizeof(b), "%.0f%%", v); return b;
+        case Kind::Factor: snprintf(b, sizeof(b), "%.2f", v); return b;
+        case Kind::FxWidth: snprintf(b, sizeof(b), "%+.2f", v); return b;
+        case Kind::Bpm:   snprintf(b, sizeof(b), "%.0f bpm", v); return b;
     }
     return {};
 }

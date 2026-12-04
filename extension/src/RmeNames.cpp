@@ -102,7 +102,7 @@ bool findVal(const std::string& xml, const std::string& key, std::string& out)
 std::string fallback(const char* what, int i)
 {
     char b[24];
-    std::snprintf(b, sizeof(b), "%s %d", what, i + 1);
+    snprintf(b, sizeof(b), "%s %d", what, i + 1);
     return b;
 }
 
@@ -119,9 +119,9 @@ bool parseNames(const std::string& xml, Names& out)
     bool any = false;
     for (int i = 0; i < 8; ++i) {
         char k[24];
-        std::snprintf(k, sizeof(k), "SnapshotName %d", i);
+        snprintf(k, sizeof(k), "SnapshotName %d", i);
         any |= findVal(xml, k, n.snapshot[i]);
-        std::snprintf(k, sizeof(k), "LayoutName %d", i);
+        snprintf(k, sizeof(k), "LayoutName %d", i);
         any |= findVal(xml, k, n.layout[i]);
     }
     if (any) out = n;

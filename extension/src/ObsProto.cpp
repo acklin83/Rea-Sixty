@@ -1,5 +1,5 @@
 // ⛔ NO QUALIFIED std::snprintf IN THIS FILE. WDL defines snprintf as a macro
-// expanding to WDL_snprintf on MSVC, so `std::snprintf(...)` is rewritten to
+// expanding to WDL_snprintf on MSVC, so `snprintf(...)` is rewritten to
 // `std::WDL_snprintf(...)`, which is not a member of std and fails only on the
 // Windows build. Same note, same reason, as at the top of HueClient.cpp.
 #include "ObsProto.h"

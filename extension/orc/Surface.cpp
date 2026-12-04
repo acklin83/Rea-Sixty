@@ -152,8 +152,8 @@ void Surface::onEvent_(const ::uf1::InputEvent& ev)
     // detents of Main in its first 1.6 s). Nothing, not even the wake.
     if (ev.kind == ::uf1::InputKind::EncoderRotate && reasixty::inputSettling()) {
         char src[32];
-        if (ev.id == ::uf1::enc::kJog) std::snprintf(src, sizeof(src), "UF1 jog");
-        else std::snprintf(src, sizeof(src), "UF1 encoder 0x%02X", ev.id);
+        if (ev.id == ::uf1::enc::kJog) snprintf(src, sizeof(src), "UF1 jog");
+        else snprintf(src, sizeof(src), "UF1 encoder 0x%02X", ev.id);
         rmeu::logSettlingTurn(src, ev.delta);
         return;
     }

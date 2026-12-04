@@ -48,7 +48,7 @@ std::string esc(const std::string& s)
             case '\\': o += "\\\\"; break;
             case '\n': o += "\\n";  break;
             default:
-                if (static_cast<unsigned char>(c) < 0x20) { char b[8]; std::snprintf(b, sizeof b, "\\u%04x", c); o += b; }
+                if (static_cast<unsigned char>(c) < 0x20) { char b[8]; snprintf(b, sizeof b, "\\u%04x", c); o += b; }
                 else o += c;
         }
     }
@@ -59,7 +59,7 @@ std::string esc(const char* s) { return esc(std::string(s ? s : "")); }
 std::string num(double v)
 {
     char b[32];
-    std::snprintf(b, sizeof b, "%.6g", v);
+    snprintf(b, sizeof b, "%.6g", v);
     return b;
 }
 

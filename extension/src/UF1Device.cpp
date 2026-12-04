@@ -563,7 +563,7 @@ void UF1Device::workerLoop_()
                     ++sShown;
                     char hex[64] = {0}; int o = 0;
                     for (size_t q = 0; q < frame.size() && q < 12 && o < 58; ++q)
-                        o += std::snprintf(hex + o, sizeof(hex) - o, "%02x ",
+                        o += snprintf(hex + o, sizeof(hex) - o, "%02x ",
                                            unsigned(frame[q]));
                     if (FILE* lg = std::fopen(uf8::logPath("rea_sixty.log").c_str(), "a")) {
                         std::fprintf(lg, "[uf1] REJECTED (%s) len=%zu head: %s\n",

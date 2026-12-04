@@ -48,7 +48,7 @@ int clampi(int v, int lo, int hi) {
 
 std::string gen1MoveQuery(int h, int r, int v, int s) {
     char buf[64];
-    std::snprintf(buf, sizeof(buf), "h=%d&r=%d&v=%d&s=%d",
+    snprintf(buf, sizeof(buf), "h=%d&r=%d&v=%d&s=%d",
                   clampi(h, kHMin, kHMax),
                   clampi(r, kRMin, kRMax),
                   clampi(v, kVMin, kVMax),
@@ -223,19 +223,19 @@ Result gen1Move(const std::string& ip, int h, int r, int v, int s, int timeoutMs
 
 Result gen1Home(const std::string& ip, int s, int timeoutMs) {
     char q[32];
-    std::snprintf(q, sizeof(q), "s=%d&rst=%d", s, kRstReturnToHome);
+    snprintf(q, sizeof(q), "s=%d&rst=%d", s, kRstReturnToHome);
     return gen1SendQuery(ip, q, timeoutMs);
 }
 
 Result gen1Calibrate(const std::string& ip, int s, int timeoutMs) {
     char q[32];
-    std::snprintf(q, sizeof(q), "s=%d&rst=%d", s, kRstStandardCalibration);
+    snprintf(q, sizeof(q), "s=%d&rst=%d", s, kRstStandardCalibration);
     return gen1SendQuery(ip, q, timeoutMs);
 }
 
 Result gen1SetRotationOffset(const std::string& ip, int roff, int s, int timeoutMs) {
     char q[48];
-    std::snprintf(q, sizeof(q), "roff=%d&s=%d&rst=%d",
+    snprintf(q, sizeof(q), "roff=%d&s=%d&rst=%d",
                   clampi(roff, 0, kRoffMax), s, kRstNewRotationOffset);
     return gen1SendQuery(ip, q, timeoutMs);
 }

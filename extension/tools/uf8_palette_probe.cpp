@@ -101,7 +101,7 @@ int main()
     sendVec(h, uf8::buildPluginSlotActive());
     for (uint8_t s = 0; s < 8; ++s) {
         char name[8];
-        std::snprintf(name, sizeof(name), "IDX %X", s);
+        snprintf(name, sizeof(name), "IDX %X", s);
         sendVec(h, uf8::buildPluginSlotName(s, name));
     }
     std::this_thread::sleep_for(std::chrono::milliseconds(100));
@@ -120,7 +120,7 @@ int main()
         // Push CS-Type label so user sees which index is active.
         for (uint8_t s = 0; s < 8; ++s) {
             char txt[5];
-            std::snprintf(txt, sizeof(txt), "0x%02X", idx);
+            snprintf(txt, sizeof(txt), "0x%02X", idx);
             sendVec(h, uf8::buildChannelStripType(s, txt));
         }
         sendVec(h, colorFrame);

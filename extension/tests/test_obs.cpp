@@ -29,7 +29,7 @@ static std::string hex(const unsigned char* d, int n)
 {
     std::string s;
     char b[3];
-    for (int i = 0; i < n; ++i) { std::snprintf(b, sizeof(b), "%02x", d[i]); s += b; }
+    for (int i = 0; i < n; ++i) { snprintf(b, sizeof(b), "%02x", d[i]); s += b; }
     return s;
 }
 

@@ -477,8 +477,8 @@ void Uf8Surface::onFrame_(const uf8frames::Frame& f)
         // nothing, not even the wake, in every mode.
         if (reasixty::inputSettling()) {
             char src[32];
-            if (pot == kChannelEncoder) std::snprintf(src, sizeof(src), "UF8 channel encoder");
-            else std::snprintf(src, sizeof(src), "UF8 V-Pot %d", pot + 1);
+            if (pot == kChannelEncoder) snprintf(src, sizeof(src), "UF8 channel encoder");
+            else snprintf(src, sizeof(src), "UF8 V-Pot %d", pot + 1);
             rmeu::logSettlingTurn(src, delta);
             return;
         }
