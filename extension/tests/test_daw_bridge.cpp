@@ -329,6 +329,12 @@ int main()
         daw::McuClient mc(0, "Logic");
         EXPECT(mc.slot() < 0);
 
+        // Logic's scan (M2): queries for five models. Only the Mackie Control
+        // (0x14) is answered, and a query for another one takes no slot.
+        EXPECT(feed(mc, B{0xF0, 0x00, 0x00, 0x66, 0x10, 0x00, 0xF7}, 900).empty());
+        EXPECT(feed(mc, B{0xF0, 0x00, 0x00, 0x66, 0x15, 0x13, 0x00, 0xF7}, 900).empty());
+        EXPECT(mc.slot() < 0 && !br.connected(0));
+
         // The device query is answered and takes the slot.
         const auto rep = feed(mc, B{0xF0, 0x00, 0x00, 0x66, 0x14, 0x00, 0xF7}, 1000);
         EXPECT(!rep.empty() && rep[0].size() > 6 && rep[0][5] == 0x01);

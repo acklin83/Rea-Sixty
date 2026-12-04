@@ -72,8 +72,17 @@ std::vector<mcu::Bytes> McuClient::fromDaw(const std::uint8_t* p, std::size_t n,
     std::lock_guard<std::mutex> lk(mx_);
     std::vector<mcu::Bytes> msgs;
     parser_.feed(p, n, msgs);
-    if (msgs.empty()) return reply;
-    for (const auto& m : msgs) mcu::apply(sh_, m, nowMs, id_, reply);
+    // ⇨ ORC IS ONE MACKIE CONTROL, MODEL 0x14 (M2, Logic 04.12.2026): a scan asks
+    // the port for models 10, 11, 14, 15 and 17 at once. Answering every Mackie
+    // model would make one port four devices, and a scan for other surfaces
+    // would take the slot. SysEx for another model is not ours.
+    std::size_t used = 0;
+    for (const auto& m : msgs) {
+        if (m.size() > 4 && m[0] == 0xF0 && m[4] != kModel) continue;
+        mcu::apply(sh_, m, nowMs, id_, reply);
+        ++used;
+    }
+    if (used == 0) return reply;
     // Offline (SysEx 0x0F) or a reset: the DAW let go of the surface.
     if (!sh_.online) {
         if (slot_ >= 0) { bridge().detach(slot_); slot_ = -1; }

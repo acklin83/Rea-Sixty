@@ -27,6 +27,8 @@ namespace orc::daw {
 
 class McuClient {
   public:
+    static constexpr std::uint8_t kModel = 0x14;   // Mackie Control, the main unit
+
     // `slot` 0-2: the one asked for in "hello"; the Bridge may give another.
     // `daw`: what the settings page shows for it, the profile's name.
     McuClient(int slot, std::string daw);
