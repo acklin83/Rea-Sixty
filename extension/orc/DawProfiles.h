@@ -299,70 +299,6 @@ inline Profile studioProProfile()
     return p;
 }
 
-// REAPER with its own Mackie Control Universal. SSL UF8 User Guide Rev11, REAPER
-// tutorial p. 114-122 (banks p. 120/121, keys p. 116-119, commands p. 122). The
-// V-Pot bank is empty: only Pan works in REAPER's stock MCU (p. 120); the starred
-// commands of p. 122 have no function there and are left out, as is "Rec/Rdy",
-// which has no Mackie Control name. The bundle identifier read from
-// /Applications/REAPER.app on the Mac Studio, 04.12.2026.
-inline Profile reaperProfile()
-{
-    namespace n = mcu::note;
-    namespace k = mcu::uf8key;
-    using detail::key;
-    Profile p;
-    p.name = "REAPER";
-    p.app  = "com.cockos.reaper";
-    p.soft = {{
-        {{ }},
-        // 1 (p. 121).
-        {{ key(n::Rewind, "REWIND"), key(n::Forward, "FORWARD"), key(n::Stop, "STOP"), key(n::Play, "PLAY"),
-           key(n::Record, "RECORD"), key(n::Cycle, "CYCLE"), key(n::Click, "CLICK"), {} }},
-        {{ }},
-        // 3 (p. 121): SOLO (CLEAR) = Solo.
-        {{ key(n::Click, "CLICK"), key(n::Scrub, "SCRUB"), key(n::SoloKey, "SOLO CLR"), {}, {}, {}, {}, {} }},
-        {{ }},
-        // 5 (p. 121).
-        {{ key(n::F1 + 0, "F1"), key(n::F1 + 1, "F2"), key(n::F1 + 2, "F3"), key(n::F1 + 3, "F4"),
-           key(n::F1 + 4, "F5"), key(n::F1 + 5, "F6"), key(n::F1 + 6, "F7"), key(n::F1 + 7, "F8") }},
-    }};
-    auto G = [&](std::uint8_t id, int note) { p.global[id] = mcuId(note); };
-    G(k::Flip, n::Flip);
-    G(k::Pan, n::Pan);
-    // Automation (p. 119): OFF disabled.
-    G(k::AutoRead, n::Read);
-    G(k::AutoWrite, n::Write);
-    G(k::AutoTrim, n::Trim);
-    G(k::AutoLatch, n::Latch);
-    G(k::AutoTouch, n::Touch);
-    detail::cursorPad(p);
-    // FINE sends Shift (p. 119).
-    G(k::Fine, n::Shift);
-    // QUICK (p. 119): Solo Clear, F1, F2.
-    G(k::Quick1, n::SoloKey);
-    G(k::Quick2, n::F1 + 0);
-    G(k::Quick3, n::F1 + 1);
-    G(k::Foot1, n::UserA);
-    G(k::Foot2, n::UserB);
-    p.commands = detail::withCursor({
-        { n::Pan, "Pan" }, { n::Flip, "Flip" }, { n::Global, "Global" }, { n::NameValue, "Name/Value" },
-        { n::SmpteBeats, "SMPTE/Beats" },
-        { n::F1 + 0, "F1" }, { n::F1 + 1, "F2" }, { n::F1 + 2, "F3" }, { n::F1 + 3, "F4" },
-        { n::F1 + 4, "F5" }, { n::F1 + 5, "F6" }, { n::F1 + 6, "F7" }, { n::F1 + 7, "F8" },
-        { n::GvMidi, "MIDI Tracks" }, { n::GvInputs, "Inputs" }, { n::GvAudio, "Audio Tracks" },
-        { n::GvInstr, "Audio Instruments" }, { n::GvAux, "Aux" }, { n::GvBusses, "Busses" },
-        { n::GvOutputs, "Outputs" }, { n::GvUser, "User" },
-        { n::Shift, "Shift" }, { n::Option, "Option" }, { n::Control, "Control" }, { n::Alt, "Alt" },
-        { n::Read, "Read" }, { n::Write, "Write" }, { n::Touch, "Touch" }, { n::Latch, "Latch" }, { n::Trim, "Trim" },
-        { n::Save, "Save" }, { n::Undo, "Undo" }, { n::Group, "Group" }, { n::Cancel, "Cancel" }, { n::Enter, "Enter" },
-        { n::Marker, "Marker" }, { n::Nudge, "Nudge" }, { n::Cycle, "Cycle" }, { n::Drop, "Drop" },
-        { n::Replace, "Replace" }, { n::Click, "Click" }, { n::SoloKey, "Solo (Clear)" },
-        { n::Forward, "Forward" }, { n::Rewind, "Rewind" }, { n::Stop, "Stop" }, { n::Play, "Play" },
-        { n::Record, "Record" }, { n::Scrub, "Scrub" },
-        { n::UserA, "Play Footswitch" }, { n::UserB, "Record Footswitch" } });
-    return p;
-}
-
 // LUNA. SSL UF8 User Guide Rev11, LUNA tutorial p. 87-94 (banks p. 91/93, keys
 // p. 89-92, commands p. 94). Left out: every command p. 94 marks "Has no
 // function", and SENDS and CUES of the V-Pot bank, which the list has without a
@@ -460,11 +396,11 @@ inline Profile mackieProfile()
 // for the makers' own Mackie tables (SSL names their commands, not the MCU keys);
 // DAWs SSL drives through its own scripts (Mixbus, Bitwig, Digital Performer, FL
 // Studio, Pyramix, Samplitude) are left out (Frank 04.12.2026); Pro Tools comes
-// with HUI (stage 4).
+// with HUI (stage 4). No REAPER: there Rea-Sixty has the surfaces, and ORC hands
+// them over the moment REAPER starts (Frank 04.12.2026).
 inline const std::vector<Profile>& factoryProfiles()
 {
-    static const std::vector<Profile> v = { logicProfile(), studioProProfile(), reaperProfile(),
-                                            lunaProfile(), mackieProfile() };
+    static const std::vector<Profile> v = { logicProfile(), studioProProfile(), lunaProfile(), mackieProfile() };
     return v;
 }
 
