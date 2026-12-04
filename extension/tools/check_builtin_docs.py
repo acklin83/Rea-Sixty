@@ -127,7 +127,7 @@ def main() -> int:
     # orc/OrcMedia.h since 2026-11-15: the media keys, which only ORC registers.
     main_cpp = "\n".join((SRC / f).read_text()
                          for f in ("main.cpp", "RmeBuiltins.cpp", "ModeBuiltins.cpp",
-                                   "../orc/OrcMedia.h")) + "\n" + bindings
+                                   "../orc/OrcMedia.h", "../orc/DawBridge.cpp")) + "\n" + bindings
 
     names = registered_names(main_cpp)
     exact, prefixes = doc_tables(bindings)

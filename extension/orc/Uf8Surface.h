@@ -73,10 +73,13 @@ class Uf8Surface {
     void setFrameTrace(bool on) { dev_.setFrameTrace(on); }
 
     // ⇨ THE UF8's SIDE-CARS IN ORC (plan 2.2): Layer 1 TotalMix, 2 Hue, 3
-    // DynaMount; the same key again goes back to TotalMix, ORC's ground state.
-    // Each is a Face (Uf8Faces.h), indexed by this value.
-    enum class Mode : int { TotalMix = 0, Hue = 1, Dyna = 2 };
-    static constexpr int kModeCount = 3;
+    // DynaMount, and the DAW (the bridge's active slot). Each is a Face
+    // (Uf8Faces.h), indexed by this value.
+    // ⇨ THE GROUND STATE (DAW Bridge plan, section 5, Frank 04.12.2026): the DAW
+    // while a slot is connected, TotalMix otherwise. The same LAYER key again
+    // goes back to it, so with a DAW connected LAYER 1 twice is back on the DAW.
+    enum class Mode : int { TotalMix = 0, Hue = 1, Dyna = 2, Daw = 3 };
+    static constexpr int kModeCount = 4;
 
     // QUICK 1-3, NAV / NUDGE / FOCUS, NORM / REC / AUTO: bound on the Soft Keys
     // page. Puts Sleep on QUICK 1 where orc.json still has the factory layer it
@@ -86,8 +89,10 @@ class Uf8Surface {
 
   private:
     void onRaw_(const std::uint8_t* data, std::size_t len);
-    // The face of the mode the surface is in. Exactly one per pass.
-    Uf8Face& face_() const { return *faces_[static_cast<size_t>(mode_.load())]; }
+    // The mode the surface is in: the one picked, or the ground state.
+    Mode mode_now_() const;
+    // The face of that mode. Exactly one per pass.
+    Uf8Face& face_() const { return *faces_[static_cast<size_t>(mode_now_())]; }
     void paintLeds_();
     void setMode_(Mode m);
     void onFrame_(const uf8frames::Frame& f);
@@ -122,7 +127,10 @@ class Uf8Surface {
     std::array<std::atomic<std::int64_t>, 8> releasedMs_{};
     std::array<std::atomic<bool>, 8>         engaged_{};
     std::atomic<bool>                        fineHeld_{false};
-    std::atomic<int>                         mode_{0};       // Mode
+    // What LAYER picked, or kGround: the DAW if connected, else TotalMix.
+    static constexpr int                     kGround = -1;
+    std::atomic<int>                         mode_{kGround};
+    int                                      painted_ = -1;  // loop thread: the mode last painted
     std::atomic<bool>                        flip_{false};
     // A lamp's state and colour in one key (paintLeds_), -1 = not sent yet.
     std::array<std::int64_t, 26>             cLed_{};

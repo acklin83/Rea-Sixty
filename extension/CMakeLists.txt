@@ -1337,6 +1337,10 @@ if(APPLE OR WIN32)
         src/Sha256.cpp
         src/ModeBuiltins.cpp
         src/ModeSettings.cpp)
+    # ⇨ ORC's DAW BRIDGE (plan .local-docs/orc-daw-bridge-plan.md, stage 2): the
+    # model, the protocol and the socket. ORC only, but the settings page, its
+    # test and the manual's dump all need them, so they travel as one list.
+    set(ORC_DAW_SOURCES orc/DawBridge.cpp orc/DawServer.cpp)
 endif()
 
 if(APPLE)
@@ -1368,7 +1372,8 @@ if(APPLE)
         orc/OrcWebWindow.mm
         "${WDL_DIR}/WDL/sha.cpp"
         "${CMAKE_BINARY_DIR}/ORC.icns"
-        ${ORC_SHARED_SOURCES})
+        ${ORC_SHARED_SOURCES}
+        ${ORC_DAW_SOURCES})
     # ⇨ THE ICON, RENDERED FROM THE WORDMARK (orc/OrcLogo.cpp, Frank 29.09.2026:
     # "einfach ORC als Buchstaben"). orc_icon draws every size macOS wants,
     # iconutil packs them, and the bundle carries the result in Resources.
@@ -1534,7 +1539,7 @@ if(APPLE)
     set(ORC_SETTINGS_TEST_SOURCES
         orc/OrcSettingsModel.cpp orc/SettingsServer.cpp orc/OrcModes.cpp orc/OrcConfig.cpp
         orc/OrcProfile.cpp orc/PhonesServer.cpp orc/Phones.cpp orc/Performers.cpp orc/WebSocket.cpp
-        "${WDL_DIR}/WDL/sha.cpp" ${ORC_SHARED_SOURCES})
+        "${WDL_DIR}/WDL/sha.cpp" ${ORC_SHARED_SOURCES} ${ORC_DAW_SOURCES})
     add_executable(test_orc_settings tests/test_orc_settings.cpp ${ORC_SETTINGS_TEST_SOURCES})
     # A page to look at in a browser or offscreen: the same server on a scratch HOME.
     add_executable(orc_settings_demo tools/orc_settings_demo.cpp ${ORC_SETTINGS_TEST_SOURCES})
@@ -1553,7 +1558,7 @@ if(APPLE)
     add_test(NAME orc_settings COMMAND test_orc_settings)
 
     # ORC's UF8 faces, each mode without a device (ORC DAW Bridge plan, stage 1).
-    add_executable(test_uf8_faces tests/test_uf8_faces.cpp orc/Uf8Faces.cpp ${ORC_SHARED_SOURCES})
+    add_executable(test_uf8_faces tests/test_uf8_faces.cpp orc/Uf8Faces.cpp ${ORC_SHARED_SOURCES} ${ORC_DAW_SOURCES})
     add_dependencies(test_uf8_faces orc_libusb)
     target_include_directories(test_uf8_faces PRIVATE src orc vendor/WDL "${WDL_DIR}"
         "${ORC_LIBUSB_PREFIX}/install/include/libusb-1.0")
@@ -1564,9 +1569,28 @@ if(APPLE)
     set_target_properties(test_uf8_faces PROPERTIES BUILD_RPATH "${ORC_LIBUSB_PREFIX}/install/lib")
     add_test(NAME uf8_faces COMMAND test_uf8_faces)
 
-    add_executable(orc_manual_dump tools/orc_manual_dump.cpp ${ORC_SHARED_SOURCES})
+    # The DAW bridge without a DAW or a device: slots, owners, the socket, the
+    # face on a UF8 in software (ORC DAW Bridge plan, stage 2).
+    add_executable(test_daw_bridge tests/test_daw_bridge.cpp orc/Uf8Faces.cpp ${ORC_SHARED_SOURCES} ${ORC_DAW_SOURCES})
+    add_dependencies(test_daw_bridge orc_libusb)
+    target_include_directories(test_daw_bridge PRIVATE src orc vendor/WDL "${WDL_DIR}"
+        "${ORC_LIBUSB_PREFIX}/install/include/libusb-1.0")
+    target_compile_options(test_daw_bridge PRIVATE -mmacosx-version-min=13.0)
+    target_link_options(test_daw_bridge PRIVATE -mmacosx-version-min=13.0)
+    target_link_libraries(test_daw_bridge PRIVATE "${ORC_LIBUSB_DYLIB}" Threads::Threads
+        "-framework Foundation" "-framework CoreFoundation")
+    set_target_properties(test_daw_bridge PROPERTIES BUILD_RPATH "${ORC_LIBUSB_PREFIX}/install/lib")
+    add_test(NAME daw_bridge COMMAND test_daw_bridge)
+    # A DAW that is not one, for a look at the bridge on the real ORC. Header only
+    # on ORC's side (OrcSock.h, DawJson.h).
+    add_executable(daw_sim tools/daw_sim.cpp)
+    target_include_directories(daw_sim PRIVATE orc)
+    target_compile_options(daw_sim PRIVATE -mmacosx-version-min=13.0)
+    target_link_options(daw_sim PRIVATE -mmacosx-version-min=13.0)
+
+    add_executable(orc_manual_dump tools/orc_manual_dump.cpp ${ORC_SHARED_SOURCES} ${ORC_DAW_SOURCES})
     add_dependencies(orc_manual_dump orc_libusb)
-    target_include_directories(orc_manual_dump PRIVATE src vendor/WDL
+    target_include_directories(orc_manual_dump PRIVATE src orc vendor/WDL
         "${ORC_LIBUSB_PREFIX}/install/include/libusb-1.0")
     target_compile_options(orc_manual_dump PRIVATE -mmacosx-version-min=13.0)
     target_link_options(orc_manual_dump PRIVATE -mmacosx-version-min=13.0)
@@ -1593,7 +1617,7 @@ if(WIN32 AND ORC_WINDOWS)
     set(ORC_SETTINGS_TEST_SOURCES
         orc/OrcSettingsModel.cpp orc/SettingsServer.cpp orc/OrcModes.cpp orc/OrcConfig.cpp
         orc/OrcProfile.cpp orc/PhonesServer.cpp orc/Phones.cpp orc/Performers.cpp orc/WebSocket.cpp src/WinUsbDriver.cpp
-        "${WDL_DIR}/WDL/sha.cpp" ${ORC_SHARED_SOURCES})
+        "${WDL_DIR}/WDL/sha.cpp" ${ORC_SHARED_SOURCES} ${ORC_DAW_SOURCES})
     add_executable(test_orc_settings tests/test_orc_settings.cpp ${ORC_SETTINGS_TEST_SOURCES})
     orc_windows_program(test_orc_settings)
     add_dependencies(test_orc_settings reasixty_winusb_inf_gen)
@@ -1602,9 +1626,16 @@ if(WIN32 AND ORC_WINDOWS)
         ORC_SETTINGS_DIR="${CMAKE_CURRENT_SOURCE_DIR}/orc/settings")
     add_test(NAME orc_settings COMMAND test_orc_settings)
 
-    add_executable(test_uf8_faces tests/test_uf8_faces.cpp orc/Uf8Faces.cpp ${ORC_SHARED_SOURCES})
+    add_executable(test_uf8_faces tests/test_uf8_faces.cpp orc/Uf8Faces.cpp ${ORC_SHARED_SOURCES} ${ORC_DAW_SOURCES})
     orc_windows_program(test_uf8_faces)
     add_test(NAME uf8_faces COMMAND test_uf8_faces)
+
+    add_executable(test_daw_bridge tests/test_daw_bridge.cpp orc/Uf8Faces.cpp ${ORC_SHARED_SOURCES} ${ORC_DAW_SOURCES})
+    orc_windows_program(test_daw_bridge)
+    add_test(NAME daw_bridge COMMAND test_daw_bridge)
+    add_executable(daw_sim tools/daw_sim.cpp)
+    target_include_directories(daw_sim PRIVATE orc)
+    target_link_libraries(daw_sim PRIVATE ws2_32)
 
     # WebView2's SDK with the static loader (no extra DLL), the QR code for the menu.
     # Pinned to one version and one checksum each. BSD-style and MIT, in the notices.
@@ -1651,7 +1682,8 @@ if(WIN32 AND ORC_WINDOWS)
         orc/SettingsServer.cpp
         orc/OrcProfile.cpp
         "${WDL_DIR}/WDL/sha.cpp"
-        ${ORC_SHARED_SOURCES})
+        ${ORC_SHARED_SOURCES}
+        ${ORC_DAW_SOURCES})
     orc_windows_program(orc)
     target_compile_definitions(orc PRIVATE ORC_VERSION="${MACOSX_BUNDLE_SHORT_VERSION_STRING}")
     target_include_directories(orc PRIVATE "${ORC_QR_DIR}" "${orc_webview2_SOURCE_DIR}/build/native/include")
@@ -1670,7 +1702,7 @@ if(WIN32 AND ORC_WINDOWS)
         COMMAND ${CMAKE_COMMAND} -E copy_directory
             "${CMAKE_CURRENT_SOURCE_DIR}/orc/settings" "$<TARGET_FILE_DIR:orc>/settings")
 
-    add_custom_target(orc_windows_all DEPENDS orc test_orc_settings test_uf8_faces test_orc_keys test_orc_handover
+    add_custom_target(orc_windows_all DEPENDS orc test_orc_settings test_uf8_faces test_daw_bridge daw_sim test_orc_keys test_orc_handover
         test_orc_phones test_orc_websocket test_orc_phones_server
         test_rme_osc test_rme_input test_rme_softkeys test_rme_face)
 endif()

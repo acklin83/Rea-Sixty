@@ -282,6 +282,19 @@ int main()
         check(bad.sendPort == 7005 && bad.recvPort == 7006, "impossible ports fall back");
     }
 
+    // ── the DAW bridge: off, 49910, kept (ORC DAW Bridge plan) ──────────────
+    {
+        Config c;
+        check(!c.dawEnabled && c.dawPort == 49910, "daw: off out of the box, port 49910");
+        c.dawEnabled = true; c.dawPort = 50000;
+        Config r;
+        check(configFromJson(configToJson(c), r) && r.dawEnabled && r.dawPort == 50000,
+              "daw: round trip");
+        Config bad;
+        configFromJson("{\"daw\": {\"enabled\": true, \"port\": 0}}", bad);
+        check(bad.dawEnabled && bad.dawPort == 49910, "daw: an impossible port falls back");
+    }
+
     // ── each surface switched on its own (Frank 30.10.2026) ─────────────────
     {
         Config c;

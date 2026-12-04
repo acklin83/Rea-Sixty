@@ -1,6 +1,7 @@
 #include "Uf8Faces.h"
 
 #include "Bindings.h"
+#include "DawBridge.h"
 #include "DynaMountManager.h"
 #include "HueManager.h"
 #include "Palette.h"
@@ -9,6 +10,8 @@
 #include "RmeSoftKeys.h"
 #include "RoomCells.h"
 #include "SelsetBank.h"
+#include "TrackName.h"
+#include "Uf1Text.h"
 #include "Uf8Fader.h"
 #include "Uf8ModeViews.h"
 
@@ -375,10 +378,107 @@ class DynaFace final : public RoomFace {
     std::array<std::atomic<double>, 8> pendingNorm_{};
 };
 
+// ── the DAW ──────────────────────────────────────────────────────────────────
+// What the bridge's active slot says, painted as Rea-Sixty paints a track: the
+// name on top, the DAW's own fader and pan texts (never recomputed here: ORC does
+// not know the DAW's fader law), the colour bar, SOLO / CUT / SEL, the meters. A
+// strip the DAW sent nothing for is dark.
+class DawFace final : public Uf8Face {
+  public:
+    explicit DawFace(Uf8FaceCtx& c) : c_(c) {}
+
+    void frame(Uf8FaceFrame& out) override
+    {
+        const daw::Slot sl = daw::bridge().activeSnapshot();
+        std::string dawName = utf8ToLatin1(sl.daw.empty()
+            ? "DAW " + std::to_string(daw::bridge().active() + 1) : sl.daw);
+        if (dawName.size() > 12) dawName.resize(12);
+        for (int s = 0; s < 8; ++s) {
+            uf8strips::View& v = out.views[static_cast<size_t>(s)];
+            const daw::Channel& ch = sl.ch[static_cast<size_t>(s)];
+            if (!ch.present) { v.ringMode = 0x03; continue; }
+            v.upper = utf8ToLatin1(ch.name);
+            if (v.upper.size() > uf8::kUf8ScribbleChars) v.upper.resize(uf8::kUf8ScribbleChars);
+            v.csType    = dawName;
+            v.chanNum   = std::to_string(sl.first + s + 1);
+            v.faderText = utf8ToLatin1(ch.faderText);
+            v.faderUnit = "";
+            v.valueLine = uf8ValueLine("Pan", utf8ToLatin1(ch.panText));
+            v.ring      = uf8::vpotPosPan(ch.pan * 2.0 - 1.0);
+            v.ringMode  = 0x01;   // pan is a line, unipolar (Frank 2026-08-19)
+            v.sel       = ch.sel;
+            v.selRgb    = ch.hasRgb ? ch.rgb : 0xFFFFFFu;
+            v.cut       = ch.mute;
+            v.solo      = ch.solo;
+            v.drive     = true;
+            v.faderPb   = static_cast<std::uint16_t>(std::clamp(ch.fader, 0.0, 1.0) * uf8fader::kPbMax + 0.5);
+            out.colour[static_cast<size_t>(s)] = ch.hasRgb ? barIndex(ch.rgb) : 0;
+            out.vu[static_cast<size_t>(s * 2)]     = dbToVuByte_(ch.meterL);
+            out.vu[static_cast<size_t>(s * 2 + 1)] = dbToVuByte_(ch.meterR);
+        }
+    }
+
+    // BANK and PAGE lit where the window can move: left once it has, right while
+    // the DAW has more tracks (or has not said how many).
+    void lamps(Uf8FaceLamps& out) override
+    {
+        const daw::Slot sl = daw::bridge().activeSnapshot();
+        if (!sl.connected) return;
+        const bool left  = sl.first > 0;
+        const bool right = sl.total == 0 || sl.first + daw::kStrips < sl.total;
+        out.bank = { left, right };
+        out.page = { left, right };
+    }
+
+    void faderMoved(int s, double lin) override { daw::bridge().setFader(s, lin); }
+    void faderTouched(int s) override           { daw::bridge().touch(s, true); }
+    void faderReleased(int s) override          { daw::bridge().touch(s, false); }
+
+    // One percent of the pan per detent, FINE a quarter of that.
+    void vpot(int pot, int delta) override
+    {
+        const daw::Slot sl = daw::bridge().activeSnapshot();
+        const daw::Channel& ch = sl.ch[static_cast<size_t>(pot)];
+        if (!ch.present) return;
+        daw::bridge().setPan(pot, ch.pan + delta * 0.01 * c_.scale());
+    }
+
+    void softKey(int, bool) override {}
+
+    void button(std::uint8_t id) override
+    {
+        auto& br = daw::bridge();
+        if (id >= kStripKeys && id < kStripKeys + 24) {
+            const int s = (id - kStripKeys) / 3;
+            switch ((id - kStripKeys) % 3) {
+                case 0: br.key(s, daw::Field::Solo); break;
+                case 1: br.key(s, daw::Field::Mute); break;
+                case 2: br.key(s, daw::Field::Sel);  break;
+            }
+            return;
+        }
+        if (id >= kVpotPush1 && id < kVpotPush1 + 8) {   // a push centres the pan
+            br.setPan(id - kVpotPush1, 0.5);
+            return;
+        }
+        switch (id) {
+            case kBankLeft:  br.moveWindow(-daw::kStrips); break;
+            case kBankRight: br.moveWindow(+daw::kStrips); break;
+            case kPageLeft:  br.moveWindow(-1); break;
+            case kPageRight: br.moveWindow(+1); break;
+            default: break;
+        }
+    }
+
+  private:
+    Uf8FaceCtx& c_;
+};
+
 } // namespace
 
 std::unique_ptr<Uf8Face> makeTotalMixFace(Uf8FaceCtx& ctx) { return std::make_unique<TotalMixFace>(ctx); }
 std::unique_ptr<Uf8Face> makeHueFace(Uf8FaceCtx& ctx)      { return std::make_unique<HueFace>(ctx); }
 std::unique_ptr<Uf8Face> makeDynaFace(Uf8FaceCtx& ctx)     { return std::make_unique<DynaFace>(ctx); }
+std::unique_ptr<Uf8Face> makeDawFace(Uf8FaceCtx& ctx)      { return std::make_unique<DawFace>(ctx); }
 
 } // namespace orc

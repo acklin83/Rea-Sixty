@@ -122,7 +122,7 @@ td select,td input[type=text],.pick{min-width:96px}
 <script>
 const $=s=>document.querySelector(s);
 const esc=s=>String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-const PAGES=[['general','General'],['uf1','UF1'],['uf8','UF8'],['soft','Soft Keys'],['colours','Colours'],['modes','UF8 Modes'],['moreme','MoreMe']];
+const PAGES=[['general','General'],['uf1','UF1'],['uf8','UF8'],['soft','Soft Keys'],['colours','Colours'],['modes','UF8 Modes'],['daw','DAW'],['moreme','MoreMe']];
 const KINDS=['Keys','TotalMix snapshots','TotalMix layouts','OBS scenes','TotalMix submixes'];
 let ws=null,S=null,page=PAGES.some(p=>p[0]===location.hash.slice(1))?location.hash.slice(1):'general';
 let curBank=0,menuOpen=false,menuAt=0,pending=false,deskSrc='',setupOpen=false;
@@ -199,6 +199,10 @@ const DRAW={
     +card('UF8',rows([row('Use the UF8',onoff({t:'rme',f:'uf8Enabled'},u.use)),row('Show Main volume on change',onoff({t:'rme',f:'uf8ShowMainOnChange'},u.showMain)),row('V-Pot speed',unit(rme('uf8PotSpeed',u.speed,'class="num"'),'x'))]))
     +card('SEND/PLUG-IN',table(['Key','Output','Active','Inactive'],u.submix.map((s,i)=>'<td class="k">'+(i+1)+'</td><td>'+outputSel({t:'submixKey',i},s)+'</td><td style="width:112px">'+colour({t:'submixLed',i,active:1},u.submixLed[i].on)+'</td><td style="width:112px">'+colour({t:'submixLed',i,active:0},u.submixLed[i].off)+'</td>')))
     +card('Keys',table(['Key','Action','Active','Inactive'],S.keys.map((k,i)=>[k,i]).slice(S.transportCount).map(x=>keyRow(x[0],x[1]))),true)
+    +'</div>'},
+  daw(){const d=S.daw;return '<div class="cards">'
+    +card('DAW Bridge',rows([row('Use the DAW bridge',onoff({t:'rme',f:'dawEnabled'},d.use)),row('Port',rme('dawPort',d.port,'class="num"')),row('Status',status(d.status,d.ok))]))
+    +card('Slots',table(['Slot','DAW','Fields','Problems'],d.slots.map((s,i)=>'<td class="k">'+(i+1)+(s.active?' (on the UF8)':'')+'</td><td>'+esc(s.who)+'</td><td>'+esc(s.owns)+'</td><td>'+esc(s.err)+'</td>')),true)
     +'</div>'},
   soft(){
     const b=S.banks[curBank],half=halves[curBank]||0,dyn=b.kind>=1&&b.kind<=3,sub=b.kind===4;

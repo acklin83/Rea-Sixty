@@ -11,6 +11,7 @@
 // throwaway folder, so the factory banks are seeded into a temp file and never
 // into the user's own orc.json.
 
+#include "../orc/DawBridge.h"
 #include "../orc/OrcActions.h"
 #include "../orc/OrcLight.h"
 #include "../orc/OrcMedia.h"
@@ -157,6 +158,8 @@ int main()
     orc::registerBrightnessBuiltins({});
     // And the media keys, the same table ORC registers (orc/OrcMedia.h).
     orc::media::registerBuiltins({});
+    // And the DAW bridge's slots (orc/DawBridge.h).
+    orc::daw::registerBuiltins();
 
     std::string j = "{\n";
 

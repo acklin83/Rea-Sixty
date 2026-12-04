@@ -9180,6 +9180,10 @@ const char* builtinCategory(const std::string& n)
     if (n.rfind("media_", 0) == 0)
         return "Media";
 
+    // ORC's DAW bridge: which connected DAW the UF8 shows.
+    if (n.rfind("daw_slot_", 0) == 0)
+        return "DAW";
+
     return "";
 }
 
@@ -9743,6 +9747,14 @@ static const BuiltinDoc kBuiltinDocs[] = {
       "The computer's volume-down key." },
     { "media_mute",
       "The computer's mute key." },
+    { "daw_slot_1",
+      "ORC. The UF8 shows the DAW on bridge slot 1, if one is connected there." },
+    { "daw_slot_2",
+      "ORC. The UF8 shows the DAW on bridge slot 2, if one is connected there." },
+    { "daw_slot_3",
+      "ORC. The UF8 shows the DAW on bridge slot 3, if one is connected there." },
+    { "daw_slot_cycle",
+      "ORC. The UF8 shows the next connected DAW on the bridge." },
     { "sleep_now",
       "Darkens every connected surface at once. Press again, or touch "
       "anything on any surface, to bring them back; that first press or "
@@ -10230,6 +10242,10 @@ static const BuiltinLabel kBuiltinLabels[] = {
     { "marker_overlay_toggle", "Nav Mode" },
     { "master_pin_strip1", "Master L" },
     { "master_pin_strip8", "Master R" },
+    { "daw_slot_1", "DAW 1" },
+    { "daw_slot_2", "DAW 2" },
+    { "daw_slot_3", "DAW 3" },
+    { "daw_slot_cycle", "Next DAW" },
     { "media_mute", "Sys Mute" },
     { "media_next", "Next" },
     { "media_play_pause", "Play" },
@@ -10467,7 +10483,7 @@ const std::vector<const char*>& builtinCategoryOrder()
         "Bank / Page", "Automation", "Zoom", "Sends / Receives",
         "Selection Sets", "Parameter Groups", "Tracks", "Master",
         "Brightness", "Modifiers", "FX Param", "Sticky Pot", "Hue", "DynaMount", "OBS",
-        "RME", "Media",
+        "RME", "Media", "DAW",
     };
     return kCats;
 }

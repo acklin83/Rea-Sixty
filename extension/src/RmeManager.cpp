@@ -204,6 +204,9 @@ std::string configToJson(const Config& c)
         c.brightLed, c.brightLcd,
         c.uf1Enabled ? "true" : "false", c.uf8Enabled ? "true" : "false");
     j += buf;
+    snprintf(buf, sizeof(buf), "  \"daw\": { \"enabled\": %s, \"port\": %d },\n",
+             c.dawEnabled ? "true" : "false", c.dawPort);
+    j += buf;
     j += "  \"colours\": [";
     for (int i = 0; i < 9; ++i) {
         snprintf(buf, sizeof(buf), "%s%d", i ? ", " : "", c.colourMap[i]);
@@ -305,6 +308,14 @@ bool configFromJson(const std::string& json, Config& out)
             c.uf1Enabled = !(std::strcmp(v, "false") == 0 || std::strcmp(v, "0") == 0);
         if (const char* v = sf->get_string_by_name("uf8", true))
             c.uf8Enabled = !(std::strcmp(v, "false") == 0 || std::strcmp(v, "0") == 0);
+    }
+    if (const wdl_json_element* dw = root->get_item_by_name("daw"); dw && dw->is_object()) {
+        if (const char* v = dw->get_string_by_name("enabled", true))
+            c.dawEnabled = (std::strcmp(v, "true") == 0 || std::strcmp(v, "1") == 0);
+        if (const char* v = dw->get_string_by_name("port", true)) {
+            const int p = std::atoi(v);
+            c.dawPort = (p >= 1 && p <= 65535) ? p : Config::kDawPortDefault;
+        }
     }
     if (const wdl_json_element* arr = root->get_item_by_name("colours"); arr && arr->is_array())
         for (int i = 0; i < 9; ++i)

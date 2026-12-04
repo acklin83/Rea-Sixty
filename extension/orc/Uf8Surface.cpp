@@ -4,6 +4,7 @@
 #include "OrcActions.h"
 #include "OrcMedia.h"
 #include "Brightness.h"
+#include "DawBridge.h"
 #include "OrcConfig.h"
 #include "OrcKeyboard.h"
 #include "OrcLog.h"
@@ -65,6 +66,7 @@ Uf8Surface::Uf8Surface(rmei::State& in, std::atomic<int>& scBank,
     faces_[static_cast<size_t>(Mode::TotalMix)] = makeTotalMixFace(ctx_);
     faces_[static_cast<size_t>(Mode::Hue)]      = makeHueFace(ctx_);
     faces_[static_cast<size_t>(Mode::Dyna)]     = makeDynaFace(ctx_);
+    faces_[static_cast<size_t>(Mode::Daw)]      = makeDawFace(ctx_);
     resetCache_();
     dev_.setRawInputHandler([this](const std::uint8_t* d, std::size_t n) { onRaw_(d, n); });
 }
@@ -115,14 +117,23 @@ void Uf8Surface::send_(const u8s::Writes& w)
     for (const auto& [addr, val] : w) mgr.send(addr, val);
 }
 
+Uf8Surface::Mode Uf8Surface::mode_now_() const
+{
+    const int m = mode_.load();
+    if (m != kGround) return static_cast<Mode>(m);
+    return daw::bridge().anyConnected() ? Mode::Daw : Mode::TotalMix;
+}
+
 void Uf8Surface::setMode_(Mode m)
 {
-    const Mode cur = static_cast<Mode>(mode_.load());
-    // The same key again: back to TotalMix, ORC's ground state (plan 2.2).
-    const Mode next = (m == cur && m != Mode::TotalMix) ? Mode::TotalMix : m;
-    if (next == cur) return;
+    const Mode cur = mode_now_();
+    // The same key again: back to the ground state (the DAW while one is
+    // connected, TotalMix otherwise; plan 2.2 and DAW Bridge plan section 5).
+    const int next = (m == cur) ? kGround : static_cast<int>(m);
+    if (next == mode_.load()) return;
+    mode_.store(next);
+    if (mode_now_() == cur) return;   // TotalMix picked while it is the ground: nothing moves
     face_().leave();
-    mode_.store(static_cast<int>(next));
     side_.chanView.store(false);
     // ⛔ THE EDGE REPAINTS EVERYTHING: both painters dedup against what they
     // believe the device shows, so leaving one mode without this would leave its
@@ -220,7 +231,8 @@ void Uf8Surface::paintLeds_()
     // the key's own table colour, kCue for the cue's yellow.
     constexpr std::int64_t kTable = kLampTable, kCue = kLampCue;
     using Lamp = Uf8Lamp;
-    const int mode = mode_.load();
+    // The DAW lights none of the three: all dim, as "available".
+    const int mode = static_cast<int>(mode_now_());
     // SEND/PLUG-IN, PAGE, BANK and whether PAN means anything: the face's.
     Uf8FaceLamps fl;
     face_().lamps(fl);
@@ -326,6 +338,24 @@ void Uf8Surface::seedUserKeys()
 
 void Uf8Surface::paint_()
 {
+    // An action asked for the DAW (daw_slot_*): its slot is set, the UF8 goes to
+    // the ground state, which is the DAW while one is connected.
+    if (daw::bridge().takeShowRequest() && mode_.exchange(kGround) != kGround) repaint_.store(true);
+    // ⛔ THE EDGE REPAINTS EVERYTHING, whoever moved it: a LAYER key, a DAW
+    // connecting or going, the DAW's slot changing. Both painters dedup against
+    // what they believe the device shows (the Hue lesson of 27.08.2026).
+    {
+        const int now = static_cast<int>(mode_now_())
+                      + (mode_now_() == Mode::Daw ? 16 * daw::bridge().active() : 0);
+        if (now != painted_) {
+            if (painted_ >= 0 && painted_ % 16 != static_cast<int>(mode_now_())) {
+                faces_[static_cast<size_t>(painted_ % 16)]->leave();
+                side_.chanView.store(false);
+            }
+            painted_ = now;
+            repaint_.store(true);
+        }
+    }
     if (repaint_.exchange(false)) {
         // Start from a dark unit, then every cell again.
         for (auto& f : uf8::blankUnitFrames()) dev_.send(std::move(f));
@@ -417,6 +447,7 @@ void Uf8Surface::onFrame_(const uf8frames::Frame& f)
             touched_[s].store(true);
             engaged_[s].store(false);
             dev_.sendPriority(uf8fader::limp(static_cast<std::uint8_t>(s)));
+            face.faderTouched(s);
             return;
         }
         touched_[s].store(false);
@@ -508,7 +539,16 @@ void Uf8Surface::onButton_(std::uint8_t id, bool pressed)
 
     // The keys that are the same in every mode.
     switch (id) {
-        case kLayer1: setMode_(Mode::TotalMix); return;
+        case kLayer1:
+            // ⇨ SHIFT + LAYER 1: the next DAW slot (Frank, F12, 04.12.2026). From
+            // a side-car it first brings the DAW back, on the slot it was on.
+            if (shiftNow_() && daw::bridge().anyConnected()) {
+                if (mode_now_() == Mode::Daw) daw::bridge().cycle();
+                else                          mode_.store(kGround);
+                return;
+            }
+            setMode_(Mode::TotalMix);
+            return;
         case kLayer2: setMode_(Mode::Hue);      return;
         case kLayer3: setMode_(Mode::Dyna);     return;
         case kFlip:   flip_.store(!flip_.load()); return;

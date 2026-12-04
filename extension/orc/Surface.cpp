@@ -1,6 +1,9 @@
 #include "OrcLog.h"
 #include "Surface.h"
 
+#include "DawBridge.h"
+#include "DawServer.h"
+
 #include "OrcConfig.h"
 #include "OrcLight.h"
 #include "OrcActions.h"
@@ -295,6 +298,8 @@ void Surface::start()
     orc::registerBrightnessBuiltins(stepLight);
     // ⇨ THE MEDIA KEYS AND THE SYSTEM VOLUME (OrcMedia.h, Frank 15.11.2026).
     media::registerBuiltins(media::press);
+    // ⇨ THE DAW BRIDGE's SLOTS (DawBridge.h, Frank 04.12.2026).
+    orc::daw::registerBuiltins();
     seedTransportKeys();
     // Sleep on the UF8's QUICK 1 from the factory (Frank 29.10.2026).
     Uf8Surface::seedUserKeys();
@@ -343,6 +348,7 @@ void Surface::stop()
     if (th_.joinable()) th_.join();
     dev_.close();
     if (uf8_) uf8_->close();
+    orc::daw::server().keep(false, 0);
 }
 
 Status Surface::status() const
@@ -556,6 +562,8 @@ void Surface::loop_()
                         std::fflush(stdout);
                     }
                 }
+                // The DAW bridge is ORC's only while ORC has the surfaces.
+                orc::daw::server().keep(false, 0);
                 std::this_thread::sleep_for(std::chrono::milliseconds(33));
                 continue;
             }
@@ -686,6 +694,10 @@ void Surface::loop_()
             if (use.uf8Enabled) uf8_->tick(/*yielding*/ false);
             else                uf8_->off();
         }
+
+        // ⇨ THE DAW BRIDGE (ORC DAW Bridge plan, stage 2): listening while it is
+        // switched on and the UF8 is in use, on the port rme.json says.
+        orc::daw::server().keep(use.dawEnabled && use.uf8Enabled, use.dawPort);
 
         // Hue, OBS and DynaMount: whatever a manager marked changed, to ORC's
         // own files (OrcModes).

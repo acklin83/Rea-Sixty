@@ -1,0 +1,321 @@
+// ORC's DAW bridge, stage 2 (orc/DawBridge.h, DawServer.h, the DAW face in
+// Uf8Faces.cpp; plan .local-docs/orc-daw-bridge-plan.md).
+//
+// Three parts, none of them needs a device or a DAW:
+//   1. the bridge alone: slots, hello, the owner rule, the window, the lines out;
+//   2. the socket: a client on loopback says hello, sends a strip, gets a fader;
+//   3. the DAW face painted through the real strip painter into Uf8Sim, the UF8
+//      in software from the fork, so the name is read back off the "glass".
+// Ports: the system picks one (0), never the bridge's 49910.
+
+#include "OrcSock.h"   // ⛔ first: before anything that brings windows.h in
+
+#include "Bindings.h"
+#include "BindingsHost.h"
+#include "DawBridge.h"
+#include "DawServer.h"
+#include "Uf8Faces.h"
+#include "Uf8Sim.h"
+#include "Uf8Strips.h"
+
+#include <chrono>
+#include <cstdio>
+#include <string>
+#include <thread>
+#include <vector>
+
+#include "TestScratch.h"
+
+namespace daw = orc::daw;
+namespace bnd = uf8::bindings;
+
+static int g_fail = 0;
+#define EXPECT(cond) do { if (!(cond)) { \
+    std::printf("FAIL %s:%d  %s\n", __FILE__, __LINE__, #cond); ++g_fail; } } while (0)
+
+static bool contains(const std::string& s, const std::string& part) { return s.find(part) != std::string::npos; }
+static bool anyContains(const std::vector<std::string>& v, const std::string& part)
+{
+    for (const auto& s : v) if (contains(s, part)) return true;
+    return false;
+}
+
+// ── a client on loopback ─────────────────────────────────────────────────────
+struct Client {
+    orc::sock::sock_t fd = orc::sock::kNone;
+    std::string       in;
+    bool connect(int port)
+    {
+        orc::sock::startup();
+        fd = ::socket(AF_INET, SOCK_STREAM, 0);
+        if (fd == orc::sock::kNone) return false;
+        sockaddr_in a{};
+        a.sin_family      = AF_INET;
+        a.sin_port        = htons(static_cast<std::uint16_t>(port));
+        a.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+        return ::connect(fd, reinterpret_cast<sockaddr*>(&a), sizeof(a)) == 0;
+    }
+    void send(const std::string& line)
+    {
+        const std::string l = line + "\n";
+        orc::sock::sendSome(fd, l.data(), l.size());
+    }
+    // The next line, waiting up to `ms`; "" if none came.
+    std::string next(int ms = 2000)
+    {
+        const auto end = std::chrono::steady_clock::now() + std::chrono::milliseconds(ms);
+        for (;;) {
+            if (const auto nl = in.find('\n'); nl != std::string::npos) {
+                std::string l = in.substr(0, nl);
+                in.erase(0, nl + 1);
+                return l;
+            }
+            if (std::chrono::steady_clock::now() > end) return {};
+            std::vector<pollfd> p{ pollfd{ fd, POLLIN, 0 } };
+            if (orc::sock::pollAll(p, 20) > 0 && (p[0].revents & POLLIN)) {
+                char b[4096];
+                const long n = orc::sock::recvSome(fd, b, sizeof(b));
+                if (n <= 0) return {};
+                in.append(b, static_cast<std::size_t>(n));
+            }
+        }
+    }
+    void close() { if (fd != orc::sock::kNone) orc::sock::closeSock(fd); fd = orc::sock::kNone; }
+};
+
+template <class F> static bool waitFor(F f, int ms = 2000)
+{
+    const auto end = std::chrono::steady_clock::now() + std::chrono::milliseconds(ms);
+    while (std::chrono::steady_clock::now() < end) {
+        if (f()) return true;
+        std::this_thread::sleep_for(std::chrono::milliseconds(5));
+    }
+    return f();
+}
+
+int main()
+{
+    auto& br = daw::bridge();
+
+    // ── 1. the bridge alone ──────────────────────────────────────────────────
+    {
+        br.reset();
+        EXPECT(!br.anyConnected());
+
+        // Nothing before hello.
+        auto r = br.line(-1, "{\"ev\":\"ch\",\"strip\":0,\"name\":\"Kick\"}");
+        EXPECT(r.slot == -1 && anyContains(r.reply, "say hello first"));
+        r = br.line(-1, "not json");
+        EXPECT(anyContains(r.reply, "\"ev\":\"error\""));
+        r = br.line(-1, "{\"ev\":\"ping\"}");
+        EXPECT(anyContains(r.reply, "\"ev\":\"pong\""));
+
+        // A client that names no fields owns them all; the first slot is free.
+        r = br.line(-1, "{\"ev\":\"hello\",\"proto\":1,\"daw\":\"Sim\",\"ver\":\"1.0\"}");
+        EXPECT(r.slot == 0 && !r.close);
+        EXPECT(anyContains(r.reply, "\"ev\":\"hello\"") && anyContains(r.reply, "\"slot\":1"));
+        EXPECT(br.connected(0) && br.active() == 0);
+        const int a = r.slot;
+        br.line(a, "{\"ev\":\"ch\",\"strip\":0,\"name\":\"Kick\",\"rgb\":\"C8321E\",\"fader\":0.71,"
+                   "\"ft\":\"-3.2\",\"pan\":0.25,\"pt\":\"25L\",\"mute\":false,\"solo\":true}");
+        br.line(a, "{\"ev\":\"m\",\"v\":[-6,-12]}");
+        daw::Slot s = br.snapshot(a);
+        EXPECT(s.daw == "Sim" && s.ver == "1.0" && s.owns == daw::kAllFields);
+        EXPECT(s.ch[0].present && s.ch[0].name == "Kick" && s.ch[0].hasRgb && s.ch[0].rgb == 0xC8321Eu);
+        EXPECT(s.ch[0].fader > 0.709 && s.ch[0].fader < 0.711 && s.ch[0].faderText == "-3.2");
+        EXPECT(s.ch[0].pan == 0.25 && s.ch[0].panText == "25L" && s.ch[0].solo && !s.ch[0].mute);
+        EXPECT(s.ch[0].meterL == -6.0 && s.ch[0].meterR == -12.0);
+        EXPECT(!s.ch[1].present);
+
+        // A second client asks for slot 3 and owns only names and meters.
+        r = br.line(-1, "{\"ev\":\"hello\",\"daw\":\"Names\",\"slot\":3,\"owns\":[\"name\",\"meter\"]}");
+        EXPECT(r.slot == 2);
+        const int b = r.slot;
+        br.line(b, "{\"ev\":\"ch\",\"strip\":1,\"name\":\"Snare\",\"fader\":0.5}");
+        s = br.snapshot(b);
+        EXPECT(s.ch[1].name == "Snare" && s.ch[1].fader == 0.0);   // the fader is not its own
+        EXPECT(s.dropped == 1 && contains(s.lastError, "fader"));
+        EXPECT(br.active() == 0);                                   // the first stays on the UF8
+
+        // A third takes the free one, a fourth is turned away.
+        r = br.line(-1, "{\"ev\":\"hello\",\"daw\":\"Third\",\"slot\":3}");   // 3 is taken: the free one
+        EXPECT(r.slot == 1);
+        r = br.line(-1, "{\"ev\":\"hello\",\"daw\":\"Fourth\"}");
+        EXPECT(r.slot == -1 && r.close && anyContains(r.reply, "all three"));
+        r = br.line(-1, "{\"ev\":\"hello\",\"proto\":2}");
+        EXPECT(r.close && anyContains(r.reply, "proto"));
+
+        // The surface's input reaches the client that owns the field, and only it.
+        br.setFader(0, 0.4);
+        br.setPan(0, 0.5);
+        br.touch(0, true);
+        br.key(0, daw::Field::Mute);
+        auto out = br.takeOutgoing(a);
+        EXPECT(anyContains(out, "{\"ev\":\"set\",\"strip\":0,\"f\":\"fader\",\"v\":0.4}"));
+        EXPECT(anyContains(out, "\"f\":\"pan\",\"v\":0.5"));
+        EXPECT(anyContains(out, "{\"ev\":\"touch\",\"strip\":0,\"on\":true}"));
+        EXPECT(anyContains(out, "{\"ev\":\"key\",\"strip\":0,\"k\":\"mute\"}"));
+        EXPECT(br.snapshot(a).ch[0].mute);              // the lamp follows at once
+        EXPECT(br.takeOutgoing(a).empty());             // taken once
+
+        EXPECT(br.select(2) && br.active() == 2);
+        br.setFader(1, 0.9);                            // slot 3 does not own faders
+        EXPECT(br.takeOutgoing(2).empty() && br.snapshot(2).ch[1].fader == 0.0);
+        EXPECT(!br.select(-1) && br.active() == 2);
+
+        // The window: ORC decides, clamped to what the DAW has.
+        EXPECT(br.select(0));
+        br.line(a, "{\"ev\":\"total\",\"n\":20}");
+        br.moveWindow(+8);
+        EXPECT(br.snapshot(a).first == 8 && !br.snapshot(a).ch[0].present);   // old strips gone
+        br.moveWindow(+8);
+        EXPECT(br.snapshot(a).first == 12);                                  // 20 - 8
+        br.moveWindow(+8);
+        out = br.takeOutgoing(a);
+        EXPECT(out.size() == 2 && anyContains(out, "\"first\":8") && anyContains(out, "\"first\":12"));
+        br.moveWindow(-100);
+        EXPECT(br.snapshot(a).first == 0);
+
+        // Cycle: to the next connected slot.
+        EXPECT(br.cycle() && br.active() == 1);
+        EXPECT(br.cycle() && br.active() == 2);
+        EXPECT(br.cycle() && br.active() == 0);
+
+        // The active slot goes: the next connected one takes the UF8.
+        br.detach(0);
+        EXPECT(!br.connected(0) && br.active() == 1);
+        br.detach(1);
+        br.detach(2);
+        EXPECT(!br.anyConnected());
+
+        // ASCII only out, \u for the rest.
+        EXPECT(daw::jsonString("Gr\xC3\xBC\xC3\x9F" "e") == "\"Gr\\u00fc\\u00dfe\"");
+        EXPECT(daw::jsonString("\xF0\x9F\x8E\xB8") == "\"\\ud83c\\udfb8\"");
+        EXPECT(daw::jsonString("a\"b\\c\n") == "\"a\\\"b\\\\c\\n\"");
+        EXPECT(daw::jsonString("\xC3") == "\"\\ufffd\"");
+    }
+
+    // ── 2. the socket ────────────────────────────────────────────────────────
+    {
+        br.reset();
+        daw::Server srv;
+        std::string err;
+        EXPECT(srv.start(0, err) && err.empty() && srv.port() > 0);
+        Client c;
+        EXPECT(c.connect(srv.port()));
+        c.send("{\"ev\":\"hello\",\"proto\":1,\"daw\":\"Sim\"}");
+        const std::string hello = c.next();
+        EXPECT(contains(hello, "\"ev\":\"hello\"") && contains(hello, "\"app\":\"ORC\""));
+        c.send("{\"ev\":\"ch\",\"strip\":0,\"name\":\"Kick\",\"fader\":0.5}");
+        EXPECT(waitFor([&] { return br.snapshot(0).ch[0].name == "Kick"; }));
+        br.setFader(0, 0.75);
+        EXPECT(contains(c.next(), "\"f\":\"fader\",\"v\":0.75"));
+        c.send("{\"ev\":\"bogus\"}");
+        EXPECT(contains(c.next(), "unknown ev"));
+        // Two lines in one write, and a line split over two.
+        c.send("{\"ev\":\"ping\"}\n{\"ev\":\"ping\"}");
+        EXPECT(contains(c.next(), "pong") && contains(c.next(), "pong"));
+        const std::string half = "{\"ev\":\"ch\",\"strip\":1,";
+        orc::sock::sendSome(c.fd, half.data(), half.size());
+        std::this_thread::sleep_for(std::chrono::milliseconds(30));
+        c.send("\"name\":\"Snare\"}");
+        EXPECT(waitFor([&] { return br.snapshot(0).ch[1].name == "Snare"; }));
+        // Gone: the slot empties.
+        c.close();
+        EXPECT(waitFor([&] { return !br.connected(0); }));
+        // A second server on the same port is refused, and says so.
+        daw::Server two;
+        EXPECT(!two.start(srv.port(), err) && !err.empty());
+        srv.stop();
+        EXPECT(!srv.running());
+    }
+
+    // ── 3. the DAW face, on the glass ────────────────────────────────────────
+    {
+        const std::string dir = testscratch::makeDir("rs_dawbridge");
+        bnd::Host h;
+        h.configDir  = [dir] { return dir; };
+        h.configFile = [] { return std::string("orc.json"); };
+        bnd::setHost(std::move(h));
+        bnd::load();
+
+        br.reset();
+        const int a = br.line(-1, "{\"ev\":\"hello\",\"daw\":\"Cubase\"}").slot;
+        br.line(a, "{\"ev\":\"total\",\"n\":16}");
+        br.line(a, "{\"ev\":\"ch\",\"strip\":0,\"name\":\"Kick In\",\"rgb\":\"C8321E\",\"fader\":0.5,"
+                   "\"ft\":\"-6.0\",\"pan\":0.5,\"pt\":\"C\",\"sel\":true,\"solo\":true}");
+        br.line(a, "{\"ev\":\"m\",\"v\":[0,0]}");
+
+        reasixty::rme::input::State in;
+        std::atomic<int>  scBank{0};
+        reasixty::rme::uf8side::Side side;
+        std::atomic<bool> flip{false}, fine{false};
+        orc::Uf8FaceCtx ctx{ in, scBank, side, flip, fine,
+                             [] { return false; }, [] { return std::int64_t(0); }, 0.25 };
+        auto face = orc::makeDawFace(ctx);
+
+        orc::Uf8FaceFrame fr;
+        face->frame(fr);
+        EXPECT(fr.views[0].upper == "Kick In" && fr.views[0].csType == "Cubase");
+        EXPECT(fr.views[0].chanNum == "1" && fr.views[0].faderText == "-6.0");
+        EXPECT(fr.views[0].ringMode == 0x01 && fr.views[0].drive && fr.views[0].sel && fr.views[0].solo);
+        EXPECT(fr.colour[0] != 0 && fr.vu[0] > 0 && fr.vu[1] > 0);
+        EXPECT(fr.views[1].ringMode == 0x03 && fr.views[1].upper.empty());   // nothing sent: dark
+
+        // Through the strip painter the surface uses, into the UF8 in software.
+        uf8sim::Uf8 sim;
+        std::string cUpper[8], cCs[8], cChan[8], cFt[8], cFu[8], cVl[8], cSl[8];
+        std::int32_t cTop[8]; std::int8_t cSel[8], cCut[8], cSolo[8]; std::uint16_t cPb[8];
+        for (int s = 0; s < 8; ++s) {
+            cUpper[s] = cCs[s] = cChan[s] = cFt[s] = cFu[s] = cVl[s] = cSl[s] = std::string(1, '\x01');
+            cTop[s] = -1; cSel[s] = cCut[s] = cSolo[s] = -1; cPb[s] = 0xFFFF;
+            bool engaged = false;
+            uf8strips::paintStrip(
+                uf8strips::Cells{ cUpper[s], cCs[s], cChan[s], cFt[s], cFu[s], cVl[s], cSl[s],
+                                  cTop[s], cSel[s], cCut[s], cSolo[s], cPb[s] },
+                fr.views[static_cast<size_t>(s)], static_cast<std::uint8_t>(s), false, engaged,
+                [&sim](std::vector<std::uint8_t> f) { sim.feed(f); },
+                [&sim](uf8::LedColourFrames f) { sim.feed(f.ff38); sim.feed(f.ff39); sim.feed(f.legacy); });
+        }
+        EXPECT(sim.badChecksum == 0);
+        EXPECT(sim.upper[0] == "Kick In");
+        EXPECT(sim.solo(0) == uf8sim::Lamp::On);
+        EXPECT(sim.motorPb[0] >= 0);
+        if (g_fail) std::printf("%s", sim.render().c_str());
+
+        // The UF8's input goes to the DAW.
+        face->faderTouched(0);
+        face->faderMoved(0, 0.8);
+        face->faderReleased(0);
+        face->vpot(0, +10);
+        face->button(0x21);       // strip 1's keys: SOLO 0x20, CUT 0x21, SEL 0x22
+        face->button(0x79);       // BANK ▸
+        auto out = br.takeOutgoing(a);
+        EXPECT(anyContains(out, "\"ev\":\"touch\",\"strip\":0,\"on\":true"));
+        EXPECT(anyContains(out, "\"f\":\"fader\",\"v\":0.8"));
+        EXPECT(anyContains(out, "\"ev\":\"touch\",\"strip\":0,\"on\":false"));
+        EXPECT(anyContains(out, "\"f\":\"pan\",\"v\":0.6"));       // 10 detents, 1 % each
+        EXPECT(anyContains(out, "\"k\":\"mute\""));
+        EXPECT(anyContains(out, "\"ev\":\"window\",\"first\":8"));
+
+        orc::Uf8FaceLamps l;
+        face->lamps(l);
+        EXPECT(l.bank.left && !l.bank.right);                       // 8 of 16: at the end
+        EXPECT(!l.panOffered && face->bankKeyLamp(0) == 0);
+
+        // Builtins: slot 2 is not connected, slot 1 is and asks for the UF8.
+        daw::registerBuiltins();
+        EXPECT(bnd::builtinRegistered("daw_slot_1") && bnd::builtinRegistered("daw_slot_cycle"));
+        EXPECT(std::string(bnd::builtinCategory("daw_slot_2")) == "DAW");
+        (void)br.takeShowRequest();
+        bnd::invokeBuiltin("daw_slot_2", 0);
+        EXPECT(br.active() == 0 && !br.takeShowRequest());
+        bnd::invokeBuiltin("daw_slot_1", 0);
+        EXPECT(br.active() == 0 && br.takeShowRequest());
+        br.reset();
+    }
+
+    if (g_fail) { std::printf("%d failure(s)\n", g_fail); return 1; }
+    std::printf("daw_bridge: all passed\n");
+    return 0;
+}

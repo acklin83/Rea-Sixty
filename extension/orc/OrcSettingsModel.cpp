@@ -1,6 +1,8 @@
 #include "OrcSettingsModel.h"
 
 #include "Bindings.h"
+#include "DawBridge.h"
+#include "DawServer.h"
 #include "DynaMountManager.h"
 #include "HueManager.h"
 #include "JsonTree.h"
@@ -486,6 +488,13 @@ void applyRme(const wdl_json_element* m, Context& c)
     else if (f == "uf1Enabled") editRme(c, [&](rme::Config& x) { x.uf1Enabled = on; });
     else if (f == "uf8Enabled") editRme(c, [&](rme::Config& x) { x.uf8Enabled = on; });
     else if (f == "uf8ShowMainOnChange") editRme(c, [&](rme::Config& x) { x.uf8ShowMainOnChange = on; });
+    // The DAW bridge (DawServer.h): Surface's loop starts or stops it on the next pass.
+    else if (f == "dawEnabled") editRme(c, [&](rme::Config& x) { x.dawEnabled = on; });
+    else if (f == "dawPort") {
+        int p = 0;
+        if (!validPort(v, p)) { c.error = "A port is a number from 1 to 65535."; return; }
+        editRme(c, [&](rme::Config& x) { x.dawPort = p; });
+    }
 }
 
 void applySoftKey(const std::string& t, const wdl_json_element* m)
@@ -957,6 +966,38 @@ std::string stateJson(const Context& c)
          }) + "}";
 
     o += ",\"banks\":" + softKeysJson(st, outs, actions);
+
+    // ⇨ THE DAW BRIDGE: on, the port, whether it listens, and who is on each slot.
+    {
+        auto& srv = orc::daw::server();
+        auto& br  = orc::daw::bridge();
+        std::string status;
+        if (!cfg.dawEnabled)         status = "Off";
+        else if (!cfg.uf8Enabled)    status = "Needs the UF8 (UF8 page)";
+        else if (srv.running())      status = "Listening on 127.0.0.1:" + std::to_string(srv.port());
+        else if (!srv.lastError().empty()) status = "Not started: " + srv.lastError();
+        else                         status = "Starting";
+        o += ",\"daw\":{\"use\":" + std::string(jbool(cfg.dawEnabled))
+           + ",\"port\":" + jstr(std::to_string(cfg.dawPort))
+           + ",\"status\":" + jstr(status)
+           + ",\"ok\":" + jbool(srv.running())
+           + ",\"slots\":" + indexed(orc::daw::kSlots, [&](int i) {
+                 const orc::daw::Slot s = br.snapshot(i);
+                 std::string owns;
+                 for (int f = 0; f < static_cast<int>(orc::daw::Field::Count); ++f)
+                     if (s.owns & (1u << f))
+                         owns += std::string(owns.empty() ? "" : ", ")
+                               + orc::daw::fieldName(static_cast<orc::daw::Field>(f));
+                 std::string who = s.connected ? (s.daw.empty() ? std::string("Connected") : s.daw) : std::string("Free");
+                 if (s.connected && !s.ver.empty()) who += " " + s.ver;
+                 return "{\"who\":" + jstr(who)
+                      + ",\"on\":" + jbool(s.connected)
+                      + ",\"active\":" + jbool(s.connected && br.active() == i)
+                      + ",\"owns\":" + jstr(s.connected ? owns : std::string())
+                      + ",\"err\":" + jstr(s.dropped ? std::to_string(s.dropped) + " dropped, " + s.lastError
+                                                         : s.lastError) + "}";
+             }) + "}";
+    }
 
     // Who wears a TotalMix colour: mixer channels only. The effects carry a
     // colour we set ourselves (RmeState, State::fx), not one from TotalMix.

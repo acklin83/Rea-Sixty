@@ -171,6 +171,12 @@ struct Config {
     // does not read these.
     bool uf1Enabled = true;
     bool uf8Enabled = true;
+    // ⇨ ORC's DAW BRIDGE (plan .local-docs/orc-daw-bridge-plan.md, Frank
+    // 04.12.2026): off from the factory, an open protocol on a loopback port,
+    // 49910 unless changed. Rea-Sixty does not read these.
+    static constexpr int kDawPortDefault = 49910;
+    bool dawEnabled = false;
+    int  dawPort    = kDawPortDefault;
 
     // Host and ports only. A pot or a colour changing must not drop the link.
     bool sameConnection(const Config& o) const
