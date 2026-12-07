@@ -2,6 +2,7 @@
 
 #include "DawJson.h"
 #include "JsonTree.h"
+#include "OrcFiles.h"
 
 #include <cstdio>
 #include <cstdlib>
@@ -160,7 +161,11 @@ std::string ProfileStore::save_()
     if (!f) return err_ = "Cannot write " + path_;
     const bool ok = std::fwrite(j.data(), 1, j.size(), f) == j.size();
     std::fclose(f);
-    if (!ok || std::rename(tmp.c_str(), path_.c_str()) != 0) return err_ = "Cannot write " + path_;
+    // ⛔ Not std::rename: on Windows it fails when the file is already there, so every save after the first one did.
+    if (!ok || !orc_files::replaceFile(tmp, path_)) {
+        orc_files::removeFile(tmp);
+        return err_ = "Cannot write " + path_;
+    }
     err_.clear();
     return {};
 }
