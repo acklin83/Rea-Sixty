@@ -24846,7 +24846,7 @@ void drainInputQueue()
                     if (auto uctx = userStripCtxFocused_(); uctx.map) {
                         const int s = static_cast<int>(e.strip);
                         const int bank = std::clamp(g_softKeyBank.load(),
-                                                    0, 5);
+                                                    0, uf8::kUserUf8BankCount - 1);
                         const uf8::UserUf8BankSlot bs = uf8::fxEffectiveVpot(
                             userVpotSlot_(uctx.map->uf8, bank, s),
                             g_fxActiveLayer.load(std::memory_order_relaxed));
@@ -24858,12 +24858,12 @@ void drainInputQueue()
                         if (bs.vpotMode == uf8::VPotMode::StepCycle
                             && !bs.vpotSteps.empty())
                         {
-                            static float s_scAcc[kUf8MaxStrips][6]{};
+                            static float s_scAcc[kUf8MaxStrips][uf8::kUserUf8VpotBankCount]{};
                             static std::chrono::steady_clock::time_point
-                                s_scLast[kUf8MaxStrips][6]{};
-                            static int s_scIdx[kUf8MaxStrips][6]{};
-                            auto& acc   = s_scAcc[s & 15][bank % 6];
-                            auto& lastT = s_scLast[s & 15][bank % 6];
+                                s_scLast[kUf8MaxStrips][uf8::kUserUf8VpotBankCount]{};
+                            static int s_scIdx[kUf8MaxStrips][uf8::kUserUf8VpotBankCount]{};
+                            auto& acc   = s_scAcc[s & 15][bank];
+                            auto& lastT = s_scLast[s & 15][bank];
                             const auto now = std::chrono::steady_clock::now();
                             if (lastT.time_since_epoch().count() != 0
                                 && now - lastT > std::chrono::milliseconds(150))
@@ -24889,7 +24889,7 @@ void drainInputQueue()
                                 const double d = v - static_cast<double>(st.norm);
                                 return d < 1e-3 && d > -1e-3;
                             };
-                            int curIdx = s_scIdx[s & 15][bank % 6];
+                            int curIdx = s_scIdx[s & 15][bank];
                             if (!stepMatches(curIdx)) {
                                 curIdx = -1;
                                 for (int i = 0; i < n; ++i)
@@ -24898,7 +24898,7 @@ void drainInputQueue()
                             const int nextIdx = uf8::stepCycleAdvance(
                                 steps, curIdx, r.logicalSteps);
                             if (nextIdx < 0) break;
-                            s_scIdx[s & 15][bank % 6] = nextIdx;
+                            s_scIdx[s & 15][bank] = nextIdx;
                             const uf8::PushStep& sel = steps[nextIdx];
                             if (sel.vst3Param < 0) break;
                             TrackFX_SetParamNormalized(
@@ -24954,11 +24954,11 @@ void drainInputQueue()
                                 // doesn't slam through stops, and a sub-
                                 // threshold reversal doesn't fight the
                                 // residue.
-                                static float s_acc[kUf8MaxStrips][6]{};
+                                static float s_acc[kUf8MaxStrips][uf8::kUserUf8VpotBankCount]{};
                                 static std::chrono::steady_clock::time_point
-                                    s_last[kUf8MaxStrips][6]{};
-                                auto& acc   = s_acc[s & 15][bank & 7];
-                                auto& lastT = s_last[s & 15][bank & 7];
+                                    s_last[kUf8MaxStrips][uf8::kUserUf8VpotBankCount]{};
+                                auto& acc   = s_acc[s & 15][bank];
+                                auto& lastT = s_last[s & 15][bank];
                                 const auto now =
                                     std::chrono::steady_clock::now();
                                 if (lastT.time_since_epoch().count() != 0
@@ -25059,9 +25059,9 @@ void drainInputQueue()
                             // sub-quantum fine-mode moves until they cross
                             // the slider grid (else the param sticks in fine).
                             if (jsfxBogusStep && !gridFineApplied) {
-                                static double s_jsfxWant[kUf8MaxStrips][6]{};
+                                static double s_jsfxWant[kUf8MaxStrips][uf8::kUserUf8VpotBankCount]{};
                                 next = uf8::jsfxAccumulate(
-                                    s_jsfxWant[s & 15][bank % 6], cur, next);
+                                    s_jsfxWant[s & 15][bank], cur, next);
                             }
                             TrackFX_SetParamNormalized(uctx.tr,
                                 uctx.fxIdx, bs.vst3Param, next);
@@ -25437,7 +25437,7 @@ void drainInputQueue()
                     if (auto uctx = userStripCtxFocused_(); uctx.map) {
                         const int s = static_cast<int>(e.strip);
                         const int bank = std::clamp(g_softKeyBank.load(),
-                                                    0, 5);
+                                                    0, uf8::kUserUf8BankCount - 1);
                         const uf8::UserUf8BankSlot bs = uf8::fxEffectiveVpot(
                             userVpotSlot_(uctx.map->uf8, bank, s),
                             g_fxActiveLayer.load(std::memory_order_relaxed));
