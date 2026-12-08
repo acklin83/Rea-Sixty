@@ -256,6 +256,9 @@ void Uf8Surface::paintLeds_()
         const int k = fl.key[id];
         return k >= 0 ? Lamp{ k } : dflt;
     };
+    // The nav cross where it does something (TotalMix): all five dim white
+    // (Frank 08.12.2026), dark where it does nothing.
+    const Lamp nav = fl.navOffered ? Lamp{ 1, 0xFFFFFF } : Lamp{};
     const struct { G led; Lamp lamp; } want[] = {
         { G::Layer1,   { mode == 0 ? 2 : 1 } },
         { G::Layer2,   { mode == 1 ? 2 : 1 } },
@@ -264,13 +267,14 @@ void Uf8Surface::paintLeds_()
         { G::Plugin,   own(kPlugin, { side_.chanView.load() ? 2 : 1 }) },
         { G::Fine,     own(kFine,   { fineHeld_.load() ? 2 : 1 }) },
         { G::Pan,      own(kPan,    { !fl.panOffered ? 0 : side_.panOnPots.load() ? 2 : 1 }) },
-        // Automation and the cursor: only a DAW profile uses them, dark elsewhere.
+        // Automation: only a DAW profile uses it, dark elsewhere. The nav cross:
+        // the DAW profile's lamps, else `nav`.
         { G::AutoOff,   own(0x58, {}) }, { G::AutoRead,  own(0x59, {}) },
         { G::AutoWrite, own(0x5A, {}) }, { G::AutoTrim,  own(0x5B, {}) },
         { G::AutoLatch, own(0x5C, {}) }, { G::AutoTouch, own(0x5D, {}) },
-        { G::ZoomUp,    own(kZoomUp, {}) },   { G::ZoomLeft,  own(kZoomLeft, {}) },
-        { G::ZoomCenter, own(kZoomCenter, {}) }, { G::ZoomRight, own(kZoomRight, {}) },
-        { G::ZoomDown,  own(kZoomDown, {}) },
+        { G::ZoomUp,    own(kZoomUp, nav) },   { G::ZoomLeft,  own(kZoomLeft, nav) },
+        { G::ZoomCenter, own(kZoomCenter, nav) }, { G::ZoomRight, own(kZoomRight, nav) },
+        { G::ZoomDown,  own(kZoomDown, nav) },
         // 360: lit while the settings window it opens is showing.
         { G::Btn360,   { settingsShown_.load() ? 2 : 1 } },
         { G::VPotBank, bk[0] },

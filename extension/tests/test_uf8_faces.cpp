@@ -157,6 +157,9 @@ int main()
         dyna->lamps(ld);
         EXPECT(lt.panOffered);
         EXPECT(!lh.panOffered && !ld.panOffered);
+        // The nav cross lights in TotalMix only (dark since the DAW bridge, 08.12.2026).
+        EXPECT(lt.navOffered);
+        EXPECT(!lh.navOffered && !ld.navOffered);
         for (int k = 0; k < 8; ++k) {
             EXPECT(lh.sendPlugin[static_cast<size_t>(k)].state == 0);
             EXPECT(ld.sendPlugin[static_cast<size_t>(k)].state == 0);

@@ -87,6 +87,7 @@ class TotalMixFace final : public Uf8Face {
         out.page       = u8s::pageLamps(st, c_.in, c_.side, cfg);
         out.bank       = u8s::bankLamps(st, c_.in, c_.side);
         out.panOffered = true;
+        out.navOffered = true;   // rows, submix, TotalMix' window (button below)
     }
 
     // V-POT / 1-5: the bank, 1-6, when there is one (Soft Keys page). The UF1

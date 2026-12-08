@@ -89,6 +89,7 @@ struct Uf8FaceLamps {
     reasixty::rme::uf8side::PageLamps page{};         // PAGE ◄ ►
     reasixty::rme::uf8side::PageLamps bank{};         // BANK ◄ ►
     bool                              panOffered = false;   // PAN means something here
+    bool                              navOffered = false;   // the nav cross does something here
     // A face that owns the global keys (the DAW profile) lights them itself, by
     // UF8 key id: 0 dark, 1 dim, 2 bright, -1 = the surface's usual lamp.
     std::array<int, 128>              key = [] { std::array<int, 128> a{}; a.fill(-1); return a; }();
