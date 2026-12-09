@@ -437,26 +437,24 @@ void broadcastUserParam(MediaTrack* leader,
                         int vst3Param,
                         double normValue)
 {
-    if (!leaderMap || vst3Param < 0 || leaderMap->match.empty()) return;
+    // Members are found by the map's PLUG-IN KEY, never by its name as a
+    // substring (Frank 2026-12-09).
+    if (!leaderMap || vst3Param < 0 || leaderMap->pluginKey.empty()) return;
     auto targets = resolveBroadcastTargets(leader);
     if (targets.empty()) return;
     ScopedSuppress guard;
     for (auto* t : targets) {
         const int nfx = TrackFX_GetCount(t);
-        char fxName[256];
         for (int i = 0; i < nfx; ++i) {
-            if (!uf8::fxIdentityName(t, i, fxName, sizeof(fxName))) continue;
-            if (std::strstr(fxName, leaderMap->match.c_str()) == nullptr) continue;
+            if (uf8::fxPluginKey(t, i) != leaderMap->pluginKey) continue;
             TrackFX_SetParamNormalized(t, i, vst3Param, normValue);
             break;
         }
     }
     // Cement leader as last-touched (see broadcastBuiltinSlot above).
     const int nfx = TrackFX_GetCount(leader);
-    char fxName[256];
     for (int i = 0; i < nfx; ++i) {
-        if (!uf8::fxIdentityName(leader, i, fxName, sizeof(fxName))) continue;
-        if (std::strstr(fxName, leaderMap->match.c_str()) == nullptr) continue;
+        if (uf8::fxPluginKey(leader, i) != leaderMap->pluginKey) continue;
         TrackFX_SetParamNormalized(leader, i, vst3Param, normValue);
         break;
     }
@@ -473,13 +471,10 @@ void broadcastRawParam(MediaTrack* leader,
     ScopedSuppress guard;
     for (auto* t : targets) {
         const int nfx = TrackFX_GetCount(t);
-        char fxName[256];
         for (int i = 0; i < nfx; ++i) {
-            if (!uf8::fxIdentityName(t, i, fxName, sizeof(fxName))) continue;
-            // EXACT identity match only — same plug-in ⇒ same VST3 param
-            // layout, so the raw index is valid. A substring/family match
-            // would risk writing into a differently-laid-out param.
-            if (std::strcmp(fxName, fxIdentity) != 0) continue;
+            // EXACT plug-in key only — same plug-in ⇒ same param layout, so
+            // the raw index is valid. `fxIdentity` IS the key (fxPluginKey).
+            if (uf8::fxPluginKey(t, i) != fxIdentity) continue;
             const bool ok = TrackFX_SetParamNormalized(t, i, vst3Param, normValue);
             const double after = TrackFX_GetParamNormalized(t, i, vst3Param);
             diagSetParamLog_("BROADCAST/raw_target", t, i, vst3Param,

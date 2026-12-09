@@ -65,11 +65,26 @@ function widenSurfacesCheck_(d) {
   d.exec(schema);
 }
 
+/**
+ * plugins.plugin_key (2026-12-09): the plug-in's own ID, so two different
+ * plug-ins that share a name stay apart and one plug-in under two names stays
+ * one. CREATE TABLE IF NOT EXISTS does not add a column to an existing table,
+ * so an older database gets it here; the unique index lives here too, because
+ * schema.sql runs before this and would fail on a table without the column.
+ */
+function addPluginKey_(d) {
+  const cols = d.prepare('PRAGMA table_info(plugins)').all().map((c) => c.name);
+  if (!cols.includes('plugin_key')) d.exec('ALTER TABLE plugins ADD COLUMN plugin_key TEXT;');
+  d.exec('CREATE UNIQUE INDEX IF NOT EXISTS idx_plugins_key ON plugins(plugin_key) '
+       + 'WHERE plugin_key IS NOT NULL;');
+}
+
 export function migrate() {
   const d = getDb();
   const schema = readFileSync(new URL('./schema.sql', import.meta.url), 'utf8');
   d.exec(schema);
   widenSurfacesCheck_(d);
+  addPluginKey_(d);
   return d;
 }
 

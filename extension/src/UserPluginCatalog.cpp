@@ -48,10 +48,11 @@ std::mutex          g_mutex;
 UserPluginCatalog   g_catalog;
 std::atomic<int>    g_generation{0};   // bumped on every mutation
 
-// View cache: synthesised PluginMap structs returned from lookupByName.
+// View cache: synthesised PluginMap structs returned from lookupByKey.
 // Rebuilt on every mutation so spans stay valid until the next change.
 struct ViewCacheEntry {
     std::string             match;        // owns string memory
+    std::string             key;          // the map's pluginKey
     std::string             displayShort;
     PluginMap               map;          // points into the strings + slotsBuf
     std::vector<LinkSlot>   slotsBuf;
@@ -335,6 +336,18 @@ std::string serialize_(const UserPluginCatalog& c)
         if (!m.originalName.empty()) {
             os << "      \"original_name\": ";
             appendEscaped_(os, m.originalName);
+            os << ",\n";
+        }
+        // Additive (Frank 2026-12-09) — the plug-in key and the old substring
+        // rule (see UserPluginMap). Only written when set.
+        if (!m.pluginKey.empty()) {
+            os << "      \"plugin_key\": ";
+            appendEscaped_(os, m.pluginKey);
+            os << ",\n";
+        }
+        if (!m.legacyMatch.empty()) {
+            os << "      \"legacy_match\": ";
+            appendEscaped_(os, m.legacyMatch);
             os << ",\n";
         }
         // Additive (Frank 2026-07-20) — functional param count for the
@@ -829,6 +842,11 @@ bool parse_(const std::string& json, UserPluginCatalog& out)
         // `match`). Round-trips through a shared .rea60map so an imported map
         // keeps the identity of the plug-in it was learned from.
         getStrI_(po, "original_name", m.originalName);
+        // A map without a key is an older one (or a typed-in one): it keeps its
+        // name as the old substring rule until an instance hands it a key.
+        getStrI_(po, "plugin_key", m.pluginKey);
+        getStrI_(po, "legacy_match", m.legacyMatch);
+        if (m.pluginKey.empty() && m.legacyMatch.empty()) m.legacyMatch = m.match;
         int fpc = -1;
         if (getIntI_(po, "functional_params", fpc)) m.functionalParamCount = fpc;
 
@@ -1402,6 +1420,7 @@ void rebuildViewCache_()
     for (const auto& m : g_catalog.maps) {
         ViewCacheEntry e;
         e.match        = m.match;
+        e.key          = m.pluginKey;
         e.displayShort = m.displayShort.empty() ? std::string("USR") : m.displayShort;
         e.slotsBuf.reserve(m.slots.size());
         for (const auto& us : m.slots) {
@@ -1462,19 +1481,6 @@ void load()
     }
     rebuildViewCache_();
     g_generation.fetch_add(1, std::memory_order_relaxed);
-}
-
-// Built-in collision check. Walks the static built-in registry (no
-// catalog access), so it's safe to call with or without g_mutex held.
-bool collidesWithBuiltin_(std::string_view match)
-{
-    if (match.empty()) return false;
-    for (const auto& bm : allPluginMaps()) {
-        std::string_view bmm{ bm.match };
-        if (match.find(bmm) != std::string_view::npos) return true;
-        if (bmm.find(match) != std::string_view::npos) return true;
-    }
-    return false;
 }
 
 std::string configPath() { return configPath_(); }
@@ -1751,18 +1757,6 @@ SaveResult saveFlush(bool force, int quietMs)
 SaveResult save()
 {
     std::lock_guard<std::mutex> lk(g_mutex);
-
-    for (const auto& m : g_catalog.maps) {
-        if (collidesWithBuiltin_(m.match)) {
-            // Built-in already claims this match string. Refuse the save
-            // — built-ins must stay unshadowable, and this also prevents
-            // the user from accidentally shadowing CS 2 with a half-
-            // mapped catalog entry.
-            logErr_("save refused: '%s' collides with a built-in PluginMap",
-                    m.match.c_str());
-            return SaveResult::Collision;
-        }
-    }
 
     ensureConfigDir_();
     g_catalog.formatVersion = kCurrentFormatVersion;
@@ -2086,47 +2080,123 @@ int generation()
     return g_generation.load(std::memory_order_relaxed);
 }
 
-const PluginMap* lookupByName(std::string_view fxName)
+const PluginMap* lookupByKey(std::string_view key)
 {
     // No lock needed for read path: rebuildViewCache_ runs under the
     // mutex, and the cache is stable between mutations. Lookup happens
     // on the REAPER tick thread; mutations happen from the editor UI on
-    // the same thread, so there's no race in practice. If we ever push
-    // mutations off-thread this needs revisiting.
-    for (const auto& e : g_viewCache) {
-        if (fxName.find(e.match) != std::string_view::npos) return &e.map;
-    }
+    // the same thread, so there's no race in practice.
+    if (key.empty()) return nullptr;
+    for (const auto& e : g_viewCache)
+        if (e.key == key) return &e.map;
     return nullptr;
 }
 
-const UserPluginMap* lookupOwnedByName(std::string_view fxName)
+const UserPluginMap* lookupOwnedByKey(std::string_view key)
 {
-    // Same matching rule as lookupByName, but returns a pointer into the
-    // owned catalog so callers can read the uf8.* fields directly.
+    // ⛔ EXACT KEY, NEVER A NAME (Frank 2026-12-09). The name rule this replaced
+    // needed a "longest match wins" tie-break because two maps could both hit
+    // one plug-in; a key names one plug-in, so there is nothing to break.
     // Lifetime: until next mutation (same contract as g_viewCache).
-    //
-    // ⛔ THE LONGEST MATCH WINS, NOT THE FIRST ONE. Two user maps can both hit
-    // the same plug-in — "SSL Delta Control 16 (SSL)" and the fuller
-    // "VST3: SSL Delta Control 16 (SSL) (mono)" do — and taking the first hit
-    // meant CATALOG ORDER decided which map drove the surface. Frank imported
-    // his own Delta 16 from the Exchange, the install said it was in, and the
-    // older auto-learned map kept playing because it happened to sit earlier in
-    // the file (2026-09-16). Order is an accident of when things were added;
-    // specificity is a statement about the plug-in, so the more specific match
-    // is the one the user meant.
-    const UserPluginMap* best = nullptr;
-    size_t bestLen = 0;
-    for (const auto& m : g_catalog.maps) {
-        if (m.match.empty()) continue;
-        if (fxName.find(m.match) == std::string_view::npos) continue;
-        if (!best || m.match.size() > bestLen) { best = &m; bestLen = m.match.size(); }
-    }
-    return best;
+    if (key.empty()) return nullptr;
+    for (const auto& m : g_catalog.maps)
+        if (m.pluginKey == key) return &m;
+    return nullptr;
 }
 
-const UserLinkSlot* lookupOwnedSlot(std::string_view fxName, int linkIdx)
+std::string uniqueMatch(const std::string& base)
 {
-    const UserPluginMap* m = lookupOwnedByName(fxName);
+    std::lock_guard<std::mutex> lk(g_mutex);
+    std::string unique = base;
+    for (int n = 2; ; ++n) {
+        bool taken = false;
+        for (const auto& m : g_catalog.maps) if (m.match == unique) { taken = true; break; }
+        if (!taken) return unique;
+        unique = base + " (" + std::to_string(n) + ")";
+    }
+}
+
+bool hasMapsWithoutKey()
+{
+    std::lock_guard<std::mutex> lk(g_mutex);
+    for (const auto& m : g_catalog.maps)
+        if (!m.legacyMatch.empty() && m.pluginKey.empty()) return true;
+    return false;
+}
+
+namespace {
+// "VST3: EchoBoy (Soundtoys) (mono)" -> "EchoBoy": format prefix and every
+// trailing "(...)" group dropped.
+std::string_view nameRoot_(std::string_view n)
+{
+    for (std::string_view p : { "VST3: ", "VST: ", "AU: ", "CLAP: ", "JS: ", "LV2: ",
+                                "VST3i: ", "VSTi: ", "AUi: ", "CLAPi: " })
+        if (n.rfind(p, 0) == 0) { n.remove_prefix(p.size()); break; }
+    for (;;) {
+        while (!n.empty() && n.back() == ' ') n.remove_suffix(1);
+        if (n.empty() || n.back() != ')') break;
+        int depth = 0; size_t open = std::string_view::npos;
+        for (size_t i = n.size(); i-- > 0;) {
+            if (n[i] == ')') ++depth;
+            else if (n[i] == '(' && --depth == 0) { open = i; break; }
+        }
+        if (open == std::string_view::npos || open == 0) break;
+        n = n.substr(0, open);
+    }
+    return n;
+}
+}  // namespace
+
+bool adoptForInstance(std::string_view key, std::string_view name, bool allowPartial)
+{
+    if (key.empty() || name.empty()) return false;
+    if (lookupBuiltinByKey(key)) return false;     // SSL's own: never a learned map
+    {
+        std::lock_guard<std::mutex> lk(g_mutex);
+        // ⛔ ONE map goes to ONE plug-in, never copied (Frank 2026-12-09: one ID
+        // per map; a copy would put one plug-in's parameter numbers on another,
+        // e.g. VST3 numbers on a CLAP, EchoBoy's on EchoBoy Jr.). Who gets it,
+        // strongest evidence first:
+        //   3  the map's captured factory name IS this instance's name;
+        //   2  the map's name IS this plug-in's name without format and vendor;
+        //   1  (allowPartial) the old rule: the map's name is part of it.
+        // A map whose factory name was captured and differs is never taken by
+        // another plug-in. Ties: the longest (most specific) name, as before.
+        const std::string_view root = nameRoot_(name);
+        UserPluginMap* best = nullptr;
+        int bestRank = 0;
+        for (auto& m : g_catalog.maps) {
+            if (m.pluginKey == key) return false;  // already has its map
+            if (!m.pluginKey.empty() || m.legacyMatch.empty()) continue;
+            int rank = 0;
+            if (!m.originalName.empty()) {
+                if (m.originalName == name) rank = 3;
+            } else if (m.legacyMatch == name || m.legacyMatch == root) {
+                rank = 2;
+            } else if (allowPartial && name.find(m.legacyMatch) != std::string_view::npos) {
+                rank = 1;
+            }
+            if (rank == 0) continue;
+            if (rank > bestRank
+                || (rank == bestRank && m.legacyMatch.size() > best->legacyMatch.size())) {
+                best = &m; bestRank = rank;
+            }
+        }
+        if (!best) return false;
+        best->pluginKey.assign(key.data(), key.size());
+        if (best->originalName.empty()) best->originalName.assign(name.data(), name.size());
+        rebuildViewCache_();
+        g_generation.fetch_add(1, std::memory_order_relaxed);
+    }
+    // Deferred: a project with many older maps hands them out in one walk,
+    // and the catalog is one big file (see saveSoon).
+    saveSoon();
+    return true;
+}
+
+const UserLinkSlot* lookupOwnedSlotByKey(std::string_view key, int linkIdx)
+{
+    const UserPluginMap* m = lookupOwnedByKey(key);
     if (!m) return nullptr;
     for (const auto& sl : m->slots) {
         if (sl.linkIdx == linkIdx) return &sl;
@@ -2136,10 +2206,10 @@ const UserLinkSlot* lookupOwnedSlot(std::string_view fxName, int linkIdx)
 
 // The user's shared display name for a parameter (v13), or "" when unset.
 // Read by ALL THREE surfaces so one rename shows up everywhere.
-std::string paramLabelFor(std::string_view fxName, int vst3Param)
+std::string paramLabelForKey(std::string_view key, int vst3Param)
 {
     if (vst3Param < 0) return {};
-    const UserPluginMap* m = lookupOwnedByName(fxName);
+    const UserPluginMap* m = lookupOwnedByKey(key);
     if (!m) return {};
     for (const auto& pl : m->paramLabels)
         if (pl.vst3Param == vst3Param) return pl.label;
@@ -2161,11 +2231,6 @@ bool setParamLabel(UserPluginMap& m, int vst3Param, std::string_view label)
     if (label.empty()) return false;
     m.paramLabels.push_back(UserParamLabel{vst3Param, std::string(label)});
     return true;
-}
-
-bool collidesWithBuiltin(std::string_view match)
-{
-    return collidesWithBuiltin_(match);
 }
 
 } // namespace uf8::user_plugins

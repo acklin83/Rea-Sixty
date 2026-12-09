@@ -451,22 +451,21 @@ void toggleWorks(int mapId, bool undo) {
 // simply stay next to it and, being broader, could keep winning the lookup
 // (Frank 2026-09-16). "Replace mine" has to mean gone.
 void applyInstall(up::MapShare&& share, const std::string& replacing = {}) {
-    const std::string match = share.map.match;
-    if (up::collidesWithBuiltin(match)) {
-        g_installStatus = "Can't install — \"" + match + "\" is a built-in mapping.";
+    if (uf8::lookupBuiltinByKey(share.map.pluginKey)) {
+        g_installStatus = "Can't install \"" + share.map.match + "\": it is a built-in mapping.";
         g_installColor = 0xCC4444FF;
         return;
     }
-    if (!replacing.empty() && replacing != match) up::removeByMatch(replacing);
+    if (!replacing.empty()) up::removeByMatch(replacing);
+    // The map's name is the editor's key: a different plug-in that happens to
+    // carry the same name (VST3 and CLAP of one product) must not be replaced.
+    share.map.match = up::uniqueMatch(share.map.match);
+    const std::string match = share.map.match;
     up::upsert(std::move(share.map));
     switch (up::save()) {
         case up::SaveResult::Ok:
             g_installStatus = "Installed \"" + match + "\".";
             g_installColor = 0x44AA44FF;
-            break;
-        case up::SaveResult::Collision:
-            g_installStatus = "Saved in memory, but a name clash blocked writing to disk.";
-            g_installColor = 0xCC8844FF;
             break;
         case up::SaveResult::IoError:
             g_installStatus = "Installed in memory, but the catalog file could not be written.";
@@ -739,19 +738,23 @@ void pumpDownload() {
         return;
     }
     // Replacing an existing user map wholesale is the user's call.
-    // ⛔ TWO MAPS CLASH WHEN THEY HIT THE SAME PLUG-IN, not when their match
-    // strings are spelled the same. Matching is by SUBSTRING, so "SSL Delta
-    // Control 16 (SSL)" and "VST3: SSL Delta Control 16 (SSL) (mono)" are the
-    // same plug-in wearing two names — and an equality test let the second one
-    // in beside the first without a word. The install then reported success
-    // while the surface kept playing the older map (Frank 2026-09-16: "sagt, er
-    // hätte sie geladen, ist aber noch die alte drauf"). Either containing the
-    // other is the same test the lookup itself performs.
+    // ⛔ TWO MAPS CLASH WHEN THEY DRIVE THE SAME PLUG-IN: the same plug-in key
+    // (Frank 2026-12-09). A file from before keys carries none; it clashes with
+    // a map whose old name rule overlaps its name, the rule it will be adopted
+    // by, so "Replace mine" still means gone (Frank 2026-09-16: "sagt, er hätte
+    // sie geladen, ist aber noch die alte drauf").
     std::string clashWith;  // also the map "Replace mine" has to remove
     for (const auto& m : up::get().maps) {
-        if (m.match.empty() || share.map.match.empty()) continue;
-        if (m.match.find(share.map.match) != std::string::npos
-            || share.map.match.find(m.match) != std::string::npos) {
+        if (!share.map.pluginKey.empty()) {
+            if (m.pluginKey == share.map.pluginKey) { clashWith = m.match; break; }
+            continue;
+        }
+        const std::string& in = share.map.legacyMatch.empty() ? share.map.match
+                                                              : share.map.legacyMatch;
+        const std::string& mine = !m.originalName.empty() ? m.originalName
+                                : !m.legacyMatch.empty()  ? m.legacyMatch : m.match;
+        if (in.empty() || mine.empty()) continue;
+        if (mine.find(in) != std::string::npos || in.find(mine) != std::string::npos) {
             clashWith = m.match;
             break;
         }

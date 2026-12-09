@@ -129,11 +129,13 @@ struct UC1Bindings {
 // next render.
 UC1Bindings lookupBindingsOnTrack(void* track /*MediaTrack**/);
 
-// Lookup by raw FX name (substring). Exposed for tests.
-const PluginBindings* lookupBindingsByName(std::string_view fxName);
+// Lookup by plug-in key (uf8::pluginKeyFrom), exact. Built-ins first.
+const PluginBindings* lookupBindingsByKey(std::string_view key);
 // Layer-specific variant — value transfer must pass FxLayer::Normal so a held
 // Option/Control modifier can't map a control onto its overlay param.
-const PluginBindings* lookupBindingsByNameLayer(std::string_view fxName, int layer);
+const PluginBindings* lookupBindingsByKeyLayer(std::string_view key, int layer);
+// The bindings for the plug-in in `fx` on `track` (by its key).
+const PluginBindings* lookupBindingsForFx(void* track /*MediaTrack**/, int fx);
 
 // Resolve the VST3 param that a UC1-schematic control drives on `b`. The
 // schematic identifies controls by SSL-Link `linkIdx` + domain; this joins
@@ -148,7 +150,7 @@ int hudParamForControl(const PluginBindings* b, bool busComp,
 
 // True when the SSL-Link `linkIdx` carries its OWN overlay on the FX-Learn
 // layer that `b` represents (b = a user-map layer binding from
-// lookupBindingsByName). Normal layer → always true. A modifier layer
+// lookupBindingsByKey). Normal layer → always true. A modifier layer
 // (Option/Control) → true only when the control was explicitly FX-Learned on
 // that layer, false when it merely inherits the Normal mapping. Built-in /
 // unknown bindings have no layers → always true. Lets the Learn-HUD show a

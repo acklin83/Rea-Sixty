@@ -1090,6 +1090,14 @@ if(NOT WIN32)
         src "${REAPER_SDK_DIR}/sdk" "${WDL_DIR}")
     add_test(NAME user_catalog_uf1 COMMAND test_user_catalog_uf1)
 
+    # Plug-in identity by key (2026-12-09). Includes UserPluginCatalog.cpp
+    # directly, like test_user_catalog_uf1.
+    add_executable(test_plugin_key tests/test_plugin_key.cpp
+        src/PluginMap.cpp src/LogPath.cpp)
+    target_include_directories(test_plugin_key PRIVATE
+        src "${REAPER_SDK_DIR}/sdk" "${WDL_DIR}")
+    add_test(NAME plugin_key COMMAND test_plugin_key)
+
     add_executable(test_autolearn_matrix tests/test_autolearn_matrix.cpp
         src/AutoLearnEngine.cpp src/PluginMap.cpp src/LogPath.cpp)
     target_include_directories(test_autolearn_matrix PRIVATE

@@ -21,7 +21,8 @@
 namespace uf8 { namespace user_plugins {
 static UserPluginCatalog g_emptyCatalog;
 const UserPluginCatalog& get() { return g_emptyCatalog; }
-const PluginMap* lookupByName(std::string_view) { return nullptr; }
+const PluginMap* lookupByKey(std::string_view) { return nullptr; }
+const UserPluginMap* lookupOwnedByKey(std::string_view) { return nullptr; }
 }}  // namespace uf8::user_plugins
 
 extern "C" {

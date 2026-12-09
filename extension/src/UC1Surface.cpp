@@ -1342,15 +1342,11 @@ void UC1Surface::handleKnob_(const KnobEvent& ev)
             // usl knob-travel customisation only applies to SSL slots (which
             // carry a stable linkIdx). Free user EXT FUNCS params have no usl
             // → plain linear/stepped behaviour (range/curve/reset deferred).
-            char fxBuf[256] = {0};
-            // Identity (original) name — survives REAPER's "Rename FX" so the
-            // per-slot feel still resolves for renamed instances (Frank
-            // 2026-06-20). GetFXName returns the renamed display name, which the
-            // substring map-match misses when the rename drops the original
-            // name → usl null → sensitivity/range/curve silently lost.
-            uf8::fxIdentityName(tr, match.fxIndex, fxBuf, sizeof(fxBuf));
+            // By plug-in key: a rename never changes it (Frank 2026-06-20,
+            // 2026-12-09).
+            const std::string fxKey = uf8::fxPluginKey(tr, match.fxIndex);
             const uf8::UserLinkSlot* uslRaw = (linkIdx >= 0)
-                ? uf8::user_plugins::lookupOwnedSlot(fxBuf, linkIdx)
+                ? uf8::user_plugins::lookupOwnedSlotByKey(fxKey, linkIdx)
                 : nullptr;
             // Effective layer's knob-travel (Option/Control overlay, else
             // Normal). The EXT_FUNCS param itself is resolved independently.
@@ -1963,12 +1959,9 @@ void UC1Surface::handleKnob_(const KnobEvent& ev)
     // branches can honour per-binding sensitivity / range. Built-in
     // SSL CS/BC params have no UserLinkSlot — usl stays null and the
     // defaults (sens=1, range 0..1) preserve byte-identical behaviour.
-    // Identity (original) name, NOT the renamed display name — the per-slot
-    // feel below resolves via a substring map-match, which misses when the user
-    // renamed the instance to a name without the original (Frank 2026-06-20:
-    // "renamed N-console → fine/0.01x sensitivity stopped working").
-    char fxBuf[256] = {0};
-    uf8::fxIdentityName(tr, fxIdx, fxBuf, sizeof(fxBuf));
+    // By plug-in key, which a rename never changes (Frank 2026-06-20: "renamed
+    // N-console → fine/0.01x sensitivity stopped working").
+    const std::string fxKey = uf8::fxPluginKey(tr, fxIdx);
     const uf8::Domain dom = busCompContext
         ? uf8::Domain::BusComp
         : uf8::Domain::ChannelStrip;
@@ -1992,7 +1985,7 @@ void UC1Surface::handleKnob_(const KnobEvent& ev)
         }
     }
     const uf8::UserLinkSlot* uslRaw = (linkIdx >= 0)
-        ? uf8::user_plugins::lookupOwnedSlot(fxBuf, linkIdx)
+        ? uf8::user_plugins::lookupOwnedSlotByKey(fxKey, linkIdx)
         : nullptr;
     // Knob-travel comes from the SlotLayer that's active under the held
     // modifier (Option/Control), falling back to Normal when that control has
@@ -2978,11 +2971,10 @@ void UC1Surface::handleButton_(const ButtonEvent& ev)
             // pushFocusedParamReadout_'s resolution. Frank 2026-06-15.
             const int L = reasixty_fxLearnActiveLayer();
             if (L != uf8::FxLayer::Normal) {
-                char fxn[512] = {};
-                if (uf8::fxIdentityName(tr, bindings.channelFxIdx,
-                                        fxn, sizeof(fxn))) {
+                const std::string fxn = uf8::fxPluginKey(tr, bindings.channelFxIdx);
+                if (!fxn.empty()) {
                     if (const uf8::UserLinkSlot* us =
-                            uf8::user_plugins::lookupOwnedSlot(fxn, slotIdx)) {
+                            uf8::user_plugins::lookupOwnedSlotByKey(fxn, slotIdx)) {
                         const uf8::SlotLayer& eff =
                             uf8::fxEffectiveLayer(*us, L);
                         if (!eff.customLabel.empty()) btnLabel = eff.customLabel;
@@ -3300,10 +3292,10 @@ void UC1Surface::pushFocusedParamReadout_()
     std::string pNameOwned;   // backs pName when it comes from the layer
     const int activeLayer = reasixty_fxLearnActiveLayer();
     if (activeLayer != uf8::FxLayer::Normal) {
-        char fxn[512] = {};
-        if (uf8::fxIdentityName(tr, match.fxIndex, fxn, sizeof(fxn))) {
+        const std::string fxn = uf8::fxPluginKey(tr, match.fxIndex);
+        if (!fxn.empty()) {
             const uf8::UserLinkSlot* us =
-                uf8::user_plugins::lookupOwnedSlot(fxn, slot.linkIdx);
+                uf8::user_plugins::lookupOwnedSlotByKey(fxn, slot.linkIdx);
             if (us) {
                 // Only override the param + name when THIS layer carries a
                 // genuine overlay. When it's unmapped the control falls back to
@@ -3336,9 +3328,9 @@ void UC1Surface::pushFocusedParamReadout_()
     // above into pNameOwned) is a deliberate override and still wins; otherwise
     // the shared name beats the canonical slot.name.
     if (pNameOwned.empty() && pParam >= 0) {
-        char fxn2[512] = {};
-        if (uf8::fxIdentityName(tr, match.fxIndex, fxn2, sizeof(fxn2))) {
-            std::string shared = uf8::user_plugins::paramLabelFor(fxn2, pParam);
+        const std::string fxn2 = uf8::fxPluginKey(tr, match.fxIndex);
+        if (!fxn2.empty()) {
+            std::string shared = uf8::user_plugins::paramLabelForKey(fxn2, pParam);
             if (!shared.empty()) { pNameOwned = std::move(shared); pName = pNameOwned.c_str(); }
         }
     }
@@ -3428,12 +3420,8 @@ std::vector<UC1Surface::ExtFuncItem> UC1Surface::activeExtFuncs_()
     // back to the SSL list for a plug-in that isn't SSL. SSL built-ins have no
     // user map (built-ins are unshadowable) so they always take the path below.
     const uf8::UserPluginMap* um = nullptr;
-    char fxBuf[256] = {0};
-    if (match.map && match.fxIndex >= 0
-        && uf8::fxIdentityName(tr, match.fxIndex, fxBuf, sizeof(fxBuf)))
-    {   // identity name → rename-proof EXT FUNCS resolution (Frank 2026-06-20)
-        um = uf8::user_plugins::lookupOwnedByName(fxBuf);
-    }
+    if (match.map && match.fxIndex >= 0)   // by key: rename-proof (Frank 2026-06-20)
+        um = uf8::userMapForFx(tr, match.fxIndex);
     if (um) {
         for (const auto& e : um->extFuncs) {
             if (e.vst3Param < 0) continue;        // skip empty/unassigned slots
@@ -3465,26 +3453,26 @@ std::vector<UC1Surface::ExtFuncItem> UC1Surface::activeExtFuncs_()
     // only knows the 4K/CS slots (Frank 2026-09-11, "EXT FUNCS vom 32C"; the
     // other four read off the wire in cap140, 2026-09-18).
     //
-    // ⛔ Keyed on fxIdentityName, with the exact `match` substrings the built-in
-    // maps use in PluginMap.cpp — NOT on displayShort/shortName. The SSL 360
-    // Link wrapper carries its own short name, which is precisely what broke
-    // the old Bus Comp check (see isBusCompBinding in UC1PluginMap.cpp).
+    // ⛔ Keyed on the built-in found by PLUG-IN KEY (Frank 2026-12-09), joined
+    // on its PluginMap::displayShort. Only the five strips below have a list.
     struct FactoryExtFuncs {
-        const char*            fxMatch;   // == PluginMap::match for this strip
+        const char*            fxMatch;   // == PluginMap::displayShort for this strip
         const ExtFuncsParam*   list;
         size_t                 count;
     };
     static constexpr FactoryExtFuncs kFactoryExtFuncs[] = {
-        { "32Classic",       kExtFuncs32c, sizeof(kExtFuncs32c) / sizeof(kExtFuncs32c[0]) },
-        { "Channel Strip 2", kExtFuncsCs2, sizeof(kExtFuncsCs2) / sizeof(kExtFuncsCs2[0]) },
+        { "32C",             kExtFuncs32c, sizeof(kExtFuncs32c) / sizeof(kExtFuncs32c[0]) },
+        { "CS 2",            kExtFuncsCs2, sizeof(kExtFuncsCs2) / sizeof(kExtFuncsCs2[0]) },
         { "4K G",            kExtFuncs4kG, sizeof(kExtFuncs4kG) / sizeof(kExtFuncs4kG[0]) },
         { "4K E",            kExtFuncs4kE, sizeof(kExtFuncs4kE) / sizeof(kExtFuncs4kE[0]) },
         { "4K B",            kExtFuncs4kB, sizeof(kExtFuncs4kB) / sizeof(kExtFuncs4kB[0]) },
     };
     const FactoryExtFuncs* fef = nullptr;
     if (match.map && match.fxIndex >= 0)
-        for (const auto& f : kFactoryExtFuncs)
-            if (std::strstr(fxBuf, f.fxMatch)) { fef = &f; break; }
+        if (const uf8::PluginMap* bm =
+                uf8::lookupBuiltinByKey(uf8::fxPluginKey(tr, match.fxIndex)))
+            for (const auto& f : kFactoryExtFuncs)
+                if (std::strcmp(bm->displayShort, f.fxMatch) == 0) { fef = &f; break; }
 
     if (fef) {
         for (size_t ki = 0; ki < fef->count; ++ki) {
@@ -3556,7 +3544,7 @@ void UC1Surface::renderExtFuncsSubscreen_()
             if (dfx >= 0) uf8::fxIdentityName(dtr, dfx, fxn, sizeof(fxn));
         }
         const uf8::UserPluginMap* um =
-            fxn[0] ? uf8::user_plugins::lookupOwnedByName(fxn) : nullptr;
+            dfx >= 0 ? uf8::userMapForFx(dtr, dfx) : nullptr;
         auto fp = uf8::getFocusedParam();
         std::fprintf(lf,
             "[extf] active=%d fx='%s' userMapped=%d n=%d idx=%d focus{dom=%d slot=%d}\n",

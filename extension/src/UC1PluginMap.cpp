@@ -385,7 +385,7 @@ PluginBindings make32cBindings()
 // UF8 PluginMap). BC 2's match string wouldn't collide with any of the
 // Channel Strip variants so ordering there isn't critical, but the 4K
 // series all contain "SSL" so putting the longer "4K G" before "4K E"
-// before "4K B" keeps lookupBindingsByName unambiguous.
+// before "4K B" (historic: lookup is by plug-in key now).
 const PluginBindings& csReg()   { static auto v = makeChannelStrip2Bindings();   return v; }
 const PluginBindings& bcReg()   { static auto v = makeBusComp2Bindings();        return v; }
 const PluginBindings& linkReg() { static auto v = makeSsl360LinkBindings();      return v; }
@@ -568,9 +568,10 @@ void synthesizeUserBinding_(const uf8::UserPluginMap& um, PluginBindings& out,
 // storage so PluginBindings::match / shortName can point into them.
 struct UserBindingEntry {
     std::string    matchOwned;
+    std::string    keyOwned;      // the map's plug-in key (lookup is by this)
     std::string    shortNameOwned;
     // One synthesized PluginBindings per FX-Learn layer (Normal/Option/
-    // Control). lookupBindingsByName returns the active layer's; identity
+    // Control). lookupBindingsByKey returns the active layer's; identity
     // checks (owns / layerIndexOf) scan all layers so a BC plug-in stays
     // classified as BC regardless of which modifier is held.
     PluginBindings bindings[uf8::kNumFxLayers]{};
@@ -636,6 +637,7 @@ void rebuildUserCache_locked_()
         if (um.match.empty()) continue;
         auto e = std::make_unique<UserBindingEntry>();
         e->matchOwned     = um.match;
+        e->keyOwned       = um.pluginKey;
         e->shortNameOwned = um.displayShort.empty()
             ? std::string("USR")
             : um.displayShort;
@@ -742,38 +744,42 @@ pushStepsForKnob(const PluginBindings* channelMap, uint8_t knobId)
 
 // Layer-specific lookup. Built-ins have no layers (returned as-is); user maps
 // return the requested FX-Learn layer's stable binding pointer.
-const PluginBindings* lookupBindingsByNameLayer(std::string_view fxName, int layer)
+const PluginBindings* lookupBindingsByKeyLayer(std::string_view key, int layer)
 {
-    // Built-ins win first (mirrors uf8::lookupPluginMapByName ordering)
-    // — UserPluginCatalog::save guarantees no user map can shadow a
-    // built-in match string anyway.
-    for (const auto* b : kBusCompCandidates) {
-        if (fxName.find(b->match) != std::string_view::npos) return b;
-    }
-    for (const auto* b : kChannelStripCandidates) {
-        if (fxName.find(b->match) != std::string_view::npos) return b;
+    if (key.empty()) return nullptr;
+    // Built-ins first, by plug-in key (Frank 2026-12-09). The UC1 tables carry
+    // the same short label as their uf8::PluginMap entry, which is the join.
+    if (const uf8::PluginMap* bm = uf8::lookupBuiltinByKey(key)) {
+        for (const auto* b : kBusCompCandidates)
+            if (std::strcmp(b->shortName, bm->displayShort) == 0) return b;
+        for (const auto* b : kChannelStripCandidates)
+            if (std::strcmp(b->shortName, bm->displayShort) == 0) return b;
+        return nullptr;
     }
 
     if (layer < 0 || layer >= uf8::kNumFxLayers) layer = uf8::FxLayer::Normal;
     refreshUserCache_();
     std::lock_guard<std::mutex> lk(g_userCacheMutex);
     for (const auto& e : g_userCache) {
-        if (fxName.find(e->matchOwned) != std::string_view::npos) {
-            return &e->bindings[layer];
-        }
+        if (e->keyOwned == key) return &e->bindings[layer];
     }
     return nullptr;
 }
 
-const PluginBindings* lookupBindingsByName(std::string_view fxName)
+const PluginBindings* lookupBindingsByKey(std::string_view key)
 {
     // The active layer is resolved from held Option/Control (recomputed once
     // per onTimer tick); a control with no overlay on that layer was
     // synthesized to fall back to its Normal mapping, so the returned binding
     // is correct for every control. NOTE: callers that need the plug-in's REAL
     // parameter mapping irrespective of held modifiers (e.g. CS/BC value
-    // transfer) must use lookupBindingsByNameLayer(name, FxLayer::Normal).
-    return lookupBindingsByNameLayer(fxName, reasixty_fxLearnActiveLayer());
+    // transfer) must use lookupBindingsByKeyLayer(key, FxLayer::Normal).
+    return lookupBindingsByKeyLayer(key, reasixty_fxLearnActiveLayer());
+}
+
+const PluginBindings* lookupBindingsForFx(void* track, int fx)
+{
+    return lookupBindingsByKey(uf8::fxPluginKey(track, fx));
 }
 
 int hudParamForControl(const PluginBindings* b, bool busComp,
@@ -1066,9 +1072,7 @@ UC1Bindings lookupBindingsOnTrack(void* trackRaw)
     const int n = TrackFX_GetCount(tr);
     char buf[256];
     for (int i = 0; i < n; ++i) {
-        if (!uf8::fxIdentityName(tr, i, buf, sizeof(buf))) continue;
-        std::string_view name{buf};
-        const PluginBindings* b = lookupBindingsByName(name);
+        const PluginBindings* b = lookupBindingsForFx(tr, i);
         if (!b) continue;
 
         // BC variant identification — kBusCompCandidates lists every
@@ -1140,8 +1144,7 @@ UC1Bindings lookupBindingsOnTrack(void* trackRaw)
         const int last = total - 1;
         int seen = 0;
         for (int i = 0; i < n; ++i) {
-            if (!uf8::fxIdentityName(tr, i, buf, sizeof(buf))) continue;
-            const PluginBindings* bb = lookupBindingsByName(std::string_view{buf});
+            const PluginBindings* bb = lookupBindingsForFx(tr, i);
             if (!bb) continue;
             const bool isBc = isBusCompBinding(bb);
             if (isBc != bc) continue;
@@ -1202,8 +1205,7 @@ int instanceCountFor_(MediaTrack* tr, bool bc)
     char buf[256];
     int count = 0;
     for (int i = 0; i < n; ++i) {
-        if (!uf8::fxIdentityName(tr, i, buf, sizeof(buf))) continue;
-        const PluginBindings* b = lookupBindingsByName(std::string_view{buf});
+        const PluginBindings* b = lookupBindingsForFx(tr, i);
         if (!b) continue;
         if (isBusCompBinding(b) == bc) ++count;
     }
@@ -1229,20 +1231,20 @@ namespace {
 // in the binding cache.
 bool isBcFx_(MediaTrack* tr, int fxIdx, char* nameBuf, int nameBufSz)
 {
-    if (!uf8::fxIdentityName(tr, fxIdx, nameBuf, nameBufSz)) return false;
-    const PluginBindings* b = lookupBindingsByName(std::string_view{nameBuf});
+    (void)nameBuf; (void)nameBufSz;
+    const PluginBindings* b = lookupBindingsForFx(tr, fxIdx);
     return b && isBusCompBinding(b);
 }
 bool isCsFx_(MediaTrack* tr, int fxIdx, char* nameBuf, int nameBufSz)
 {
-    if (!uf8::fxIdentityName(tr, fxIdx, nameBuf, nameBufSz)) return false;
-    const PluginBindings* b = lookupBindingsByName(std::string_view{nameBuf});
+    (void)nameBuf; (void)nameBufSz;
+    const PluginBindings* b = lookupBindingsForFx(tr, fxIdx);
     return b && !isBusCompBinding(b);
 }
 bool isUf8OnlyFx_(MediaTrack* tr, int fxIdx, char* nameBuf, int nameBufSz)
 {
-    if (!uf8::fxIdentityName(tr, fxIdx, nameBuf, nameBufSz)) return false;
-    const auto* um = uf8::user_plugins::lookupOwnedByName(nameBuf);
+    (void)nameBuf; (void)nameBufSz;
+    const auto* um = uf8::userMapForFx(tr, fxIdx);
     return um && um->domain == uf8::Domain::None && um->uf8Mode;
 }
 
@@ -1391,7 +1393,7 @@ void setUf8OnlyInstanceIndex(void* trackRaw, int idx)
 
 // Count UF8-only mapped plug-ins (domain==None, uf8Mode==true) on the
 // track. Walks user_plugins directly — these maps don't appear in the
-// UC1 user-binding cache, so isBusCompBinding / lookupBindingsByName
+// UC1 user-binding cache, so isBusCompBinding / lookupBindingsByKey
 // won't find them.
 int uf8OnlyInstanceCount(void* trackRaw)
 {
@@ -1401,8 +1403,7 @@ int uf8OnlyInstanceCount(void* trackRaw)
     char buf[256];
     int count = 0;
     for (int i = 0; i < n; ++i) {
-        if (!uf8::fxIdentityName(tr, i, buf, sizeof(buf))) continue;
-        const auto* um = uf8::user_plugins::lookupOwnedByName(buf);
+        const auto* um = uf8::userMapForFx(tr, i);
         if (!um) continue;
         if (um->domain == uf8::Domain::None && um->uf8Mode) ++count;
     }
@@ -1417,17 +1418,14 @@ int instanceIndexForFx(void* trackRaw, int fxIdx)
     const int n = TrackFX_GetCount(tr);
     if (fxIdx >= n) return -1;
 
-    char nameTarget[256] = {0};
-    if (!uf8::fxIdentityName(tr, fxIdx, nameTarget, sizeof(nameTarget))) return -1;
-    const PluginBindings* bTarget = lookupBindingsByName(std::string_view{nameTarget});
+    const PluginBindings* bTarget = lookupBindingsForFx(tr, fxIdx);
     if (!bTarget) return -1;
     const bool isBc = isBusCompBinding(bTarget);
 
     int seen = 0;
     char buf[256];
     for (int i = 0; i < n; ++i) {
-        if (!uf8::fxIdentityName(tr, i, buf, sizeof(buf))) continue;
-        const PluginBindings* b = lookupBindingsByName(std::string_view{buf});
+        const PluginBindings* b = lookupBindingsForFx(tr, i);
         if (!b) continue;
         if (isBusCompBinding(b) != isBc) continue;
         if (i == fxIdx) return seen;

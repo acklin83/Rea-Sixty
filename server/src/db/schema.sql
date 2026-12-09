@@ -132,8 +132,14 @@ CREATE TABLE IF NOT EXISTS plugins (
   norm        TEXT    NOT NULL UNIQUE,      -- match key
   vendor_id   INTEGER REFERENCES vendors(id) ON DELETE SET NULL,
   fx_type     TEXT,                         -- VST3 | VST | AU | CLAP | JS
-  created_at  INTEGER NOT NULL
+  created_at  INTEGER NOT NULL,
+  plugin_key  TEXT                          -- the plug-in's own ID, see below
 );
+-- plugin_key: the plug-in's own ID as the extension computes it
+-- (uf8::pluginKeyFrom, e.g. "VST3:<class id>", "AU:<type> <subtype> <maker>"),
+-- carried in the map payload since 2026-12-09. NULL until a map that knows it
+-- arrives. Its unique index is added by migrate(), which also gives an older
+-- database the column.
 CREATE INDEX IF NOT EXISTS idx_plugins_vendor ON plugins(vendor_id);
 
 CREATE TABLE IF NOT EXISTS plugin_aliases (

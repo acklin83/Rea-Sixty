@@ -15,7 +15,7 @@
 // PluginMap-recognised plug-ins broadcast variant-aware (SSL CS / BC
 // built-in maps via linkIdx + user FX-Learn maps). Plug-ins that NO map
 // recognises broadcast 1:1 by raw VST3 param index onto group members
-// that host the IDENTICAL plug-in (exact fxIdentityName match) — see
+// that host the IDENTICAL plug-in (exact plug-in key, fxPluginKey) — see
 // broadcastRawParam. No map / no learning required for that case.
 //
 
@@ -121,7 +121,7 @@ void broadcastUserParam(MediaTrack* leader,
                         double normValue);
 
 // Map-less path: broadcast a raw VST3 param write onto every group member
-// that hosts the IDENTICAL plug-in (exact fxIdentityName equality, so the
+// that hosts the IDENTICAL plug-in (exact plug-in key equality, so the
 // VST3 param layout is guaranteed the same). `vst3Param` is written 1:1.
 // Used by the CSURF_EXT_SETFXPARAM hook for plug-ins that neither a
 // built-in nor a user map recognises, so unmapped third-party plug-ins
@@ -129,7 +129,7 @@ void broadcastUserParam(MediaTrack* leader,
 // identical plug-ins because mirroring the same value across DIFFERENT
 // plug-ins is meaningless (norm 0.5 ≠ same engineering value).
 void broadcastRawParam(MediaTrack* leader,
-                       const char* fxIdentity,
+                       const char* fxIdentity,   // the plug-in KEY (fxPluginKey)
                        int vst3Param,
                        double normValue);
 

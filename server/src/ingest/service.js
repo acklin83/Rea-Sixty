@@ -74,34 +74,71 @@ export function resolveVendor(db, rawName) {
  * normalise differently). That is why the upload form asks. Admin merge via
  * plugin_aliases closes the rest.
  */
-export function resolvePlugin(db, { match, preferredName, vendorId, fxType }) {
+export function resolvePlugin(db, { match, preferredName, vendorId, fxType, pluginKey = '' }) {
   const name = (preferredName ?? pluginNameFromMatch(match)).trim();
   const norm = normPlugin(name);
   if (!norm) throw new Error('cannot derive a plug-in name');
 
-  const alias = db.prepare('SELECT plugin_id FROM plugin_aliases WHERE norm = ?').get(norm);
-  if (alias) return alias.plugin_id;
-
-  const hit = db.prepare('SELECT id FROM plugins WHERE norm = ?').get(norm);
-  if (hit) {
+  const backfillVendor = (id) => {
     // Backfill a vendor learned later — the first upload of a plug-in may have
     // come from a JSFX map with no vendor in the name.
     if (vendorId) {
       db.prepare('UPDATE plugins SET vendor_id = COALESCE(vendor_id, ?) WHERE id = ?')
-        .run(vendorId, hit.id);
+        .run(vendorId, id);
     }
+  };
+  // ⛔ The plug-in's own ID decides first (2026-12-09): the name can be shared
+  // by two plug-ins (the VST3 and the AU of one product count their parameters
+  // differently) and spelled two ways for one.
+  if (pluginKey) {
+    const byKey = db.prepare('SELECT id FROM plugins WHERE plugin_key = ?').get(pluginKey);
+    if (byKey) { backfillVendor(byKey.id); return byKey.id; }
+  }
+  // A name hit that already belongs to ANOTHER key is another plug-in.
+  const nameHitFree = (id) => {
+    if (!pluginKey) return true;
+    const row = db.prepare('SELECT plugin_key FROM plugins WHERE id = ?').get(id);
+    return !row?.plugin_key || row.plugin_key === pluginKey;
+  };
+  const adoptKey = (id) => {
+    if (pluginKey) {
+      db.prepare('UPDATE plugins SET plugin_key = ? WHERE id = ? AND plugin_key IS NULL')
+        .run(pluginKey, id);
+    }
+  };
+
+  const alias = db.prepare('SELECT plugin_id FROM plugin_aliases WHERE norm = ?').get(norm);
+  if (alias && nameHitFree(alias.plugin_id)) { adoptKey(alias.plugin_id); return alias.plugin_id; }
+
+  const hit = db.prepare('SELECT id FROM plugins WHERE norm = ?').get(norm);
+  if (hit && nameHitFree(hit.id)) {
+    backfillVendor(hit.id);
+    adoptKey(hit.id);
     return hit.id;
   }
 
+  // `norm` is UNIQUE: a second plug-in with the same name gets the format in
+  // its name, then a number, rather than colliding.
+  let rowName = name;
+  let rowNorm = norm;
+  if (hit) {
+    for (let i = 1; db.prepare('SELECT 1 FROM plugins WHERE norm = ?').get(rowNorm); i++) {
+      rowName = i === 1 && fxType ? `${name} (${fxType})` : `${name} (${fxType || 'other'} ${i})`;
+      rowNorm = normPlugin(rowName);
+    }
+  }
+
   // Slugs must be unique; disambiguate rather than collide.
-  const base = slugify(name);
+  const base = slugify(rowName);
   let slug = base;
   for (let i = 2; db.prepare('SELECT 1 FROM plugins WHERE slug = ?').get(slug); i++) {
     slug = `${base}-${i}`;
   }
   return db.prepare(
-    'INSERT INTO plugins (slug, name, norm, vendor_id, fx_type, created_at) VALUES (?,?,?,?,?,?)',
-  ).run(slug, name, norm, vendorId ?? null, fxType ?? null, now()).lastInsertRowid;
+    'INSERT INTO plugins (slug, name, norm, vendor_id, fx_type, created_at, plugin_key) '
+    + 'VALUES (?,?,?,?,?,?,?)',
+  ).run(slug, rowName, rowNorm, vendorId ?? null, fxType ?? null, now(),
+        pluginKey || null).lastInsertRowid;
 }
 
 /**
@@ -136,6 +173,9 @@ export function ingestMap(text, { accountId, preferredPluginName = null, replace
       // shortened "match" the user may have typed. preferredName (upload form)
       // still wins over both.
       match: identityName, preferredName: preferredPluginName, vendorId, fxType,
+      // The plug-in's own ID, from the map payload (extension 2026-12-09 on);
+      // empty for older files, which resolve by name as before.
+      pluginKey: typeof map.plugin_key === 'string' ? map.plugin_key.trim() : '',
     });
 
     // Opt-in auto-replace (`replaceMine`, the extension's ?replace_mine=1): the

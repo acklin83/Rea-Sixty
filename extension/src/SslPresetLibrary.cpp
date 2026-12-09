@@ -100,6 +100,9 @@ std::string presetDir(MediaTrack* tr, int fx)
     // fxIdentityName, not TrackFX_GetFXName: it prefers the plug-in's FACTORY
     // name, so renaming the FX in REAPER does not silently empty the preset
     // browser. Same reason uf1FindMeterFx_ uses it.
+    // SSL's own plug-ins only (vendor, or a built-in by key): another maker's
+    // "4K E" or "Channel Strip 2" must not open SSL's preset folder (2026-12-09).
+    if (!uf8::fxIsSsl360(tr, fx)) return std::string();
     char nm[256] = {0};
     if (!uf8::fxIdentityName(tr, fx, nm, sizeof(nm))) return std::string();
     const std::string s = nm;

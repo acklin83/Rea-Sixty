@@ -28,7 +28,7 @@
 #include "ParameterGroups.h"
 #include "AutoLearnEngine.h"
 #include "PluginMap.h"
-#include "UC1PluginMap.h"   // uc1::lookupBindingsByName / hudParamForControl (Learn-HUD)
+#include "UC1PluginMap.h"   // uc1::lookupBindingsByKey / hudParamForControl (Learn-HUD)
 #include "Protocol.h"
 #include "TrackName.h"      // abbreviateTrackName_ for AutoLearn's strip labels
 #include "UserPluginCatalog.h"
@@ -9719,7 +9719,6 @@ void flushCatalogSave_(bool force)
     g_lastSaveOk = true; g_lastSaveError.clear();
     switch (res) {
         case SaveResult::Ok:        g_lastSaveOk = true; break;
-        case SaveResult::Collision: g_lastSaveOk = false; g_lastSaveError = "Save refused: a match collides with a built-in plug-in map."; break;
         case SaveResult::IoError:   g_lastSaveOk = false; g_lastSaveError = "Save failed: could not write user_plugins.json (see "
                                                       + uf8::logPath("rea_sixty.log") + ")."; break;
     }
@@ -9763,6 +9762,18 @@ struct EditingFxInstance {
     std::string key;       // "trIdx:fxIdx" for the selector
 };
 
+static const UserPluginMap* userMapAdopting_(MediaTrack* tr, int fx,
+                                            std::string* keyOut = nullptr);
+// ⛔ "Is this FX instance the plug-in of the map named `match`?" By plug-in key,
+// never a substring of its name (Frank 2026-12-09): the instance's own map
+// (after any older map took its key) must be that map.
+static bool fxIsMapNamed_(MediaTrack* tr, int fx, const std::string& match)
+{
+    if (!tr || fx < 0 || match.empty()) return false;
+    const UserPluginMap* um = userMapAdopting_(tr, fx, nullptr);
+    return um && um->match == match;
+}
+
 std::vector<EditingFxInstance> findEditingFxAll_(const std::string& match)
 {
     std::vector<EditingFxInstance> out;
@@ -9774,7 +9785,7 @@ std::vector<EditingFxInstance> findEditingFxAll_(const std::string& match)
         const int n = TrackFX_GetCount(tr);
         for (int i = 0; i < n; ++i) {
             if (!uf8::fxIdentityName(tr, i, buf, sizeof(buf))) continue;
-            if (std::strstr(buf, match.c_str()) == nullptr) continue;
+            if (!fxIsMapNamed_(tr, i, match)) continue;
             // Track name (best-effort; empty for unnamed tracks).
             char trName[128] = {};
             if (trIdx >= 0) {
@@ -11645,8 +11656,9 @@ std::string canonicalSlotNameForParam_(const std::string& match, int vst3Param)
         }
         return {};
     }
-    // Built-in strip: its own LinkSlot table already carries the names.
-    if (const uf8::PluginMap* bm = uf8::lookupPluginMapByName(match)) {
+    // Built-in strip: its own LinkSlot table already carries the names. Here
+    // `match` is the plug-in KEY (callers with no learned map pass that).
+    if (const uf8::PluginMap* bm = uf8::lookupBuiltinByKey(match)) {
         for (const uf8::LinkSlot& sl : bm->slots)
             if (sl.vst3Param == vst3Param && sl.name && *sl.name) return sl.name;
     }
@@ -13088,9 +13100,10 @@ std::string hudGeometryUc1_()
 std::string hudDisplayName_(MediaTrack* tr, int fx, const char* fxName,
                             int linkIdx, int layer, int vst3Param)
 {
-    if (fxName && fxName[0]) {
+    (void)fxName;   // the plug-in is found by its key, not its name
+    if (tr && fx >= 0) {
         if (const UserLinkSlot* us =
-                user_plugins::lookupOwnedSlot(fxName, linkIdx)) {
+                user_plugins::lookupOwnedSlotByKey(uf8::fxPluginKey(tr, fx), linkIdx)) {
             const SlotLayer& eff = fxEffectiveLayer(*us, layer);
             if (!eff.customLabel.empty()) return eff.customLabel;
         }
@@ -13117,7 +13130,7 @@ void hudPublishUc1_(void* csTrV, int csFx, void* bcTrV, int bcFx, int focusDom,
     // Domain-correct resolution — mirror the UC1 surface / colour field exactly:
     // lookupBindingsOnTrack returns the CS plug-in via channelMap and the BC
     // plug-in via busCompMap (each respecting its own instance-cycle ordinal),
-    // and NEVER crosses domains. The previous name-based lookupBindingsByName
+    // and NEVER crosses domains. The previous name-based lookupBindingsByName (now lookupBindingsByKey)
     // was domain-BLIND: for the BC target it could return a CS-mapped binding
     // (a CS user-map whose match substring also hit, or the first cache match),
     // so every BC control resolved to kParamNone → the BC the user picked with
@@ -13389,13 +13402,31 @@ void hudUf8CancelLearn_()
 
 // Resolve the live UF8 target (tr+fx) to the owning USER-map match. UF8 maps
 // are always user maps (uf8Mode opt-in), so a missing map = nothing to do.
+// ⛔ PLUG-IN BY KEY (Frank 2026-12-09). The learned map for this instance, after
+// handing it an older map that is still waiting for its key (see
+// UserPluginMap::legacyMatch). Every create path asks this first, so an older
+// map is taken over, never shadowed by a fresh one. `keyOut` gets the key.
+static const UserPluginMap* userMapAdopting_(MediaTrack* tr, int fx,
+                                            std::string* keyOut)
+{
+    std::string key = uf8::fxPluginKey(tr, fx);
+    if (keyOut) *keyOut = key;
+    if (key.empty()) return nullptr;
+    if (!user_plugins::lookupOwnedByKey(key)) {
+        char nm[512] = {0};
+        if (fxIdentityName(tr, fx, nm, sizeof(nm)) && nm[0])
+            user_plugins::adoptForInstance(key, nm);
+    }
+    return user_plugins::lookupOwnedByKey(key);
+}
+
 static bool hudUf8ResolveMatch_(void* trV, int fx, std::string& outMatch)
 {
     auto* tr = static_cast<MediaTrack*>(trV);
     if (!tr || fx < 0 || !ValidatePtr2(nullptr, tr, "MediaTrack*")) return false;
     char name[512] = {0};
     if (!fxIdentityName(tr, fx, name, sizeof(name))) return false;
-    const uf8::UserPluginMap* um = uf8::user_plugins::lookupOwnedByName(name);
+    const uf8::UserPluginMap* um = uf8::userMapForFx(tr, fx);
     if (!um) return false;
     outMatch = um->match;
     return true;
@@ -13484,15 +13515,16 @@ bool hudUf8CreateAndBind_(MediaTrack* tr, int fx, int kind, int fb, int vb,
     if (!ValidatePtr2(nullptr, tr, "MediaTrack*")) return false;
     char name[512] = {0};
     if (!fxIdentityName(tr, fx, name, sizeof(name)) || !name[0]) return false;
-    const std::string match = name;
-    if (user_plugins::collidesWithBuiltin(match)) return false;   // SSL built-in
-    // Race / double-fire: a map for this plug-in already exists → just bind.
-    for (const auto& ex : user_plugins::get().maps)
-        if (ex.match == match)
-            return hudUf8BindMatch_(match, kind, fb, vb, strip, vst3Param, asToggle);
+    std::string key;
+    // Race / double-fire, or an older map taken over: just bind.
+    if (const UserPluginMap* ex = userMapAdopting_(tr, fx, &key))
+        return hudUf8BindMatch_(ex->match, kind, fb, vb, strip, vst3Param, asToggle);
+    if (key.empty() || uf8::lookupBuiltinByKey(key)) return false;   // SSL built-in
+    const std::string match = user_plugins::uniqueMatch(name);
 
     UserPluginMap m;
     m.match        = match;
+    m.pluginKey    = key;
     m.displayShort = hudShortLabel_(name);
     m.domain       = uf8::Domain::None;   // UF8-only strip-mode map
     m.uf8Mode      = true;
@@ -13580,7 +13612,7 @@ bool hudUf8LearnTick_()
         }
         return false;
     }
-    if (std::string(name).find(g_hudUf8LearnMatch) == std::string::npos) return false;
+    if (!fxIsMapNamed_(tr, f, g_hudUf8LearnMatch)) return false;
     if (hudUf8BindMatch_(g_hudUf8LearnMatch, g_hudUf8LearnKind, g_hudUf8LearnFb,
                          g_hudUf8LearnVb, g_hudUf8LearnStrip, p, asToggle)) {
         hudUf8CancelLearn_();
@@ -13620,7 +13652,7 @@ bool hudUf1ResolveMatch_(void* trV, int fx, std::string& out)
     if (!tr || fx < 0 || !ValidatePtr2(nullptr, tr, "MediaTrack*")) return false;
     char name[512] = {0};
     if (!fxIdentityName(tr, fx, name, sizeof(name)) || !name[0]) return false;
-    const auto* um = user_plugins::lookupOwnedByName(name);
+    const auto* um = uf8::userMapForFx(tr, fx);
     if (!um || !um->uf1Mode) return false;
     out = um->match;
     return true;
@@ -13638,7 +13670,7 @@ bool hudUf1ResolveOrCreate_(void* trV, int fx, std::string& out)
     if (!tr || fx < 0 || !ValidatePtr2(nullptr, tr, "MediaTrack*")) return false;
     char name[512] = {0};
     if (!fxIdentityName(tr, fx, name, sizeof(name)) || !name[0]) return false;
-    const auto* um = user_plugins::lookupOwnedByName(name);
+    const auto* um = uf8::userMapForFx(tr, fx);
     if (!um) return false;                       // not learned at all → nothing to seed
     const std::string match = um->match;
     user_plugins::enableUf1Layer(match);
@@ -13691,17 +13723,20 @@ bool hudUf1CreateAndBind_(MediaTrack* tr, int fx, bool softKeys, int pos, int vs
     if (!ValidatePtr2(nullptr, tr, "MediaTrack*")) return false;
     char name[512] = {0};
     if (!fxIdentityName(tr, fx, name, sizeof(name)) || !name[0]) return false;
-    const std::string match = name;
-    if (user_plugins::collidesWithBuiltin(match)) return false;   // SSL built-in
-    // Raced with another create (or the plug-in gained a map meanwhile)? Bind
-    // into the existing one instead of shadowing it with a second entry.
-    if (user_plugins::lookupOwnedByName(match)) {
-        user_plugins::enableUf1Layer(match);
-        return hudUf1BindMatch_(match, softKeys, pos, vst3Param);
+    std::string key;
+    // Raced with another create (or the plug-in gained a map meanwhile, or an
+    // older map was taken over)? Bind into it instead of shadowing it.
+    if (const UserPluginMap* ex = userMapAdopting_(tr, fx, &key)) {
+        const std::string em = ex->match;
+        user_plugins::enableUf1Layer(em);
+        return hudUf1BindMatch_(em, softKeys, pos, vst3Param);
     }
+    if (key.empty() || uf8::lookupBuiltinByKey(key)) return false;   // SSL built-in
+    const std::string match = user_plugins::uniqueMatch(name);
 
     UserPluginMap m;
     m.match        = match;
+    m.pluginKey    = key;
     m.displayShort = hudShortLabel_(name);
     m.domain       = uf8::Domain::None;    // no UC1 domain — UF1-only map
     m.uf8Mode      = false;
@@ -13752,7 +13787,7 @@ void hudUf1ArmLearn_(bool softKeys, int pos, void* trV, int fx)
         if (!tr || fx < 0 || !ValidatePtr2(nullptr, tr, "MediaTrack*")) return;
         char nm[512] = {0};
         if (!fxIdentityName(tr, fx, nm, sizeof(nm)) || !nm[0]) return;
-        if (user_plugins::collidesWithBuiltin(nm)) return;   // SSL built-in → no
+        if ((uf8::lookupBuiltinByKey(uf8::fxPluginKey(tr, fx)) != nullptr)) return;   // SSL built-in → no
         g_hudUf1LearnActive = true;
         g_hudUf1LearnCreate = true;
         g_hudUf1LearnSk     = softKeys;
@@ -13803,18 +13838,12 @@ bool hudUf1LearnTick_()
         }
         return false;
     }
-    // Is the wiggled FX the plug-in we armed on? Ask the CATALOG, don't compare
-    // strings: the arm resolved its match through lookupOwnedByName (substring,
-    // and fxIdentityName may hand back the factory name here and the display
-    // name there), so a raw find() on the identity could reject a legitimate
-    // wiggle and the learn would sit there registering nothing. Frank
-    // 2026-08-09: "touch to learn registriert keine plugin änderungen".
+    // Is the wiggled FX the plug-in we armed on? Ask the CATALOG by plug-in key,
+    // never compare names (Frank 2026-08-09: "touch to learn registriert keine
+    // plugin änderungen"; 2026-12-09: keys).
     {
-        const auto* um = user_plugins::lookupOwnedByName(name);
-        const bool same = um ? (um->match == g_hudUf1LearnMatch)
-                             : (std::string(name).find(g_hudUf1LearnMatch)
-                                != std::string::npos);
-        if (!same) return false;
+        const auto* um = userMapAdopting_(tr, f);
+        if (!um || um->match != g_hudUf1LearnMatch) return false;
     }
     if (hudUf1BindMatch_(g_hudUf1LearnMatch, g_hudUf1LearnSk, g_hudUf1LearnPos, p)) {
         hudUf1CancelLearn_();
@@ -14322,7 +14351,7 @@ void hudPublishUf1_(void* trV, int fx, int page, std::string& out)
     if (!tr || fx < 0 || !ValidatePtr2(nullptr, tr, "MediaTrack*")) return;
     char name[512] = {0};
     if (!fxIdentityName(tr, fx, name, sizeof(name)) || !name[0]) return;
-    const auto* um = user_plugins::lookupOwnedByName(name);
+    const auto* um = uf8::userMapForFx(tr, fx);
     // An UNMAPPED plug-in still gets a header, so the tab draws its empty grid
     // and the user can learn / touch-to-learn right there — the same thing the
     // FX-Learn UF1 schematic does (Frank 2026-08-09: "UF1 tab erscheint beim HUD
@@ -14349,7 +14378,7 @@ void hudPublishUf1_(void* trV, int fx, int page, std::string& out)
     // the UF1 from the built-in p188 table, and user_plugins refuses to create a
     // map that collides with a built-in — which is exactly why arming a learn on
     // one silently did nothing. Say so instead (Frank 2026-08-09).
-    const int factory = user_plugins::collidesWithBuiltin(name) ? 1 : 0;
+    const int factory = uf8::lookupBuiltinByKey(uf8::fxPluginKey(tr, fx)) ? 1 : 0;
     // v16: the menu needs BOTH — the map's own mode (so it can cycle
     // Follow → On → Off) and whether it is on right now (so the button lights
     // correctly while following a global that is on). Packed as mode*2+lit to
@@ -14378,9 +14407,8 @@ void hudPublishUf1_(void* trV, int fx, int page, std::string& out)
             std::string label = s.customLabel;
             if (label.empty() && s.special)
                 label = uf1SpecialLabel_(s.special);
-            if (label.empty()) label = user_plugins::paramLabelFor(name, s.vst3Param);
-            // Keyed by the MAP's match, not the raw FX name — the catalog is
-            // keyed that way (lookupOwnedByName matches by substring).
+            if (label.empty()) label = user_plugins::paramLabelForKey(uf8::fxPluginKey(tr, fx), s.vst3Param);
+            // Keyed by the MAP's match: that is the editor's key for the map.
             if (label.empty()) label = canonicalSlotNameForParam_(um->match, s.vst3Param);
             if (label.empty()) {
                 char pn[64] = {0};
@@ -14426,9 +14454,9 @@ void hudPublishUf1_(void* trV, int fx, int page, std::string& out)
                 label = reasixty_uf1FactoryLabel(tr, fx, sk != 0, page, i);
                 if (label.empty()) continue;
             } else {
-                label = user_plugins::paramLabelFor(name, p);
+                label = user_plugins::paramLabelForKey(uf8::fxPluginKey(tr, fx), p);
                 if (label.empty())
-                    label = canonicalSlotNameForParam_(um ? um->match : std::string(name), p);
+                    label = canonicalSlotNameForParam_(um ? um->match : uf8::fxPluginKey(tr, fx), p);
                 if (label.empty()) {
                     char pn[64] = {0};
                     TrackFX_GetParamName(tr, fx, p, pn, sizeof(pn));
@@ -14904,7 +14932,7 @@ void hudArmLearn_(int idx, void* csTrV, int csFx, void* bcTrV, int bcFx)
     if (tr && fx >= 0 && ValidatePtr2(nullptr, tr, "MediaTrack*")) {
         char name[512] = {0};
         if (fxIdentityName(tr, fx, name, sizeof(name))) {
-            if (const UserPluginMap* um = user_plugins::lookupOwnedByName(name)) {
+            if (const UserPluginMap* um = uf8::userMapForFx(tr, fx)) {
                 g_hudLearnIdx       = idx;
                 g_hudLearnMatch     = um->match;
                 g_hudLearnLinkIdx   = c.linkIdx;
@@ -14946,7 +14974,7 @@ bool hudBindParam_(int idx, int vst3Param, int layer,
     if (!hudDomainTarget_(idx, csTrV, bcTrV, tr, fx)) return false;
     char name[512] = {0};
     if (!fxIdentityName(tr, fx, name, sizeof(name))) return false;
-    const UserPluginMap* um = user_plugins::lookupOwnedByName(name);
+    const UserPluginMap* um = uf8::userMapForFx(tr, fx);
     if (!um) {   // built-in SSL / no user map → factory-fixed, not editable
         SetExtState("rea_sixty", "hud_hint", "Factory map \xE2\x80\x94 not editable", false);
         return false;
@@ -14967,7 +14995,7 @@ bool hudResolveControlMatch_(int idx, void* csTrV, int csFx, void* bcTrV, int bc
     if (!hudDomainTarget_(idx, csTrV, bcTrV, tr, fx)) return false;
     char name[512] = {0};
     if (!fxIdentityName(tr, fx, name, sizeof(name))) return false;
-    const UserPluginMap* um = user_plugins::lookupOwnedByName(name);
+    const UserPluginMap* um = uf8::userMapForFx(tr, fx);
     if (!um) {
         SetExtState("rea_sixty", "hud_hint", "Factory map \xE2\x80\x94 not editable", false);
         return false;
@@ -15185,22 +15213,33 @@ static void pointInstanceCursorAt_(MediaTrack* tr, int fx, uf8::Domain dom)
 bool mapActiveUnmappedFx_()
 {
     if (g_activeUnmappedFx.empty()) return false;
-    const std::string match = deriveMatchRoot_(g_activeUnmappedFx);
-    if (match.empty()) return false;
+    // ⛔ The plug-in is the live instance the banner found, by KEY (Frank
+    // 2026-12-09). The banner's text is the instance's display name (a rename
+    // shows as the user wrote it); the map is named after the factory name,
+    // because it serves every instance of the plug-in.
+    if (!g_activeUnmappedTr || g_activeUnmappedFxIdx < 0
+        || !ValidatePtr2(nullptr, g_activeUnmappedTr, "MediaTrack*")) return false;
 
     auto switchTo = [&](const std::string& mt) {
         g_editingMatch     = mt;
         g_listeningLinkIdx = -1;
         SetExtState("ReaSixty", "fxLearnLastMatch", mt.c_str(), true);
     };
-    // Someone got there first (a second click, an import, the dialog): go to it
-    // rather than refusing with "a map with that match already exists".
-    for (const auto& m : user_plugins::get().maps) {
-        if (m.match == match) { switchTo(match); return true; }
+    // Someone got there first (a second click, an import, the dialog, an older
+    // map taken over): go to it.
+    std::string key;
+    if (const UserPluginMap* ex = userMapAdopting_(g_activeUnmappedTr,
+                                                   g_activeUnmappedFxIdx, &key)) {
+        switchTo(ex->match);
+        return true;
     }
-    // A factory plug-in is not ours to shadow — same guard the AutoLearn path
-    // grew after it was found to be the one way past it.
-    if (user_plugins::collidesWithBuiltin(match)) return false;
+    // A factory plug-in is not ours to shadow.
+    if (key.empty() || uf8::lookupBuiltinByKey(key)) return false;
+    char factoryNm[512] = {0};
+    if (!fxIdentityName(g_activeUnmappedTr, g_activeUnmappedFxIdx,
+                        factoryNm, sizeof(factoryNm)) || !factoryNm[0]) return false;
+    const std::string match = user_plugins::uniqueMatch(deriveMatchRoot_(factoryNm));
+    if (match.empty()) return false;
 
     // The mockup is the editor's equivalent of the HUD tab: UC1 → channel strip,
     // UF8 → UF8-only, UF1 → UF1-only. Read from ExtState because the radio lives
@@ -15210,7 +15249,9 @@ bool mapActiveUnmappedFx_()
         mock = std::atoi(v);
     UserPluginMap m{};
     m.match        = match;
-    m.displayShort = deriveShortLabel_(g_activeUnmappedFx);
+    m.pluginKey    = key;
+    m.originalName = factoryNm;
+    m.displayShort = deriveShortLabel_(factoryNm);
     if (mock == 2)      { m.domain = Domain::None; m.uf1Mode = true; }
     else if (mock == 1) { m.domain = Domain::None; m.uf8Mode = true; }
     else                { m.domain = Domain::ChannelStrip; }
@@ -15244,16 +15285,17 @@ bool hudLearnCreateAndBind_(MediaTrack* tr, int fx, uf8::Domain domain,
     if (!ValidatePtr2(nullptr, tr, "MediaTrack*")) return false;
     char name[512] = {0};
     if (!fxIdentityName(tr, fx, name, sizeof(name)) || !name[0]) return false;
-    const std::string match = name;   // full identity → unique, plug-in-specific
-    if (user_plugins::collidesWithBuiltin(match)) return false;   // SSL built-in
-    // Race / double-fire: a map for this plug-in already exists → just bind.
-    for (const auto& ex : user_plugins::get().maps)
-        if (ex.match == match)
-            return hudLearnBindMatch_(match, linkIdx, layer, vst3Param);
+    std::string key;
+    // Race / double-fire, or an older map taken over: just bind.
+    if (const UserPluginMap* ex = userMapAdopting_(tr, fx, &key))
+        return hudLearnBindMatch_(ex->match, linkIdx, layer, vst3Param);
+    if (key.empty() || uf8::lookupBuiltinByKey(key)) return false;   // SSL built-in
+    const std::string match = user_plugins::uniqueMatch(name);
     if (layer < 0 || layer >= kNumFxLayers) layer = FxLayer::Normal;
 
     UserPluginMap m;
     m.match        = match;
+    m.pluginKey    = key;
     m.displayShort = hudShortLabel_(name);
     m.domain       = domain;
     m.uf8Mode      = false;        // CS/BC map; UF8 strip mode opt-in stays off
@@ -15329,7 +15371,7 @@ bool hudLearnTick_(int activeLayer)
         }
         return false;
     }
-    if (std::string(name).find(g_hudLearnMatch) == std::string::npos) return false;
+    if (!fxIsMapNamed_(tr, f, g_hudLearnMatch)) return false;
     if (hudLearnBindMatch_(g_hudLearnMatch, g_hudLearnLinkIdx, g_hudLearnLayer, p)) {
         hudCancelLearn_();
         return true;
@@ -16321,7 +16363,7 @@ std::string hudBuildDetail_(void* csTrV, int csFx, void* bcTrV, int bcFx,
         if (!hudDomainTarget_(i, csTrV, bcTrV, tr, fx)) continue;
         char nm[512] = {0};
         if (!fxIdentityName(tr, fx, nm, sizeof(nm))) continue;
-        const UserPluginMap* um = user_plugins::lookupOwnedByName(nm);
+        const UserPluginMap* um = uf8::userMapForFx(tr, fx);
         if (!um) continue;
         const std::string match = um->match;
         const int linkIdx = c.linkIdx;
@@ -16393,7 +16435,7 @@ std::string hudBuildUsedBy_(void* csTrV, int csFx, void* bcTrV, int bcFx,
         if (!tr || fx < 0) return;
         char nm[512] = {0};
         if (!fxIdentityName(tr, fx, nm, sizeof(nm))) return;
-        const UserPluginMap* m = user_plugins::lookupOwnedByName(nm);
+        const UserPluginMap* m = uf8::userMapForFx(tr, fx);
         if (!m) return;
         // Insertion-ordered on purpose: the payload is diff-guarded against the
         // last publish, and an unordered container would reshuffle it between
@@ -16485,7 +16527,7 @@ std::string hudBuildExtFuncs_(void* csTrV, int csFx)
     if (!tr || csFx < 0) return {};
     char nm[512] = {0};
     if (!fxIdentityName(tr, csFx, nm, sizeof(nm))) return {};
-    const UserPluginMap* m = user_plugins::lookupOwnedByName(nm);
+    const UserPluginMap* m = uf8::userMapForFx(tr, csFx);
     if (!m || m->domain != Domain::ChannelStrip) return {};
     auto scrub = [](std::string v) {
         for (char& ch : v) if (ch == ';' || ch == '\t' || ch == '\n') ch = ' ';
@@ -16523,7 +16565,7 @@ bool hudSetExtFunc_(void* csTrV, int csFx, int slot, int param, const char* name
     if (slot < 0 || slot >= kUserExtFuncsCount) return false;
     char nm[512] = {0};
     if (!fxIdentityName(tr, csFx, nm, sizeof(nm))) return false;
-    const UserPluginMap* om = user_plugins::lookupOwnedByName(nm);
+    const UserPluginMap* om = uf8::userMapForFx(tr, csFx);
     if (!om || om->domain != Domain::ChannelStrip) return false;
     const std::string match = om->match;
     auto cat = user_plugins::get();
@@ -16558,7 +16600,7 @@ void hudExtArmLearn_(void* csTrV, int csFx, int slot)
     MediaTrack* tr = static_cast<MediaTrack*>(csTrV);
     char nm[512] = {0};
     const UserPluginMap* om = (tr && csFx >= 0 && fxIdentityName(tr, csFx, nm, sizeof(nm)))
-        ? user_plugins::lookupOwnedByName(nm) : nullptr;
+        ? uf8::userMapForFx(tr, csFx) : nullptr;
     if (!om || om->domain != Domain::ChannelStrip) {
         SetExtState("rea_sixty", "hud_hint",
                     "EXT FUNCS belong to a Channel-Strip map of your own", false);
@@ -16586,7 +16628,7 @@ bool hudExtLearnTick_()
                    : (t > 0)  ? GetTrack(nullptr, t - 1) : nullptr;
     char name[512] = {0};
     if (!tr || !fxIdentityName(tr, f, name, sizeof(name))) return false;
-    const auto* um = user_plugins::lookupOwnedByName(name);
+    const auto* um = uf8::userMapForFx(tr, f);
     if (!um || um->match != g_hudExtLearnMatch) return false;      // another plug-in
     const int slot = g_hudExtLearnSlot;
     auto cat = user_plugins::get();
@@ -16685,7 +16727,7 @@ static std::string hudBuildAutoLearnUncached_(void* csTrV, int csFx, int mode)
     if (!tr || csFx < 0) return {};
     char nm[512] = {0};
     if (!fxIdentityName(tr, csFx, nm, sizeof(nm))) return {};
-    const UserPluginMap* m = user_plugins::lookupOwnedByName(nm);
+    const UserPluginMap* m = uf8::userMapForFx(tr, csFx);
     // ⛔ NOT ONTO A FACTORY STRIP, and that has to be decided HERE, not only at
     // Apply. hudApplyAutoLearn_ has refused a built-in since 2026-09-04 — a user
     // map born there would carry the same identity as the factory one and
@@ -16695,7 +16737,7 @@ static std::string hudBuildAutoLearnUncached_(void* csTrV, int csFx, int mode)
     // page has said "factory map, not editable" and offered nothing since
     // 2026-09-07; this is that answer, on the panel that was still missing it.
     // Same test as the apply guard, so the two cannot drift again.
-    if (!m && lookupPluginMapByName(nm)) {
+    if (!m && uf8::lookupPluginMapForFx(tr, csFx)) {
         SetExtState("rea_sixty", "hud_hint",
                     "Factory map \xE2\x80\x94 not editable", false);
         return {};
@@ -16870,7 +16912,9 @@ bool hudApplyAutoLearn_(void* csTrV, int csFx, int mode, const char* spec)
     if (!tr || csFx < 0 || !spec || !*spec) return false;
     char nm[512] = {0};
     if (!fxIdentityName(tr, csFx, nm, sizeof(nm))) return false;
-    const UserPluginMap* om = user_plugins::lookupOwnedByName(nm);
+    std::string key;
+    const UserPluginMap* om = userMapAdopting_(tr, csFx, &key);
+    if (key.empty()) return false;
     // ⛔ NOT ONTO A FACTORY STRIP. hudArmLearn_ has refused this since it was
     // written — "recognised but no USER map = SSL built-in → factory-fixed" —
     // and this path, which arrived later, never got the same guard. So the one
@@ -16878,7 +16922,7 @@ bool hudApplyAutoLearn_(void* csTrV, int csFx, int mode, const char* spec)
     // (Frank 2026-09-04: "apply über autolearn GEHT auf factory plugins!").
     // A user map created here would carry the same identity as the built-in and
     // quietly take over the UC1's layout for SSL's own strip.
-    if (!om && lookupPluginMapByName(nm)) {
+    if (!om && uf8::lookupPluginMapForFx(tr, csFx)) {
         SetExtState("rea_sixty", "hud_hint",
                     "Factory map \xE2\x80\x94 not editable", false);
         return false;
@@ -16889,11 +16933,14 @@ bool hudApplyAutoLearn_(void* csTrV, int csFx, int mode, const char* spec)
     // editor stays usable with no instance loaded.
     std::string match;
     if (!om) {
-        char fxn[512] = {0};
-        TrackFX_GetFXName(tr, csFx, fxn, sizeof(fxn));
+        // Named after the FACTORY name, keyed by the plug-in: a renamed
+        // instance used to hand its rename to the new map, which then matched
+        // nothing (2026-12-09).
         UserPluginMap fresh{};
-        fresh.match        = deriveMatchRoot_(fxn[0] ? fxn : nm);
-        fresh.displayShort = deriveShortLabel_(fxn[0] ? fxn : nm);
+        fresh.match        = user_plugins::uniqueMatch(deriveMatchRoot_(nm));
+        fresh.pluginKey    = key;
+        fresh.originalName = nm;
+        fresh.displayShort = deriveShortLabel_(nm);
         // The map is born as the TAB asked for. A UF8 map is (domain None,
         // uf8Mode true) per the encoding in UserPluginCatalog.h — domain None
         // with uf8Mode false is the invalid combination the loader drops, so
@@ -17344,7 +17391,7 @@ bool hudPushResolve_(int idx, void* csTrV, void* bcTrV, int layer,
     if (!hudDomainTarget_(idx, csTrV, bcTrV, tr, fx)) return false;
     char nm[512] = {0};
     if (!fxIdentityName(tr, fx, nm, sizeof(nm))) return false;
-    const UserPluginMap* um = user_plugins::lookupOwnedByName(nm);
+    const UserPluginMap* um = uf8::userMapForFx(tr, fx);
     if (!um) return false;
     match = um->match;
     linkIdx = kUc1Controls[idx].linkIdx;
@@ -20054,7 +20101,7 @@ static void captureOriginalNameForMatch_(const std::string& match)
         for (int i = 0; i < n; ++i) {
             char nm[512] = {0};
             if (!uf8::fxIdentityName(tr, i, nm, sizeof(nm)) || !nm[0]) continue;
-            const auto* um = uf8::user_plugins::lookupOwnedByName(nm);
+            const auto* um = uf8::userMapForFx(tr, i);
             if (um && um->match == match) {
                 uf8::user_plugins::captureOriginalName(match, nm);
                 // Also record the v3 functional-param count while the plug-in is
@@ -20401,13 +20448,17 @@ void drawFxLearnEditor_(ImGui_Context* ctx)
         std::string err;
         uf8::user_plugins::MapShare in;
         if (reasixty_mapShareImportViaDialog(&in, &err)) {
-            // A match that shadows a built-in makes save() refuse the WHOLE
-            // catalog, so one bad shared file would block every later save.
-            // Reject it here rather than stage it.
-            if (user_plugins::collidesWithBuiltin(in.map.match)) {
+            // A map for one of SSL's own strips is never ours to replace. Files
+            // from before plug-in keys carry none; their old name rule never
+            // hands them a built-in (user_plugins::adoptForInstance).
+            if (uf8::lookupBuiltinByKey(in.map.pluginKey)) {
                 g_lastSaveOk = false; g_lastSaveError = "Import refused: \"" + in.map.match
-                                + "\" collides with a built-in plug-in map.";
+                                + "\" is a built-in plug-in map.";
             } else {
+                // One map per plug-in: a file for a plug-in you already mapped
+                // is an overwrite of THAT map, whatever its name.
+                if (const UserPluginMap* ex = user_plugins::lookupOwnedByKey(in.map.pluginKey))
+                    in.map.match = ex->match;
                 bool exists = false;
                 for (const auto& m : user_plugins::get().maps) {
                     if (m.match == in.map.match) { exists = true; break; }
@@ -20597,7 +20648,7 @@ void drawFxLearnEditor_(ImGui_Context* ctx)
                     // Show the plug-in SHORT name, not the raw identity that
                     // is stored as the favourite's label (Frank 2026-06-23).
                     std::string disp = l;
-                    if (const auto* pb = uc1::lookupBindingsByName(a);
+                    if (const auto* pb = uc1::lookupBindingsByKey(uf8::pluginKeyForName(a));
                         pb && pb->shortName && *pb->shortName) {
                         disp = pb->shortName;
                     }
@@ -20643,7 +20694,7 @@ void drawFxLearnEditor_(ImGui_Context* ctx)
                 char item[128];
                 if (taken) {
                     std::string disp = l;
-                    if (const auto* pb = uc1::lookupBindingsByName(a);
+                    if (const auto* pb = uc1::lookupBindingsByKey(uf8::pluginKeyForName(a));
                         pb && pb->shortName && *pb->shortName) {
                         disp = pb->shortName;
                     }
@@ -20988,7 +21039,11 @@ void drawFxLearnEditor_(ImGui_Context* ctx)
         if (target && ImGui_Button(ctx, insLabel, nullptr, nullptr)) {
             // TrackFX_AddByName matches partial / fuzzy. instantiate=-1
             // means "always add a new instance".
-            const int idx = TrackFX_AddByName(target, editing->match.c_str(),
+            // The factory name when known: the map's name is only a label now
+            // and may carry a " (2)" suffix REAPER would not recognise.
+            const std::string addNm = !editing->originalName.empty()
+                                    ? editing->originalName : editing->match;
+            const int idx = TrackFX_AddByName(target, addNm.c_str(),
                                               /*recFX*/ false,
                                               /*instantiate*/ -1);
             if (idx >= 0) {
@@ -21367,8 +21422,7 @@ void drawFxLearnEditor_(ImGui_Context* ctx)
                                                   : nullptr;
                         char fxName[256] = {};
                         if (tr && uf8::fxIdentityName(tr, f, fxName, sizeof(fxName))
-                            && std::string(fxName).find(editing->match)
-                                   != std::string::npos)
+                            && fxIsMapNamed_(tr, f, editing->match))
                         {
                             *rowParam = p;
                             rowName->clear();
@@ -22086,7 +22140,7 @@ void drawFxLearnEditor_(ImGui_Context* ctx)
                 if (tr) {
                     char fxName[256] = {};
                     if (uf8::fxIdentityName(tr, f, fxName, sizeof(fxName)) &&
-                        std::string(fxName).find(editing->match) != std::string::npos)
+                        fxIsMapNamed_(tr, f, editing->match))
                     {
                         bindSlot_(g_listeningLinkIdx, p);
                         if (topo) autoAdvanceListening_(*topo);
@@ -22120,7 +22174,7 @@ void drawFxLearnEditor_(ImGui_Context* ctx)
                            : (t > 0)  ? GetTrack(nullptr, t - 1) : nullptr;
             char fxName[256] = {};
             if (tr && uf8::fxIdentityName(tr, f, fxName, sizeof(fxName))
-                && std::string(fxName).find(editing->match) != std::string::npos) {
+                && fxIsMapNamed_(tr, f, editing->match)) {
                 const int slot = g_listeningExt;
                 std::string nm = editing->extFuncs[slot].name;
                 if (nm.empty()) {
@@ -22167,7 +22221,7 @@ void drawFxLearnEditor_(ImGui_Context* ctx)
                 if (tr) {
                     char fxName[256] = {};
                     if (uf8::fxIdentityName(tr, f, fxName, sizeof(fxName)) &&
-                        std::string(fxName).find(editing->match) != std::string::npos)
+                        fxIsMapNamed_(tr, f, editing->match))
                     {
                         bindUf8_(g_listeningUf8.kind,
                                  g_listeningUf8.strip,
@@ -22214,7 +22268,7 @@ void drawFxLearnEditor_(ImGui_Context* ctx)
                     if (tr) {
                         char fxName[256] = {};
                         if (uf8::fxIdentityName(tr, f, fxName, sizeof(fxName)) &&
-                            std::string(fxName).find(editing->match) != std::string::npos)
+                            fxIsMapNamed_(tr, f, editing->match))
                         {
                             bindUf1_(g_listeningUf1.softKeys,
                                      g_listeningUf1.pos, p);
@@ -23228,9 +23282,9 @@ void SettingsScreen::drawFxLearn(ImGui_Context* ctx)
             std::string err;
             uf8::user_plugins::MapShare in;
             if (reasixty_mapShareImportViaDialog(&in, &err)) {
-                if (user_plugins::collidesWithBuiltin(in.map.match)) {
+                if (uf8::lookupBuiltinByKey(in.map.pluginKey)) {
                     g_lastSaveOk = false; g_lastSaveError = "Import refused: \"" + in.map.match
-                                    + "\" collides with a built-in plug-in map.";
+                                    + "\" is a built-in plug-in map.";
                 } else {
                     g_editingMatch = in.map.match;
                     SetExtState("ReaSixty", "fxLearnLastMatch",
@@ -23352,7 +23406,7 @@ void SettingsScreen::drawFxLearn(ImGui_Context* ctx)
                 s_lastFollowId = followId;
                 char fxName[512] = {0};
                 if (uf8::fxIdentityName(ftr, fxIdx, fxName, sizeof(fxName))) {
-                    const auto* um = uf8::user_plugins::lookupOwnedByName(fxName);
+                    const auto* um = uf8::userMapForFx(ftr, fxIdx);
                     g_activeUnmappedFx.clear();
                     g_activeFactoryFx.clear();
                     g_activeUnmappedTr    = nullptr;
@@ -23364,13 +23418,13 @@ void SettingsScreen::drawFxLearn(ImGui_Context* ctx)
                         char shortNm[512] = {0};
                         TrackFX_GetFXName(ftr, fxIdx, shortNm, sizeof(shortNm));
                         const std::string nm = shortNm[0] ? shortNm : fxName;
-                        // ⛔ lookupOwnedByName ONLY KNOWS USER MAPS. An SSL 4K E
+                        // ⛔ userMapForFx ONLY KNOWS USER MAPS. An SSL 4K E
                         // has a built-in one, so it landed here and the banner
                         // announced "no map yet" and offered to map a factory
                         // plug-in — which the Learn-HUD then refuses to arm on
                         // ("Factory map — not editable"). Two answers to one
                         // question (Frank 2026-09-07).
-                        if (uc1::lookupBindingsByName(fxName)) {
+                        if (uf8::lookupBuiltinByKey(uf8::fxPluginKey(ftr, fxIdx))) {
                             g_activeFactoryFx = nm;
                         } else {
                             g_activeUnmappedFx    = nm;
@@ -23444,7 +23498,7 @@ void SettingsScreen::drawFxLearn(ImGui_Context* ctx)
                     if (uf8::fxIdentityName(g_activeUnmappedTr,
                                             g_activeUnmappedFxIdx,
                                             nm, sizeof(nm))
-                        && uf8::user_plugins::lookupOwnedByName(nm)) {
+                        && userMapAdopting_(g_activeUnmappedTr, g_activeUnmappedFxIdx)) {
                         g_activeUnmappedFx.clear();
                     }
                 }
@@ -23702,10 +23756,6 @@ void SettingsScreen::drawFxLearn(ImGui_Context* ctx)
                 g_newError = "Pick a mode.";
                 return;
             }
-            if (user_plugins::collidesWithBuiltin(match)) {
-                g_newError = "That match string collides with a built-in plug-in map.";
-                return;
-            }
             for (const auto& existing : user_plugins::get().maps) {
                 if (existing.match == match) {
                     g_newError = "A user map with that match already exists.";
@@ -23715,6 +23765,10 @@ void SettingsScreen::drawFxLearn(ImGui_Context* ctx)
 
             UserPluginMap m;
             m.match        = match;
+            // Typed, not picked off a live instance: no key yet. The name is the
+            // old substring rule; the first instance it fits hands the map its
+            // key (user_plugins::adoptForInstance), never a built-in one.
+            m.legacyMatch  = match;
             m.displayShort = disp;
             m.domain       = (g_newPrimaryMode == 2) ? Domain::BusComp
                           : (g_newPrimaryMode == 1) ? Domain::ChannelStrip
@@ -26169,7 +26223,7 @@ void SettingsScreen::drawFavourites(ImGui_Context* ctx)
         if (add.empty()) return label.empty() ? add : label;
         const auto u = userShort.find(add);
         if (u != userShort.end()) return u->second;
-        if (const auto* pb = uc1::lookupBindingsByName(add); pb && pb->shortName && *pb->shortName)
+        if (const auto* pb = uc1::lookupBindingsByKey(uf8::pluginKeyForName(add)); pb && pb->shortName && *pb->shortName)
             return pb->shortName;
         return label.empty() ? add : label;
     };
@@ -27569,15 +27623,15 @@ int  reasixty_hudLearnArmed()               { return uf8::g_hudLearnIdx; }
 int  reasixty_hudLearnLayer()               { return uf8::g_hudLearnLayer; }
 
 // Set the "Kurzname" (displayShort, 12-char zone label) of the USER map that
-// owns `fxName`, driven from the on-screen Learn-HUD. Mirrors the Settings
+// owns the plug-in `pluginKey`, driven from the on-screen Learn-HUD. Mirrors the Settings
 // FX-Learn short field exactly (catalog-copy → upsert → persist). No-op when
 // the FX has no user map (built-in SSL maps aren't user-editable). Frank
 // 2026-06-24. Returns true when a map was found (even if the value was a
 // no-op) so the caller can re-publish.
-bool reasixty_hudSetShort(const char* fxName, const char* text)
+bool reasixty_hudSetShort(const char* pluginKey, const char* text)
 {
-    if (!fxName || !*fxName) return false;
-    const uf8::UserPluginMap* om = uf8::user_plugins::lookupOwnedByName(fxName);
+    if (!pluginKey || !*pluginKey) return false;
+    const uf8::UserPluginMap* om = uf8::user_plugins::lookupOwnedByKey(pluginKey);
     if (!om) return false;
     const std::string match = om->match;
     std::string s = text ? text : "";
@@ -27780,7 +27834,7 @@ int reasixty_hudUf1FillRest(void* tr, int fx, int mode)
         auto* t = static_cast<MediaTrack*>(tr);
         if (!t || fx < 0 || !uf8::fxIdentityName(t, fx, nm, sizeof(nm)) || !nm[0])
             return 0;
-        if (uf8::user_plugins::collidesWithBuiltin(nm)) return 0;
+        if ((uf8::lookupBuiltinByKey(uf8::fxPluginKey(t, fx)) != nullptr)) return 0;
         m = nm;
     }
     // mode: 0 = append, 1 = replace, 2 = mirror the UC1, 3 = unbind all.

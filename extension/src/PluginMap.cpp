@@ -5,6 +5,7 @@
 #include <cctype>
 #include <cmath>          // std::floor — libstdc++/MSVC don't pull it in transitively
 #include <string>
+#include <vector>
 
 #include "reaper_plugin_functions.h"
 #include "UserPluginCatalog.h"
@@ -439,40 +440,129 @@ constexpr LinkSlot kBusComp2Slots[] = {
 
 // ----- registry ---------------------------------------------------------------
 //
-// Order matters: lookupPluginMapByName does first-hit substring matching,
-// so more specific strings (e.g. "4K G") must come before substrings that
-// would also match a broader name. Both TrackFX_GetFXName forms observed
-// in captures — "VST3: SSL 4K G (SSL)" and "VST3: 4K E" — are unambiguous
-// against these `match` strings.
+// Built-ins are found by plug-in key only (lookupBuiltinByKey).
 
+// Plug-in keys per built-in (see pluginKeyFrom). VST3 class ids read live from
+// REAPER's fx_ident on 2026-12-09 and identical in reaper-vstplugins_arm64.ini.
+// ⛔ VST3 ONLY, ON PURPOSE. Every slot table below holds VST3 parameter indices.
+// The AU of the same strip counts its parameters differently: with the name
+// rule the AU 4K E got the VST3 table and every control drove the wrong
+// parameter (Frank 2026-12-09). An AU key here would bring that back. The AU
+// keys, for the record: 4K B "AU:1635083896 1395936066 1397967950", 4K E
+// "AU:1635083896 1395936069 1397967950" (fx_ident/au_ids, read live). An AU
+// strip is an ordinary plug-in: FX Learn maps it with its own indices.
+constexpr const char* kKeys32c[]   = { "VST3:56535448636C636861727269736F6E20" };
+constexpr const char* kKeysCs2[]   = { "VST3:5653544E43533273736C206E61746976" };
+constexpr const char* kKeys4kG[]   = { "VST3:56535453344B4773736C20346B206700" };
+constexpr const char* kKeys4kE[]   = { "VST3:56535453344B4573736C20346B206500" };
+constexpr const char* kKeys4kB[]   = { "VST3:56535453344B4273736C20346B206200" };
+constexpr const char* kKeysBc2[]   = { "VST3:5653544E42433273736C206E61746976" };
+constexpr const char* kKeysLinkBc[]= { "VST3:5653543336304273736C20333630206C" };
+constexpr const char* kKeysLink[]  = { "VST3:5653543336304C73736C20333630206C" };
+
+// `match` is the plug-in's name for display only. Order no longer matters: a
+// key belongs to exactly one entry.
 constexpr PluginMap kMaps[] = {
-    // "Harrison 32Classic Channel Strip (Harrison Audio)" — matched on the one
-    // token no SSL name carries. First, so "Channel Strip" never claims it.
-    { "32Classic",              "32C",   Domain::ChannelStrip, k32cSlots,          "32C CHANNEL"     },
-    { "Channel Strip 2",        "CS 2",  Domain::ChannelStrip, kCs2Slots,          "CHANNEL STRIP 2" },
-    { "4K G",                   "4K G",  Domain::ChannelStrip, k4kGSlots,          "4K G CHANNEL"    },
-    { "4K E",                   "4K E",  Domain::ChannelStrip, k4kESlots,          "4K E CHANNEL"    },
-    { "4K B",                   "4K B",  Domain::ChannelStrip, k4kBSlots,          "4K B CHANNEL"    },
-    { "Bus Compressor 2",       "BC 2",  Domain::BusComp,      kBusComp2Slots,     "BUS COMP 2"      },
-    // Order: BC variant must come BEFORE the CS variant — first-hit
-    // substring matching means "SSL 360 Link" alone would otherwise
-    // claim the BC plug-in name "SSL 360 Link Bus Compressor".
-    { "SSL 360 Link Bus Compressor", "L-BC", Domain::BusComp,  kSsl360LinkBcSlots, "LINK BUS COMP"   },
-    { "SSL 360 Link",           "Link",  Domain::ChannelStrip, kSsl360LinkSlots,   "LINK CS"         },
+    { "Harrison 32Classic Channel Strip", "32C", Domain::ChannelStrip, k32cSlots,   "32C CHANNEL",     kKeys32c    },
+    { "SSL Native Channel Strip 2",  "CS 2",  Domain::ChannelStrip, kCs2Slots,          "CHANNEL STRIP 2", kKeysCs2    },
+    { "SSL 4K G",                    "4K G",  Domain::ChannelStrip, k4kGSlots,          "4K G CHANNEL",    kKeys4kG    },
+    { "4K E",                        "4K E",  Domain::ChannelStrip, k4kESlots,          "4K E CHANNEL",    kKeys4kE    },
+    { "4K B",                        "4K B",  Domain::ChannelStrip, k4kBSlots,          "4K B CHANNEL",    kKeys4kB    },
+    { "SSL Native Bus Compressor 2", "BC 2",  Domain::BusComp,      kBusComp2Slots,     "BUS COMP 2",      kKeysBc2    },
+    { "SSL 360 Link Bus Compressor", "L-BC",  Domain::BusComp,      kSsl360LinkBcSlots, "LINK BUS COMP",   kKeysLinkBc },
+    { "SSL 360 Link",                "Link",  Domain::ChannelStrip, kSsl360LinkSlots,   "LINK CS",         kKeysLink   },
 };
 
 } // namespace
 
-const PluginMap* lookupPluginMapByName(std::string_view fxName)
+const PluginMap* lookupBuiltinByKey(std::string_view key)
 {
-    // Two-stage lookup: built-ins win first, user catalog second. The
-    // collision check on UserPluginCatalog::save() guarantees no user
-    // entry can shadow a built-in, so this ordering is consistent with
-    // what the user actually persisted.
-    for (const auto& m : kMaps) {
-        if (fxName.find(m.match) != std::string_view::npos) return &m;
+    if (key.empty()) return nullptr;
+    for (const auto& m : kMaps)
+        for (const char* k : m.keys)
+            if (key == k) return &m;
+    return nullptr;
+}
+
+const PluginMap* lookupPluginMapByKey(std::string_view key)
+{
+    // A key belongs to one plug-in. A built-in never shares one with a learned
+    // map: learning refuses a built-in key, and a learned map adopted from an
+    // old name match onto a built-in key is never consulted (built-ins first).
+    if (const PluginMap* m = lookupBuiltinByKey(key)) return m;
+    return user_plugins::lookupByKey(key);
+}
+
+const PluginMap* lookupPluginMapForFx(void* track, int fx)
+{
+    return lookupPluginMapByKey(fxPluginKey(track, fx));
+}
+
+const UserPluginMap* userMapForFx(void* track, int fx)
+{
+    return user_plugins::lookupOwnedByKey(fxPluginKey(track, fx));
+}
+
+// SSL Meter / Meter Pro, VST3 class ids from reaper-vstplugins_arm64.ini (the
+// same file whose ids matched fx_ident for every built-in, 2026-12-09). Other
+// formats by SSL's exact factory name with the vendor tag.
+int sslMeterKind(void* track, int fx)
+{
+    const std::string key = fxPluginKey(track, fx);
+    if (key == "VST3:5653544D54505273736C206D65746572") return 2;   // SSL Meter Pro
+    if (key == "VST3:5653544D54524273736C206D65746572") return 1;   // SSL Meter
+    char nm[512];
+    if (!fxIdentityName(track, fx, nm, sizeof(nm)) || !nm[0]) return 0;
+    if (std::strstr(nm, "SSL Meter Pro (SSL)")) return 2;
+    if (std::strstr(nm, "SSL Meter (SSL)"))     return 1;
+    return 0;
+}
+
+namespace {
+// Factory name -> key, as seen on live instances this session (see
+// notePluginInstance). Exact names only.
+std::vector<std::pair<std::string, std::string>> g_nameKeys;
+}
+
+void notePluginInstance(std::string_view name, std::string_view key)
+{
+    if (name.empty() || key.empty()) return;
+    for (auto& nk : g_nameKeys)
+        if (nk.first == name) { if (nk.second != key) nk.second.assign(key); return; }
+    g_nameKeys.emplace_back(std::string(name), std::string(key));
+}
+
+std::string pluginKeyForName(std::string_view name)
+{
+    if (name.empty()) return {};
+    // 1. An instance seen with exactly this factory name.
+    for (const auto& nk : g_nameKeys)
+        if (nk.first == name) return nk.second;
+    // 2. A learned map that carries exactly this name.
+    for (const auto& m : user_plugins::get().maps) {
+        if (m.pluginKey.empty()) continue;
+        if (m.match == name || m.originalName == name) return m.pluginKey;
     }
-    return user_plugins::lookupByName(fxName);
+    // 3. A built-in, by the name it is listed under today or the short one it
+    //    was stored under before keys (favourites saved "4K E", "Channel Strip
+    //    2", ...). Whole names only: a format prefix and the vendor tag are
+    //    dropped, nothing else.
+    std::string_view n = name;
+    for (std::string_view p : { "VST3: ", "VST: ", "AU: ", "CLAP: ", "VST3i: ", "VSTi: ", "AUi: " })
+        if (n.rfind(p, 0) == 0) { n.remove_prefix(p.size()); break; }
+    if (const size_t par = n.find(" ("); par != std::string_view::npos) n = n.substr(0, par);
+    static constexpr std::pair<const char*, const char*> kOldNames[] = {
+        { "32Classic", "32C" }, { "Harrison 32Classic Channel Strip", "32C" },
+        { "Channel Strip 2", "CS 2" }, { "4K G", "4K G" }, { "4K E", "4K E" },
+        { "4K B", "4K B" }, { "Bus Compressor 2", "BC 2" },
+    };
+    for (const auto& m : kMaps) {
+        bool hit = (n == m.match);
+        for (const auto& on : kOldNames)
+            if (!hit && n == on.first && std::strcmp(m.displayShort, on.second) == 0) hit = true;
+        if (hit && !m.keys.empty()) return m.keys[0];
+    }
+    return {};
 }
 
 std::span<const PluginMap> allPluginMaps()
@@ -494,6 +584,51 @@ const LinkSlot* findSlotByLinkIdx(const PluginMap& map, int linkIdx)
         if (s.linkIdx == linkIdx) return &s;
     }
     return nullptr;
+}
+
+std::string pluginKeyFrom(std::string_view fxType, std::string_view fxIdent,
+                          std::string_view auIds)
+{
+    auto trim = [](std::string_view s) {
+        while (!s.empty() && (s.front() == ' ' || s.front() == '\t')) s.remove_prefix(1);
+        while (!s.empty() && (s.back()  == ' ' || s.back()  == '\t')) s.remove_suffix(1);
+        return s;
+    };
+    std::string_view type = trim(fxType);
+    // An instrument variant (VSTi, VST3i, AUi, CLAPi, LV2i) is the same plug-in.
+    if (type.size() > 1 && type.back() == 'i') type.remove_suffix(1);
+    const std::string_view ident = trim(fxIdent);
+    std::string_view body;
+    if (type == "AU") {
+        body = trim(auIds);
+        if (body.empty()) body = ident;
+    } else if (type == "VST3") {
+        const size_t b = ident.rfind('{');
+        body = (b == std::string_view::npos) ? ident : ident.substr(b + 1);
+        if (!body.empty() && body.back() == '}') body.remove_suffix(1);
+    } else if (type == "JS" || type == "CLAP") {
+        body = ident;
+    } else {
+        const size_t lt = ident.rfind('<');
+        body = (lt == std::string_view::npos) ? ident : ident.substr(lt + 1);
+    }
+    if (type.empty() || body.empty()) return {};
+    std::string key(type);
+    key += ':';
+    key += body;
+    return key;
+}
+
+std::string fxPluginKey(void* trackOpaque, int fx)
+{
+    auto* tr = static_cast<MediaTrack*>(trackOpaque);
+    if (!tr || fx < 0) return {};
+    char type[64] = {0}, ident[2048] = {0}, au[128] = {0};
+    if (!TrackFX_GetNamedConfigParm(tr, fx, "fx_type", type, sizeof(type))) return {};
+    TrackFX_GetNamedConfigParm(tr, fx, "fx_ident", ident, sizeof(ident));
+    if (std::string_view(type).rfind("AU", 0) == 0)
+        TrackFX_GetNamedConfigParm(tr, fx, "au_ids", au, sizeof(au));
+    return pluginKeyFrom(type, ident, au);
 }
 
 bool fxIdentityName(void* trackOpaque, int fx, char* buf, int bufSize)
@@ -577,16 +712,16 @@ bool fxIsSsl360(void* trackOpaque, int fx)
 {
     auto* tr = static_cast<MediaTrack*>(trackOpaque);
     if (!tr || fx < 0) return false;
-    char buf[256];
+    // ⛔ By key and by VENDOR, never by a word in the product name (Frank
+    // 2026-12-09): "SSL " / "4K " at the start of a name also caught other
+    // makers' SSL emulations. The built-ins are known by key (the 4K B / 4K E
+    // carry no vendor at all, the 32C is Harrison's). Every other Core client is
+    // SSL's own: REAPER's factory name ends in the vendor tag " (SSL)", for VST,
+    // VST3, CLAP and AU alike ("(mono)" may follow it).
+    if (lookupBuiltinByKey(fxPluginKey(tr, fx))) return true;
+    char buf[512];
     if (!fxIdentityName(tr, fx, buf, sizeof(buf)) || !buf[0]) return false;
-    std::string_view n{buf};
-    // fxIdentityName yields either the factory name ("SSL Native Channel Strip
-    // 2 (SSL)") or the display name, which carries a format prefix.
-    for (std::string_view p : { "VST3: ", "VST: ", "AU: ", "CLAP: ", "AUi: " }) {
-        if (n.rfind(p, 0) == 0) { n.remove_prefix(p.size()); break; }
-    }
-    return n.rfind("SSL ", 0) == 0 || n.rfind("4K ", 0) == 0
-        || n.find("32Classic") != std::string_view::npos;
+    return std::strstr(buf, " (SSL)") != nullptr;
 }
 
 // Read the FX's current settings for the ids the impersonator captures, so a
@@ -602,9 +737,7 @@ int sslStripFingerprint(void* trackOpaque, int fx,
     auto* tr = static_cast<MediaTrack*>(trackOpaque);
     if (!tr || fx < 0 || !ids || !vals || maxOut <= 0) return 0;
     if (!ValidatePtr2(nullptr, tr, "MediaTrack*")) return 0;
-    char nm[256];
-    if (!fxIdentityName(tr, fx, nm, sizeof(nm)) || !nm[0]) return 0;
-    const PluginMap* map = lookupPluginMapByName(nm);
+    const PluginMap* map = lookupPluginMapByKey(fxPluginKey(tr, fx));
     if (!map) return 0;
     const char* const* want = nullptr;
     const int nWant = sslcore::fingerprintIds(want);
@@ -644,9 +777,10 @@ int sslMeterFingerprint(void* trackOpaque, int fx,
     auto* tr = static_cast<MediaTrack*>(trackOpaque);
     if (!tr || fx < 0 || !ids || !vals || maxOut <= 0) return 0;
     if (!ValidatePtr2(nullptr, tr, "MediaTrack*")) return 0;
-    char nm[256];
-    if (!fxIdentityName(tr, fx, nm, sizeof(nm)) || !nm[0]) return 0;
-    if (!std::strstr(nm, "Meter Pro")) return 0;
+    // The ids below are VST3 parameter indices: the AU counts its parameters
+    // differently (Frank 2026-12-09, AU 4K E with the VST3 table: every control
+    // on the wrong parameter), so only the VST3 Meter Pro has a fingerprint.
+    if (fxPluginKey(tr, fx) != "VST3:5653544D54505273736C206D65746572") return 0;
     const sslcore::MeterParamId* want = nullptr;
     const int nWant = sslcore::meterFingerprintIds(want);
     int n = 0;
@@ -772,10 +906,8 @@ PluginMatch lookupPluginOnTrack(void* trackOpaque)
     // main-thread-only — same constraint TrackFX_GetCount already imposes.
     if (!tr || !ValidatePtr2(nullptr, tr, "MediaTrack*")) return { nullptr, -1 };
     const int n = TrackFX_GetCount(tr);
-    char buf[512];
     for (int fx = 0; fx < n; ++fx) {
-        if (!fxIdentityName(tr, fx, buf, sizeof(buf))) continue;
-        if (const PluginMap* m = lookupPluginMapByName(buf)) {
+        if (const PluginMap* m = lookupPluginMapByKey(fxPluginKey(tr, fx))) {
             return { m, fx };
         }
     }
@@ -806,10 +938,8 @@ PluginMatch lookupPluginOnTrack(void* trackOpaque, Domain domain)
         ? g_instanceIdxFn(trackOpaque, domain) : 0;
     int seen = 0;
     PluginMatch lastSeen{nullptr, -1};
-    char buf[512];
     for (int fx = 0; fx < n; ++fx) {
-        if (!fxIdentityName(tr, fx, buf, sizeof(buf))) continue;
-        const PluginMap* m = lookupPluginMapByName(buf);
+        const PluginMap* m = lookupPluginMapByKey(fxPluginKey(tr, fx));
         if (!m || m->domain != domain) continue;
         if (seen == wantIdx) return { m, fx };
         lastSeen = { m, fx };

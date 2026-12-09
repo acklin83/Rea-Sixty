@@ -194,69 +194,73 @@ local function trackNameRgb(tr)
 end
 
 ------------------------------------------------------------------------
--- FX short-name resolution. Order of preference:
---   (1) user_plugins.json  — the FX-Learn short-name source of truth:
---       match-substring → displayShort. Cached; re-read on size change
---       (throttled to ~1 s) so edits in the FX-Learn editor show up live.
---   (2) SSL factory map    — SSL plug-ins are constexpr in the (un-readable)
---       extension and are NOT in user_plugins.json, so a small built-in
---       substring map gives "Bus Compressor 2" → "BC2", "Channel Strip 2"
---       → "CS2", etc.  (hud_state ExtState ALSO carries shorts but is only
---       published while the Learn-HUD runs — g_hudEnabled gate, main.cpp —
---       so we deliberately don't depend on it here: this stays always-on.)
---   (3) generic cleanup    — strip "VST3:"/"AU:" prefix + "(vendor)" suffix.
+-- FX short-name resolution, BY PLUG-IN KEY (Frank 2026-12-09), never by a word
+-- in the name: another maker's "Channel Strip 2" is not SSL's.
+--   (1) the extension publishes "key\tshort|" for every built-in and every
+--       learned map with a short name (ExtState plugin_key_shorts). A built-in's
+--       short starts with '*' and gets this panel's own wording below.
+--   (2) SSL's other channel strips / bus compressors: SSL's vendor tag " (SSL)"
+--       plus the product word.
+--   (3) generic cleanup: strip "VST3:"/"AU:" prefix + "(vendor)" suffix.
+-- The key is computed exactly like uf8::pluginKeyFrom (PluginMap.cpp).
 ------------------------------------------------------------------------
--- Longest substring first so the most specific name wins ("…2" before "…").
-local SSL_SHORTS = {
-  { "Bus Compressor 2", "BC2" },
-  { "Channel Strip 2",  "CS2" },
-  { "BusCompressor 2",  "BC2" },
-  { "ChannelStrip 2",   "CS2" },
-  { "Bus Compressor",   "BC"  },
-  { "Channel Strip",    "CS"  },
+local BUILTIN_PANEL_SHORT = {
+  ["CS 2"] = "CS2", ["BC 2"] = "BC2", ["L-BC"] = "BC", ["32C"] = "CS",
 }
 
-local userShorts      = nil   -- { {match=, short=}, ... }, longest match first
-local userShorts_size = nil   -- byte size of the JSON when last parsed
-local userShorts_next = 0     -- next time_precise() at which we re-check size
+local keyShorts, keyShorts_raw = {}, nil
 
-local function userPluginsPath()
-  return reaper.GetResourcePath() .. "/rea_sixty/user_plugins.json"
-end
-
-local function loadUserShorts()
-  local now = reaper.time_precise()
-  if userShorts and now < userShorts_next then return end   -- throttle re-check
-  userShorts_next = now + 1.0
-
-  local path = userPluginsPath()
-  local f = io.open(path, "rb")
-  if not f then userShorts = userShorts or {}; return end
-  local size = f:seek("end")
-  if userShorts and size == userShorts_size then f:close(); return end
-  f:seek("set", 0)
-  local data = f:read("*a"); f:close()
-  userShorts_size = size
-
-  local list = {}
-  -- `match` always precedes `displayShort` in each plugin object, and both keys
-  -- are top-level-only (verified — never nested in slots/paramSnapshot), so a
-  -- non-greedy paired gmatch reliably zips each match→short.
-  for m, s in data:gmatch('"match"%s*:%s*"(.-)".-"displayShort"%s*:%s*"(.-)"') do
-    if m ~= "" and s ~= "" then list[#list + 1] = { match = m, short = s } end
+local function loadKeyShorts()
+  local raw = reaper.GetExtState(SECT, "plugin_key_shorts")
+  if raw == keyShorts_raw then return end
+  keyShorts_raw = raw
+  local t = {}
+  for rec in raw:gmatch("([^|]+)") do
+    local k, sh = rec:match("^(.-)\t(.*)$")
+    if k and k ~= "" and sh and sh ~= "" then t[k] = sh end
   end
-  table.sort(list, function(a, b) return #a.match > #b.match end)
-  userShorts = list
+  keyShorts = t
 end
 
-local function shortName(raw)
+local function pluginKey(tr, fx)
+  if not tr or not fx or fx < 0 then return nil end
+  local okT, ty = reaper.TrackFX_GetNamedConfigParm(tr, fx, "fx_type")
+  if not okT or not ty or ty == "" then return nil end
+  ty = ty:gsub("^%s+", ""):gsub("%s+$", "")
+  if #ty > 1 and ty:sub(-1) == "i" then ty = ty:sub(1, -2) end
+  local _, ident = reaper.TrackFX_GetNamedConfigParm(tr, fx, "fx_ident")
+  ident = (ident or ""):gsub("^%s+", ""):gsub("%s+$", "")
+  local body
+  if ty == "AU" then
+    local _, au = reaper.TrackFX_GetNamedConfigParm(tr, fx, "au_ids")
+    body = (au or ""):gsub("^%s+", ""):gsub("%s+$", "")
+    if body == "" then body = ident end
+  elseif ty == "VST3" then
+    body = ident:match("{([^{]*)$") or ident
+    body = body:gsub("}$", "")
+  elseif ty == "JS" or ty == "CLAP" then
+    body = ident
+  else
+    body = ident:match("<([^<]*)$") or ident
+  end
+  if body == "" then return nil end
+  return ty .. ":" .. body
+end
+
+local function shortName(raw, key)
   if not raw or raw == "" then return raw end
-  loadUserShorts()
-  for _, e in ipairs(userShorts) do
-    if raw:find(e.match, 1, true) then return e.short end
-  end
-  for _, e in ipairs(SSL_SHORTS) do
-    if raw:find(e[1], 1, true) then return e[2] end
+  loadKeyShorts()
+  local sh = key and keyShorts[key]
+  if sh then
+    if sh:sub(1, 1) ~= "*" then return sh end
+    local b = BUILTIN_PANEL_SHORT[sh:sub(2)]
+    if b then return b end
+    -- other built-ins: the generic cleanup below, as before
+  elseif raw:find(" (SSL)", 1, true) then
+    if raw:find("Bus Compressor 2", 1, true) then return "BC2" end
+    if raw:find("Channel Strip 2", 1, true)  then return "CS2" end
+    if raw:find("Bus Compressor", 1, true)   then return "BC" end
+    if raw:find("Channel Strip", 1, true)    then return "CS" end
   end
   local nm = raw:gsub("^%u%u+%d*i?:%s*", "")
   nm = nm:gsub("%s*%([^()]-%)%s*$", "")
@@ -286,7 +290,7 @@ local function fxLabel(tr, fxIdx)
   if okRn and rn and rn ~= "" then return stripInsertMarker(rn) end
   local _, nm = reaper.TrackFX_GetFXName(tr, fxIdx, "")
   if not nm or nm == "" then return nil end
-  return shortName(nm)
+  return shortName(nm, pluginKey(tr, fxIdx))
 end
 
 local function findActiveBc(byGuid)
@@ -710,7 +714,8 @@ local function drawContent()
   -- NOT from fxLabel(slot) — the overlay body carries the visual slot, which
   -- mis-indexed GetFXName when the chain had gaps. Frank 2026-06-26.
   local csIdent = reaper.GetExtState(SECT, "overlay_name_cs")
-  local csName = (csIdent ~= "") and shortName(csIdent) or nil
+  local csName = (csIdent ~= "")
+    and shortName(csIdent, reaper.GetExtState(SECT, "overlay_key_cs")) or nil
   local csTrkCol = trackNameRgb(ftr)
 
   local bcGuid, bcIdx = findActiveBc(byGuid)
@@ -718,7 +723,8 @@ local function drawContent()
   if bcGuid then btr, bMaster = findTrackByGuid(bcGuid) end
   local bcTrk  = btr and trackDisplay(trackLabel(btr, bMaster)) or nil
   local bcIdent = reaper.GetExtState(SECT, "overlay_name_bc")
-  local bcName = (bcIdent ~= "") and shortName(bcIdent) or nil
+  local bcName = (bcIdent ~= "")
+    and shortName(bcIdent, reaper.GetExtState(SECT, "overlay_key_bc")) or nil
   local bcTrkCol = trackNameRgb(btr)
 
   local csPN, csPV = paramStr("overlay_param_cs")

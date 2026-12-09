@@ -9183,7 +9183,7 @@ static bool dynFxBankColour_(MediaTrack* tr, int fxIdx, uint32_t& rgbOut)
     char fxName[256];
     if (!tr || !uf8::fxIdentityName(tr, fxIdx, fxName, sizeof(fxName)))
         return false;
-    if (const auto* pm = uf8::lookupPluginMapByName(fxName)) {
+    if (const auto* pm = uf8::lookupPluginMapForFx(tr, fxIdx)) {
         if (pm->domain == uf8::Domain::ChannelStrip) {
             rgbOut = static_cast<uint32_t>(reasixty_overlayCsColor()) & 0xFFFFFFu;
             return true;
@@ -9193,9 +9193,9 @@ static bool dynFxBankColour_(MediaTrack* tr, int fxIdx, uint32_t& rgbOut)
             return true;
         }
     }
-    // UF8-only user maps surface via lookupPluginMapByName with Domain::None
+    // UF8-only user maps surface via lookupPluginMapForFx with Domain::None
     // (rejected above) — confirm the uf8Mode flag on the owned record.
-    const auto* um = uf8::user_plugins::lookupOwnedByName(fxName);
+    const auto* um = uf8::userMapForFx(tr, fxIdx);
     if (um && um->domain == uf8::Domain::None && um->uf8Mode) {
         rgbOut = static_cast<uint32_t>(reasixty_overlaySelColor()) & 0xFFFFFFu;
         return true;
@@ -9258,10 +9258,18 @@ static int bcFavSlotForName_(const char* addName);
 // none, which is why cycling CS / BC / Favourites was the one place still
 // reading out the identity (Frank 2026-08-31: "Namen werden auf UC1 als 'VST3:
 // Langer Name' angezeigt anstatt z.B. 'TAM'"). One helper now, four callers.
+// A favourite keeps a NAME (REAPER inserts it by name). Its map is found by
+// turning that name into the plug-in key, exact names only
+// (uf8::pluginKeyForName), never by a substring (Frank 2026-12-09).
+static const uc1::PluginBindings* bindingsForName_(const std::string& name)
+{
+    return uc1::lookupBindingsByKey(uf8::pluginKeyForName(name));
+}
+
 static std::string favDisplayName_(const std::string& addName,
                                    const std::string& storedLabel)
 {
-    if (const auto* pb = uc1::lookupBindingsByName(addName);
+    if (const auto* pb = bindingsForName_(addName);
         pb && pb->shortName && *pb->shortName)
         return pb->shortName;
     return !storedLabel.empty() ? storedLabel : addName;
@@ -11189,7 +11197,7 @@ std::vector<InstanceHit> buildInstanceHits_(MediaTrack* tr,
         char fxName[256];
         for (int i = 0; i < n; ++i) {
             if (!uf8::fxIdentityName(tr, i, fxName, sizeof(fxName))) continue;
-            const auto* pm = uf8::lookupPluginMapByName(fxName);
+            const auto* pm = uf8::lookupPluginMapForFx(tr, i);
             const bool skip = hideOffline && TrackFX_GetOffline(tr, i);
             if (pm && pm->domain == uf8::Domain::ChannelStrip) {
                 if (!skip) hits.push_back({i, uf8::Domain::ChannelStrip, csCount});
@@ -11201,11 +11209,11 @@ std::vector<InstanceHit> buildInstanceHits_(MediaTrack* tr,
                 ++bcCount;
                 continue;
             }
-            // UF8-only user maps DO surface via lookupPluginMapByName, but
+            // UF8-only user maps DO surface via lookupPluginMapForFx, but
             // with Domain::None — which the CS / BC checks above already
             // rejected. We still want to include them in the cycle, so
             // pull the owned record for the uf8Mode flag (Frank 2026-05-12).
-            const auto* um = uf8::user_plugins::lookupOwnedByName(fxName);
+            const auto* um = uf8::userMapForFx(tr, i);
             if (um && um->domain == uf8::Domain::None && um->uf8Mode) {
                 if (!skip) hits.push_back({i, uf8::Domain::None, uf8OnlyCount});
                 ++uf8OnlyCount;
@@ -11249,7 +11257,7 @@ void landInstanceHit_(MediaTrack* tr, const std::vector<InstanceHit>& hits, int 
         char fxName[256];
         if (!uf8::fxIdentityName(tr, target.fxIdx, fxName, sizeof(fxName)))
             return 0;
-        const auto* pm = uf8::lookupPluginMapByName(fxName);
+        const auto* pm = uf8::lookupPluginMapForFx(tr, target.fxIdx);
         if (!pm) return 0;
         if (!uf8::findSlotByLinkIdx(*pm, fp.slotIdx)) return 0;
         return fp.slotIdx;
@@ -11417,7 +11425,7 @@ bool syncInstanceFromFxIdx_(MediaTrack* tr, int fxIdx,
 
     // First check known SSL Instances. Counting the rank within the
     // domain on this track gives the new Instance index.
-    const auto* pm = uf8::lookupPluginMapByName(fxName);
+    const auto* pm = uf8::lookupPluginMapForFx(tr, fxIdx);
     if (pm && (pm->domain == uf8::Domain::ChannelStrip
             || pm->domain == uf8::Domain::BusComp))
     {
@@ -11426,7 +11434,7 @@ bool syncInstanceFromFxIdx_(MediaTrack* tr, int fxIdx,
         char other[256];
         for (int i = 0; i < fxIdx; ++i) {
             if (!uf8::fxIdentityName(tr, i, other, sizeof(other))) continue;
-            const auto* om = uf8::lookupPluginMapByName(other);
+            const auto* om = uf8::lookupPluginMapForFx(tr, i);
             if (om && om->domain == pm->domain) ++rank;
         }
         (void)total;
@@ -11441,13 +11449,13 @@ bool syncInstanceFromFxIdx_(MediaTrack* tr, int fxIdx,
     }
 
     // UF8-Mode-learned user plug-in.
-    const auto* um = uf8::user_plugins::lookupOwnedByName(fxName);
+    const auto* um = uf8::userMapForFx(tr, fxIdx);
     if (um && um->domain == uf8::Domain::None && um->uf8Mode) {
         int rank = 0;
         char other[256];
         for (int i = 0; i < fxIdx; ++i) {
             if (!uf8::fxIdentityName(tr, i, other, sizeof(other))) continue;
-            const auto* ou = uf8::user_plugins::lookupOwnedByName(other);
+            const auto* ou = uf8::userMapForFx(tr, i);
             if (ou && ou->domain == uf8::Domain::None && ou->uf8Mode) ++rank;
         }
         uc1::setUf8OnlyInstanceIndex(tr, rank);
@@ -16218,12 +16226,12 @@ void uf1EncoderDispatch_(int step)
 static int csFavSlotForName_(const char* addName)
 {
     if (!addName || !*addName) return -1;
-    const uc1::PluginBindings* want = uc1::lookupBindingsByName(addName);
+    const uc1::PluginBindings* want = bindingsForName_(addName);
     for (int i = 0; i < 8; ++i) {
         std::string a, l;
         if (!resolveCsFav(i, a, l)) continue;                    // active bank
         if (a == addName) return i;                              // fast exact
-        if (want && uc1::lookupBindingsByName(a) == want) return i;   // same plug-in
+        if (want && bindingsForName_(a) == want) return i;   // same plug-in
     }
     return -1;
 }
@@ -16233,12 +16241,12 @@ static int csFavSlotForName_(const char* addName)
 static int bcFavSlotForName_(const char* addName)
 {
     if (!addName || !*addName) return -1;
-    const uc1::PluginBindings* want = uc1::lookupBindingsByName(addName);
+    const uc1::PluginBindings* want = bindingsForName_(addName);
     for (int i = 0; i < 8; ++i) {
         std::string a, l;
         if (!resolveBcFav(i, a, l)) continue;                    // active bank
         if (a == addName) return i;
-        if (want && uc1::lookupBindingsByName(a) == want) return i;
+        if (want && bindingsForName_(a) == want) return i;
     }
     return -1;
 }
@@ -17237,10 +17245,10 @@ static bool csSectionEnabled_(uc1::CsSection s)
 // loaded built-in needs to have been seen once this session (it always has, since you
 // must have the instance on the track to switch it).
 std::unordered_map<const void*, std::string> g_bindingRealName;
-static void noteRealName_(const char* ident)
+static void noteRealName_(MediaTrack* tr, int fx, const char* ident)
 {
     if (!ident || !*ident) return;
-    if (const auto* b = uc1::lookupBindingsByName(ident))
+    if (const auto* b = uc1::lookupBindingsForFx(tr, fx))
         g_bindingRealName[static_cast<const void*>(b)] = ident;
 }
 // Installed-FX name catalog (REAPER's EnumInstalledFX), built once. Lets us resolve
@@ -17282,7 +17290,7 @@ static std::string resolveInstalledFxName_(const char* match)
 static std::string realNameForAdd_(const char* addName)
 {
     if (!addName || !*addName) return {};
-    if (const auto* b = uc1::lookupBindingsByName(addName)) {
+    if (const auto* b = bindingsForName_(addName)) {
         const auto it = g_bindingRealName.find(static_cast<const void*>(b));
         if (it != g_bindingRealName.end()) return it->second;
     }
@@ -17312,12 +17320,79 @@ static void scanLoadedRealNames_()
         const int n = TrackFX_GetCount(tr);
         for (int f = 0; f < n; ++f) {
             char id[256];
-            if (uf8::fxIdentityName(tr, f, id, sizeof(id))) noteRealName_(id);
+            if (uf8::fxIdentityName(tr, f, id, sizeof(id))) noteRealName_(tr, f, id);
         }
     };
     scanTrack(GetMasterTrack(nullptr));
     const int nt = CountTracks(nullptr);
     for (int t = 0; t < nt; ++t) scanTrack(GetTrack(nullptr, t));
+}
+
+// ⛔ PLUG-IN KEYS (Frank 2026-12-09). Whenever the project, the open tab or the
+// catalog changes: every FX instance (normal and record/monitoring chain)
+// teaches uf8::pluginKeyForName its factory name -> key, and a learned map from
+// before keys takes the key of the first instance its old name rule fits
+// (user_plugins::adoptForInstance). Nothing to do while nothing changed: one
+// state-count compare per call. Main-thread only.
+static void notePluginKeys_()
+{
+    static ReaProject* s_proj = nullptr;
+    static int s_state = -1, s_gen = -1;
+    ReaProject* proj = EnumProjects(-1, nullptr, 0);
+    const int st  = GetProjectStateChangeCount(proj);
+    const int gen = uf8::user_plugins::generation();
+    if (proj == s_proj && st == s_state && gen == s_gen) return;
+    s_proj = proj; s_state = st;
+    // Collect every instance once (name + key), then hand out older maps in
+    // two rounds over ALL of them: first only where the evidence is exact (the
+    // captured factory name, or the map's name IS the plug-in's), then the old
+    // part-of-the-name rule for what is left. One round per instance would let
+    // "EchoBoy Jr." take the map "EchoBoy" just because its track came first.
+    std::vector<std::pair<std::string, std::string>> seen;   // key, name
+    auto scanTrack = [&](MediaTrack* tr) {
+        if (!tr) return;
+        auto one = [&](int fx) {
+            std::string key = uf8::fxPluginKey(tr, fx);
+            if (key.empty()) return;
+            char nm[512] = {0};
+            if (!uf8::fxIdentityName(tr, fx, nm, sizeof(nm)) || !nm[0]) return;
+            uf8::notePluginInstance(nm, key);
+            seen.emplace_back(std::move(key), nm);
+        };
+        for (int f = 0, n = TrackFX_GetCount(tr); f < n; ++f) one(f);
+        for (int f = 0, n = TrackFX_GetRecCount(tr); f < n; ++f) one(f | 0x1000000);
+    };
+    scanTrack(GetMasterTrack(nullptr));
+    for (int t = 0, nt = CountTracks(nullptr); t < nt; ++t) scanTrack(GetTrack(nullptr, t));
+    if (uf8::user_plugins::hasMapsWithoutKey()) {
+        for (const auto& [k, n] : seen) uf8::user_plugins::adoptForInstance(k, n, false);
+        for (const auto& [k, n] : seen) uf8::user_plugins::adoptForInstance(k, n, true);
+    }
+    s_gen = uf8::user_plugins::generation();   // after our own adoptions
+
+    // The focused-track panel (Lua) names plug-ins by key too: it computes the
+    // key of a slot the same way (fx_type / fx_ident / au_ids) and looks it up
+    // here, "key\tshort|" per record. Built-ins first, then every learned map that
+    // has a key and a short name. Republished only when the catalog moved.
+    static int s_pubGen = -1;
+    if (s_gen != s_pubGen) {
+        s_pubGen = s_gen;
+        std::string out;
+        auto add = [&](const std::string& key, std::string shortNm) {
+            // '|' separates records, '\t' fields; ⛔ never a newline in an
+            // ExtState (extstate-no-newlines).
+            for (char& c : shortNm) if (c == '|' || c == '\t' || c == '\n' || c == '\r') c = ' ';
+            out += key; out += '\t'; out += shortNm; out += '|';
+        };
+        // A built-in's short carries a leading '*': the panel has its own
+        // wording for those (CS2 / BC2 / ...), a learned map's short is shown
+        // as the user typed it.
+        for (const auto& m : uf8::allPluginMaps())
+            for (const char* k : m.keys) add(k, std::string("*") + m.displayShort);
+        for (const auto& m : uf8::user_plugins::get().maps)
+            if (!m.pluginKey.empty() && !m.displayShort.empty()) add(m.pluginKey, m.displayShort);
+        SetExtState("rea_sixty", "plugin_key_shorts", out.c_str(), false);
+    }
 }
 
 // Rewrite stored favourite addNames to the plug-in's REAL addable identity once we
@@ -17422,7 +17497,7 @@ static bool switchCsTo_(MediaTrack* tr, const char* addName,
     char ident[256];
     if (uf8::fxIdentityName(tr, oldIdx, ident, sizeof(ident))
         && (std::strcmp(ident, addName) == 0
-            || (dstMap && uc1::lookupBindingsByName(ident) == dstMap))) {
+            || (dstMap && uc1::lookupBindingsForFx(tr, oldIdx) == dstMap))) {
         return false;
     }
 
@@ -17432,9 +17507,11 @@ static bool switchCsTo_(MediaTrack* tr, const char* addName,
     // instead of the real one (UADx API Vision: 550 HF Gain p25 vs the 560
     // graphic-EQ overlay p34, which corrupted the carried value). Re-resolve both
     // maps at Normal; built-ins have no layers and return unchanged.
-    if (const auto* nm = uc1::lookupBindingsByNameLayer(ident, uf8::FxLayer::Normal))
+    if (const auto* nm = uc1::lookupBindingsByKeyLayer(uf8::fxPluginKey(tr, oldIdx),
+                                                       uf8::FxLayer::Normal))
         oldMap = nm;
-    if (const auto* nm = uc1::lookupBindingsByNameLayer(addName, uf8::FxLayer::Normal))
+    if (const auto* nm = uc1::lookupBindingsByKeyLayer(uf8::pluginKeyForName(addName),
+                                                       uf8::FxLayer::Normal))
         dstMap = nm;
 
     // Capture the old CS's enable + window state so the new strip lands the
@@ -17519,8 +17596,8 @@ static bool switchCsTo_(MediaTrack* tr, const char* addName,
     const bool haveOldIdent = uf8::fxIdentityName(tr, oldIdx, oldIdent, sizeof(oldIdent));
     char newIdent[256] = {0};
     const bool haveNewIdent = uf8::fxIdentityName(tr, newIdx, newIdent, sizeof(newIdent));
-    if (haveOldIdent) noteRealName_(oldIdent);   // cache real identities for re-add fallback
-    if (haveNewIdent) noteRealName_(newIdent);
+    if (haveOldIdent) noteRealName_(tr, oldIdx, oldIdent);   // cache real identities for re-add fallback
+    if (haveNewIdent) noteRealName_(tr, newIdx, newIdent);
     std::array<CsVal, 128>* oldFavMem =
         haveOldIdent ? &g_csFavMem[guid + "\t" + oldIdent] : nullptr;
     std::array<CsVal, 128>* newFavMem =
@@ -17789,8 +17866,8 @@ static bool switchCsTo_(MediaTrack* tr, const char* addName,
         return s.id && s.vst3Param >= 0 && (s.linkIdx < 1 || s.linkIdx > 63);
     };
     if (haveOldIdent && haveNewIdent) {
-        const uf8::PluginMap* oldPM = uf8::lookupPluginMapByName(oldIdent);
-        const uf8::PluginMap* newPM = uf8::lookupPluginMapByName(newIdent);
+        const uf8::PluginMap* oldPM = uf8::lookupPluginMapForFx(tr, oldIdx);
+        const uf8::PluginMap* newPM = uf8::lookupPluginMapForFx(tr, newIdx);
         auto& extOldMem = g_csFavMemExt[guid + "\t" + oldIdent];
         std::map<std::string, CsVal> liveOld;     // slot id → outgoing live value
         if (oldPM) {
@@ -17969,14 +18046,16 @@ static bool switchBcTo_(MediaTrack* tr, const char* addName,
     char ident[256];
     if (uf8::fxIdentityName(tr, oldIdx, ident, sizeof(ident))
         && (std::strcmp(ident, addName) == 0
-            || (dstMap && uc1::lookupBindingsByName(ident) == dstMap))) {
+            || (dstMap && uc1::lookupBindingsForFx(tr, oldIdx) == dstMap))) {
         return false;   // already this plug-in
     }
 
     // Value transfer uses the NORMAL FX-Learn layer (see switchCsTo_).
-    if (const auto* nm = uc1::lookupBindingsByNameLayer(ident, uf8::FxLayer::Normal))
+    if (const auto* nm = uc1::lookupBindingsByKeyLayer(uf8::fxPluginKey(tr, oldIdx),
+                                                       uf8::FxLayer::Normal))
         oldMap = nm;
-    if (const auto* nm = uc1::lookupBindingsByNameLayer(addName, uf8::FxLayer::Normal))
+    if (const auto* nm = uc1::lookupBindingsByKeyLayer(uf8::pluginKeyForName(addName),
+                                                       uf8::FxLayer::Normal))
         dstMap = nm;
 
     const bool  oldEnabled = TrackFX_GetEnabled(tr, oldIdx);
@@ -18016,8 +18095,8 @@ static bool switchBcTo_(MediaTrack* tr, const char* addName,
     const bool haveOldIdent = uf8::fxIdentityName(tr, oldIdx, oldIdent, sizeof(oldIdent));
     char newIdent[256] = {0};
     const bool haveNewIdent = uf8::fxIdentityName(tr, newIdx, newIdent, sizeof(newIdent));
-    if (haveOldIdent) noteRealName_(oldIdent);   // cache real identities for re-add fallback
-    if (haveNewIdent) noteRealName_(newIdent);
+    if (haveOldIdent) noteRealName_(tr, oldIdx, oldIdent);   // cache real identities for re-add fallback
+    if (haveNewIdent) noteRealName_(tr, newIdx, newIdent);
     std::array<CsVal, 128>* oldFavMem =
         haveOldIdent ? &g_bcFavMem[guid + "\t" + oldIdent] : nullptr;
     std::array<CsVal, 128>* newFavMem =
@@ -18261,7 +18340,7 @@ static void applyCsSwitch_(int slot, bool ownSettings)
     for (MediaTrack* tr : targets) {
         std::string addName, label;
         if (!resolveCsFavForTrack(tr, slot, addName, label)) continue;
-        const uc1::PluginBindings* dstMap = uc1::lookupBindingsByName(addName);
+        const uc1::PluginBindings* dstMap = bindingsForName_(addName);
         any |= switchCsTo_(tr, addName.c_str(), dstMap, /*focusResult*/ tr == focusTr,
                            /*copyMode*/ false, /*forceOwnSettings*/ ownSettings);
     }
@@ -18323,7 +18402,7 @@ static void applyCsCopy_(int slot)
     for (MediaTrack* tr : targets) {
         std::string addName, label;
         if (!resolveCsFavForTrack(tr, slot, addName, label)) continue;
-        const uc1::PluginBindings* dstMap = uc1::lookupBindingsByName(addName);
+        const uc1::PluginBindings* dstMap = bindingsForName_(addName);
         any |= switchCsTo_(tr, addName.c_str(), dstMap,
                            /*focusResult*/ tr == focusTr, /*copyMode*/ true);
     }
@@ -18415,7 +18494,7 @@ static void applyBcSwitch_(int slot, bool ownSettings)
     for (MediaTrack* tr : targets) {
         std::string addName, label;
         if (!resolveBcFavForTrack(tr, slot, addName, label)) continue;
-        const uc1::PluginBindings* dstMap = uc1::lookupBindingsByName(addName);
+        const uc1::PluginBindings* dstMap = bindingsForName_(addName);
         any |= switchBcTo_(tr, addName.c_str(), dstMap, /*focusResult*/ tr == focusTr,
                            /*copyMode*/ false, /*forceOwnSettings*/ ownSettings);
     }
@@ -18453,7 +18532,7 @@ static void applyBcCopy_(int slot)
     for (MediaTrack* tr : targets) {
         std::string addName, label;
         if (!resolveBcFavForTrack(tr, slot, addName, label)) continue;
-        const uc1::PluginBindings* dstMap = uc1::lookupBindingsByName(addName);
+        const uc1::PluginBindings* dstMap = bindingsForName_(addName);
         any |= switchBcTo_(tr, addName.c_str(), dstMap,
                            /*focusResult*/ tr == focusTr, /*copyMode*/ true);
     }
@@ -18650,7 +18729,7 @@ void applyShowFocusedPluginGui_()
     if (g_cycleEngagesUf8.load() && !g_uf8PluginMode.load()) {
         char fxName[512] = {0};
         if (uf8::fxIdentityName(tr, fxIdx, fxName, sizeof(fxName))) {
-            const auto* um = uf8::user_plugins::lookupOwnedByName(fxName);
+            const auto* um = uf8::userMapForFx(tr, fxIdx);
             if (um && um->uf8Mode) {
                 TrackFX_Show(tr, fxIdx, /*float window*/ 3);
                 pinFxGuiIfEnabled_(tr, fxIdx);
@@ -18882,17 +18961,16 @@ std::string fxCycleDisplayName_(MediaTrack* tr, int fxIdx)
     char buf[256] = {0};
     if (!TrackFX_GetFXName(tr, fxIdx, buf, sizeof(buf))) return std::string{};
     // ⇨ USER MAP FIRST, then the built-in SSL map. Same precedence as
-    // uf1ActiveFxShortName_, and for the same reason it was chosen there
-    // (2026-07-29): a learned "bx_4K G" must show ITS Short User Name, not the SSL
-    // "4K G" it happens to substring-hit. The two helpers had opposite orders, so
+    // uf1ActiveFxShortName_ (2026-07-29). Both by plug-in key now, so a learned
+    // plug-in can no longer be mistaken for an SSL one (2026-12-09). The two helpers had opposite orders, so
     // the dynamic FX bank and the CS-type cell could name the same plug-in
     // differently (Frank 2026-08-17, aligned on request).
     // Both lookups are skipped when the map carries no short name — otherwise a map
     // with the field left blank returns "" and the key goes empty instead of
     // falling through to the plug-in's own name.
-    if (const auto* um = uf8::user_plugins::lookupOwnedByName(buf))
+    if (const auto* um = uf8::userMapForFx(tr, fxIdx))
         if (!um->displayShort.empty()) return um->displayShort;
-    if (const auto* pm = uf8::lookupPluginMapByName(buf))
+    if (const auto* pm = uf8::lookupPluginMapForFx(tr, fxIdx))
         if (pm->displayShort && *pm->displayShort) return pm->displayShort;
     return shortFxName_(tr, fxIdx);
 }
@@ -18936,8 +19014,8 @@ std::string fxFactoryShort_(MediaTrack* tr, int fxIdx)
 {
     char buf[256] = {0};
     if (!uf8::fxIdentityName(tr, fxIdx, buf, sizeof(buf))) return std::string{};
-    if (const auto* pm = uf8::lookupPluginMapByName(buf)) return pm->displayShort;
-    if (const auto* um = uf8::user_plugins::lookupOwnedByName(buf))
+    if (const auto* pm = uf8::lookupPluginMapForFx(tr, fxIdx)) return pm->displayShort;
+    if (const auto* um = uf8::userMapForFx(tr, fxIdx))
         return um->displayShort;
     return std::string{};
 }
@@ -18951,7 +19029,7 @@ std::string userMapShort_(MediaTrack* tr, int fxIdx)
     if (!tr || fxIdx < 0) return std::string{};
     char buf[256] = {0};
     if (!uf8::fxIdentityName(tr, fxIdx, buf, sizeof(buf))) return std::string{};
-    if (const auto* um = uf8::user_plugins::lookupOwnedByName(buf))
+    if (const auto* um = uf8::userMapForFx(tr, fxIdx))
         return um->displayShort;
     return std::string{};
 }
@@ -19200,7 +19278,7 @@ static std::string reaSixtyParamName_(MediaTrack* tr, int fx, int param, int lay
 {
     char fxName[512] = {0};
     if (!uf8::fxIdentityName(tr, fx, fxName, sizeof(fxName))) return {};
-    const uf8::PluginMap* map = uf8::lookupPluginMapByName(fxName);
+    const uf8::PluginMap* map = uf8::lookupPluginMapForFx(tr, fx);
     if (!map) return {};
     int L = layer;
     if (L < 0 || L >= uf8::kNumFxLayers) L = uf8::FxLayer::Normal;
@@ -19210,7 +19288,7 @@ static std::string reaSixtyParamName_(MediaTrack* tr, int fx, int param, int lay
     // OVERLAY control (Option/Control param ≠ its Normal param) would otherwise
     // miss and fall back to the default name. Frank 2026-06-15.
     int linkIdx = -1;
-    if (const uf8::UserPluginMap* um = uf8::user_plugins::lookupOwnedByName(fxName)) {
+    if (const uf8::UserPluginMap* um = uf8::userMapForFx(tr, fx)) {
         for (const auto& s : um->slots) {
             const uf8::SlotLayer& eff = uf8::fxEffectiveLayer(s, L);
             if (eff.vst3Param == param) {
@@ -19309,7 +19387,7 @@ void publishOverlayParams_(MediaTrack* csTr, int csFx, MediaTrack* bcTr, int bcF
             if (!tr || fx < 0 || fp.slotIdx <= 0) return uc1::kParamNone;  // 0 = IN/bypass
             char id[256];
             if (!uf8::fxIdentityName(tr, fx, id, sizeof(id))) return uc1::kParamNone;
-            const uc1::PluginBindings* b = uc1::lookupBindingsByName(id);
+            const uc1::PluginBindings* b = uc1::lookupBindingsForFx(tr, fx);
             if (!b) return uc1::kParamNone;
             return uc1::hudParamForControl(b, busComp, fp.slotIdx, false, nullptr);
         };
@@ -19343,12 +19421,19 @@ void publishOverlayParams_(MediaTrack* csTr, int csFx, MediaTrack* bcTr, int bcF
     };
     const std::string csN = feat ? identName(csTr, csFx) : std::string();
     const std::string bcN = feat ? identName(bcTr, bcFx) : std::string();
+    // The plug-in KEY rides along (written first, so a panel that sees the new
+    // name also sees its key): the panel names it by key, never by a substring
+    // of the name (Frank 2026-12-09).
     if (csN != g_csNamePublished) {
         g_csNamePublished = csN;
+        SetExtState("rea_sixty", "overlay_key_cs",
+                    csN.empty() ? "" : uf8::fxPluginKey(csTr, csFx).c_str(), false);
         SetExtState("rea_sixty", "overlay_name_cs", csN.c_str(), false);
     }
     if (bcN != g_bcNamePublished) {
         g_bcNamePublished = bcN;
+        SetExtState("rea_sixty", "overlay_key_bc",
+                    bcN.empty() ? "" : uf8::fxPluginKey(bcTr, bcFx).c_str(), false);
         SetExtState("rea_sixty", "overlay_name_bc", bcN.c_str(), false);
     }
     // Real chain index for the focused CS/BC — lets the panel click-to-open the
@@ -19374,7 +19459,7 @@ int focusedSelectedFx_(MediaTrack* tr)
     if (fx < 0 || fx >= TrackFX_GetCount(tr)) return -1;
     char nm[256];
     if (!uf8::fxIdentityName(tr, fx, nm, sizeof(nm))) return -1;
-    const uf8::PluginMap* pm = uf8::lookupPluginMapByName(nm);
+    const uf8::PluginMap* pm = uf8::lookupPluginMapForFx(tr, fx);
     if (pm && (pm->domain == uf8::Domain::ChannelStrip
             || pm->domain == uf8::Domain::BusComp))
         return -1;                                  // a CS/BC → already shown
@@ -19629,8 +19714,8 @@ static bool hudCursorUf8UnmappedFx_(MediaTrack*& trOut, int& fxOut)
     char nm[512] = {0};
     if (!uf8::fxIdentityName(tr, fx, nm, sizeof(nm)) || !nm[0]) return false;
     // A built-in (SSL / Harrison) strip is unshadowable — never bootstrap one.
-    if (const auto* pm = uf8::lookupPluginMapByName(nm)) {
-        const auto* um = uf8::user_plugins::lookupOwnedByName(nm);
+    if (const auto* pm = uf8::lookupPluginMapForFx(tr, fx)) {
+        const auto* um = uf8::userMapForFx(tr, fx);
         if (!um) return false;          // built-in only → not ours to map
         if (um->uf8Mode) return false;  // already has a UF8 block → bind, not create
         (void)pm;
@@ -19646,7 +19731,7 @@ static bool hudCursorUnlearnedFx_(MediaTrack*& trOut, int& fxOut)
     if (!cursorFxOnFocusedTrack_(tr, fx)) return false;
     char nm[512] = {0};
     if (!uf8::fxIdentityName(tr, fx, nm, sizeof(nm)) || !nm[0]) return false;
-    if (uf8::lookupPluginMapByName(nm)) return false;   // built-in or user → not virgin
+    if (uf8::lookupPluginMapForFx(tr, fx)) return false;   // built-in or user → not virgin
     trOut = tr; fxOut = fx;
     return true;
 }
@@ -20625,10 +20710,10 @@ UserPluginCtx findUserPluginOnTrack_(MediaTrack* tr, uf8::Domain wantDomain)
         char fxName[256];
         for (int i = 0; i < n; ++i) {
             if (!uf8::fxIdentityName(tr, i, fxName, sizeof(fxName))) continue;
-            const auto* pm = uf8::lookupPluginMapByName(fxName);
+            const auto* pm = uf8::lookupPluginMapForFx(tr, i);
             if (!pm || pm->domain != dom) continue;
             if (seen == wantIdx) {
-                const auto* um = uf8::user_plugins::lookupOwnedByName(fxName);
+                const auto* um = uf8::userMapForFx(tr, i);
                 if (um && um->uf8Mode) {
                     out.fxIdx = i;
                     out.map   = um;
@@ -20830,14 +20915,14 @@ void resolveFocusedUf8Target_(MediaTrack*& trOut, int& fxOut, const void*& mapOu
     if (cursorFxOnFocusedTrack_(cTr, cFx)) {
         char name[512] = {0};
         if (uf8::fxIdentityName(cTr, cFx, name, sizeof(name)) && name[0]) {
-            const auto* um = uf8::user_plugins::lookupOwnedByName(name);
+            const auto* um = uf8::userMapForFx(cTr, cFx);
             if (um && um->uf8Mode) {
                 trOut = cTr; fxOut = cFx; mapOut = um;
                 if (focusOut) *focusOut = true;
                 return;
             }
             // Virgin (no built-in + no user map) → leave empty for bootstrap.
-            if (!uf8::lookupPluginMapByName(name)) return;
+            if (!uf8::lookupPluginMapForFx(cTr, cFx)) return;
             // else built-in / non-UF8 → fall through to the instance resolver.
         }
     }
@@ -20920,12 +21005,12 @@ CsStripPick csForStripModeOnTrack_(MediaTrack* tr)
     int csSeen = 0;
     for (int fx = 0; fx < n; ++fx) {
         if (!uf8::fxIdentityName(tr, fx, buf, sizeof(buf))) continue;
-        const uf8::PluginMap* m = uf8::lookupPluginMapByName(buf);
+        const uf8::PluginMap* m = uf8::lookupPluginMapForFx(tr, fx);
         if (!m || m->domain != uf8::Domain::ChannelStrip) continue;
         if (csSeen == wantIdx) {
             if (!csPluginHasFader_(*m)) break;   // no-fader → default fallback
             const uf8::UserPluginMap* owned =
-                uf8::user_plugins::lookupOwnedByName(buf);
+                uf8::userMapForFx(tr, fx);
             return { fx, m, owned != nullptr };
         }
         ++csSeen;
@@ -20941,11 +21026,11 @@ CsStripPick csForStripModeOnTrack_(MediaTrack* tr)
     const uf8::PluginMap* mapUser    = nullptr;
     for (int fx = 0; fx < n; ++fx) {
         if (!uf8::fxIdentityName(tr, fx, buf, sizeof(buf))) continue;
-        const uf8::PluginMap* m = uf8::lookupPluginMapByName(buf);
+        const uf8::PluginMap* m = uf8::lookupPluginMapForFx(tr, fx);
         if (!m || m->domain != uf8::Domain::ChannelStrip) continue;
         if (!csPluginHasFader_(*m)) continue;
 
-        const uf8::UserPluginMap* owned = uf8::user_plugins::lookupOwnedByName(buf);
+        const uf8::UserPluginMap* owned = uf8::userMapForFx(tr, fx);
         if (owned) {
             if (owned->isDefault) return { fx, m, true };
             if (fxUser < 0) { fxUser = fx; mapUser = m; }
@@ -21000,7 +21085,7 @@ UserFaderHandle userFaderForTrack(MediaTrack* tr, uf8::Domain domain)
     if (!match.map) return {-1, -1, false};
     char fxName[512];
     uf8::fxIdentityName(tr, match.fxIndex, fxName, sizeof(fxName));
-    const auto* um = uf8::user_plugins::lookupOwnedByName(fxName);
+    const auto* um = uf8::userMapForFx(tr, match.fxIndex);
     if (!um || !um->uf8Mode) return {-1, -1, false};
     const int bank = std::clamp(g_softKeyBank.load(),
                                 0, uf8::kUserUf8BankCount - 1);
@@ -22046,10 +22131,8 @@ bool uf1FindMeterFx_(MediaTrack* tr, int sel, int& fxOut, int& countOut)
     auto scan = [&](int count, int flag) {
         for (int i = 0; i < count; ++i) {
             const int idx = i | flag;
-            char nm[256] = {0};
-            if (!uf8::fxIdentityName(tr, idx, nm, sizeof(nm))) continue;
-            // "SSL Meter" and "SSL Meter Pro" both contain "SSL Meter".
-            if (std::strstr(nm, "SSL Meter") == nullptr) continue;
+            // SSL Meter or Meter Pro, by key / SSL's exact name (Frank 2026-12-09).
+            if (uf8::sslMeterKind(tr, idx) == 0) continue;
             if (countOut == 0) matchIdx = idx;        // first match = fallback
             if (countOut == sel) fxOut = idx;
             ++countOut;
@@ -22117,9 +22200,7 @@ bool uf1PinnedMeterTrackFx_(MediaTrack*& trOut, int& fxOut)
             for (int sel = 0; sel < cnt; ++sel) {
                 int fx = -1, dummy = 0;
                 if (!uf1FindMeterFx_(tr, sel, fx, dummy) || fx < 0) continue;
-                char nm[256] = {0};
-                const bool isPro = uf8::fxIdentityName(tr, fx, nm, sizeof(nm)) &&
-                                   std::strstr(nm, "Meter Pro") != nullptr;
+                const bool isPro = uf8::sslMeterKind(tr, fx) == 2;
                 const char* fpId[16]; double fpVal[16];
                 const int nfp = uf8::sslMeterFingerprint(tr, fx, fpId, fpVal, 16);
                 sslcore::StripParam fp[16];
@@ -24183,7 +24264,7 @@ void drainInputQueue()
             char fxBuf[256] = {0};
             uf8::fxIdentityName(tr, mm.fxIndex, fxBuf, sizeof(fxBuf));  // rename-proof
             const uf8::UserLinkSlot* usl =
-                uf8::user_plugins::lookupOwnedSlot(fxBuf, sl->linkIdx);
+                uf8::user_plugins::lookupOwnedSlotByKey(uf8::fxPluginKey(tr, mm.fxIndex), sl->linkIdx);
             const double cur = TrackFX_GetParamNormalized(
                 tr, mm.fxIndex, sl->vst3Param);
             double next;
@@ -25152,7 +25233,7 @@ void drainInputQueue()
                     char fxBuf[256] = {0};
                     uf8::fxIdentityName(tr, mm.fxIndex, fxBuf, sizeof(fxBuf));  // rename-proof
                     const uf8::UserLinkSlot* usl =
-                        uf8::user_plugins::lookupOwnedSlot(fxBuf, sl.linkIdx);
+                        uf8::user_plugins::lookupOwnedSlotByKey(uf8::fxPluginKey(tr, mm.fxIndex), sl.linkIdx);
                     // Detect stepped param up front. pStep is REAPER's
                     // per-step size in normalised [0..1] space; isToggle
                     // = a 2-value param the plug-in renders as a switch.
@@ -25870,7 +25951,7 @@ void drainInputQueue()
                 for (int i = 0; i < nFx; ++i) {
                     if (!uf8::fxIdentityName(tr, i, fxName, sizeof(fxName)))
                         continue;
-                    const auto* pm = uf8::lookupPluginMapByName(fxName);
+                    const auto* pm = uf8::lookupPluginMapForFx(tr, i);
                     const bool skip = hideOfflineStrip
                                    && TrackFX_GetOffline(tr, i);
                     if (pm && pm->domain == uf8::Domain::ChannelStrip) {
@@ -25883,7 +25964,7 @@ void drainInputQueue()
                         ++bcCount;
                         continue;
                     }
-                    const auto* um = uf8::user_plugins::lookupOwnedByName(fxName);
+                    const auto* um = uf8::userMapForFx(tr, i);
                     if (um && um->domain == uf8::Domain::None && um->uf8Mode) {
                         if (!skip) hits.push_back({i, uf8::Domain::None, uf8OnlyCount});
                         ++uf8OnlyCount;
@@ -26704,6 +26785,7 @@ int ReaSixtySurface::extendedBody_(int call, void* parm1, void* parm2, void* par
 
     char fxName[256];
     if (!uf8::fxIdentityName(tr, fxIdx, fxName, sizeof(fxName))) return 0;
+    const std::string fxKey = uf8::fxPluginKey(tr, fxIdx);
 
     // Touch-to-Learn rotary StepCycle capture: while a V-Pot is armed, record
     // each DISCRETE (button-like) param change on the armed plug-in as an
@@ -26747,11 +26829,11 @@ int ReaSixtySurface::extendedBody_(int call, void* parm1, void* parm2, void* par
         }
     }
 
-    // User-FX-Learn maps first — members matched by FX-name substring,
+    // User-FX-Learn maps first — members matched by plug-in key,
     // vst3Param transferred 1:1 (same plug-in identity guarantees same
     // VST3 param layout).
     bool recognised = false;
-    if (const auto* um = uf8::user_plugins::lookupOwnedByName(fxName);
+    if (const auto* um = uf8::user_plugins::lookupOwnedByKey(fxKey);
         um && um->uf8Mode)
     {
         uf8::param_groups::broadcastUserParam(tr, um, vst3Param, value);
@@ -26761,7 +26843,7 @@ int ReaSixtySurface::extendedBody_(int call, void* parm1, void* parm2, void* par
     // SSL CS / BC built-in (or user view-cached as PluginMap). Translates
     // vst3Param → linkIdx so cross-variant member writes hit the right
     // VST3 param on each track (CS 2 vs. 4K E etc.).
-    if (auto* pm = uf8::lookupPluginMapByName(fxName);
+    if (auto* pm = uf8::lookupPluginMapByKey(fxKey);
         pm && (pm->domain == uf8::Domain::ChannelStrip
             || pm->domain == uf8::Domain::BusComp))
     {
@@ -26781,7 +26863,7 @@ int ReaSixtySurface::extendedBody_(int call, void* parm1, void* parm2, void* par
     // bei genau gleichen Plugins"). Same value across DIFFERENT plug-ins
     // would be meaningless, hence the exact-identity restriction.
     if (!recognised)
-        uf8::param_groups::broadcastRawParam(tr, fxName, vst3Param, value);
+        uf8::param_groups::broadcastRawParam(tr, fxKey.c_str(), vst3Param, value);
 
     return 0;
 }
@@ -32720,7 +32802,7 @@ static const uf8::UserPluginMap* uf1EqGraphMapAt_(MediaTrack* tr, int fx)
     if (!tr || fx < 0) return nullptr;
     char nm[256];
     if (!uf8::fxIdentityName(tr, fx, nm, sizeof(nm))) return nullptr;
-    const auto* um = uf8::user_plugins::lookupOwnedByName(nm);
+    const auto* um = uf8::userMapForFx(tr, fx);
     if (!um) return nullptr;
     using G = uf8::UserPluginMap::Uf1EqGraph;
     const bool on = (um->uf1EqGraph == G::On)
@@ -32979,7 +33061,7 @@ void uf1PaintEqGraph_(MediaTrack* tr, bool force)
         // block knows it changed.
         sEqInInverted = false;
         if (!ident.empty() && ix[14] >= 0) {
-            if (const uc1::PluginBindings* pb = uc1::lookupBindingsByName(ident)) {
+            if (const uc1::PluginBindings* pb = uc1::lookupBindingsForFx(eqTr, eqFx)) {
                 if (pb->buttonParam[uc1::button::kEqIn] == ix[14])
                     sEqInInverted = pb->buttonInverted[uc1::button::kEqIn];
                 else if (pb->bypassParam == ix[14])
@@ -33020,7 +33102,7 @@ void uf1PaintEqGraph_(MediaTrack* tr, bool force)
     // anyway; the setting's own tooltip promises "Draw our EQ curve on the UF1 for
     // this plug-in", so this was simply broken (item 1.1, second half).
     if (eqOn && !sIdent.empty()) {
-        if (const auto* um = uf8::user_plugins::lookupOwnedByName(sIdent.c_str()))
+        if (const auto* um = uf8::userMapForFx(sFxTr, sFx))
             if (um->uf1EqGraph == uf8::UserPluginMap::Uf1EqGraph::Off) eqOn = false;
     }
     if (eqOn && ix[14] >= 0) {                     // EQ In toggle
@@ -33064,11 +33146,11 @@ void uf1PaintEqGraph_(MediaTrack* tr, bool force)
     // 2026-08-11: UF1 on TAM, curve coming from the 4K B; looked like "only native
     // SSL gets a graph"). A user-owned map has its own parameters and renders
     // parametrically below, which is where it belongs. Same discriminator
-    // uf1CsPluginType_ uses, for the same reason: lookupPluginMapByName also
+    // uf1CsPluginType_ uses, for the same reason: lookupPluginMapForFx also
     // returns user maps, so `pm != nullptr` is NOT proof of a built-in SSL strip.
     bool userOwnedStrip = false;
     if (!sIdent.empty())
-        userOwnedStrip = uf8::user_plugins::lookupOwnedByName(sIdent.c_str()) != nullptr;
+        userOwnedStrip = uf8::userMapForFx(sFxTr, sFx) != nullptr;
     if (eqOn && !userOwnedStrip && sslcore::isRunning() && sFxTr && sFx >= 0) {
         const int trackIdx =
             static_cast<int>(GetMediaTrackInfo_Value(sFxTr, "IP_TRACKNUMBER"));
@@ -33076,9 +33158,9 @@ void uf1PaintEqGraph_(MediaTrack* tr, bool force)
         const int nfp = uf8::sslStripFingerprint(sFxTr, sFx, fpId, fpVal, 12);
         sslcore::StripParam fp[12];
         for (int i = 0; i < nfp; ++i) fp[i] = { fpId[i], fpVal[i] };
-        char csn[128] = {0};
-        TrackFX_GetFXName(sFxTr, sFx, csn, sizeof(csn));
-        const uf8::PluginMap* pm = uf8::lookupPluginMapByName(csn);
+        // By key: the display name broke on a renamed strip (displayShort went
+        // null in the curve request).
+        const uf8::PluginMap* pm = uf8::lookupPluginMapForFx(sFxTr, sFx);
         std::vector<float> wire; float wMin = 0.0f, wMax = 0.0f;
         if (trackIdx > 0 &&
             sslcore::getChannelStripEqCurve(trackIdx,
@@ -33564,11 +33646,11 @@ int uf1CsPluginType_(MediaTrack* tr, int fx)
     //    4); the resolvers resolve each position by canonical linkIdx + the user's
     //    UserLinkSlot, unmapped positions blank. Frank 2026-07-29 (a future UF1
     //    FX-learn will let params be mapped separately for the UF1). NB do NOT use
-    //    lookupPluginMapByName here — it also returns user maps, and its built-in
+    //    lookupPluginMapForFx here — it also returns user maps, and its built-in
     //    branch below would then swallow the learned plug-in (the "springt auf 4K E"
     //    bug: displayShort ≠ the SSL names → −1 → the FindEq fallback grabs a real
     //    SSL strip on the same track).
-    if (const auto* um = uf8::user_plugins::lookupOwnedByName(nm)) {
+    if (const auto* um = uf8::userMapForFx(tr, fx)) {
         if (um->domain == uf8::Domain::ChannelStrip) return 0;   // learned CS → CS2 layout
         if (um->domain == uf8::Domain::BusComp)      return 4;   // learned BC → BC2 layout
         // v11: a map with its OWN UF1 layer but no CS/BC domain — a UF1-only map,
@@ -33579,10 +33661,9 @@ int uf1CsPluginType_(MediaTrack* tr, int fx)
         // resolves from the explicit map — so CS2 just serves as the canvas.
         if (um->uf1Mode) return 0;
     }
-    // 2. Built-in SSL types — kMaps ONLY (allPluginMaps), first-hit substring, same
-    //    order as lookupPluginMapByName's built-in stage.
-    for (const uf8::PluginMap& m : uf8::allPluginMaps()) {
-        if (std::string_view(nm).find(m.match) == std::string_view::npos) continue;
+    // 2. Built-in SSL types, by plug-in key (Frank 2026-12-09).
+    if (const uf8::PluginMap* bm = uf8::lookupBuiltinByKey(uf8::fxPluginKey(tr, fx))) {
+        const uf8::PluginMap& m = *bm;
         const std::string_view s = m.displayShort ? m.displayShort : "";
         if (m.domain == uf8::Domain::ChannelStrip) {
             if (s == "CS 2") return 0;
@@ -33601,7 +33682,7 @@ int uf1CsPluginType_(MediaTrack* tr, int fx)
             if (s == "L-BC") return 6;
             return -1;
         }
-        return -1;   // first built-in match decided it (e.g. 4K G non-CS branch)
+        return -1;
     }
     return -1;
 }
@@ -33626,12 +33707,15 @@ int uf1CsPluginType_(MediaTrack* tr, int fx)
 // built-in SSL type). Main-thread only.
 bool uf1IsLearnedCsBc_(MediaTrack* tr, int fx, char* fxName, size_t n)
 {
-    // A user CS/BC map = learned (it WINS over any built-in substring collision —
-    // same precedence as uf1CsPluginType_). Do NOT gate on lookupPluginMapByName:
-    // it also returns user maps, so it would falsely classify a learned plug-in
-    // as built-in (the "bx_4K G → 4K E" bug).
-    if (!uf8::fxIdentityName(tr, fx, fxName, static_cast<int>(n))) return false;
-    const auto* um = uf8::user_plugins::lookupOwnedByName(fxName);
+    // A user CS/BC map = learned. Do NOT gate on lookupPluginMapForFx: it also
+    // returns user maps. ⛔ `fxName` receives the PLUG-IN KEY (not a name): every
+    // caller only hands it on to the uf1Learned* helpers below, which look the
+    // map up by key (Frank 2026-12-09).
+    if (!fxName || n == 0) return false;
+    const std::string key = uf8::fxPluginKey(tr, fx);
+    if (key.empty() || key.size() >= n) return false;
+    std::memcpy(fxName, key.c_str(), key.size() + 1);
+    const auto* um = uf8::user_plugins::lookupOwnedByKey(key);
     return um && (um->domain == uf8::Domain::ChannelStrip
                || um->domain == uf8::Domain::BusComp);
 }
@@ -33643,9 +33727,9 @@ bool uf1IsLearnedCsBc_(MediaTrack* tr, int fx, char* fxName, size_t n)
 // Does this learned plug-in carry the PLUG-IN soft-key? The rule itself lives in
 // UserPluginCatalog.h (uf1MapWantsStripKey) so the stream, the press/paint pair
 // and the explicit-map seeder all answer it the same way.
-bool uf1LearnedHasStripKey_(const char* fxName)
+bool uf1LearnedHasStripKey_(const char* fxName)   // fxName = plug-in key
 {
-    const auto* um = uf8::user_plugins::lookupOwnedByName(fxName);
+    const auto* um = uf8::user_plugins::lookupOwnedByKey(fxName);
     return um && uf8::uf1MapWantsStripKey(*um);
 }
 
@@ -33653,7 +33737,7 @@ void uf1LearnedStreamSlots_(const char* fxName, bool busComp, bool wantButton,
                             std::vector<const uf8::UserLinkSlot*>& out)
 {
     out.clear();
-    const auto* um = uf8::user_plugins::lookupOwnedByName(fxName);
+    const auto* um = uf8::user_plugins::lookupOwnedByKey(fxName);   // fxName = plug-in key
     if (!um) return;
     for (const auto& sl : um->slots) {
         if (sl.vst3Param < 0) continue;                          // unmapped slot
@@ -33781,9 +33865,9 @@ static int uf1LearnedEffParam_(const uf8::UserLinkSlot* sl)
 // held modifier layer. -1 = blank.
 // The EXPLICIT UF1 map for a learned plug-in, or nullptr when it has none (→
 // the sequential fallback below). Main-thread only (walks the owned catalog).
-static const uf8::UserUf1Map* uf1ExplicitMap_(const char* fxName)
+static const uf8::UserUf1Map* uf1ExplicitMap_(const char* fxName)   // fxName = plug-in key
 {
-    const auto* um = uf8::user_plugins::lookupOwnedByName(fxName);
+    const auto* um = uf8::user_plugins::lookupOwnedByKey(fxName);
     if (!um || !um->uf1Mode) return nullptr;
     // An EMPTY explicit map is authoritative: it means "show nothing on the
     // UF1", not "fall back to the UC1 mapping". Gating on uf1MapHasContent made
@@ -33876,7 +33960,7 @@ static std::string uf1CanonicalParamName_(MediaTrack* tr, int fx, int p)
     // Not on any UC1 slot → nothing canonical exists, use the plug-in's name.
     // (Resolved through the plug-in's OWN map, never by substring against a
     // built-in one — that was the "bx_4K G → 4K E" / "FdrLvl" mistake.)
-    if (const auto* um = uf8::user_plugins::lookupOwnedByName(nm)) {
+    if (const auto* um = uf8::userMapForFx(tr, fx)) {
         for (const auto& s : um->slots) {
             if (s.vst3Param != p) continue;
             if (const char* cn = canonicalLinkName_(um->domain, s.linkIdx))
@@ -33885,7 +33969,7 @@ static std::string uf1CanonicalParamName_(MediaTrack* tr, int fx, int p)
         }
         return {};
     }
-    const uf8::PluginMap* m = uf8::lookupPluginMapByName(nm);
+    const uf8::PluginMap* m = uf8::lookupPluginMapForFx(tr, fx);
     if (!m) return {};
     for (const uf8::LinkSlot& sl : m->slots)
         if (sl.vst3Param == p && sl.name && *sl.name) return sl.name;
@@ -33900,7 +33984,7 @@ static std::string userParamLabel_(MediaTrack* tr, int fx, int p)
     if (!tr || fx < 0 || p < 0) return {};
     char nm[256] = {0};
     if (!uf8::fxIdentityName(tr, fx, nm, sizeof(nm))) return {};
-    return uf8::user_plugins::paramLabelFor(nm, p);
+    return uf8::user_plugins::paramLabelForKey(uf8::fxPluginKey(tr, fx), p);
 }
 
 // The name a control should show for (tr, fx, param), in the ONE order every
@@ -33983,14 +34067,14 @@ static std::string sharedSlotLabel_(MediaTrack* tr, int fx, int linkIdx,
     char nm[512] = {0};
     if (uf8::fxIdentityName(tr, fx, nm, sizeof(nm))) {
         bool ownLabel = false;
-        if (const auto* um = uf8::user_plugins::lookupOwnedByName(nm)) {
+        if (const auto* um = uf8::userMapForFx(tr, fx)) {
             for (const auto& us : um->slots)
                 if (us.linkIdx == linkIdx) {
                     ownLabel = !us.customLabel.empty();
                     break;
                 }
         }
-        if (!ownLabel) out = uf8::user_plugins::paramLabelFor(nm, vst3Param);
+        if (!ownLabel) out = uf8::user_plugins::paramLabelForKey(uf8::fxPluginKey(tr, fx), vst3Param);
     }
     if (sCache.size() > 512) sCache.clear();
     sCache.emplace(k, out);
@@ -34004,9 +34088,9 @@ static std::string sharedSlotLabel_(MediaTrack* tr, int fx, int linkIdx,
 static const uf8::UserUf1Map* uf1ExplicitMapAt_(MediaTrack* tr, int fx)
 {
     if (!tr || fx < 0) return nullptr;
-    char nm[256];
-    if (!uf8::fxIdentityName(tr, fx, nm, sizeof(nm))) return nullptr;
-    return uf1ExplicitMap_(nm);
+    const std::string key = uf8::fxPluginKey(tr, fx);
+    if (key.empty()) return nullptr;
+    return uf1ExplicitMap_(key.c_str());
 }
 // Is the soft-key at flat position `flat` the learned strip's PLUG-IN key?
 // THE single question both the press path and the painter ask — they must never
@@ -34864,12 +34948,12 @@ static double uf1CsDefaultNorm_(MediaTrack* tr, int fx, int p)
 {
     char nm[256] = {0};
     if (!uf8::fxIdentityName(tr, fx, nm, sizeof(nm))) return 0.5;
-    const uf8::PluginMap* m = uf8::lookupPluginMapByName(nm);
+    const uf8::PluginMap* m = uf8::lookupPluginMapForFx(tr, fx);
     if (!m) {
         // UC1-learned plug-in (no built-in map): its default lives on the matching
         // UserLinkSlot.defaultNorm (the FX-Learn editor's reset value). Find the
         // slot whose bound vst3Param == p. No match → 0.5.
-        if (const auto* um = uf8::user_plugins::lookupOwnedByName(nm)) {
+        if (const auto* um = uf8::userMapForFx(tr, fx)) {
             for (const auto& usl : um->slots) {
                 if (usl.vst3Param != p) continue;
                 const double d = usl.defaultNorm;
@@ -34883,7 +34967,7 @@ static double uf1CsDefaultNorm_(MediaTrack* tr, int fx, int p)
         // User-mapped default wins over the canonical one (mirrors the UF8 push
         // path: UserLinkSlot.defaultNorm honours the FX-Learn editor's reset value).
         if (const uf8::UserLinkSlot* usl =
-                uf8::user_plugins::lookupOwnedSlot(nm, sl.linkIdx)) {
+                uf8::user_plugins::lookupOwnedSlotByKey(uf8::fxPluginKey(tr, fx), sl.linkIdx)) {
             double d = usl->defaultNorm;
             return (d < 0.0) ? 0.0 : (d > 1.0) ? 1.0 : d;
         }
@@ -35282,9 +35366,9 @@ static std::string uf1FxShortNameOn_(MediaTrack* trk, int fxIdx)
     if (uf8::fxIdentityName(a.tr, a.fxIdx, id, sizeof(id))) {
         // User map WINS (same precedence as the control resolver) so a learned
         // "bx_4K G" shows its Short User Name, not the SSL "4K G" it substring-hits.
-        if (const auto* um = uf8::user_plugins::lookupOwnedByName(id))
+        if (const auto* um = uf8::userMapForFx(a.tr, a.fxIdx))
             if (!um->displayShort.empty()) return um->displayShort;               // Short User Name
-        if (const auto* pm = uf8::lookupPluginMapByName(id))
+        if (const auto* pm = uf8::lookupPluginMapForFx(a.tr, a.fxIdx))
             if (pm->displayShort && *pm->displayShort) return pm->displayShort;   // SSL short
     }
     // Unmapped plug-in: strip the "VST3: "/"JS: " prefix + " (vendor)" suffix.
@@ -37779,9 +37863,9 @@ void uf1PaintChannel_()
     // this atomic — a press landing in the same tick just cycles on from here.
     if (meterView) {
         bool proByName = false;
-        MediaTrack* mtr = nullptr; int mfx = -1; char nm[256] = {0};
-        if (uf1PinnedMeterTrackFx_(mtr, mfx) && uf8::fxIdentityName(mtr, mfx, nm, sizeof(nm)))
-            proByName = std::strstr(nm, "Meter Pro") != nullptr;
+        MediaTrack* mtr = nullptr; int mfx = -1;
+        if (uf1PinnedMeterTrackFx_(mtr, mfx))
+            proByName = uf8::sslMeterKind(mtr, mfx) == 2;
         g_uf1MeterProByName.store(proByName);
     }
     if (meterView && g_uf1MeterScreen.load() == 3 &&
@@ -40158,10 +40242,9 @@ uint32_t reaperColorForVisibleSlot(int slot)
 // means "no SSL plug-in on this track" — caller falls back to REAPER-native
 // rendering.
 //
-// Detection is name-based: the VST3 plug-ins SSL ships expose their
-// identity via TrackFX_GetFXName, prefixed with "VST3: SSL Native ...".
-// We match the substring rather than the exact name to be forgiving of
-// version bumps.
+// Detection: SSL's own strips by plug-in KEY (Frank 2026-12-09), their other
+// channel strips / bus compressors by SSL's vendor tag plus the product word.
+// Never a bare word in a name: another maker's "4K E" is not SSL's.
 std::string sslPluginShortName(MediaTrack* tr)
 {
     if (!tr) return {};
@@ -40169,16 +40252,21 @@ std::string sslPluginShortName(MediaTrack* tr)
     const int fxCount = TrackFX_GetCount(tr);
     char buf[256];
     for (int fx = 0; fx < fxCount; ++fx) {
+        if (const uf8::PluginMap* bm = uf8::lookupBuiltinByKey(uf8::fxPluginKey(tr, fx))) {
+            const std::string_view d = bm->displayShort;
+            if (d == "32C")  return "32C";
+            if (d == "CS 2") return "CS 2";
+            if (d == "4K B") return "4K B";
+            if (d == "4K E") return "4K E";
+            if (d == "BC 2" || d == "L-BC") return "BusComp";
+            if (d == "Link") return "360 Link";
+            continue;   // 4K G: never had a label here
+        }
+        if (!uf8::fxIsSsl360(tr, fx)) continue;
         if (!uf8::fxIdentityName(tr, fx, buf, sizeof(buf))) continue;
-        std::string n(buf);
-        // Identity name — survives Rename FX. Stays "VST3: SSL Native ..."
-        if (n.find("32Classic")       != std::string::npos) return "32C";
-        if (n.find("Channel Strip 2") != std::string::npos) return "CS 2";
-        if (n.find("Channel Strip")   != std::string::npos) return "CS";
-        if (n.find("4K B")            != std::string::npos) return "4K B";
-        if (n.find("4K E")            != std::string::npos) return "4K E";
-        if (n.find("Bus Compressor")  != std::string::npos) return "BusComp";
-        if (n.find("360 Link")        != std::string::npos) return "360 Link";
+        const std::string n(buf);
+        if (n.find("Channel Strip")  != std::string::npos) return "CS";
+        if (n.find("Bus Compressor") != std::string::npos) return "BusComp";
     }
     return {};
 }
@@ -40360,8 +40448,8 @@ static double uf8FocusedPushValue_(MediaTrack* tr, int fxIdx,
         uf8::fxIdentityName(tr, mmFxIndex,   // rename-proof
                             fxBuf, sizeof(fxBuf));
         const uf8::UserLinkSlot* usl =
-            uf8::user_plugins::lookupOwnedSlot(
-                fxBuf, focusedSlotIdx);
+            uf8::user_plugins::lookupOwnedSlotByKey(
+                uf8::fxPluginKey(tr, mmFxIndex), focusedSlotIdx);
         if (usl) {
             pushNext = usl->defaultNorm;
             if (pushNext < 0.0) pushNext = 0.0;
@@ -43085,13 +43173,13 @@ void pushZonesForVisibleSlots()
             {
                 char fxName[256];
                 if (uf8::fxIdentityName(tr, instFxIdx, fxName, sizeof(fxName))) {
-                    const auto* pm = uf8::lookupPluginMapByName(fxName);
+                    const auto* pm = uf8::lookupPluginMapForFx(tr, instFxIdx);
                     if (pm && (pm->domain == uf8::Domain::ChannelStrip
                             || pm->domain == uf8::Domain::BusComp))
                         cursorIsMapped = true;
                     if (!cursorIsMapped) {
                         const auto* um =
-                            uf8::user_plugins::lookupOwnedByName(fxName);
+                            uf8::userMapForFx(tr, instFxIdx);
                         if (um && um->domain == uf8::Domain::None && um->uf8Mode)
                             cursorIsMapped = true;
                     }
@@ -44386,7 +44474,7 @@ void chaseLastTouchedFx()
 
     char fxName[512] = {0};
     uf8::fxIdentityName(tr, fxIdx, fxName, sizeof(fxName));
-    const uf8::PluginMap* map = uf8::lookupPluginMapByName(fxName);
+    const uf8::PluginMap* map = uf8::lookupPluginMapForFx(tr, fxIdx);
     if (!map) return;
 
     const int linkIdx = uf8::slotIdxForVst3Param(*map, paramIdx);
@@ -44645,7 +44733,7 @@ bool snapUf8PluginModeToFocusedFx_()
         if (fxIdx < 0 || fxIdx >= TrackFX_GetCount(tr)) return false;
         char fxName[512] = {0};
         if (!uf8::fxIdentityName(tr, fxIdx, fxName, sizeof(fxName))) return false;
-        const auto* um = uf8::user_plugins::lookupOwnedByName(fxName);
+        const auto* um = uf8::userMapForFx(tr, fxIdx);
         if (!um || !um->uf8Mode) return false;
         targetTr  = tr;
         targetFx  = fxIdx;
@@ -44684,7 +44772,7 @@ bool snapUf8PluginModeToFocusedFx_()
         const int n = TrackFX_GetCount(targetTr);
         for (int i = 0; i < n; ++i) {
             if (!uf8::fxIdentityName(targetTr, i, buf, sizeof(buf))) continue;
-            const auto* u = uf8::user_plugins::lookupOwnedByName(buf);
+            const auto* u = uf8::userMapForFx(targetTr, i);
             if (!u || u->domain != uf8::Domain::None || !u->uf8Mode)
                 continue;
             if (i == targetFx) {
@@ -44762,12 +44850,12 @@ void chaseFocusedFxWindow()
     // chase for built-ins entirely.
     uf8::Domain domain = uf8::Domain::None;
     bool isUf8OnlyOwned = false;
-    const auto* um = uf8::user_plugins::lookupOwnedByName(fxName);
+    const auto* um = uf8::userMapForFx(tr, fxIdx);
     if (um) {
         domain = um->domain;
         isUf8OnlyOwned = (um->domain == uf8::Domain::None && um->uf8Mode);
     } else {
-        const auto* b = uc1::lookupBindingsByName(std::string_view{fxName});
+        const auto* b = uc1::lookupBindingsForFx(tr, fxIdx);
         if (!b) return;   // unmapped plug-in, nothing to chase
         domain = uc1::isBusCompBinding(b) ? uf8::Domain::BusComp
                                           : uf8::Domain::ChannelStrip;
@@ -44790,7 +44878,7 @@ void chaseFocusedFxWindow()
         const int nFx = TrackFX_GetCount(tr);
         for (int i = 0; i < nFx; ++i) {
             if (!uf8::fxIdentityName(tr, i, buf, sizeof(buf))) continue;
-            const auto* u = uf8::user_plugins::lookupOwnedByName(buf);
+            const auto* u = uf8::userMapForFx(tr, i);
             if (!u || u->domain != uf8::Domain::None || !u->uf8Mode) continue;
             if (i == fxIdx) {
                 uc1::setUf8OnlyInstanceIndex(tr, seen);
@@ -44816,7 +44904,7 @@ void chaseFocusedFxWindow()
         const auto fp = uf8::getFocusedParam();
         int slot = 0;
         if (fp.domain == domain && fp.slotIdx > 0) {
-            const auto* pm = uf8::lookupPluginMapByName(fxName);
+            const auto* pm = uf8::lookupPluginMapForFx(tr, fxIdx);
             if (pm && uf8::findSlotByLinkIdx(*pm, fp.slotIdx)) {
                 slot = fp.slotIdx;
             }
@@ -47870,6 +47958,8 @@ void onTimerBody_()
 
     sdBridgeTick_();
 
+    notePluginKeys_();
+
     // Seed the favourite re-add cache from loaded plug-ins: once shortly after
     // start, then every ~30 s so newly-added instances register. Makes SSL built-in
     // favourites (e.g. BC2) re-addable by Switch/Cycle even before they've been the
@@ -48576,7 +48666,7 @@ void onTimerBody_()
 #endif
 
     // Resolve the active FX-Learn modifier layer for this frame (Option /
-    // Control overlays on UC1/UF8 controls). Read by lookupBindingsByName +
+    // Control overlays on UC1/UF8 controls). Read by lookupBindingsByKey +
     // the dispatch/LED paths via reasixty_fxLearnActiveLayer().
     refreshFxActiveLayer_();
 
@@ -48974,7 +49064,7 @@ void onTimerBody_()
                     if (tr && fx >= 0
                         && ValidatePtr2(nullptr, tr, "MediaTrack*")
                         && uf8::fxIdentityName(tr, fx, ident, sizeof(ident))
-                        && reasixty_hudSetShort(ident, text.c_str())) {
+                        && reasixty_hudSetShort(uf8::fxPluginKey(tr, fx).c_str(), text.c_str())) {
                         g_hudShortPublished.clear();   // force re-publish
                         publishHud_();
                     }
@@ -50634,7 +50724,7 @@ void onTimerBody_()
             if (uf1ResolveCsFx_(uf1FocusedTrack_(), ctr, cfx) >= 0 && ctr && cfx >= 0) {
                 char nm[512] = {0};
                 if (uf8::fxIdentityName(ctr, cfx, nm, sizeof(nm)))
-                    if (const auto* om = uf8::user_plugins::lookupOwnedByName(nm))
+                    if (const auto* om = uf8::userMapForFx(ctr, cfx))
                         sUf1SmMatch = om->match;
             }
         } else {
@@ -51073,7 +51163,7 @@ void onTimerBody_()
                     if (fx == csFxIdx && gotIt) continue;   // already counted
                     if (uf8::fxIsAcustica(tr, fx)) continue;
                     if (!uf8::fxIdentityName(tr, fx, nb, sizeof(nb))) continue;
-                    const uf8::PluginMap* m = uf8::lookupPluginMapByName(nb);
+                    const uf8::PluginMap* m = uf8::lookupPluginMapForFx(tr, fx);
                     if (!m || m->domain != uf8::Domain::ChannelStrip) continue;
                     char buf[64] = {0};
                     if (!TrackFX_GetNamedConfigParm(
@@ -51412,7 +51502,7 @@ void onTimerBody_()
     // ssl_strip_mode_toggle_with_gui + instance-cycle GUI follow:
     // open / close the CS-domain plug-in at the active csInstanceIndex
     // on the focused track. Filter is uf8::Domain::ChannelStrip via
-    // lookupPluginMapByName so BOTH built-in SSL variants (Channel Strip
+    // lookupPluginMapByKey so BOTH built-in SSL variants (Channel Strip
     // 2 / 4K G / 4K E / 4K B / Link) AND user-mapped CS replacements
     // (e.g. Townhouse Channel Strip) qualify — Frank explicitly wants
     // his learned CS plug-ins to show too. BC-domain maps are skipped:
@@ -51665,7 +51755,7 @@ void onTimerBody_()
                                             fxName, sizeof(fxName)))
                     {
                         const auto* um =
-                            uf8::user_plugins::lookupOwnedByName(fxName);
+                            uf8::userMapForFx(instTargetTr, instTargetFx);
                         if (um && um->uf8Mode) {
                             TrackFX_Show(instTargetTr, instTargetFx, 3);
                             pinFxGuiIfEnabled_(instTargetTr, instTargetFx);
@@ -53576,7 +53666,7 @@ bool reasixty_uf1TargetIsBc(void* trV, int fx)
     if (!tr || fx < 0 || !ValidatePtr2(nullptr, tr, "MediaTrack*")) return false;
     char nm[256];
     if (uf8::fxIdentityName(tr, fx, nm, sizeof(nm)))
-        if (const auto* um = uf8::user_plugins::lookupOwnedByName(nm))
+        if (const auto* um = uf8::userMapForFx(tr, fx))
             return um->domain == uf8::Domain::BusComp;
     return uf1CsPluginType_(tr, fx) == 4;      // built-in: type 4 = SSL BC 2
 }
@@ -53643,7 +53733,7 @@ const char* reasixty_uf1ShownMatch()
     if (uf1ResolveCsFx_(uf1FocusedTrack_(), tr, fx) >= 0 && tr && fx >= 0) {
         char nm[256];
         if (uf8::fxIdentityName(tr, fx, nm, sizeof(nm)))
-            if (const auto* um = uf8::user_plugins::lookupOwnedByName(nm))
+            if (const auto* um = uf8::userMapForFx(tr, fx))
                 s = um->match;
     }
     return s.c_str();
@@ -54033,7 +54123,7 @@ int reasixty_pruneDanglingFavourites(bool apply)
             const bool have = dom == 0 ? resolveCsFav(i, a, l)
                                        : resolveBcFav(i, a, l);
             if (!have || a.empty()) continue;
-            if (uc1::lookupBindingsByName(a.c_str())) continue;   // still mapped
+            if (bindingsForName_(a)) continue;   // still mapped
             ++hits;
             if (!apply) continue;
             if (dom == 0) reasixty_clearCsFavByName(a.c_str());
@@ -62078,7 +62168,7 @@ extern "C" REAPER_PLUGIN_DLL_EXPORT int REAPER_PLUGIN_ENTRYPOINT(
     initLog("step: bindings::load done");
     // Phase 2.5d-A — user-learned plugin catalogue. Load after the
     // built-in PluginMap registry is initialised (it's static so it's
-    // always ready). Two-stage lookup in lookupPluginMapByName falls
+    // always ready). Two-stage lookup in lookupPluginMapByKey falls
     // through to this catalogue.
     initLog("step: user_plugins::load");
     uf8::user_plugins::load();

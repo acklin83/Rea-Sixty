@@ -1841,6 +1841,8 @@ View-locks (Markers-only / Regions-only) suppress **Drill only** specifically (J
 
 The FX Learn pane teaches third-party plug-ins to behave as virtual Channel-Strip or Bus-Comp Instances. Built-in maps (SSL CS 2 / 4K B/E/G / BC 2 / 360 Link and 360 Link Bus Compressor / Harrison 32C) always win — user maps can't shadow them.
 
+A map belongs to exactly one plug-in, recognised by the plug-in's own ID, not by its name. A plug-in that merely has "SSL", "4K" or "Channel Strip" in its name is never taken for one of the built-ins, and renaming an instance in REAPER never changes which map it uses. The VST3 and the AU of the same plug-in count their parameters differently, so each gets its own map. The built-in maps cover the VST3 versions; SSL's AU versions are learned like any other plug-in. Maps made with an earlier version find their plug-in the first time it is in a project.
+
 **The pane is the editor.** There is no separate list of maps to come back to: a **map picker** in the header row is the navigation, and **+ New**, **Delete**, **Export**, **Import**, **Share…** and **Import map…** sit beside it. New opens a picker over your installed-FX catalog; Export and Import write and read the whole user catalog as JSON, Share… and Import map… write and read a single map as a `.rea60map` file.
 
 The editor **live-follows the active FX** — open it and it loads the map + instance for the plug-in you're currently looking at (the plug-in the surface is driving, else REAPER's focused or last-touched FX, else the first open plug-in window), so you don't have to find it in the list first. A plug-in with no map of your own leaves the editor where it is. Manually picking a different map / instance still sticks until you touch another plug-in.
@@ -2000,7 +2002,7 @@ You build a step cycle **in the editor**: in the FX-Learn V-Pot right-click menu
 
 ### Multi-instance picker
 
-When an FX anywhere in the project matches the map's name, the editor shows an *Instance:* combo to choose which instance's live readouts feed it, with *Auto (first match)* at the top. The list spans the master and every track, not just the focused one. Picking an instance also points the surface at it; switching to another map resets the pick to Auto.
+When the map's plug-in is anywhere in the project, the editor shows an *Instance:* combo to choose which instance's live readouts feed it, with *Auto (first match)* at the top. The list spans the master and every track, not just the focused one. Picking an instance also points the surface at it; switching to another map resets the pick to Auto.
 
 ### GR calibration: capture, don't type
 

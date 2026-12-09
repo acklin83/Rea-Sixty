@@ -758,7 +758,19 @@ struct ExtFuncEntry {
 constexpr int kUserExtFuncsCount = 10;
 
 struct UserPluginMap {
-    std::string                match;          // substring of TrackFX_GetFXName
+    // The map's NAME: what the editor lists and keys its edits by (upsert,
+    // removeByMatch, g_editingMatch). ⛔ Not used to find the plug-in any more.
+    std::string                match;
+    // ⛔ THE plug-in this map drives: its key (pluginKeyFrom, PluginMap.h),
+    // exact match, never a substring (Frank 2026-12-09). Empty until known:
+    // a map from an older catalog, a typed-in map, or an old exchange file.
+    // Additive key "plugin_key".
+    std::string                pluginKey;
+    // The old name rule, kept only to hand an older map to its plug-in once:
+    // the first instance that fits it (see adoptForInstance) and has no map of
+    // its own gives the map its key. Loaded maps without a key get `match`
+    // here. Empty on maps learned with a key. "legacy_match".
+    std::string                legacyMatch;
     Domain                     domain = Domain::None;
     bool                       uf8Mode = false;
     std::string                displayShort;   // 4-char zone label
@@ -912,13 +924,13 @@ namespace user_plugins {
 //     again; v17 remains the only entry that edits.
 constexpr int kCurrentFormatVersion = 18;
 
-// Result of a save attempt. `Collision` means at least one map's `match`
-// would also hit a built-in plugin's match string — the save is refused
-// to keep built-ins unshadowable. `IoError` covers fopen/fwrite/rename
-// failures.
+// Result of a save attempt. `IoError` covers fopen/fwrite/rename failures.
+// ⛔ There is no "refused" any more (Frank 2026-12-09): a save used to be
+// turned down whenever ANY map's name overlapped a built-in's, which one stale
+// entry turned into "nothing ever saves again" (forum #643). Maps are told apart
+// by plug-in key now, so there is nothing for a save to refuse.
 enum class SaveResult {
     Ok,
-    Collision,
     IoError,
 };
 
@@ -929,8 +941,6 @@ void load();
 
 // Atomic write: serialise to <path>.tmp, fsync optional, rename onto
 // <path>. Pre-write backup to <path>.bak if the destination exists.
-// Returns Collision (and skips writing) if any map's `match` substring
-// would resolve to a built-in PluginMap.
 SaveResult save();
 
 // ---- Deferred save -------------------------------------------------------
@@ -1082,38 +1092,47 @@ int  uf1FactorySoftKeyPositionCount(bool busComp);   // 32 for CS, 0 for BC
 
 bool enableUf1Layer(std::string_view match);
 
-// Lookup by match-substring on an FX name. Mirrors built-in lookup
-// semantics — first hit on substring wins. Returns a synthesised
-// PluginMap view (lifetime: until the next mutation). Slot list and
-// match string are stored inside the catalog; the returned PluginMap
-// has `slots` pointing into it. Returns nullptr if no user map matches.
-const PluginMap* lookupByName(std::string_view fxName);
+// Lookup by plug-in key (PluginMap.h, pluginKeyFrom): the map whose
+// pluginKey EQUALS `key`. Returns a synthesised PluginMap view (lifetime:
+// until the next mutation); its `slots` point into the catalog. nullptr when no
+// learned map has that key.
+const PluginMap* lookupByKey(std::string_view key);
 
-// Same matching rule as lookupByName, but returns a pointer to the
-// owned UserPluginMap (not the synthesised PluginMap view) so callers
-// can read the uf8.* fields directly. Lifetime: until next mutation.
-const UserPluginMap* lookupOwnedByName(std::string_view fxName);
+// Same rule, returning the owned UserPluginMap so callers can read the uf8.*
+// fields directly. Lifetime: until next mutation.
+const UserPluginMap* lookupOwnedByKey(std::string_view key);
 
-// Lookup a single UserLinkSlot by (fxName, linkIdx). Walks the same
-// match rule as lookupOwnedByName, then searches the resolved map's
+// Hand an older map to a plug-in instance that has no map of its own yet (see
+// UserPluginMap::legacyMatch). `key` = the instance's plug-in key, `name` = its
+// factory name (fxIdentityName). One map goes to one plug-in, never copied;
+// evidence order: captured factory name equal > map name equal to the plug-in's
+// name > (allowPartial) map name part of it. Does nothing for a built-in key or
+// a key that already has a map. Returns true when the catalog changed (saved).
+bool adoptForInstance(std::string_view key, std::string_view name,
+                      bool allowPartial = true);
+// True while any map still waits for its key — lets the caller skip the walk.
+bool hasMapsWithoutKey();
+// `base`, or "base (2)", "base (3)", ... — the first name no map carries yet.
+// Two plug-ins can share a name (VST3 and CLAP of one product); the name is
+// the editor's key, so a new map must not land on another's.
+std::string uniqueMatch(const std::string& base);
+
+// Lookup a single UserLinkSlot by (key, linkIdx). Uses lookupOwnedByKey,
+// then searches the resolved map's
 // `slots` for one with `linkIdx == idx`. Returns nullptr when no map
 // matches or no slot in the map has the requested linkIdx — at which
 // point callers fall back to the default linear encoder path. Used at
 // the V-Pot delta site to fetch knob-travel customisation (range,
 // sensitivity, curve points) for user-learned FX params.
-const UserLinkSlot* lookupOwnedSlot(std::string_view fxName, int linkIdx);
+const UserLinkSlot* lookupOwnedSlotByKey(std::string_view key, int linkIdx);
 
 // v13 — ONE user name per parameter, read by UC1, UF8 and UF1 alike.
-// paramLabelFor returns "" when the plug-in has no map or the param no name.
+// paramLabelForKey returns "" when the plug-in has no map or the param no name.
 // setParamLabel writes into a map the caller then upserts + saves; an empty
 // label clears the entry. Returns true when something actually changed.
-std::string paramLabelFor(std::string_view fxName, int vst3Param);
+std::string paramLabelForKey(std::string_view key, int vst3Param);
 bool        setParamLabel(UserPluginMap& m, int vst3Param, std::string_view label);
 
-// Return true iff `match` would also be matched by any built-in
-// PluginMap's `match` substring (or vice versa). Used by the editor to
-// warn the user before they save a name that built-ins claim.
-bool collidesWithBuiltin(std::string_view match);
 
 // Monotonic counter incremented on every mutating call (setAll, upsert,
 // removeByMatch). Downstream caches (e.g. UC1's synthesized PluginBindings

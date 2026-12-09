@@ -104,8 +104,32 @@ struct LinkSlot {
     std::optional<double> deflt = std::nullopt;
 };
 
+// ⛔ A PLUG-IN IS IDENTIFIED BY ITS OWN ID, NEVER BY ITS NAME (Frank 2026-12-09).
+// Names were matched as substrings ("4K E", "Channel Strip 2"), so any plug-in
+// with those words in its name was taken for an SSL strip, and a learned map
+// that merely overlapped one could block saving the whole catalog (forum #643).
+// The key is built from what REAPER reports per instance, read live
+// 2026-12-09 on Frank's Mac Studio:
+//   VST3  fx_ident "/path/SSL 4K E.vst3<362400625{56535453344B4573736C20346B206500"
+//         -> "VST3:56535453344B4573736C20346B206500"  (the class id; path and
+//            the number before it are machine-specific and dropped)
+//   AU    au_ids "1635083896 1429422679 1430340728" (type, subtype, maker)
+//         -> "AU:1635083896 1429422679 1430340728"
+//   CLAP  fx_ident "com.FabFilter.preset-discovery.Pro-C.2" -> "CLAP:<ident>"
+//   JS    fx_ident "DocShadrach/The_Analog_Molecule_Deluxe.jsfx" -> "JS:<ident>"
+// Other types (VST2, LV2, ...) were NOT observed: their key is "<type>:" plus
+// the ident after its last '<' when there is one (the VST3 shape), else the
+// whole ident. A rename never changes the key (observed: the 32C renamed to
+// "Dini Mueter" kept its ident).
+std::string pluginKeyFrom(std::string_view fxType, std::string_view fxIdent,
+                          std::string_view auIds);
+
+// The key of the plug-in in `fx` on `track`. Empty string when REAPER reports
+// nothing usable (FX gone, track null). Main-thread-only (REAPER FX API).
+std::string fxPluginKey(void* track /*MediaTrack**/, int fx);
+
 struct PluginMap {
-    const char*               match;         // case-sensitive substring of TrackFX_GetFXName
+    const char*               match;         // the plug-in's name, for display only, NEVER for matching
     const char*               displayShort;  // 4-char Channel Strip Type zone label ("CS 2", …)
     Domain                    domain;        // family classification — drives focused-param routing
     std::span<const LinkSlot> slots;         // ordered — focused.slotIdx indexes into this directly
@@ -115,6 +139,10 @@ struct PluginMap {
                                                       // when null (suitable default for learned
                                                       // plug-ins where the user-configured match
                                                       // string is the descriptive name).
+    // Built-ins only: the plug-in keys (pluginKeyFrom) this map serves, one per
+    // format. Empty for the synthesised views of learned maps, which carry
+    // their single key in UserPluginMap::pluginKey instead.
+    std::span<const char* const> keys = {};
 };
 
 // Lookup the first matching plugin map on a track. Walks TrackFX_GetCount
@@ -147,12 +175,9 @@ bool fxIdentityName(void* track /*MediaTrack**/, int fx, char* buf, int bufSize)
 bool fxIsAcustica(void* track /*MediaTrack**/, int fx);
 
 // True when `fx` is an SSL 360°-family plug-in, i.e. one that streams its
-// meters to SSL 360° Core (and therefore to our impersonator): the plug-in name
-// starts with "SSL " (Channel Strip 2 / 4K G / 360 Link / Bus Compressor) or with
-// "4K " (4K B / 4K E, whose names carry no "SSL" at all), or contains
-// "32Classic" (the Harrison 32C, a Core client built on SSL's library). The
-// chunk patcher (nextSslVstHead) takes the same three. A "VST3: "/"VST: "/
-// "AU: " prefix is skipped first, so it works on both fxIdentityName spellings.
+// meters to SSL 360° Core (and therefore to our impersonator): one of the
+// built-ins by key (incl. the Harrison 32C), or any plug-in whose factory name
+// carries SSL's vendor tag " (SSL)".
 bool fxIsSsl360(void* track /*MediaTrack**/, int fx);
 
 // Position of `fx` among the track's SSL 360° plug-ins in FX-chain order
@@ -226,8 +251,24 @@ PluginMatch lookupPluginOnTrack(void* track /*MediaTrack**/);
 // {nullptr, -1}).
 PluginMatch lookupPluginOnTrack(void* track, Domain domain);
 
-// Lookup by raw FX name (substring match). Exposed for tests.
-const PluginMap* lookupPluginMapByName(std::string_view fxName);
+// Lookup by plug-in key (pluginKeyFrom / fxPluginKey). Exact match, never a
+// substring. Built-ins first, then the learned maps.
+const PluginMap* lookupPluginMapByKey(std::string_view key);
+// Built-ins only. Also the answer to "is this one of SSL's own strips?".
+const PluginMap* lookupBuiltinByKey(std::string_view key);
+// The map for the plug-in in `fx` on `track` (lookupPluginMapByKey of its key).
+const PluginMap* lookupPluginMapForFx(void* track /*MediaTrack**/, int fx);
+// The LEARNED map for that plug-in, nullptr when it has none.
+struct UserPluginMap;
+const UserPluginMap* userMapForFx(void* track /*MediaTrack**/, int fx);
+// Name -> key for the places that keep a plug-in NAME (favourites, which REAPER
+// inserts by name). Exact names only, never a substring: an instance seen with
+// that factory name, a learned map carrying it, or a built-in by its listed or
+// pre-key short name. Empty when unknown. notePluginInstance feeds the first.
+std::string pluginKeyForName(std::string_view name);
+void notePluginInstance(std::string_view name, std::string_view key);
+// 2 = SSL Meter Pro, 1 = SSL Meter, 0 = neither. By key, never by a word in a name.
+int sslMeterKind(void* track /*MediaTrack**/, int fx);
 
 // Multi-instance picker hook. When the user has more than one
 // CS-family or BC plug-in on a track, lookupPluginOnTrack(tr, domain)
