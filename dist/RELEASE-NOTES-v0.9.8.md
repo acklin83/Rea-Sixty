@@ -28,7 +28,7 @@ Until now Rea-Sixty found the map for a plug-in by a piece of its name. From thi
 - **SSL's own strips as Audio Units:** the built-in maps are for the VST3 versions. The AU versions number their parameters differently, so with the built-in map the controls landed on the wrong parameters. An SSL AU now has no built-in map: use the VST3 version, or learn the AU in FX Learn.
 - **The VST3, AU and CLAP version of the same plug-in are three plug-ins.** Each gets its own map, because each numbers its parameters its own way.
 - **Your existing maps carry over.** The first time a project contains the plug-in a map was made for, the map attaches to it. Nothing to do on your side. One map attaches to one plug-in. If a map used to apply to several plug-ins whose names contained it, it stays with the closest one, and the others need a map of their own.
-- **New maps are named after the plug-in's factory name**, also when the instance you learned it on was renamed.
+- **A renamed plug-in shows your name in FX Learn and the Learn-HUD too**, as it already did on the UF8, UC1 and UF1: in the *Instance:* list, in the hint for a plug-in without a map, in the HUD's UC1 and UF1 header, and in the UF1 preset browser title. The map itself keeps the plug-in's factory name, because it applies to every instance of that plug-in, also when the instance you learned it on was renamed.
 - **Mapping Exchange:** maps you publish carry the plug-in's ID. Older maps on the exchange still install and attach the first time their plug-in is in a project.
 - **The focused-track panel, parameter groups and favourites** find plug-ins the same way.
 

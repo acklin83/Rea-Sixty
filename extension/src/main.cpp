@@ -31278,6 +31278,8 @@ std::vector<uint8_t> uf1BuildLoudnessReadouts_()
 static std::string uf1PresetBrowserTitle_(MediaTrack* tr, int fx, bool have)
 {
     if (!have) return "PRESETS";
+    // A renamed instance shows its rename, as everywhere else on the UF1.
+    if (std::string rn = fxUserRename_(tr, fx); !rn.empty()) return rn;
     char nm[256] = {0};
     if (!uf8::fxIdentityName(tr, fx, nm, sizeof(nm)) || !nm[0]) return "PRESETS";
     std::string s = nm;

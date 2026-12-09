@@ -51,6 +51,11 @@
 // anonymous-namespace globals owned by main.cpp while letting the UI read
 // runtime state. Called only from the main thread (via onTimer → ImGui).
 bool reasixty_uf8Connected();
+// REAPER's "renamed_name" of an FX instance, "" when not renamed (main.cpp).
+// The surfaces show a rename since 2026-05-20; FX Learn and the Learn-HUD
+// show it too wherever they name an INSTANCE (Frank 2026-12-09: "sonst macht
+// umbenennen ja keinen sinn"). A MAP keeps the plug-in's factory name.
+std::string reasixty_fxUserRename(void* tr, int fxIdx);
 bool reasixty_uc1Connected();
 // Device filter — "ever attached to this machine", not "connected right now".
 // See main.cpp's g_devicesSeen.
@@ -9786,6 +9791,8 @@ std::vector<EditingFxInstance> findEditingFxAll_(const std::string& match)
         for (int i = 0; i < n; ++i) {
             if (!uf8::fxIdentityName(tr, i, buf, sizeof(buf))) continue;
             if (!fxIsMapNamed_(tr, i, match)) continue;
+            if (const std::string rn = reasixty_fxUserRename(tr, i); !rn.empty())
+                snprintf(buf, sizeof(buf), "%s", rn.c_str());
             // Track name (best-effort; empty for unnamed tracks).
             char trName[128] = {};
             if (trIdx >= 0) {
@@ -13151,8 +13158,16 @@ void hudPublishUc1_(void* csTrV, int csFx, void* bcTrV, int bcFx, int focusDom,
     if (csB && csFxR >= 0) uf8::fxIdentityName(csTr, csFxR, csName, sizeof(csName));
     if (bcB && bcFxR >= 0) uf8::fxIdentityName(bcTr, bcFxR, bcName, sizeof(bcName));
 
-    const char* csShort = (csB && csB->shortName) ? csB->shortName : "";
-    const char* bcShort = (bcB && bcB->shortName) ? bcB->shortName : "";
+    // A renamed instance shows its rename, as on the UC1 itself.
+    const std::string csRn = (csB && csFxR >= 0) ? reasixty_fxUserRename(csTr, csFxR) : std::string();
+    const std::string bcRn = (bcB && bcFxR >= 0) ? reasixty_fxUserRename(bcTr, bcFxR) : std::string();
+    std::string csShortS = !csRn.empty() ? csRn : (csB && csB->shortName) ? csB->shortName : "";
+    std::string bcShortS = !bcRn.empty() ? bcRn : (bcB && bcB->shortName) ? bcB->shortName : "";
+    // ';' separates the header fields.
+    for (char& c : csShortS) if (c == ';' || c == '\n') c = ' ';
+    for (char& c : bcShortS) if (c == ';' || c == '\n') c = ' ';
+    const char* csShort = csShortS.c_str();
+    const char* bcShort = bcShortS.c_str();
     const char  fdom = (focusDom == 2) ? 'b' : (focusDom == 1) ? 'c' : 'n';
     // Held-modifier layer (0=Normal 1=Option 2=Control 3=Control+Option) — the
     // HUD shows it as a badge so a changed param list reads as "this is the
@@ -13160,7 +13175,7 @@ void hudPublishUc1_(void* csTrV, int csFx, void* bcTrV, int bcFx, int focusDom,
     // display/learn resolve with.
     int layer = reasixty_fxLearnActiveLayer();
     if (layer < 0 || layer >= kNumFxLayers) layer = FxLayer::Normal;
-    char head[160];
+    char head[400];
     snprintf(head, sizeof(head), "UC1;%d;%d;%c;%d;%s;%s",
                   csB ? 1 : 0, bcB ? 1 : 0, fdom, layer, csShort, bcShort);
     stateOut = head;
@@ -14368,6 +14383,8 @@ void hudPublishUf1_(void* trV, int fx, int page, std::string& out)
         if (shortName.rfind(p, 0) == 0) { shortName.erase(0, p.size()); break; }
     if (const auto par = shortName.rfind(" ("); par != std::string::npos)
         shortName.erase(par);                      // drop the vendor tail
+    // A renamed instance shows its rename, as on the UF1 itself.
+    if (std::string rn = reasixty_fxUserRename(tr, fx); !rn.empty()) shortName = std::move(rn);
     for (char& c : shortName) if (c == ';' || c == '\n') c = ' ';
     // Domain rides along so the tab can offer the right favourite bank — the
     // UF1 shows a Channel Strip or a Bus Comp, and the favourite is the SAME
@@ -22865,6 +22882,8 @@ void drawFxLearnEditor_(ImGui_Context* ctx)
                     }
                     char fxName[512] = {};
                     uf8::fxIdentityName(fx.tr, fx.fxIdx, fxName, sizeof(fxName));
+                    if (const std::string rn = reasixty_fxUserRename(fx.tr, fx.fxIdx); !rn.empty())
+                        snprintf(fxName, sizeof(fxName), "%s", rn.c_str());
                     // An OFFLINE or bypassed FX has no live instance to ask, so
                     // the host extension answers nothing — indistinguishable
                     // from "this plug-in cannot do GR" unless we say so.
@@ -23417,7 +23436,10 @@ void SettingsScreen::drawFxLearn(ImGui_Context* ctx)
                         // unrelated map is what made this look broken.
                         char shortNm[512] = {0};
                         TrackFX_GetFXName(ftr, fxIdx, shortNm, sizeof(shortNm));
-                        const std::string nm = shortNm[0] ? shortNm : fxName;
+                        const std::string rn = reasixty_fxUserRename(ftr, fxIdx);
+                        const std::string nm = !rn.empty() ? rn
+                                             : shortNm[0] ? std::string(shortNm)
+                                                          : std::string(fxName);
                         // ⛔ userMapForFx ONLY KNOWS USER MAPS. An SSL 4K E
                         // has a built-in one, so it landed here and the banner
                         // announced "no map yet" and offered to map a factory

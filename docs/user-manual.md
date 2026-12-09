@@ -2002,7 +2002,7 @@ You build a step cycle **in the editor**: in the FX-Learn V-Pot right-click menu
 
 ### Multi-instance picker
 
-When the map's plug-in is anywhere in the project, the editor shows an *Instance:* combo to choose which instance's live readouts feed it, with *Auto (first match)* at the top. The list spans the master and every track, not just the focused one. Picking an instance also points the surface at it; switching to another map resets the pick to Auto.
+When the map's plug-in is anywhere in the project, the editor shows an *Instance:* combo to choose which instance's live readouts feed it, with *Auto (first match)* at the top. The list spans the master and every track, not just the focused one. Picking an instance also points the surface at it; switching to another map resets the pick to Auto. An instance you renamed in REAPER is listed under your name.
 
 ### GR calibration: capture, don't type
 
