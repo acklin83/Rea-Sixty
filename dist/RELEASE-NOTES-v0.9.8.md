@@ -1,4 +1,4 @@
-# Rea-Sixty v0.9.8
+# Rea-Sixty v0.9.8, "Can I See Some ID, McLovin?"
 
 **Plug-in maps now recognise each plug-in by its own ID.**
 
