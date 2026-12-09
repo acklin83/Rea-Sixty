@@ -19,9 +19,11 @@
 // whole (same as test_user_catalog_uf1). REAPERAPI_IMPLEMENT defines the API
 // pointers here; only GetResourcePath is set, so save() writes into a scratch
 // folder and never into REAPER's.
+// TestScratch.h pulls in <random>: it has to come BEFORE the REAPER/SWELL
+// headers, which define min/max as macros on Linux (linux-build-fixes).
+#include "TestScratch.h"
 #define REAPERAPI_IMPLEMENT
 #include "UserPluginCatalog.cpp"
-#include "TestScratch.h"
 
 namespace uc1 {
 bool linkIdxIsButton(int linkIdx, bool /*busComp*/) { return (linkIdx % 2) == 1; }

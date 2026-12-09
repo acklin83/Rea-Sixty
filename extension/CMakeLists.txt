@@ -1096,6 +1096,8 @@ if(NOT WIN32)
         src/PluginMap.cpp src/LogPath.cpp)
     target_include_directories(test_plugin_key PRIVATE
         src "${REAPER_SDK_DIR}/sdk" "${WDL_DIR}")
+    # SWELL defines min/max as macros on Linux; libstdc++'s <random> breaks on them.
+    target_compile_definitions(test_plugin_key PRIVATE WDL_NO_DEFINE_MINMAX)
     add_test(NAME plugin_key COMMAND test_plugin_key)
 
     add_executable(test_autolearn_matrix tests/test_autolearn_matrix.cpp
