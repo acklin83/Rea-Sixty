@@ -187,6 +187,18 @@ jobs:
           path: ${{ matrix.artifact_path }}
           if-no-files-found: error
 
+      # The symbol file of the shipped DLL. Not shipped to anyone: the release
+      # runbook keeps it, and it turns a customer's crash dump into function
+      # names and lines. It must come from the same build as the DLL.
+      - name: Upload Windows PDB
+        if: runner.os == 'Windows'
+        uses: actions/upload-artifact@v4
+        with:
+          retention-days: 3   # the release runbook copies it into dist/ that day
+          name: reaper_rea-sixty.pdb
+          path: extension/build/Release/reaper_rea-sixty.pdb
+          if-no-files-found: error
+
       # The Intel-Mac ReaPack package also needs the x86_64 libusb / hidapi
       # the build bundled into extension/build/. The arm64 release picks these
       # up locally on Frank's Mac; the x86_64 ones only exist on the CI runner,

@@ -623,6 +623,17 @@ elseif(WIN32)
     set_target_properties(reaper_uf8 PROPERTIES SUFFIX ".dll")
 endif()
 
+# Windows Release builds write a PDB (symbol file) next to the DLL, so a
+# crash dump from a customer's machine can be read by function and line
+# (dna598's UC1 stack overflow, 2026-12-10). The DLL ships without it; the
+# release runbook keeps the PDB of every tag. /DEBUG would switch the linker
+# to /OPT:NOREF,NOICF, so both are set back explicitly: the shipped code stays
+# what it was. /FS lets the parallel compiler processes share the PDB.
+if(MSVC)
+    target_compile_options(reaper_uf8 PRIVATE $<$<CONFIG:Release>:/Zi /FS>)
+    target_link_options(reaper_uf8 PRIVATE $<$<CONFIG:Release>:/DEBUG /OPT:REF /OPT:ICF>)
+endif()
+
 # ----- macOS dylib bundling ---------------------------------------------------
 # brew's libusb / hidapi land under its prefix with absolute install
 # names. End users don't have brew, so we copy those dylibs next to
