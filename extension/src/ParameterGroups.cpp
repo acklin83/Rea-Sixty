@@ -27,6 +27,7 @@
 
 #include "reaper_plugin_functions.h"
 
+#include "ParamValueMatch.h"
 #include "PluginMap.h"
 #include "UserPluginCatalog.h"
 #include "WDL/jsonparse.h"
@@ -420,8 +421,19 @@ void broadcastBuiltinSlot(MediaTrack* leader,
     // where exactly one of the two slots is inverted. Without this an inverted
     // slot landed on every member upside down (2026-09-11).
     bool leaderInv = false;
-    if (const LinkSlot* ls = findSlotByLinkIdx(*leaderMatch.map, slotLinkIdx))
-        leaderInv = ls->inverted;
+    const LinkSlot* leaderSl = findSlotByLinkIdx(*leaderMatch.map, slotLinkIdx);
+    if (leaderSl) leaderInv = leaderSl->inverted;
+    // What the leader SHOWS at this position ("9.1 dB"), for members that run
+    // a different plug-in (see ParamValueMatch.h). Read once, lazily.
+    namespace vm = uf8::value_match;
+    auto shownOn = [](MediaTrack* tr, int fx, int param, double n) {
+        char buf[128] = {0};
+        if (!TrackFX_FormatParamValueNormalized(tr, fx, param, n, buf, sizeof(buf)))
+            return vm::Shown{};
+        return vm::parseShown(buf);
+    };
+    bool leaderShownRead = false;
+    vm::Shown leaderShown;
     ScopedSuppress guard;
     for (auto* t : targets) {
         auto match = lookupPluginOnTrack(t, domain);
@@ -436,7 +448,22 @@ void broadcastBuiltinSlot(MediaTrack* leader,
                              slotLinkIdx, normValue, false, 0);
             continue;
         }
-        const double tv = (sl->inverted != leaderInv) ? 1.0 - normValue : normValue;
+        double tv = (sl->inverted != leaderInv) ? 1.0 - normValue : normValue;
+        // Different plug-in (another strip): carry the shown value, not the
+        // position; the curves differ (4K E vs 4K B HF Gain, Frank
+        // 2026-12-10). Same plug-in: the position IS the value.
+        if (match.map != leaderMatch.map && leaderSl && leaderSl->vst3Param >= 0) {
+            if (!leaderShownRead) {
+                leaderShown = shownOn(leader, leaderMatch.fxIndex,
+                                      leaderSl->vst3Param, normValue);
+                leaderShownRead = true;
+            }
+            bool found = false;
+            const int mfx = match.fxIndex, mp = sl->vst3Param;
+            const double n = vm::findNormForShown(
+                [&](double x) { return shownOn(t, mfx, mp, x); }, leaderShown, found);
+            if (found) tv = n;
+        }
         bool tOk = false;
         const double tAfter = writeNoted_(t, match.fxIndex, sl->vst3Param, tv, &tOk);
         diagSetParamLog_("BROADCAST/target", t, match.fxIndex,
@@ -448,8 +475,7 @@ void broadcastBuiltinSlot(MediaTrack* leader,
     // we're still inside ScopedSuppress. It is the instance the caller
     // wrote (checked above), never another one on the leader's track.
     {
-        const LinkSlot* sl =
-            findSlotByLinkIdx(*leaderMatch.map, slotLinkIdx);
+        const LinkSlot* sl = leaderSl;
         if (sl && sl->vst3Param >= 0) {
             bool lOk = false;
             const double lAfter = writeNoted_(leader, leaderMatch.fxIndex,

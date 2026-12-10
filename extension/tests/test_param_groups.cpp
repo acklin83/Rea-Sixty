@@ -11,11 +11,18 @@
 //   - EchoLedger: REAPER reports a group write back after the broadcast has
 //     returned; the report must be recognised once and dropped, or A and B
 //     broadcast to each other without end (1.16 million log lines, Windows).
+//   - value_match: between DIFFERENT strips the shown value travels, not the
+//     knob position (4K E 9.1 dB vs 4K B 8.5 dB at one position, Frank
+//     2026-12-10).
 //
 // Build: part of the reaper_uf8 CMake project (test_param_groups target).
 //
 
 #include "ParameterGroups.h"
+#include "ParamValueMatch.h"
+
+#include <cmath>
+#include <string>
 
 #include <cstdio>
 #include <cstdlib>
@@ -100,6 +107,73 @@ int main()
         // A runaway never grows without bound.
         for (int i = 0; i < 5000; ++i) L.note(&a, 0, i, 0.5, 5000);
         EXPECT(L.size() <= EchoLedger::kMaxLen);
+    }
+
+    // --- reading a plug-in's display ---------------------------------------------
+    {
+        using namespace uf8::value_match;
+        auto is = [](const char* t, double v, Unit u) {
+            const Shown r = parseShown(t);
+            return r.ok && r.unit == u && std::fabs(r.v - v) < 1e-9;
+        };
+        EXPECT(is("9.1 dB", 9.1, Unit::dB));
+        EXPECT(is("-3.0dB", -3.0, Unit::dB));
+        EXPECT(is("+15.0 dB", 15.0, Unit::dB));
+        EXPECT(is("1.5k", 1500.0, Unit::Hz));
+        EXPECT(is("1.5 kHz", 1500.0, Unit::Hz));
+        EXPECT(is("1500 Hz", 1500.0, Unit::Hz));
+        EXPECT(is("250 ms", 0.25, Unit::Seconds));
+        EXPECT(is("0.25 s", 0.25, Unit::Seconds));
+        EXPECT(is("50.0 %", 50.0, Unit::Percent));
+        EXPECT(is("4:1", 4.0, Unit::Ratio));
+        EXPECT(is("12", 12.0, Unit::Plain));
+        EXPECT(is("-\xE2\x88\x9E dB", -1e9, Unit::dB));     // -inf dB
+        EXPECT(is("\xE2\x88\x9E:1", 1e9, Unit::Ratio));       // inf:1
+        EXPECT(!parseShown("In").ok);
+        EXPECT(!parseShown("Off").ok);
+        EXPECT(!parseShown("L 50").ok);                      // pan: position as before
+        EXPECT(!parseShown("C").ok);
+        EXPECT(!parseShown("").ok);
+
+        // Two strips, one HF Gain range 0..15 dB, different curves.
+        auto fmt = [](double dB) { char b[32]; snprintf(b, sizeof b, "%.1f dB", dB); return std::string(b); };
+        auto curveE = [&](double n) { return parseShown(fmt(15.0 * n).c_str()); };              // linear
+        auto curveB = [&](double n) { return parseShown(fmt(15.0 * n * n).c_str()); };          // bends
+        const Shown lead = curveE(0.6067);                     // 9.1 dB on the 4K E
+        EXPECT(lead.ok && std::fabs(lead.v - 9.1) < 1e-9);
+        bool ok = false;
+        const double nB = findNormForShown(curveB, lead, ok);
+        EXPECT(ok);
+        EXPECT(std::fabs(curveB(nB).v - 9.1) < 0.051);        // 4K B shows 9.1 dB too
+        EXPECT(std::fabs(nB - 0.6067) > 0.1);                   // at another position
+
+        // Ends: 0 dB and 15 dB land on the ends.
+        EXPECT(findNormForShown(curveB, curveE(0.0), ok) == 0.0 && ok);
+        EXPECT(findNormForShown(curveB, curveE(1.0), ok) == 1.0 && ok);
+        // Outside the member's range: the nearer end.
+        auto curveShort = [&](double n) { return parseShown(fmt(10.0 * n).c_str()); };
+        EXPECT(findNormForShown(curveShort, curveE(0.8), ok) == 1.0 && ok);   // 12 dB > 10 dB
+        const double nShort = findNormForShown(curveShort, lead, ok);         // 9.1 dB fits
+        EXPECT(ok && std::fabs(curveShort(nShort).v - 9.1) < 0.051);
+        // A falling display is searched the other way round.
+        auto curveDown = [&](double n) { return parseShown(fmt(15.0 * (1.0 - n)).c_str()); };
+        const double nD = findNormForShown(curveDown, lead, ok);
+        EXPECT(ok && std::fabs(curveDown(nD).v - 9.1) < 0.051);
+        // Frequency in steps (kHz on one side, Hz on the other): nearest step.
+        const double steps[] = { 1500, 3000, 4500, 6000, 7500 };
+        auto stepped = [&](double n) {
+            int k = static_cast<int>(n * 5.0); if (k > 4) k = 4;
+            char b[32]; snprintf(b, sizeof b, "%.0f Hz", steps[k]); return parseShown(b);
+        };
+        const double nS = findNormForShown(stepped, parseShown("3.2k"), ok);
+        EXPECT(ok && stepped(nS).v == 3000.0);
+        // Different units, unreadable ends or a flat display: position as before.
+        auto curvePct = [&](double n) { char b[32]; snprintf(b, sizeof b, "%.1f %%", 100.0 * n); return parseShown(b); };
+        findNormForShown(curvePct, lead, ok);            EXPECT(!ok);
+        auto curveText = [&](double n) { return parseShown(n < 0.5 ? "Out" : "In"); };
+        findNormForShown(curveText, lead, ok);           EXPECT(!ok);
+        auto curveFlat = [&](double) { return parseShown("0.0 dB"); };
+        findNormForShown(curveFlat, lead, ok);           EXPECT(!ok);
     }
 
     std::printf("test_param_groups: OK\n");
