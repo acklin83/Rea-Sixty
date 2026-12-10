@@ -21204,7 +21204,7 @@ void flipPanWrite_(MediaTrack* tr, bool inStripMode, double pan, int touchSlot)
             const double n = std::clamp((pan + 1.0) * 0.5, 0.0, 1.0);
             TrackFX_SetParamNormalized(tr, pn.fxIndex, pn.vst3Param, n);
             uf8::param_groups::broadcastBuiltinSlot(
-                tr, uf8::Domain::ChannelStrip, 3, n);
+                tr, pn.fxIndex, uf8::Domain::ChannelStrip, 3, n);
             return;
         }
     }
@@ -21842,7 +21842,7 @@ void applyUf1AboveFaderVpot_(int step)
                     TrackFX_SetParamNormalized(tr, pn.fxIndex,
                                                pn.vst3Param, next);
                     uf8::param_groups::broadcastBuiltinSlot(
-                        tr, uf8::Domain::ChannelStrip, 3, next);
+                        tr, pn.fxIndex, uf8::Domain::ChannelStrip, 3, next);
                     break;
                 }
             }
@@ -23980,7 +23980,7 @@ void drainInputQueue()
                             uf8FocusedPushValue_(tr, efx, *esl, efocus);
                         TrackFX_SetParamNormalized(tr, efx, eprm, pv);
                         uf8::param_groups::broadcastBuiltinSlot(
-                            tr, uf8::getFocusedParam().domain, efocus, pv);
+                            tr, efx, uf8::getFocusedParam().domain, efocus, pv);
                     }
                     // Centre the pan the knob DRIVES. In SSL Strip Mode that is
                     // the CS plug-in's Pan, whose centre is norm 0.5 — centring
@@ -23992,7 +23992,7 @@ void drainInputQueue()
                         TrackFX_SetParamNormalized(tr, pn.fxIndex,
                                                    pn.vst3Param, 0.5);
                         uf8::param_groups::broadcastBuiltinSlot(
-                            tr, uf8::Domain::ChannelStrip, 3, 0.5);
+                            tr, pn.fxIndex, uf8::Domain::ChannelStrip, 3, 0.5);
                     }
                     else
                         CSurf_OnPanChange(tr, 0.0, /*relative*/false);   // centre Pan
@@ -24299,7 +24299,7 @@ void drainInputQueue()
             }
             TrackFX_SetParamNormalized(tr, mm.fxIndex, sl->vst3Param, next);
             uf8::param_groups::broadcastBuiltinSlot(
-                tr, focused.domain, sl->linkIdx, next);
+                tr, mm.fxIndex, focused.domain, sl->linkIdx, next);
             continue;
         }
 
@@ -24459,7 +24459,7 @@ void drainInputQueue()
                             TrackFX_SetParamNormalized(uctx.tr, uctx.fxIdx,
                                 sb.soloVst3Param, next);
                             uf8::param_groups::broadcastUserParam(
-                                uctx.tr, uctx.map, sb.soloVst3Param, next);
+                                uctx.tr, uctx.fxIdx, uctx.map, sb.soloVst3Param, next);
                         }
                         break;
                     }
@@ -24508,7 +24508,7 @@ void drainInputQueue()
                             TrackFX_SetParamNormalized(uctx.tr, uctx.fxIdx,
                                 sb.cutVst3Param, next);
                             uf8::param_groups::broadcastUserParam(
-                                uctx.tr, uctx.map, sb.cutVst3Param, next);
+                                uctx.tr, uctx.fxIdx, uctx.map, sb.cutVst3Param, next);
                         }
                         break;
                     }
@@ -24540,7 +24540,7 @@ void drainInputQueue()
                             TrackFX_SetParamNormalized(uctx.tr, uctx.fxIdx,
                                 sb.selVst3Param, next);
                             uf8::param_groups::broadcastUserParam(
-                                uctx.tr, uctx.map, sb.selVst3Param, next);
+                                uctx.tr, uctx.fxIdx, uctx.map, sb.selVst3Param, next);
                         }
                         // Empty binding: eat the event (see Solo above).
                         break;
@@ -24567,7 +24567,7 @@ void drainInputQueue()
                             TrackFX_SetParamNormalized(uctx.tr, uctx.fxIdx,
                                 sb.selVst3Param, next);
                             uf8::param_groups::broadcastUserParam(
-                                uctx.tr, uctx.map, sb.selVst3Param, next);
+                                uctx.tr, uctx.fxIdx, uctx.map, sb.selVst3Param, next);
                         }
                         break;
                     }
@@ -24683,7 +24683,7 @@ void drainInputQueue()
                     noteFaderFxEdit_(uf8PanSlot_(e.strip), tr, mmF.fxIndex,
                                      slF->vst3Param);
                     uf8::param_groups::broadcastBuiltinSlot(
-                        tr, focusedF.domain, focusedF.slotIdx, normF);
+                        tr, mmF.fxIndex, focusedF.domain, focusedF.slotIdx, normF);
                     break;
                 }
                 // FLIP without slot, route, or Plugin-Fader mode: fader
@@ -24721,7 +24721,7 @@ void drainInputQueue()
                                 sb.faderVst3Param, n);
                             noteFaderFxEdit_(uf8PanSlot_(s), uctx.tr, uctx.fxIdx, sb.faderVst3Param);
                             uf8::param_groups::broadcastUserParam(
-                                uctx.tr, uctx.map, sb.faderVst3Param, n);
+                                uctx.tr, uctx.fxIdx, uctx.map, sb.faderVst3Param, n);
                         }
                         break;
                     }
@@ -24985,7 +24985,7 @@ void drainInputQueue()
                             TrackFX_SetParamNormalized(
                                 uctx.tr, uctx.fxIdx, sel.vst3Param, sel.norm);
                             uf8::param_groups::broadcastUserParam(
-                                uctx.tr, uctx.map, sel.vst3Param, sel.norm);
+                                uctx.tr, uctx.fxIdx, uctx.map, sel.vst3Param, sel.norm);
                             break;
                         }
                         if (bs.vst3Param >= 0
@@ -25147,7 +25147,7 @@ void drainInputQueue()
                             TrackFX_SetParamNormalized(uctx.tr,
                                 uctx.fxIdx, bs.vst3Param, next);
                             uf8::param_groups::broadcastUserParam(
-                                uctx.tr, uctx.map, bs.vst3Param, next);
+                                uctx.tr, uctx.fxIdx, uctx.map, bs.vst3Param, next);
                             break;
                         }
                         break;
@@ -25389,7 +25389,7 @@ void drainInputQueue()
                     diagSetParamLog_("uf8/vpot/cs_slot",
                         tr, mm.fxIndex, sl.vst3Param, next, slOk, slAfter);
                     uf8::param_groups::broadcastBuiltinSlot(
-                        tr, focused.domain, focused.slotIdx, next);
+                        tr, mm.fxIndex, focused.domain, focused.slotIdx, next);
                 } else if (g_pluginFaderMode.load()) {
                     // Plugin mode + no focused slot → V-Pot drives the
                     // SSL strip's own Pan param (linkIdx 3) instead of
@@ -25416,7 +25416,7 @@ void drainInputQueue()
                             pn.vst3Param, next);
                         // CS Pan = linkIdx 3 across all CS variants.
                         uf8::param_groups::broadcastBuiltinSlot(
-                            tr, uf8::Domain::ChannelStrip, 3, next);
+                            tr, pn.fxIndex, uf8::Domain::ChannelStrip, 3, next);
                         break;
                     }
                     // Fall through to REAPER pan if no CS plug-in.
@@ -25560,7 +25560,7 @@ void drainInputQueue()
                             TrackFX_SetParamNormalized(
                                 uctx.tr, uctx.fxIdx, sel.vst3Param, sel.norm);
                             uf8::param_groups::broadcastUserParam(
-                                uctx.tr, uctx.map, sel.vst3Param, sel.norm);
+                                uctx.tr, uctx.fxIdx, uctx.map, sel.vst3Param, sel.norm);
                             break;
                         }
                         if (bs.vst3Param >= 0) {
@@ -25605,7 +25605,7 @@ void drainInputQueue()
                             TrackFX_SetParamNormalized(uctx.tr,
                                 uctx.fxIdx, bs.vst3Param, pushNext);
                             uf8::param_groups::broadcastUserParam(
-                                uctx.tr, uctx.map, bs.vst3Param, pushNext);
+                                uctx.tr, uctx.fxIdx, uctx.map, bs.vst3Param, pushNext);
                         }
                         break;
                     }
@@ -25669,7 +25669,7 @@ void drainInputQueue()
                     TrackFX_SetParamNormalized(tr, mm.fxIndex,
                         slPtr->vst3Param, pushNext);
                     uf8::param_groups::broadcastBuiltinSlot(
-                        tr, focused.domain, focused.slotIdx, pushNext);
+                        tr, mm.fxIndex, focused.domain, focused.slotIdx, pushNext);
                 } else if (g_pluginFaderMode.load()) {
                     // Plugin mode → reset SSL strip's own Pan to centre
                     // (norm 0.5 = C). Force Pan does not divert this either:
@@ -25681,7 +25681,7 @@ void drainInputQueue()
                         TrackFX_SetParamNormalized(tr, pn.fxIndex,
                             pn.vst3Param, 0.5);
                         uf8::param_groups::broadcastBuiltinSlot(
-                            tr, uf8::Domain::ChannelStrip, 3, 0.5);
+                            tr, pn.fxIndex, uf8::Domain::ChannelStrip, 3, 0.5);
                     } else {
                         SetMediaTrackInfo_Value(tr, "D_PAN", 0.0);
                     }
@@ -26836,7 +26836,7 @@ int ReaSixtySurface::extendedBody_(int call, void* parm1, void* parm2, void* par
     if (const auto* um = uf8::user_plugins::lookupOwnedByKey(fxKey);
         um && um->uf8Mode)
     {
-        uf8::param_groups::broadcastUserParam(tr, um, vst3Param, value);
+        uf8::param_groups::broadcastUserParam(tr, fxIdx, um, vst3Param, value);
         recognised = true;
     }
 
@@ -26853,7 +26853,7 @@ int ReaSixtySurface::extendedBody_(int call, void* parm1, void* parm2, void* par
         const int slotIdx = uf8::slotIdxForVst3Param(*pm, vst3Param);
         if (slotIdx >= 0)
             uf8::param_groups::broadcastBuiltinSlot(
-                tr, pm->domain, slotIdx, value);
+                tr, fxIdx, pm->domain, slotIdx, value);
     }
 
     // Map-less fallback: no built-in or user map recognises this plug-in.
@@ -45226,7 +45226,7 @@ void commitDebouncedTouchReleases()
                     noteFaderFxEdit_(uf8PanSlot_(s), tr, mmT.fxIndex,
                                      slT->vst3Param);
                     uf8::param_groups::broadcastBuiltinSlot(
-                        tr, focusedT.domain, focusedT.slotIdx, normT);
+                        tr, mmT.fxIndex, focusedT.domain, focusedT.slotIdx, normT);
                 } else if (uf8FlipPanOnFader_(/*slotOnFader*/false)) {
                     // The slot rung is the branch above; reaching here means it
                     // did not claim the fader.
@@ -45249,7 +45249,7 @@ void commitDebouncedTouchReleases()
                             noteFaderFxEdit_(uf8PanSlot_(s), uctxT.tr,
                                              uctxT.fxIdx, sb.faderVst3Param);
                             uf8::param_groups::broadcastUserParam(
-                                uctxT.tr, uctxT.map, sb.faderVst3Param, n);
+                                uctxT.tr, uctxT.fxIdx, uctxT.map, sb.faderVst3Param, n);
                         }
                     } else {
                         const double tLin = pbToLinearVolume(touchPb);

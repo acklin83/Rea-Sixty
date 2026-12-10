@@ -91,12 +91,34 @@ void setMultiSelectAsTempGroup(bool on);
 
 // Returns the set of member tracks (excluding `leader`) that should
 // mirror a write originated on `leader`:
-//   - Any persistent group active: union of all members of every active
-//     group (silently dedup; leader excluded).
+//   - Any persistent group active: every track that shares an ACTIVE group
+//     with the leader (leader excluded). A leader in no active group
+//     reaches nobody. ⛔ The leader's own membership counts (Frank
+//     2026-12-10): before, any track wrote into every active group, so a
+//     4K E on an ungrouped track 3 dragged grouped tracks 1 and 2 along.
 //   - Else, if multiSelectAsTempGroup is on and leader is part of a
 //     selection of ≥2 tracks: the other selected tracks.
 //   - Else: empty.
 std::vector<MediaTrack*> resolveBroadcastTargets(MediaTrack* leader);
+
+// The two rules above and below as pure functions, so ctest pins them
+// (tests/test_param_groups.cpp).
+// A member is a target when it shares at least one ACTIVE group with the leader.
+constexpr bool isGroupTarget(uint8_t leaderMask, uint8_t memberMask,
+                             uint8_t activeMask)
+{
+    return (leaderMask & memberMask & activeMask) != 0;
+}
+// ⛔ Only the instance under the leader's cursor broadcasts (Frank 2026-12-10:
+// "es sollen die instanzen unter dem cursor zusammen laufen, wie bei
+// temporary groups"). A write on any other instance of the domain stays on
+// that instance. Before, a 4K B moved with the mouse while the cursor sat on
+// the 4K E above it broadcast as if it were the 4K E, and wrote its value into
+// that 4K E as well.
+constexpr bool instanceBroadcasts(int writtenFx, int cursorFx)
+{
+    return writtenFx >= 0 && writtenFx == cursorFx;
+}
 
 // ---- Broadcast helpers ----------------------------------------------------
 //
@@ -104,18 +126,24 @@ std::vector<MediaTrack*> resolveBroadcastTargets(MediaTrack* leader);
 // completes. The helper is a no-op when resolveBroadcastTargets returns
 // empty.
 
-// SSL CS / BC built-in PluginMap path. Members resolved via
-// lookupPluginOnTrack(domain) + findSlotByLinkIdx(slotLinkIdx). Member
-// silently skipped when no matching plug-in / slot is present.
+// SSL CS / BC built-in PluginMap path. `leaderFx` is the instance the
+// caller just wrote; nothing happens unless it is the instance under the
+// leader's cursor (instanceBroadcasts). Members: the instance under EACH
+// member's cursor, whatever variant (lookupPluginOnTrack(domain) +
+// findSlotByLinkIdx(slotLinkIdx)), skipped when it has no such slot.
 void broadcastBuiltinSlot(MediaTrack* leader,
+                          int leaderFx,
                           Domain domain,
                           int slotLinkIdx,
                           double normValue);
 
-// User-FX-Learn (UserPluginMap) path. Members must host the SAME user
-// map (substring match against `leaderMap->match` on FX name). vst3Param
-// is taken 1:1 because matching FX share the VST3 param layout.
+// User-FX-Learn (UserPluginMap) path. Members must host the SAME plug-in
+// (its key, leaderMap->pluginKey); the first such instance on each member is
+// written. vst3Param is taken 1:1 because matching FX share the VST3 param
+// layout. `leaderFx` is the instance the caller wrote: the only one on the
+// leader's track that is touched again.
 void broadcastUserParam(MediaTrack* leader,
+                        int leaderFx,
                         const UserPluginMap* leaderMap,
                         int vst3Param,
                         double normValue);

@@ -342,12 +342,16 @@ std::vector<MediaTrack*> resolveBroadcastTargets(MediaTrack* leader)
 
     const uint8_t activeMask = activeGroupBits_();
     if (activeMask != 0) {
+        // Only tracks that share an ACTIVE group with the leader (see
+        // isGroupTarget). A leader in no active group reaches nobody.
+        const uint8_t leaderMask = readMask_(leader);
+        if ((leaderMask & activeMask) == 0) return out;
         const int n = CountTracks(nullptr);
         out.reserve(static_cast<size_t>(n));
         for (int i = 0; i < n; ++i) {
             MediaTrack* t = GetTrack(nullptr, i);
             if (!t || t == leader) continue;
-            if (readMask_(t) & activeMask) out.push_back(t);
+            if (isGroupTarget(leaderMask, readMask_(t), activeMask)) out.push_back(t);
         }
         return out;
     }
@@ -370,25 +374,29 @@ std::vector<MediaTrack*> resolveBroadcastTargets(MediaTrack* leader)
 }
 
 void broadcastBuiltinSlot(MediaTrack* leader,
+                          int leaderFx,
                           Domain domain,
                           int slotLinkIdx,
                           double normValue)
 {
     if (domain == Domain::None) return;
     auto targets = resolveBroadcastTargets(leader);
-    diagSetParamLog_("BROADCAST/enter", leader, -1, slotLinkIdx,
+    diagSetParamLog_("BROADCAST/enter", leader, leaderFx, slotLinkIdx,
                      normValue, !targets.empty(),
                      static_cast<double>(targets.size()));
     if (targets.empty()) return;
+    // Only the instance under the leader's cursor speaks for the track
+    // (checked after the targets: no group, no plug-in walk).
+    const auto leaderMatch = lookupPluginOnTrack(leader, domain);
+    if (!leaderMatch.map || !instanceBroadcasts(leaderFx, leaderMatch.fxIndex)) return;
     // A learned map can run a control the other way round (the FX-Learn invert
     // box, e.g. a plug-in whose EQ In reads 1 = OUT). The value handed in is the
     // LEADER's raw position, so each member gets it in its own sense: flipped
     // where exactly one of the two slots is inverted. Without this an inverted
     // slot landed on every member upside down (2026-09-11).
     bool leaderInv = false;
-    if (auto lm = lookupPluginOnTrack(leader, domain); lm.map)
-        if (const LinkSlot* ls = findSlotByLinkIdx(*lm.map, slotLinkIdx))
-            leaderInv = ls->inverted;
+    if (const LinkSlot* ls = findSlotByLinkIdx(*leaderMatch.map, slotLinkIdx))
+        leaderInv = ls->inverted;
     ScopedSuppress guard;
     for (auto* t : targets) {
         auto match = lookupPluginOnTrack(t, domain);
@@ -414,9 +422,8 @@ void broadcastBuiltinSlot(MediaTrack* leader,
     // Cement leader as last-touched-FX so chaseLastTouchedFx doesn't
     // chase the last member we just wrote and jump focus around. The
     // re-write is idempotent (same value) and Extended skips it because
-    // we're still inside ScopedSuppress.
-    if (auto leaderMatch = lookupPluginOnTrack(leader, domain);
-        leaderMatch.map)
+    // we're still inside ScopedSuppress. It is the instance the caller
+    // wrote (checked above), never another one on the leader's track.
     {
         const LinkSlot* sl =
             findSlotByLinkIdx(*leaderMatch.map, slotLinkIdx);
@@ -433,6 +440,7 @@ void broadcastBuiltinSlot(MediaTrack* leader,
 }
 
 void broadcastUserParam(MediaTrack* leader,
+                        int leaderFx,
                         const UserPluginMap* leaderMap,
                         int vst3Param,
                         double normValue)
@@ -451,13 +459,10 @@ void broadcastUserParam(MediaTrack* leader,
             break;
         }
     }
-    // Cement leader as last-touched (see broadcastBuiltinSlot above).
-    const int nfx = TrackFX_GetCount(leader);
-    for (int i = 0; i < nfx; ++i) {
-        if (uf8::fxPluginKey(leader, i) != leaderMap->pluginKey) continue;
-        TrackFX_SetParamNormalized(leader, i, vst3Param, normValue);
-        break;
-    }
+    // Cement leader as last-touched (see broadcastBuiltinSlot above): the
+    // instance the caller wrote, never another copy on the leader's track.
+    if (leaderFx >= 0 && uf8::fxPluginKey(leader, leaderFx) == leaderMap->pluginKey)
+        TrackFX_SetParamNormalized(leader, leaderFx, vst3Param, normValue);
 }
 
 void broadcastRawParam(MediaTrack* leader,

@@ -1455,7 +1455,7 @@ void UC1Surface::handleKnob_(const KnobEvent& ev)
             // free params aren't part of the cross-surface slot graph.
             if (linkIdx >= 0) {
                 uf8::param_groups::broadcastBuiltinSlot(
-                    tr, uf8::Domain::ChannelStrip, linkIdx, next);
+                    tr, match.fxIndex, uf8::Domain::ChannelStrip, linkIdx, next);
                 // Mirror the edit to the UF8 focused-param projection so the
                 // strip readout updates immediately (don't wait for / rely on
                 // chaseLastTouchedFx). Without this the first ext param shows
@@ -1553,7 +1553,7 @@ void UC1Surface::handleKnob_(const KnobEvent& ev)
                         static_cast<MediaTrack*>(focusedTrack_),
                         match.fxIndex, s.vst3Param, nv);
                     uf8::param_groups::broadcastBuiltinSlot(
-                        static_cast<MediaTrack*>(focusedTrack_),
+                        static_cast<MediaTrack*>(focusedTrack_), match.fxIndex,
                         uf8::Domain::ChannelStrip, s.linkIdx, nv);
                     return;
                 }
@@ -2177,7 +2177,7 @@ void UC1Surface::handleKnob_(const KnobEvent& ev)
         if (slotIdx >= 0) {
             if (normalSlot) {
                 uf8::param_groups::broadcastBuiltinSlot(
-                    static_cast<MediaTrack*>(writeTrackRaw),
+                    static_cast<MediaTrack*>(writeTrackRaw), fxIdx,
                     uf8Domain, slotIdx, next);
             }
             // Cross-domain knob touch flips the focused-param domain.
@@ -2756,7 +2756,7 @@ void UC1Surface::handleButton_(const ButtonEvent& ev)
                 *uf8Match.map, m->bypassParam);
             if (slotIdx >= 0) {
                 uf8::param_groups::broadcastBuiltinSlot(
-                    targetTr, domain, slotIdx, next);
+                    targetTr, fxIdx, domain, slotIdx, next);
             }
         }
         reasixty_bumpFolderReveal(targetTr);
@@ -2999,7 +2999,7 @@ void UC1Surface::handleButton_(const ButtonEvent& ev)
                 }
             }
             uf8::param_groups::broadcastBuiltinSlot(
-                static_cast<MediaTrack*>(focusedTrack_),
+                static_cast<MediaTrack*>(focusedTrack_), bindings.channelFxIdx,
                 uf8::Domain::ChannelStrip, slotIdx, next);
             uf8::setFocus({uf8::Domain::ChannelStrip, slotIdx});
             pushFocusedParamReadout_();

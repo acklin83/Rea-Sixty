@@ -1100,6 +1100,10 @@ if(NOT WIN32)
     target_compile_definitions(test_plugin_key PRIVATE WDL_NO_DEFINE_MINMAX)
     add_test(NAME plugin_key COMMAND test_plugin_key)
 
+    add_executable(test_param_groups tests/test_param_groups.cpp)
+    target_include_directories(test_param_groups PRIVATE src)
+    add_test(NAME param_groups COMMAND test_param_groups)
+
     add_executable(test_autolearn_matrix tests/test_autolearn_matrix.cpp
         src/AutoLearnEngine.cpp src/PluginMap.cpp src/LogPath.cpp)
     target_include_directories(test_autolearn_matrix PRIVATE
