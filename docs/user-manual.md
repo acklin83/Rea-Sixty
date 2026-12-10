@@ -5,7 +5,7 @@ author: |
   Frank Acklin
   \
   [www.stoersender-studio.ch](https://www.stoersender-studio.ch)
-date: v0.9.8
+date: v0.9.9
 documentclass: article
 geometry: margin=2.5cm
 fontsize: 11pt
@@ -37,7 +37,7 @@ Runtime dependencies (`libusb`, `hidapi`) ship inside the platform archives; no 
 
 ## Versioning
 
-This manual documents Rea-Sixty v0.9.8. Earlier manuals (anything dated before 2026-09-06) are superseded.
+This manual documents Rea-Sixty v0.9.9. Earlier manuals (anything dated before 2026-09-06) are superseded.
 
 Each release also carries a codename, shown on the **About** tab below the version. The codename has no functional role — just makes the release easier to refer to in conversation.
 
@@ -3395,7 +3395,7 @@ Temp-group mode: when **Multi-Select acts as temporary Parameter Group** is on a
 
 Which edits travel — and onto which tracks:
 
-- **SSL Channel Strip / Bus Comp:** the edit follows the surface control, so it lands on the matching control even when members run a *different variant* of the plug-in (e.g. one track on Channel Strip 2, another on 4K E). The instances under each track's Instance cursor run together. Moving another instance on the same track, for example a second strip further down the chain, changes only that instance. A learned plug-in copies the same parameter to members whose plug-in matches the same learned map.
+- **SSL Channel Strip / Bus Comp:** the edit follows the surface control, so it lands on the matching control even when members run a *different variant* of the plug-in (e.g. one track on Channel Strip 2, another on 4K E). Between different variants a member takes the value the edited strip shows: 9.1 dB of HF gain on a 4K E puts 9.1 dB on a 4K B, although the two knobs follow different curves. A value beyond the member's range lands on its nearest end. A control whose display starts with no number, such as an In/Out switch, travels by position. The instances under each track's Instance cursor run together. Moving another instance on the same track, for example a second strip further down the chain, changes only that instance. A learned plug-in copies the same parameter to members whose plug-in matches the same learned map.
 - **Any other plug-in — no mapping or FX-Learn required:** the edit copies to members that host the **exact same plug-in**. Tweak a knob (on the hardware *or* with the mouse on the plug-in GUI) and every member track with an identical plug-in follows along. Members without that plug-in are silently skipped.
 
 This deliberately does **not** copy across *different* plug-ins: the same internal value rarely means the same thing on another plug-in, so only identical plug-ins mirror.
