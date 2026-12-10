@@ -79,10 +79,21 @@ static bool waitFor(const std::function<bool()>& pred, int ms = 3000)
     return pred();
 }
 
+// ⛔ Limits that a slow CI machine cannot hit by accident (an Intel runner on
+// 10.12.2026 took the strict 500 ms for loading). Only the limit tests use the
+// real ones, and with work that never ends.
+static Limits relaxed()
+{
+    Limits l;
+    l.callMs = 3000;
+    l.loadMs = 10000;
+    return l;
+}
+
 // An extension in `root`/<id> with this main.luau; started, with `lines` collecting.
 struct Run {
     std::unique_ptr<Extension> x;
-    Run(const std::string& root, const std::string& id, const std::string& main, Lines& lines, Limits lim = {},
+    Run(const std::string& root, const std::string& id, const std::string& main, Lines& lines, Limits lim = relaxed(),
         const std::vector<std::pair<std::string, std::string>>& files = {})
     {
         const std::string dir = root + "/" + id;
@@ -196,7 +207,7 @@ static void testRunning(const std::string& root)
 }
 
 static void expectFailure(const std::string& root, const std::string& id, const std::string& main,
-                          const std::string& why, Limits lim = {}, const std::string& mustNotLog = "")
+                          const std::string& why, Limits lim = Limits{}, const std::string& mustNotLog = "")
 {
     Lines lines;
     Run r(root, id, main, lines, lim);
@@ -277,18 +288,21 @@ static void testStore(const std::string& root)
 {
     {
         Lines lines;
+        Limits lim = relaxed();
+        lim.storeBytes = 4096;
         Run r(root, "com.test.store",
               "orc.store.set('a', 1)\n"
               "orc.store.set('list', {1, 2, 3})\n"
               "orc.store.set('s', 'x\"y')\n"
               "orc.store.set('gone', true)\n"
               "orc.store.set('gone', nil)\n"
-              "orc.log('big', pcall(orc.store.set, 'big', string.rep('x', 2000000)))\n"
+              "orc.log('big', pcall(orc.store.set, 'big', string.rep('x', 5000)))\n"
               "orc.log('fn', pcall(orc.store.set, 'fn', function() end))\n"
-              "orc.log('set')\n",
-              lines);
-        EXPECT(waitFor([&] { return lines.has("set"); }));
+              "orc.log('store-written')\n",
+              lines, lim);
+        EXPECT(waitFor([&] { return lines.has("store-written"); }));
         EXPECT(lines.has("big false") && lines.has("fn false"));
+        if (g_fail) std::printf("%s", lines.all().c_str());
         r.x->stop();
     }
     EXPECT(fs::exists(root + "/com.test.store/data/store.json"));
