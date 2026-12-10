@@ -57,11 +57,38 @@ std::atomic<int>     g_broadcastDepth{0};
 // updating REAPER's GetLastTouchedFX state. INT64_MIN = "never ran".
 std::atomic<int64_t> g_lastBroadcastEndMs{(std::numeric_limits<int64_t>::min)()};
 
+// Our own writes, waiting for REAPER to report them back (see EchoLedger).
+EchoLedger g_echoes;
+// Where the last broadcast started (see isLastBroadcastLeader).
+MediaTrack* g_lastLeaderTr = nullptr;
+int         g_lastLeaderFx = -1;
+
 int64_t nowMs_()
 {
     using clock = std::chrono::steady_clock;
     return std::chrono::duration_cast<std::chrono::milliseconds>(
         clock::now().time_since_epoch()).count();
+}
+
+// Write one member / cement value and remember it as an expected echo, both
+// as written and as the plug-in reads it back (a stepped parameter may
+// round). Returns the read-back value for the diagnostics.
+double writeNoted_(MediaTrack* t, int fx, int param, double v, bool* okOut = nullptr)
+{
+    const bool ok = TrackFX_SetParamNormalized(t, fx, param, v);
+    const double after = TrackFX_GetParamNormalized(t, fx, param);
+    const int64_t now = nowMs_();
+    g_echoes.note(t, fx, param, v, now);
+    if (after - v > EchoLedger::kEps || v - after > EchoLedger::kEps)
+        g_echoes.note(t, fx, param, after, now);
+    if (okOut) *okOut = ok;
+    return after;
+}
+
+void noteLeader_(MediaTrack* tr, int fx)
+{
+    g_lastLeaderTr = tr;
+    g_lastLeaderFx = fx;
 }
 
 struct ScopedSuppress {
@@ -339,37 +366,34 @@ std::vector<MediaTrack*> resolveBroadcastTargets(MediaTrack* leader)
 {
     std::vector<MediaTrack*> out;
     if (!leader) return out;
+    auto add = [&](MediaTrack* t) {
+        if (!t || t == leader) return;
+        for (auto* o : out) if (o == t) return;
+        out.push_back(t);
+    };
 
+    // 1. Persistent groups: tracks that share an ACTIVE group with the leader
+    //    (isGroupTarget). A leader in no active group adds nobody here.
     const uint8_t activeMask = activeGroupBits_();
-    if (activeMask != 0) {
-        // Only tracks that share an ACTIVE group with the leader (see
-        // isGroupTarget). A leader in no active group reaches nobody.
-        const uint8_t leaderMask = readMask_(leader);
-        if ((leaderMask & activeMask) == 0) return out;
+    const uint8_t leaderMask = activeMask ? readMask_(leader) : 0;
+    if ((leaderMask & activeMask) != 0) {
         const int n = CountTracks(nullptr);
         out.reserve(static_cast<size_t>(n));
         for (int i = 0; i < n; ++i) {
             MediaTrack* t = GetTrack(nullptr, i);
-            if (!t || t == leader) continue;
-            if (isGroupTarget(leaderMask, readMask_(t), activeMask)) out.push_back(t);
+            if (t && isGroupTarget(leaderMask, readMask_(t), activeMask)) add(t);
         }
-        return out;
     }
 
-    if (!g_state.multiSelectAsTempGroup) return out;
-
-    const int nSel = CountSelectedTracks(nullptr);
-    if (nSel < 2) return out;
-
-    bool leaderSelected = false;
-    out.reserve(static_cast<size_t>(nSel - 1));
-    for (int i = 0; i < nSel; ++i) {
-        MediaTrack* t = GetSelectedTrack(nullptr, i);
-        if (!t) continue;
-        if (t == leader) { leaderSelected = true; continue; }
-        out.push_back(t);
+    // 2. Temp group from the selection, ON TOP of the groups (Frank
+    //    2026-12-10, "A"): the other selected tracks, when the leader is one
+    //    of ≥2 selected tracks.
+    if (g_state.multiSelectAsTempGroup && CountSelectedTracks(nullptr) >= 2
+        && GetMediaTrackInfo_Value(leader, "I_SELECTED") > 0.5)
+    {
+        const int nSel = CountSelectedTracks(nullptr);
+        for (int i = 0; i < nSel; ++i) add(GetSelectedTrack(nullptr, i));
     }
-    if (!leaderSelected) out.clear();
     return out;
 }
 
@@ -389,6 +413,7 @@ void broadcastBuiltinSlot(MediaTrack* leader,
     // (checked after the targets: no group, no plug-in walk).
     const auto leaderMatch = lookupPluginOnTrack(leader, domain);
     if (!leaderMatch.map || !instanceBroadcasts(leaderFx, leaderMatch.fxIndex)) return;
+    noteLeader_(leader, leaderFx);
     // A learned map can run a control the other way round (the FX-Learn invert
     // box, e.g. a plug-in whose EQ In reads 1 = OUT). The value handed in is the
     // LEADER's raw position, so each member gets it in its own sense: flipped
@@ -412,10 +437,8 @@ void broadcastBuiltinSlot(MediaTrack* leader,
             continue;
         }
         const double tv = (sl->inverted != leaderInv) ? 1.0 - normValue : normValue;
-        const bool tOk = TrackFX_SetParamNormalized(
-            t, match.fxIndex, sl->vst3Param, tv);
-        const double tAfter = TrackFX_GetParamNormalized(
-            t, match.fxIndex, sl->vst3Param);
+        bool tOk = false;
+        const double tAfter = writeNoted_(t, match.fxIndex, sl->vst3Param, tv, &tOk);
         diagSetParamLog_("BROADCAST/target", t, match.fxIndex,
                          sl->vst3Param, tv, tOk, tAfter);
     }
@@ -428,10 +451,9 @@ void broadcastBuiltinSlot(MediaTrack* leader,
         const LinkSlot* sl =
             findSlotByLinkIdx(*leaderMatch.map, slotLinkIdx);
         if (sl && sl->vst3Param >= 0) {
-            const bool lOk = TrackFX_SetParamNormalized(
-                leader, leaderMatch.fxIndex, sl->vst3Param, normValue);
-            const double lAfter = TrackFX_GetParamNormalized(
-                leader, leaderMatch.fxIndex, sl->vst3Param);
+            bool lOk = false;
+            const double lAfter = writeNoted_(leader, leaderMatch.fxIndex,
+                                              sl->vst3Param, normValue, &lOk);
             diagSetParamLog_("BROADCAST/cement_leader", leader,
                              leaderMatch.fxIndex, sl->vst3Param,
                              normValue, lOk, lAfter);
@@ -450,22 +472,24 @@ void broadcastUserParam(MediaTrack* leader,
     if (!leaderMap || vst3Param < 0 || leaderMap->pluginKey.empty()) return;
     auto targets = resolveBroadcastTargets(leader);
     if (targets.empty()) return;
+    noteLeader_(leader, leaderFx);
     ScopedSuppress guard;
     for (auto* t : targets) {
         const int nfx = TrackFX_GetCount(t);
         for (int i = 0; i < nfx; ++i) {
             if (uf8::fxPluginKey(t, i) != leaderMap->pluginKey) continue;
-            TrackFX_SetParamNormalized(t, i, vst3Param, normValue);
+            writeNoted_(t, i, vst3Param, normValue);
             break;
         }
     }
     // Cement leader as last-touched (see broadcastBuiltinSlot above): the
     // instance the caller wrote, never another copy on the leader's track.
     if (leaderFx >= 0 && uf8::fxPluginKey(leader, leaderFx) == leaderMap->pluginKey)
-        TrackFX_SetParamNormalized(leader, leaderFx, vst3Param, normValue);
+        writeNoted_(leader, leaderFx, vst3Param, normValue);
 }
 
 void broadcastRawParam(MediaTrack* leader,
+                       int leaderFx,
                        const char* fxIdentity,
                        int vst3Param,
                        double normValue)
@@ -473,6 +497,7 @@ void broadcastRawParam(MediaTrack* leader,
     if (!fxIdentity || !*fxIdentity || vst3Param < 0) return;
     auto targets = resolveBroadcastTargets(leader);
     if (targets.empty()) return;
+    noteLeader_(leader, leaderFx);
     ScopedSuppress guard;
     for (auto* t : targets) {
         const int nfx = TrackFX_GetCount(t);
@@ -480,8 +505,8 @@ void broadcastRawParam(MediaTrack* leader,
             // EXACT plug-in key only — same plug-in ⇒ same param layout, so
             // the raw index is valid. `fxIdentity` IS the key (fxPluginKey).
             if (uf8::fxPluginKey(t, i) != fxIdentity) continue;
-            const bool ok = TrackFX_SetParamNormalized(t, i, vst3Param, normValue);
-            const double after = TrackFX_GetParamNormalized(t, i, vst3Param);
+            bool ok = false;
+            const double after = writeNoted_(t, i, vst3Param, normValue, &ok);
             diagSetParamLog_("BROADCAST/raw_target", t, i, vst3Param,
                              normValue, ok, after);
             break;
@@ -520,6 +545,16 @@ void broadcastSoloMute(MediaTrack* leader, bool isSolo, int absoluteValue)
 // it — writing the leader's ABSOLUTE level to every member collapsed a
 // mixed-level selection onto one value (Frank 2026-06-09). The temp /
 // persistent groups carry mute/solo and CS/BC plug-in controls only.
+
+bool consumeEcho(MediaTrack* tr, int fx, int param, double value)
+{
+    return g_echoes.consume(tr, fx, param, value, nowMs_());
+}
+
+bool isLastBroadcastLeader(MediaTrack* tr, int fx)
+{
+    return tr && tr == g_lastLeaderTr && fx == g_lastLeaderFx;
+}
 
 bool inBroadcast()
 {

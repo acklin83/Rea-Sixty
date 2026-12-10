@@ -26777,6 +26777,17 @@ int ReaSixtySurface::extendedBody_(int call, void* parm1, void* parm2, void* par
     const int vst3Param = packed & 0xFFFF;
     const double value = *static_cast<const double*>(parm3);
 
+    // ⛔ REAPER reports a parameter-group write back AFTER the broadcast has
+    // returned, so inBroadcast() above never sees it. Taken for a fresh edit
+    // it was broadcast back, A -> B -> A without end (Frank 2026-12-10). An
+    // echo of our own write is not an edit: nothing to broadcast, nothing to
+    // learn.
+    if (uf8::param_groups::consumeEcho(tr, fxIdx, vst3Param, value)) {
+        diagSetParamLog_("Extended/echo_dropped",
+            tr, fxIdx, vst3Param, value, false, value);
+        return 1;
+    }
+
     diagSetParamLog_("Extended/SETFXPARAM",
         tr, fxIdx, vst3Param, value, false, value);
 
@@ -26863,7 +26874,7 @@ int ReaSixtySurface::extendedBody_(int call, void* parm1, void* parm2, void* par
     // bei genau gleichen Plugins"). Same value across DIFFERENT plug-ins
     // would be meaningless, hence the exact-identity restriction.
     if (!recognised)
-        uf8::param_groups::broadcastRawParam(tr, fxKey.c_str(), vst3Param, value);
+        uf8::param_groups::broadcastRawParam(tr, fxIdx, fxKey.c_str(), vst3Param, value);
 
     return 0;
 }
@@ -44511,7 +44522,14 @@ void chaseLastTouchedFx()
     // next tick treats "leader's tuple" as unchanged input and stays
     // put. 250 ms covers continuous edits (timer ~30 ms) — focus
     // resumes following last-touched the moment the user lets go.
-    if (uf8::param_groups::millisSinceLastBroadcast() < 250) {
+    //
+    // ⛔ Members only (Frank 2026-12-10): the leader of that broadcast is the
+    // user's own edit and is chased like any edit without a group, so "Track
+    // selection follows parameter change" works on grouped tracks too. The
+    // cement write leaves the leader as last-touched, so normally only the
+    // leader shows up here.
+    if (uf8::param_groups::millisSinceLastBroadcast() < 250
+        && !uf8::param_groups::isLastBroadcastLeader(tr, fxIdx)) {
         lastTr = trWord; lastFx = fxWord; lastParam = paramIdx;
         return;
     }

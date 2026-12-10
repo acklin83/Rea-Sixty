@@ -2106,7 +2106,7 @@ Parallel parameter control across multiple tracks: while a slot is active, plug-
 
 Top of the pane:
 
-- **Multi-Select acts as temporary Parameter Group** (checkbox). When on AND no persistent slot is active AND multiple tracks are selected, including the focused track, those tracks become the live group.
+- **Multi-Select acts as temporary Parameter Group** (checkbox). When on and two or more tracks are selected, including the one you edit, the other selected tracks follow the edit as well, on top of any active slot.
 
 Slot rows are laid out as a fixed-width 7-column table (so columns stay aligned across rows). Per row, left to right:
 
@@ -2576,7 +2576,7 @@ above exist to undo.
 Per-slot actions also exist for slots 1..8: **Param Group N → Add Selected Tracks**, **Param Group N → Clear Members**, and **Param Group N → Toggle Active**.
 
 - **Param Groups → Remove Selected from All** — remove the currently-selected tracks from every Parameter Group slot they appear in.
-- **Param Groups → Multi-Select acts as Temp Group** — toggle the "multi-select acts as a temporary parameter group" behaviour. When on, any multi-track selection becomes the active group for parameter-fan-out; when off, the active group is whichever persistent slot is selected.
+- **Param Groups → Multi-Select acts as Temp Group** — toggle the "multi-select acts as a temporary parameter group" behaviour. When on, the other selected tracks follow an edit on a selected track, in addition to its active slots; when off, only the active slots count.
 
 ## Modifier keys
 
@@ -3382,20 +3382,20 @@ Persists per-project (saved into the RPP via the same project-config hook the nu
 
 # Parameter Groups
 
-Eight slots + a per-slot member list of REAPER tracks. Every member of every active group receives the same parameter edit when you twist a UF8 V-Pot or a UC1 pot. A fader broadcasts only when it is driving a plug-in parameter: ordinary track volume is deliberately left alone, so a group never moves levels you did not mean to move.
+Eight slots + a per-slot member list of REAPER tracks. An edit on a track reaches every track that shares an active group with it, whether you twist a UF8 V-Pot, a UC1 pot or the plug-in on screen. A track in no active group reaches nobody. A fader broadcasts only when it is driving a plug-in parameter: ordinary track volume is deliberately left alone, so a group never moves levels you did not mean to move.
 
 Slot management UI in Settings → Parameter Groups. Each slot:
 
 - Name
 - Member tracks (Add Selected, Clear), plus one **Remove Selected Tracks from All Groups** button below the table
 
-Each slot has its own **Active** checkbox, and several can be active at once — an edit fans out to every member of every active slot.
+Each slot has its own **Active** checkbox, and several can be active at once. An edit fans out to the members of every active slot the edited track belongs to; two active slots without a shared track stay apart.
 
-Temp-group mode: when **Multi-Select acts as temporary Parameter Group** is on and no slot is active, the selected tracks are the group, as long as two or more are selected.
+Temp-group mode: when **Multi-Select acts as temporary Parameter Group** is on and two or more tracks are selected, the other selected tracks follow an edit on one of them, in addition to its active slots.
 
 Which edits travel — and onto which tracks:
 
-- **SSL Channel Strip / Bus Comp:** the edit follows the surface control, so it lands on the matching control even when members run a *different variant* of the plug-in (e.g. one track on Channel Strip 2, another on 4K E). A learned plug-in copies the same parameter to members whose plug-in matches the same learned map.
+- **SSL Channel Strip / Bus Comp:** the edit follows the surface control, so it lands on the matching control even when members run a *different variant* of the plug-in (e.g. one track on Channel Strip 2, another on 4K E). The instances under each track's Instance cursor run together. Moving another instance on the same track, for example a second strip further down the chain, changes only that instance. A learned plug-in copies the same parameter to members whose plug-in matches the same learned map.
 - **Any other plug-in — no mapping or FX-Learn required:** the edit copies to members that host the **exact same plug-in**. Tweak a knob (on the hardware *or* with the mouse on the plug-in GUI) and every member track with an identical plug-in follows along. Members without that plug-in are silently skipped.
 
 This deliberately does **not** copy across *different* plug-ins: the same internal value rarely means the same thing on another plug-in, so only identical plug-ins mirror.

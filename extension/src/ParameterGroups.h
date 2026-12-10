@@ -20,6 +20,7 @@
 //
 
 #include <array>
+#include <cstddef>
 #include <cstdint>
 #include <string>
 #include <vector>
@@ -90,16 +91,75 @@ bool multiSelectAsTempGroup();
 void setMultiSelectAsTempGroup(bool on);
 
 // Returns the set of member tracks (excluding `leader`) that should
-// mirror a write originated on `leader`:
-//   - Any persistent group active: every track that shares an ACTIVE group
-//     with the leader (leader excluded). A leader in no active group
-//     reaches nobody. ⛔ The leader's own membership counts (Frank
-//     2026-12-10): before, any track wrote into every active group, so a
-//     4K E on an ungrouped track 3 dragged grouped tracks 1 and 2 along.
-//   - Else, if multiSelectAsTempGroup is on and leader is part of a
-//     selection of ≥2 tracks: the other selected tracks.
-//   - Else: empty.
+// mirror a write originated on `leader`, the UNION of (Frank 2026-12-10,
+// variant "A"):
+//   - every track that shares an ACTIVE persistent group with the leader.
+//     ⛔ The leader's own membership counts: before, any track wrote into
+//     every active group, so a 4K E on an ungrouped track 3 dragged
+//     grouped tracks 1 and 2 along.
+//   - if multiSelectAsTempGroup is on and the leader is part of a selection
+//     of ≥2 tracks: the other selected tracks. Before, this temp group only
+//     existed while NO persistent group was active.
+// Leader excluded, no track twice.
 std::vector<MediaTrack*> resolveBroadcastTargets(MediaTrack* leader);
+
+// ⛔ ECHOES (Frank 2026-12-10). REAPER reports our own member / cement writes
+// through CSURF_EXT_SETFXPARAM AFTER the broadcast has returned, so the
+// inBroadcast() gate never sees them: each echo looked like a fresh edit and
+// was broadcast back, A -> B -> A -> ... without end (1.16 million log lines
+// on Windows). The echo of an older value then overwrote every controller
+// move on the grouped tracks, and the 250 ms chase cooldown it kept renewing
+// stopped selection from following the touched parameter. Every write a
+// broadcast makes is noted here; the hook drops a report that matches one.
+// Pure, unit-tested (tests/test_param_groups.cpp). Main thread only.
+class EchoLedger {
+public:
+    static constexpr int64_t kTtlMs  = 1000;   // a report comes within a tick or two
+    static constexpr double  kEps    = 1e-6;
+    static constexpr size_t  kMaxLen = 1024;   // a runaway never grows memory
+
+    void note(const void* tr, int fx, int param, double value, int64_t nowMs)
+    {
+        expire_(nowMs);
+        if (e_.size() >= kMaxLen) e_.erase(e_.begin());
+        e_.push_back({tr, fx, param, value, nowMs});
+    }
+    // True (and the entry is gone) when this report is one of our own writes.
+    bool consume(const void* tr, int fx, int param, double value, int64_t nowMs)
+    {
+        expire_(nowMs);
+        for (size_t i = 0; i < e_.size(); ++i) {
+            const Entry& x = e_[i];
+            if (x.tr != tr || x.fx != fx || x.param != param) continue;
+            const double d = x.value - value;
+            if (d > kEps || d < -kEps) continue;
+            e_.erase(e_.begin() + static_cast<std::ptrdiff_t>(i));
+            return true;
+        }
+        return false;
+    }
+    size_t size() const { return e_.size(); }
+
+private:
+    struct Entry { const void* tr; int fx; int param; double value; int64_t ms; };
+    void expire_(int64_t nowMs)
+    {
+        size_t keep = 0;
+        while (keep < e_.size() && nowMs - e_[keep].ms > kTtlMs) ++keep;
+        if (keep) e_.erase(e_.begin(), e_.begin() + static_cast<std::ptrdiff_t>(keep));
+    }
+    std::vector<Entry> e_;
+};
+
+// The hook asks this first: true = the report is an echo of a group write,
+// do nothing with it (no broadcast, no learn capture).
+bool consumeEcho(MediaTrack* tr, int fx, int param, double value);
+
+// The track + fx the last broadcast started from. The chase cooldown after a
+// broadcast swallows the MEMBERS' last-touched updates only; the leader is the
+// user's own edit and is chased like any edit without a group, so "track
+// selection follows parameter change" works on grouped tracks too.
+bool isLastBroadcastLeader(MediaTrack* tr, int fx);
 
 // The two rules above and below as pure functions, so ctest pins them
 // (tests/test_param_groups.cpp).
@@ -157,6 +217,7 @@ void broadcastUserParam(MediaTrack* leader,
 // identical plug-ins because mirroring the same value across DIFFERENT
 // plug-ins is meaningless (norm 0.5 ≠ same engineering value).
 void broadcastRawParam(MediaTrack* leader,
+                       int leaderFx,
                        const char* fxIdentity,   // the plug-in KEY (fxPluginKey)
                        int vst3Param,
                        double normValue);
