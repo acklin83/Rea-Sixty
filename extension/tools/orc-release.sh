@@ -33,7 +33,7 @@ APP="$OUT/work/ORC.app"
 echo "==> ORC $VERSION, libusb $LIBUSB_VERSION -> $OUT"
 
 # ── 0. the Windows icons still show this drawing (tools/orc_icon --ico) ──────
-cmake -S "$EXT" -B "$BUILD" -DCMAKE_BUILD_TYPE=Release -DORC_DAW_BRIDGE=OFF > /dev/null
+cmake -S "$EXT" -B "$BUILD" -DCMAKE_BUILD_TYPE=Release -DORC_DAW_BRIDGE=OFF -DORC_EXTENSIONS=OFF > /dev/null
 cmake --build "$BUILD" --target orc_icon --parallel
 ICO_CHECK="$(mktemp -d)"
 "$BUILD/orc_icon" --ico "$ICO_CHECK"
@@ -43,7 +43,7 @@ done
 rm -rf "$ICO_CHECK"
 
 # ── 1. build ────────────────────────────────────────────────────────────────
-cmake -S "$EXT" -B "$BUILD" -DCMAKE_BUILD_TYPE=Release -DORC_DAW_BRIDGE=OFF > /dev/null
+cmake -S "$EXT" -B "$BUILD" -DCMAKE_BUILD_TYPE=Release -DORC_DAW_BRIDGE=OFF -DORC_EXTENSIONS=OFF > /dev/null
 cmake --build "$BUILD" --target orc --parallel
 ARCHS="$(lipo -archs "$BUILD/ORC.app/Contents/MacOS/ORC")"
 [[ "$ARCHS" == *arm64* && "$ARCHS" == *x86_64* ]] || { echo "ORC is not universal: $ARCHS"; exit 1; }

@@ -1161,6 +1161,13 @@ option(ORC_DAW_BRIDGE "ORC with the DAW bridge (ORC 2.0)" OFF)
 if(ORC_DAW_BRIDGE)
     add_compile_definitions(ORC_DAW_BRIDGE=1)
 endif()
+# ⇨ ORC_EXTENSIONS: ORC runs extensions (orc/ExtHost.h, kShipped; plan
+# .local-docs/orc-extensions-plan.md). Off for 1.8.x (tools/orc-release.sh insists),
+# on for ORC 2.0. The host and Luau are built either way, so the tests always run.
+option(ORC_EXTENSIONS "ORC runs extensions (ORC 2.0)" OFF)
+if(ORC_EXTENSIONS)
+    add_compile_definitions(ORC_EXTENSIONS=1)
+endif()
 if(NOT WIN32 OR ORC_WINDOWS)
 find_package(Threads REQUIRED)
 enable_testing()
@@ -1380,6 +1387,49 @@ if(APPLE OR WIN32)
     set(ORC_DAW_SOURCES orc/DawBridge.cpp orc/DawServer.cpp orc/DawMcu.cpp orc/DawProfileStore.cpp)
 endif()
 
+# ----- Luau, for ORC's extensions ------------------------------------------------
+# ⇨ THE SCRIPT LANGUAGE OF ORC'S EXTENSIONS (plan .local-docs/orc-extensions-plan.md,
+# stage 0). Luau (MIT, Roblox), built to run code nobody vouched for: no JIT, so no
+# allow-jit entitlement in the hardened runtime. Pinned to one release and one
+# checksum, like WebView2 and libusb. Only the compiler and the VM, built here as
+# one static library: Luau's own CMakeLists would add its CLI, its tests and the
+# analysis and codegen libraries, none of which ORC runs (SOURCE_SUBDIR points at a
+# folder without a CMakeLists, so FetchContent only downloads).
+# ⛔ Same CRT and the same architectures as ORC, or the link fails.
+if(APPLE OR WIN32)
+    include(FetchContent)
+    set(ORC_LUAU_VERSION 0.749)
+    FetchContent_Declare(orc_luau
+        URL "https://github.com/luau-lang/luau/archive/refs/tags/${ORC_LUAU_VERSION}.tar.gz"
+        URL_HASH SHA256=ba0305786382ea428a79cf6db3a89fef7ae56e129e188cd7d0d791949c21f031
+        DOWNLOAD_EXTRACT_TIMESTAMP TRUE
+        SOURCE_SUBDIR orc-download-only)
+    FetchContent_MakeAvailable(orc_luau)
+    file(GLOB ORC_LUAU_SOURCES
+        "${orc_luau_SOURCE_DIR}/Common/src/*.cpp"
+        "${orc_luau_SOURCE_DIR}/Ast/src/*.cpp"
+        "${orc_luau_SOURCE_DIR}/Bytecode/src/*.cpp"
+        "${orc_luau_SOURCE_DIR}/Compiler/src/*.cpp"
+        "${orc_luau_SOURCE_DIR}/VM/src/*.cpp")
+    add_library(orc_luau STATIC ${ORC_LUAU_SOURCES})
+    target_include_directories(orc_luau PUBLIC
+        "${orc_luau_SOURCE_DIR}/Common/include"
+        "${orc_luau_SOURCE_DIR}/Ast/include"
+        "${orc_luau_SOURCE_DIR}/Bytecode/include"
+        "${orc_luau_SOURCE_DIR}/Compiler/include"
+        "${orc_luau_SOURCE_DIR}/VM/include")
+    if(APPLE)
+        set_target_properties(orc_luau PROPERTIES OSX_ARCHITECTURES "arm64;x86_64")
+        target_compile_options(orc_luau PRIVATE -mmacosx-version-min=13.0)
+    else()
+        target_compile_definitions(orc_luau PRIVATE _CRT_SECURE_NO_WARNINGS)
+        target_compile_options(orc_luau PRIVATE /utf-8)
+        set_target_properties(orc_luau PROPERTIES MSVC_RUNTIME_LIBRARY "MultiThreaded")
+    endif()
+    # The host: manifest, JSON between Luau and text, one extension, the folder.
+    set(ORC_EXT_SOURCES orc/ExtManifest.cpp orc/ExtJson.cpp orc/ExtRuntime.cpp orc/ExtHost.cpp src/Sha256.cpp)
+endif()
+
 if(APPLE)
     add_executable(orc
         orc/main.cpp
@@ -1415,7 +1465,10 @@ if(APPLE)
         # The bridge's MIDI ports (DawMidi.h): CoreMIDI on the Mac, and whether
         # the profile's DAW still runs.
         orc/DawMidiMac.cpp
-        orc/DawAppsMac.mm)
+        orc/DawAppsMac.mm
+        # ORC's extensions (ExtHost.h), with Luau (orc_luau above).
+        ${ORC_EXT_SOURCES})
+    target_link_libraries(orc PRIVATE orc_luau)
     # ⇨ THE ICON, RENDERED FROM THE WORDMARK (orc/OrcLogo.cpp, Frank 29.09.2026:
     # "einfach ORC als Buchstaben"). orc_icon draws every size macOS wants,
     # iconutil packs them, and the bundle carries the result in Resources.
@@ -1614,6 +1667,15 @@ if(APPLE)
     set_target_properties(test_uf8_faces PROPERTIES BUILD_RPATH "${ORC_LIBUSB_PREFIX}/install/lib")
     add_test(NAME uf8_faces COMMAND test_uf8_faces)
 
+    # ORC's extensions, stage 1: manifest, Luau with its limits, the host. A
+    # scratch folder only, no device, no network.
+    add_executable(test_ext_host tests/test_ext_host.cpp ${ORC_EXT_SOURCES})
+    target_include_directories(test_ext_host PRIVATE src orc vendor/WDL "${WDL_DIR}" tests)
+    target_compile_options(test_ext_host PRIVATE -mmacosx-version-min=13.0)
+    target_link_options(test_ext_host PRIVATE -mmacosx-version-min=13.0)
+    target_link_libraries(test_ext_host PRIVATE orc_luau Threads::Threads)
+    add_test(NAME ext_host COMMAND test_ext_host)
+
     # The DAW bridge without a DAW or a device: slots, owners, the socket, the
     # face on a UF8 in software (ORC DAW Bridge plan, stage 2).
     add_executable(test_daw_bridge tests/test_daw_bridge.cpp orc/Uf8Faces.cpp ${ORC_SHARED_SOURCES} ${ORC_DAW_SOURCES})
@@ -1698,6 +1760,11 @@ if(WIN32 AND ORC_WINDOWS)
     add_executable(test_uf8_faces tests/test_uf8_faces.cpp orc/Uf8Faces.cpp ${ORC_SHARED_SOURCES} ${ORC_DAW_SOURCES})
     orc_windows_program(test_uf8_faces)
     add_test(NAME uf8_faces COMMAND test_uf8_faces)
+    add_executable(test_ext_host tests/test_ext_host.cpp ${ORC_EXT_SOURCES})
+    orc_windows_settings(test_ext_host)
+    target_include_directories(test_ext_host PRIVATE src orc vendor/WDL "${WDL_DIR}" tests)
+    target_link_libraries(test_ext_host PRIVATE orc_luau Threads::Threads)
+    add_test(NAME ext_host COMMAND test_ext_host)
 
     add_executable(test_daw_bridge tests/test_daw_bridge.cpp orc/Uf8Faces.cpp ${ORC_SHARED_SOURCES} ${ORC_DAW_SOURCES})
     orc_windows_program(test_daw_bridge)
@@ -1761,8 +1828,10 @@ if(WIN32 AND ORC_WINDOWS)
         ${ORC_SHARED_SOURCES}
         ${ORC_DAW_SOURCES}
         # No MIDI ports on Windows yet (DawMidi.h, plan block H).
-        orc/DawMidiNone.cpp)
+        orc/DawMidiNone.cpp
+        ${ORC_EXT_SOURCES})
     orc_windows_program(orc)
+    target_link_libraries(orc PRIVATE orc_luau)
     target_compile_definitions(orc PRIVATE ORC_VERSION="${MACOSX_BUNDLE_SHORT_VERSION_STRING}")
     target_include_directories(orc PRIVATE "${ORC_QR_DIR}" "${orc_webview2_SOURCE_DIR}/build/native/include")
     target_link_libraries(orc PRIVATE "${orc_webview2_SOURCE_DIR}/build/native/x64/WebView2LoaderStatic.lib"
@@ -1780,7 +1849,7 @@ if(WIN32 AND ORC_WINDOWS)
         COMMAND ${CMAKE_COMMAND} -E copy_directory
             "${CMAKE_CURRENT_SOURCE_DIR}/orc/settings" "$<TARGET_FILE_DIR:orc>/settings")
 
-    add_custom_target(orc_windows_all DEPENDS orc test_orc_settings test_uf8_faces test_daw_bridge daw_sim test_mcu_layer test_uc1_rme test_orc_keys test_orc_handover
+    add_custom_target(orc_windows_all DEPENDS orc test_orc_settings test_uf8_faces test_ext_host test_daw_bridge daw_sim test_mcu_layer test_uc1_rme test_orc_keys test_orc_handover
         test_orc_phones test_orc_websocket test_orc_phones_server
         test_rme_osc test_rme_input test_rme_softkeys test_rme_face)
 endif()

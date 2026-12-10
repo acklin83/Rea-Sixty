@@ -52,6 +52,7 @@
 #include "LogPath.h"
 #include "OrcConfig.h"
 #include "OrcFiles.h"
+#include "ExtHost.h"
 #include "OrcModes.h"
 #include "OrcProfile.h"
 #include "ModeBuiltins.h"
@@ -79,6 +80,9 @@ void onSignal(int) { g_interrupted.store(true); }
 
 orc::Surface* g_surface = nullptr;
 
+// ⇨ ORC's extensions (ExtHost.h). Only in a build with ORC_EXTENSIONS (ORC 2.0).
+std::unique_ptr<orc::ext::Host> g_extensions;
+
 // What main() does after the loop, in that order. Once, whoever gets there first:
 // the end of the loop, or the session ending under it (OrcUi.h).
 void closeDown()
@@ -88,6 +92,7 @@ void closeDown()
     // First: its thread may be calling into everything below.
     orc::settings::server().stop();
     g_surface->stop();
+    if (g_extensions) g_extensions->stopAll();
     orc::phones::server().stop();
     rme::manager().stop();
     orc::modes::saveIfDirty();
@@ -176,6 +181,17 @@ int main()
     // recording light: it follows REAPER's record state (Frank 29.10.2026).
     orc::modes::load();
     reasixty::modes::registerBuiltins(reasixty::modes::BuiltinHost{});
+
+    // ⇨ EXTENSIONS (plan .local-docs/orc-extensions-plan.md, stage 1): every valid
+    // one in <supportDir>/extensions runs. Nothing draws on a surface yet.
+    if (orc::ext::kShipped) {
+        g_extensions = std::make_unique<orc::ext::Host>(
+            orc::supportDir() + "/extensions", orc::version(), orc::ext::Limits{},
+            [](const std::string& id, const std::string& line) {
+                orc::logLine("ORC ext %s: %s\n", id.c_str(), line.c_str());
+            });
+        g_extensions->startAll();
+    }
 
     // The link's settings, ORC's own copy of them. ⛔ Not the extension's file:
     // one writer per file (Frank, 2026-09-25). See OrcConfig.h.

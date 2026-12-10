@@ -36,7 +36,7 @@ jobs:
 
       # ⛔ Ports from the system and scratch folders only; nothing opens a device.
       - name: Test
-        run: ctest --test-dir extension/build -C Release --output-on-failure --timeout 180 -R "^(orc_(keys|handover|phones|websocket|phones_server|settings)|rme_(osc|input|softkeys|face)|uf8_faces|daw_bridge|mcu_layer|uc1_rme)$"
+        run: ctest --test-dir extension/build -C Release --output-on-failure --timeout 180 -R "^(orc_(keys|handover|phones|websocket|phones_server|settings)|rme_(osc|input|softkeys|face)|uf8_faces|ext_host|daw_bridge|mcu_layer|uc1_rme)$"
 
       # The folder the installer packs, and the same folder for a look without one.
       - name: Stage
