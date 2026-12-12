@@ -5,7 +5,8 @@ on the network.
 
 - A fader or a V-Pot sets a strip's level. SOLO sets it to 100 %, CUT to 0 %, a push
   on the V-Pot to 50 %, SEL marks the strip.
-- Soft keys 1 to 3 set every level to 0, 50 or 100 %. Soft key 8 freezes the levels.
+- Soft keys 1 to 3 set every level to 0, 50 or 100 %. Soft key 8 and FLIP freeze the
+  levels, the CHANNEL encoder moves all eight.
 - Two actions for any key: "All levels to 50%" and "Freeze the levels".
 - The settings page: show the level in percent or as a number, the strips' colour,
   and the average of all eight.

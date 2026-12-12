@@ -2,7 +2,8 @@
 --
 -- A fader or a V-Pot sets a strip's level, SOLO sets it to 100 %, CUT to 0 %, a
 -- push on the V-Pot to 50 %, SEL marks the strip. Soft keys 1 to 3 set every
--- level at once, soft key 8 freezes them. The levels survive a restart (orc.store).
+-- level at once, soft key 8 and FLIP freeze them, the CHANNEL encoder moves all
+-- eight. The levels survive a restart (orc.store).
 --
 -- Put "Show Example" on a key to call the face up; LAYER 1 goes back.
 
@@ -49,6 +50,7 @@ local function draw()
             { label = "All 100", lamp = "dim" },
             [8] = { label = frozen and "Frozen" or "Live", lamp = frozen and "bright" or "dim", colour = "FF8C1A" },
         },
+        keys = { flip = frozen and "bright" or "dim" },
     }
 end
 
@@ -84,6 +86,13 @@ face = orc.uf8.face {
         elseif which == "push" then set(strip, 0.5)
         elseif which == "sel" then marked[strip] = not marked[strip] end
         draw()
+    end,
+    onChannel = function(steps)
+        for i = 1, 8 do set(i, levels[i] + steps * 0.01) end
+        draw()
+    end,
+    onButton = function(name, down)
+        if name == "flip" and down then freeze() end
     end,
     onSoftKey = function(key, down)
         if not down then return end

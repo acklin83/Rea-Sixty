@@ -43,13 +43,27 @@ expect fader 1 50
 soft 8
 expect action freeze off
 
+# Every other key and the CHANNEL encoder are the extension's too.
+expect lamp flip dim
+button flip
+expect action freeze on
+expect lamp flip on
+button flip
+expect lamp flip dim
+channel 10
+expect value 1 60%
+expect value 8 60%
+channel -10
+expect value 1 50%
+expect lamp quick1 off
+
 # The settings page.
 set showPercent 0
 expect value 1 0.50
 expect setting showPercent 0
 set colour Green
 expect setting colour Green
-button reset
+press reset
 wait 600
 expect status average 50%
 expect log started 1.0.0

@@ -269,7 +269,7 @@ void Uf8Surface::paintLeds_()
     // A face that owns the global keys (the DAW profile) says how they light.
     auto own = [&](std::uint8_t id, Lamp dflt) {
         const int k = fl.key[id];
-        return k >= 0 ? Lamp{ k } : dflt;
+        return k >= 0 ? Lamp{ k, fl.keyCol[id] } : dflt;
     };
     // The nav cross where it does something (TotalMix): all five dim white
     // (Frank 08.12.2026), dark where it does nothing.
@@ -336,9 +336,10 @@ void Uf8Surface::paintLeds_()
         std::uint32_t rgb = 0;
         const int ownLamp = fl.key[u.id];
         if (ownLamp >= 0) {
-            // The DAW profile's key: its lamp in white, as the global keys.
+            // The DAW profile's key: its lamp in white, as the global keys. An
+            // extension's in its own colour, if it gave one.
             state = ownLamp == 2 ? S::Bright : ownLamp == 1 ? S::Dim : S::Off;
-            rgb = 0xFFFFFFu;
+            rgb = fl.keyCol[u.id] >= 0 ? static_cast<std::uint32_t>(fl.keyCol[u.id]) : 0xFFFFFFu;
         } else if (const bnd::ActionSlot* sl = orcSlot(bd, mod)) {
             const bool on = bnd::bindingHasActiveSlotForSet(bd, mod);
             rgb = uf1sk::bindingLedColour(bd, *sl, on);
@@ -564,6 +565,18 @@ void Uf8Surface::onFrame_(const uf8frames::Frame& f)
     }
 }
 
+bool Uf8Surface::runsShow_(std::uint8_t id) const
+{
+    namespace bnd = uf8::bindings;
+    for (const auto& u : kUserKeys) {
+        if (u.id != id) continue;
+        const int mod = static_cast<int>(bnd::currentModifierSnapshot());
+        const bnd::ActionSlot* sl = orcSlot(bnd::getBinding(bnd::getActiveLayer(), bnd::fromUf8DeviceId(id)), mod);
+        return sl && (sl->action.rfind("ext_show:", 0) == 0 || sl->action.rfind("ext_show_all:", 0) == 0);
+    }
+    return false;
+}
+
 bool Uf8Surface::shiftNow_() const
 {
     return fineHeld_.load()
@@ -580,10 +593,12 @@ void Uf8Surface::onButton_(std::uint8_t id, bool pressed)
         (void)face.key(id, pressed);   // in a DAW profile also its modifier (Cmd/Alt in Logic)
         return;
     }
-    // ⇨ A FACE THAT OWNS THE KEYS (the DAW profile, Frank B1/B2): everything but
-    // LAYER 1-3 and 360, pressed and let go. The soft keys go below, as always.
+    // ⇨ A FACE THAT OWNS THE KEYS (the DAW profile, Frank B1/B2; an extension,
+    // Frank 12.12.2026: "immer alles"): everything but LAYER 1-3 and 360, pressed
+    // and let go. The soft keys go below, as always. And a key the user put a
+    // "Show ..." action on stays ORC's in every face, so the way back is there.
     const bool orcsOwn = id == kLayer1 || id == kLayer2 || id == kLayer3 || id == kBtn360
-                      || (id >= kTopSoft1 && id < kTopSoft1 + 8);
+                      || (id >= kTopSoft1 && id < kTopSoft1 + 8) || runsShow_(id);
     if (!orcsOwn && face.key(id, pressed)) return;
     for (const auto& u : kUserKeys) {
         if (u.id != id) continue;

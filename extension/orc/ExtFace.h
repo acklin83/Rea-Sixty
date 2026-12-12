@@ -92,10 +92,25 @@ struct Uf8SoftKey {
     std::uint32_t rgb = 0xFFFFFF;
 };
 
+// A lamp a key without a strip of its own shows (show{ keys = { flip = "bright" } }).
+struct KeyLamp {
+    bool          set = false;       // false: dark (a user key: its binding's lamp)
+    int           lamp = 0;          // 0 dark, 1 dim, 2 bright
+    bool          hasRgb = false;
+    std::uint32_t rgb = 0xFFFFFF;
+};
+
 struct Uf8Show {
     std::array<Uf8Strip, kUf8Strips>   strips{};
     std::array<Uf8SoftKey, kUf8Strips> soft{};
+    std::array<KeyLamp, 128>           keys{};   // by UF8 key id
 };
+
+// ⇨ THE UF8's KEYS BY NAME, for onButton and show{ keys }: every key a face gets
+// besides the strips' (onKey) and the soft keys (onSoftKey). Not here, so never
+// an extension's: LAYER 1-3 and 360 (Frank 12.12.2026). nullptr / -1 = no such key.
+const char* uf8KeyName(std::uint8_t id);
+int         uf8KeyId(const std::string& name);
 
 // The keys a strip hands to onKey, by name in the script.
 enum class StripKey : int { Solo = 0, Cut = 1, Sel = 2, Push = 3 };
@@ -113,6 +128,7 @@ inline const char* stripKeyName(StripKey k)
 // extension's thread only.
 struct Uf8Refs {
     int onFader = 0, onTouch = 0, onVpot = 0, onSoftKey = 0, onKey = 0, onLeave = 0;
+    int onChannel = 0, onButton = 0;
 };
 
 // One extension's UF8 face. The surface paints show() and hands the controls in;
@@ -152,6 +168,8 @@ class Uf8Link {
     void vpot(int pot, int steps);
     void softKey(int key, bool down);
     void key(int strip, StripKey which);
+    void channel(int steps);                        // the CHANNEL encoder
+    void button(std::uint8_t id, bool down);        // a key with a name (uf8KeyName)
     void leave();
 
   private:
@@ -165,6 +183,8 @@ class Uf8Link {
     std::array<std::atomic<bool>, kUf8Strips>   faderQueued_{};
     std::array<std::atomic<int>, kUf8Strips>    potSteps_{};
     std::array<std::atomic<bool>, kUf8Strips>   potQueued_{};
+    std::atomic<int>                            chanSteps_{0};
+    std::atomic<bool>                           chanQueued_{false};
 };
 
 // ── actions ──────────────────────────────────────────────────────────────────

@@ -234,27 +234,65 @@ bool optRgb(lua_State* L, int t, const char* k, std::uint32_t& out, const char* 
     return true;
 }
 
-// "off" / "dim" / "bright", 0 / 1 / 2, or true (bright) / false.
+// The value at `idx` as a lamp: "off" / "dim" / "bright", 0 / 1 / 2, or true
+// (bright) / false. nil is dark.
+int lampAt(lua_State* L, int idx, const char* where, const char* k)
+{
+    const int ty = lua_type(L, idx);
+    if (ty == LUA_TSTRING) {
+        const std::string s = lua_tostring(L, idx);
+        if (s == "off") return 0;
+        if (s == "dim") return 1;
+        if (s == "bright") return 2;
+    } else if (ty == LUA_TNUMBER) {
+        return std::clamp(static_cast<int>(lua_tonumber(L, idx)), 0, 2);
+    } else if (ty == LUA_TBOOLEAN) {
+        return lua_toboolean(L, idx) ? 2 : 0;
+    } else if (ty == LUA_TNIL) {
+        return 0;
+    }
+    luaL_error(L, "%s.%s: \"off\", \"dim\" or \"bright\"", where, k);
+    return 0;
+}
+
 int optLamp(lua_State* L, int t, const char* k, const char* where)
 {
     lua_getfield(L, t, k);
-    int out = 0;
-    const int ty = lua_type(L, -1);
-    if (ty == LUA_TSTRING) {
-        const std::string s = lua_tostring(L, -1);
-        if (s == "off") out = 0;
-        else if (s == "dim") out = 1;
-        else if (s == "bright") out = 2;
-        else luaL_error(L, "%s.%s: \"off\", \"dim\" or \"bright\"", where, k);
-    } else if (ty == LUA_TNUMBER) {
-        out = std::clamp(static_cast<int>(lua_tonumber(L, -1)), 0, 2);
-    } else if (ty == LUA_TBOOLEAN) {
-        out = lua_toboolean(L, -1) ? 2 : 0;
-    } else if (ty != LUA_TNIL) {
-        luaL_error(L, "%s.%s: \"off\", \"dim\" or \"bright\"", where, k);
-    }
+    const int out = lampAt(L, -1, where, k);
     lua_pop(L, 1);
     return out;
+}
+
+// show{ keys = { flip = "bright", sendPlugin1 = { lamp = "dim", colour = "FF0000" } } }:
+// the lamps of the keys by name, into `out` by the surface's key id.
+template <std::size_t N>
+void readKeyLamps(lua_State* L, int t, int (*idOf)(const std::string&), std::array<KeyLamp, N>& out,
+                  const char* where)
+{
+    lua_getfield(L, t, "keys");
+    if (lua_istable(L, -1)) {
+        const int kt = lua_gettop(L);
+        lua_pushnil(L);
+        while (lua_next(L, kt) != 0) {
+            if (lua_type(L, -2) != LUA_TSTRING) luaL_error(L, "%s.keys: keys go by name", where);
+            const std::string name = lua_tostring(L, -2);
+            const int id = idOf(name);
+            if (id < 0 || id >= static_cast<int>(N)) luaL_error(L, "%s.keys: no key \"%s\"", where, name.c_str());
+            KeyLamp& k = out[static_cast<size_t>(id)];
+            k.set = true;
+            if (lua_istable(L, -1)) {
+                const int e = lua_gettop(L);
+                k.lamp   = optLamp(L, e, "lamp", where);
+                k.hasRgb = optRgb(L, e, "colour", k.rgb, where);
+            } else {
+                k.lamp = lampAt(L, -1, where, name.c_str());
+            }
+            lua_pop(L, 1);
+        }
+    } else if (!lua_isnil(L, -1)) {
+        luaL_error(L, "%s: keys is not a table", where);
+    }
+    lua_pop(L, 1);
 }
 
 } // namespace
@@ -496,6 +534,8 @@ struct Api {
         r.onSoftKey = optFunction(L, 1, "onSoftKey", "orc.uf8.face");
         r.onKey     = optFunction(L, 1, "onKey", "orc.uf8.face");
         r.onLeave   = optFunction(L, 1, "onLeave", "orc.uf8.face");
+        r.onChannel = optFunction(L, 1, "onChannel", "orc.uf8.face");
+        r.onButton  = optFunction(L, 1, "onButton", "orc.uf8.face");
         x.uf8_ = std::make_shared<Uf8Link>(x.manifest_.id, name, x.port_, r);
         lua_createtable(L, 0, 1);
         lua_pushcfunction(L, &Api::uf8Show, "show");
@@ -568,6 +608,8 @@ struct Api {
             luaL_error(L, "face:show: softKeys is not a table");
         }
         lua_pop(L, 1);
+
+        readKeyLamps(L, t, &uf8KeyId, show->keys, "face:show");
 
         x.uf8_->setShow(std::move(show));
         return 0;

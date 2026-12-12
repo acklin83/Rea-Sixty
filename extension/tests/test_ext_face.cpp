@@ -259,6 +259,53 @@ int main()
         if (g_fail) std::printf("%s\n%s", log.c_str(), store.c_str());
     }
 
+    {
+        // "Immer alles" (Frank 12.12.2026): every key and the CHANNEL encoder go to
+        // the extension, the keys' lamps come from show{ keys }.
+        Run r("allkeys",
+              "local face = orc.uf8.face {\n"
+              "  onChannel = function(n) orc.log('channel ' .. n) end,\n"
+              "  onButton = function(name, down) orc.log('button ' .. name .. ' ' .. tostring(down)) end,\n"
+              "  onKey = function(s, which) orc.log('key ' .. s .. ' ' .. which) end,\n"
+              "}\n"
+              "face:show { keys = { flip = 'bright', sendPlugin2 = { lamp = 'dim', colour = '00FF00' }, bankLeft = 'dim',\n"
+              "                     bank3 = 'bright', quick1 = 'dim' } }\n");
+        EXPECT(r.x->state() == RunState::Running);
+        auto face = makeExtensionFace(r.x->uf8());
+        Uf8FaceFrame fr;
+        face->frame(fr);
+        EXPECT(face->channelTurn(3));
+        EXPECT(face->channelTurn(-1));
+        EXPECT(face->key(0x54, true) && face->key(0x54, false));   // FLIP
+        EXPECT(face->key(0x76, true));                              // the CHANNEL push
+        EXPECT(face->key(static_cast<std::uint8_t>(uf8key::kStripKeys + 2), true));   // strip 1's SEL
+        EXPECT(face->key(static_cast<std::uint8_t>(uf8key::kStripKeys + 2), false));  // its release: nothing
+        settle(*r.x);
+        const std::string log = r.log();
+        EXPECT(contains(log, "channel 2"));
+        EXPECT(contains(log, "button flip true") && contains(log, "button flip false"));
+        EXPECT(contains(log, "button channelPush true"));
+        std::size_t sel = 0;
+        for (std::size_t p = log.find("key 1 sel"); p != std::string::npos; p = log.find("key 1 sel", p + 1)) ++sel;
+        EXPECT(sel == 1);
+        Uf8FaceLamps fl;
+        face->lamps(fl);
+        EXPECT(fl.key[0x54] == 2);                        // FLIP bright
+        EXPECT(fl.key[0x6E] == 0);                        // PAN left out: dark
+        EXPECT(fl.key[0x43] == 1);                        // QUICK 1 dim
+        EXPECT(fl.key[0x44] == -1);                       // QUICK 2 left out: its binding's lamp
+        EXPECT(fl.sendPlugin[1].state == 1 && fl.sendPlugin[1].col == 0x00FF00);
+        EXPECT(fl.sendPlugin[0].state == 0);
+        EXPECT(fl.bank.left && !fl.bank.right && !fl.page.left);
+        EXPECT(face->bankKeyLamp(3) == 2 && face->bankKeyLamp(0) == 0);
+        EXPECT(uf8KeyId("flip") == 0x54 && uf8KeyId("layer1") == -1 && !uf8KeyName(0x46));   // 360 is ORC's
+        if (g_fail) std::printf("%s", log.c_str());
+    }
+    {
+        Run r("badkey", "local f = orc.uf8.face {}\nf:show { keys = { layer1 = 'bright' } }\n");
+        EXPECT(r.x->state() == RunState::Failed && contains(r.x->reason(), "no key \"layer1\""));
+    }
+
     // ── 4. the settings page ──────────────────────────────────────────────────
     {
         Run r("settings",

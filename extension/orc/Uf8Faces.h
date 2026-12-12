@@ -93,6 +93,8 @@ struct Uf8FaceLamps {
     // A face that owns the global keys (the DAW profile) lights them itself, by
     // UF8 key id: 0 dark, 1 dim, 2 bright, -1 = the surface's usual lamp.
     std::array<int, 128>              key = [] { std::array<int, 128> a{}; a.fill(-1); return a; }();
+    // Their colours, an RGB or kLampTable (the key's own); an extension sets them.
+    std::array<std::int64_t, 128>     keyCol = [] { std::array<std::int64_t, 128> a{}; a.fill(kLampTable); return a; }();
 };
 
 class Uf8Face {

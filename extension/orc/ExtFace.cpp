@@ -77,6 +77,35 @@ void Uf8Link::key(int s, StripKey which)
     });
 }
 
+void Uf8Link::channel(int steps)
+{
+    if (!refs_.onChannel || steps == 0) return;
+    chanSteps_.fetch_add(steps);
+    if (chanQueued_.exchange(true)) return;
+    const int ref = refs_.onChannel;
+    port_->post([this, ref](lua_State* T) {
+        chanQueued_.store(false);
+        const int n = chanSteps_.exchange(0);
+        if (n == 0) return -1;
+        lua_getref(T, ref);
+        lua_pushinteger(T, n);
+        return 1;
+    });
+}
+
+void Uf8Link::button(std::uint8_t id, bool down)
+{
+    const char* name = uf8KeyName(id);
+    if (!name || !refs_.onButton) return;
+    const int ref = refs_.onButton;
+    port_->post([name, down, ref](lua_State* T) {
+        lua_getref(T, ref);
+        lua_pushstring(T, name);
+        lua_pushboolean(T, down);
+        return 2;
+    });
+}
+
 void Uf8Link::leave()
 {
     if (!refs_.onLeave) return;
@@ -85,6 +114,43 @@ void Uf8Link::leave()
         lua_getref(T, ref);
         return 0;
     });
+}
+
+// ── the UF8's keys by name ───────────────────────────────────────────────────
+// The ids are the device's (Bindings.cpp fromUf8DeviceId, Uf8Faces.h uf8key).
+
+namespace {
+const std::pair<std::uint8_t, const char*> kUf8Keys[] = {
+    { 0x00, "foot1" },      { 0x01, "foot2" },
+    { 0x43, "quick1" },     { 0x44, "quick2" },     { 0x45, "quick3" },
+    { 0x48, "sendPlugin1" }, { 0x49, "sendPlugin2" }, { 0x4A, "sendPlugin3" }, { 0x4B, "sendPlugin4" },
+    { 0x4C, "sendPlugin5" }, { 0x4D, "sendPlugin6" }, { 0x4E, "sendPlugin7" }, { 0x4F, "sendPlugin8" },
+    { 0x50, "plugin" },     { 0x51, "channel" },
+    { 0x52, "pageLeft" },   { 0x53, "pageRight" },  { 0x54, "flip" },
+    { 0x58, "autoOff" },    { 0x59, "autoRead" },   { 0x5A, "autoWrite" },
+    { 0x5B, "autoTrim" },   { 0x5C, "autoLatch" },  { 0x5D, "autoTouch" },
+    { 0x68, "vpotBank" },   { 0x69, "bank1" },      { 0x6A, "bank2" },      { 0x6B, "bank3" },
+    { 0x6C, "bank4" },      { 0x6D, "bank5" },
+    { 0x6E, "pan" },        { 0x6F, "fine" },
+    { 0x70, "norm" },       { 0x71, "rec" },        { 0x72, "auto" },
+    { 0x73, "nav" },        { 0x74, "nudge" },      { 0x75, "focus" },      { 0x76, "channelPush" },
+    { 0x78, "bankLeft" },   { 0x79, "bankRight" },
+    { 0x7A, "up" },         { 0x7B, "left" },       { 0x7C, "centre" },     { 0x7D, "right" }, { 0x7E, "down" },
+};
+} // namespace
+
+const char* uf8KeyName(std::uint8_t id)
+{
+    for (const auto& [k, n] : kUf8Keys)
+        if (k == id) return n;
+    return nullptr;
+}
+
+int uf8KeyId(const std::string& name)
+{
+    for (const auto& [k, n] : kUf8Keys)
+        if (name == n) return k;
+    return -1;
 }
 
 // ── actions ──────────────────────────────────────────────────────────────────

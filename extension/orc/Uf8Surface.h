@@ -116,6 +116,9 @@ class Uf8Surface {
     // Shift as a gesture: this surface's FINE key, a key bound to mod_shift, or
     // the keyboard, read here and now.
     bool shiftNow_() const;
+    // A user key (QUICK, NAV ..., NORM ...) whose binding is a show action
+    // (ext_show:<id>): ORC's in every face, never the face's.
+    bool runsShow_(std::uint8_t id) const;
     // A V-Pot's: the speed from the UF8 page on top. The CHANNEL encoder keeps
     // scale_(), it has its own step (Frank 30.10.2026).
     double potScale_(double speed) const { return speed * scale_(); }

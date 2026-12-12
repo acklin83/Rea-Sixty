@@ -13,13 +13,16 @@
 //   fader <strip> <0..1>        a hand on the fader, moving it there, letting go
 //   touch <strip> on|off        move <strip> <0..1>
 //   vpot <pot> <steps>          soft <key> [down|up]        key <strip> solo|cut|sel|push
+//   channel <steps>             the CHANNEL encoder
+//   button <name> [down|up]     any other key by name (flip, pan, bankLeft, quick1 ...)
 //   action <id>                 the extension's action, as a key would run it
 //   set <field> <text>          the settings page writes a field ("" clears)
-//   button <field>              accept <field>
+//   press <field>               accept <field>              (a button on the settings page)
 //   show                        log                         wait <ms>
 //   expect name|value|readout|softlabel <strip> <text>
 //   expect solo|cut|sel|softkey <strip> on|dim|off   (a strip key that is off glows dim)
 //   expect fader <strip> <percent>     the motor's target, within 1 %
+//   expect lamp <key name> on|dim|off   a key's lamp (flip, sendPlugin1, quick1 ...)
 //   expect action <id> on|off           expect status <field> <text>
 //   expect setting <field> <text>       expect log <text>
 //   expect running|failed
@@ -203,9 +206,27 @@ int main(int argc, char** argv)
         } else if (cmd == "key" && face) {
             ss >> n >> w;
             const int k = w == "solo" ? 0 : w == "cut" ? 1 : w == "sel" ? 2 : -1;
-            if (k >= 0) face->button(static_cast<std::uint8_t>(uf8key::kStripKeys + (n - 1) * 3 + k));
-            else if (w == "push") face->button(static_cast<std::uint8_t>(uf8key::kVpotPush1 + n - 1));
-            else fail(lineNo, "key: solo, cut, sel or push");
+            // As the surface hands it on: pressed, then let go (Uf8Surface::onButton_).
+            const int id = k >= 0 ? uf8key::kStripKeys + (n - 1) * 3 + k
+                         : w == "push" ? uf8key::kVpotPush1 + n - 1 : -1;
+            if (id < 0) fail(lineNo, "key: solo, cut, sel or push");
+            else {
+                face->key(static_cast<std::uint8_t>(id), true);
+                face->key(static_cast<std::uint8_t>(id), false);
+            }
+        } else if (cmd == "channel" && face) {
+            ss >> n;
+            face->channelTurn(n);
+        } else if (cmd == "button" && face) {
+            ss >> w;
+            std::string edge;
+            ss >> edge;
+            const int id = ext::uf8KeyId(w);
+            if (id < 0) fail(lineNo, "no key " + w);
+            else {
+                if (edge != "up") face->key(static_cast<std::uint8_t>(id), true);
+                if (edge != "down") face->key(static_cast<std::uint8_t>(id), false);
+            }
         } else if (cmd == "action") {
             ss >> w;
             bool found = false;
@@ -215,7 +236,7 @@ int main(int argc, char** argv)
         } else if (cmd == "set") {
             ss >> w;
             if (!x.setSetting(w, rest(ss), err)) fail(lineNo, "set " + w + ": " + err);
-        } else if (cmd == "button") {
+        } else if (cmd == "press") {
             ss >> w;
             if (!x.pressButton(w)) fail(lineNo, "no button " + w);
         } else if (cmd == "accept") {
@@ -252,6 +273,24 @@ int main(int argc, char** argv)
                 const uf8sim::Lamp l = what == "solo" ? g.solo(s) : what == "cut" ? g.cut(s)
                                      : what == "sel" ? g.sel(s) : g.topKey(s);
                 if (w != lampWord(l)) fail(lineNo, what + " " + std::to_string(n) + " is " + lampWord(l) + ", not " + w);
+            } else if (what == "lamp" && face) {
+                ss >> w;
+                std::string want;
+                ss >> want;
+                const int id = ext::uf8KeyId(w);
+                Uf8FaceLamps fl;
+                face->lamps(fl);
+                int lamp = -1;
+                if (id >= uf8key::kSendPlugin1 && id < uf8key::kSendPlugin1 + 8) lamp = fl.sendPlugin[static_cast<size_t>(id - uf8key::kSendPlugin1)].state;
+                else if (id == uf8key::kPageLeft)  lamp = fl.page.left ? 2 : 0;
+                else if (id == uf8key::kPageRight) lamp = fl.page.right ? 2 : 0;
+                else if (id == uf8key::kBankLeft)  lamp = fl.bank.left ? 2 : 0;
+                else if (id == uf8key::kBankRight) lamp = fl.bank.right ? 2 : 0;
+                else if (id >= uf8key::kVpotBank && id < uf8key::kVpotBank + 6) lamp = face->bankKeyLamp(id - uf8key::kVpotBank);
+                else if (id >= 0) lamp = std::max(0, fl.key[static_cast<size_t>(id)]);
+                const char* got = lamp == 2 ? "on" : lamp == 1 ? "dim" : "off";
+                if (id < 0) fail(lineNo, "no key " + w);
+                else if (want != got) fail(lineNo, "lamp " + w + " is " + got + ", not " + want);
             } else if (what == "fader") {
                 ss >> n >> v;
                 const int pb = g.motorPb[static_cast<size_t>(n - 1) & 7];
