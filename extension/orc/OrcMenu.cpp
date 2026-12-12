@@ -1,5 +1,6 @@
 #include "OrcMenu.h"
 
+#include "ExtHost.h"
 #include "OrcConfig.h"
 #include "PhonesServer.h"
 #include "Surface.h"
@@ -74,6 +75,42 @@ MenuLines menuLines(const Surface* surface)
         if (!m.address.empty()) m.addressLine = m.address + "   PIN " + ph::server().pin();
     }
     return m;
+}
+
+std::vector<ShowMenu> showMenus(const Surface* surface)
+{
+    std::vector<ShowMenu> out;
+    ext::Host* host = ext::Host::current();
+    if (!host || !surface) return out;
+    struct Each { int bit; const char* title; bool open; };
+    const Each each[] = {
+        { ext::kSurfaceUf8, "Show on UF8", surface->uf8Status().open },
+        { ext::kSurfaceUf1, "Show on UF1", surface->status().open },
+        { ext::kSurfaceUc1, "Show on UC1", surface->uc1Status().open },
+    };
+    for (const auto& e : each) {
+        if (!e.open) continue;
+        ShowMenu menu;
+        menu.title   = e.title;
+        menu.surface = e.bit;
+        const std::string now = ext::showingOn(e.bit);
+        menu.choices.push_back({ std::string(), "TotalMix", now.empty() });
+        for (ext::Extension* x : host->extensions()) {
+            if (!x->waitLoaded(0) || x->state() != ext::RunState::Running) continue;
+            if (!(x->faceSurfaces() & e.bit)) continue;
+            menu.choices.push_back({ x->manifest().id, x->manifest().name, now == x->manifest().id });
+        }
+        if (menu.choices.size() > 1) out.push_back(std::move(menu));
+    }
+    return out;
+}
+
+void pickShow(int surface, const std::string& id)
+{
+    // Picking what already shows changes nothing: a show request for the face
+    // showing would send the surface back (ExtFace.h, the show actions' rule).
+    if (ext::showingOn(surface) == id) return;
+    ext::requestShow(id, surface);
 }
 
 } // namespace orc

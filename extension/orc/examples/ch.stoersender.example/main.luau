@@ -8,6 +8,9 @@
 -- On the UF1 the same levels: the fader and its pot move the strip that is picked,
 -- the jog or the channel encoder picks another, the four pots show levels 1 to 4.
 --
+-- On the UC1 the picked strip too: LEVEL moves it, CHANNEL picks another, SOLO
+-- and CUT set it to 100 % and 0 %.
+--
 -- Put "Show Example" on a key to call the face up; LAYER 1 goes back.
 
 local levels = {}
@@ -25,7 +28,7 @@ local function percent(v)
     return tostring(math.floor(v * 100 + 0.5)) .. "%"
 end
 
-local face, uf1face
+local face, uf1face, uc1face
 
 local function softKeys(n)
     local keys = {
@@ -57,10 +60,24 @@ local function drawUf1(colour)
     }
 end
 
+local function drawUc1(colour)
+    local v = levels[picked]
+    local function name(i) return "Level " .. ((i - 1) % 8 + 1) end
+    uc1face:show {
+        title = name(picked), left = name(picked + 7), right = name(picked + 1),
+        info = "Example", colour = colour, number = picked,
+        readout = "Level " .. percent(v),
+        knobs = { level = v },
+        keys = { solo = v >= 1 and "bright" or "dim", cut = v <= 0 and "bright" or "dim" },
+        meters = { outL = v, outR = v },
+    }
+end
+
 local function draw()
     local colour = colours[orc.settings.get("colour")] or colours.Blue
     local showPercent = orc.settings.get("showPercent")
     drawUf1(colour)
+    drawUc1(colour)
     local strips = {}
     for i = 1, 8 do
         local v = levels[i]
@@ -158,6 +175,20 @@ uf1face = orc.uf1.face {
     end,
 }
 
+uc1face = orc.uc1.face {
+    name = "Example",
+    onKnob = function(name, steps)
+        if name == "level" then set(picked, levels[picked] + steps * 0.01); draw()
+        elseif name == "channel" then pick(steps) end
+    end,
+    onButton = function(name, down)
+        if not down then return end
+        if name == "solo" then set(picked, 1)
+        elseif name == "cut" then set(picked, 0) end
+        draw()
+    end,
+}
+
 orc.actions.add { id = "reset", name = "All levels to 50%", label = "All 50%", run = function() setAll(0.5) end }
 orc.actions.add {
     id = "freeze", name = "Freeze the levels", label = "Freeze", kind = "toggle",
@@ -166,7 +197,7 @@ orc.actions.add {
 }
 
 orc.settings.schema {
-    { type = "note", label = "Eight levels on the UF8 and the UF1, to try out extensions. Nothing leaves ORC." },
+    { type = "note", label = "Eight levels on the UF8, the UF1 and the UC1, to try out extensions. Nothing leaves ORC." },
     { type = "toggle", key = "showPercent", label = "Show percent", default = true },
     { type = "choice", key = "colour", label = "Colour", options = { "Blue", "Green", "Orange" }, default = "Blue" },
     { type = "button", key = "reset", label = "All levels to 50%", run = function() setAll(0.5) end },

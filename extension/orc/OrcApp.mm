@@ -14,6 +14,9 @@
 // starts and not touched again.
 static orc::Surface* g_surface = nullptr;
 
+// The surfaces' submenus (orc::showMenus), rebuilt each time the menu opens.
+static const NSInteger kShowTag = 7701;
+
 @interface OrcAppDelegate : NSObject <NSApplicationDelegate, NSMenuDelegate>
 @property (nonatomic, strong) NSStatusItem* item;
 @property (nonatomic, strong) NSMenuItem*   uf1Line;
@@ -24,6 +27,7 @@ static orc::Surface* g_surface = nullptr;
 @property (nonatomic, strong) NSMenuItem*   moremeAddress;
 @property (nonatomic, strong) NSMenuItem*   moremeQr;
 @property (nonatomic, strong) NSMenuItem*   moremeDesk;
+@property (nonatomic, strong) NSMenuItem*   showSep;   // the surfaces' submenus go before it
 @property (nonatomic, strong) NSImageView*  moremeQrView;
 @property (nonatomic, copy)   NSString*     moremeQrFor;
 @end
@@ -143,7 +147,10 @@ static NSImage* qrImage(NSString* text, CGFloat side)
                                           keyEquivalent:@""];
         _moremeDesk.target = self;
         [menu addItem:_moremeDesk];
-        [menu addItem:[NSMenuItem separatorItem]];
+        // ⇨ WHAT EACH SURFACE SHOWS (Frank 12.12.2026): one submenu per surface,
+        // filled in menuNeedsUpdate, before this separator.
+        _showSep = [NSMenuItem separatorItem];
+        [menu addItem:_showSep];
         [menu addItemWithTitle:@"Settings…"
                         action:@selector(openSettings:)
                  keyEquivalent:@","].target = self;
@@ -163,6 +170,32 @@ static NSImage* qrImage(NSString* text, CGFloat side)
 
 - (void)menuNeedsUpdate:(NSMenu*)menu
 {
+    // The surfaces' submenus, built new each time (tag kShowTag).
+    for (NSMenuItem* it in [menu.itemArray copy])
+        if (it.tag == kShowTag) [menu removeItem:it];
+    NSInteger at = [menu indexOfItem:self.showSep];
+    for (const orc::ShowMenu& sm : orc::showMenus(g_surface)) {
+        if (at == 0 || ![menu itemAtIndex:at - 1].isSeparatorItem) {
+            NSMenuItem* sep = [NSMenuItem separatorItem];
+            sep.tag = kShowTag;
+            [menu insertItem:sep atIndex:at++];
+        }
+        NSMenuItem* head = [[NSMenuItem alloc] initWithTitle:@(sm.title.c_str()) action:nil keyEquivalent:@""];
+        head.tag = kShowTag;
+        NSMenu* sub = [[NSMenu alloc] init];
+        for (const orc::ShowChoice& c : sm.choices) {
+            NSMenuItem* ci = [[NSMenuItem alloc] initWithTitle:@(c.title.c_str())
+                                                        action:@selector(pickShow:) keyEquivalent:@""];
+            ci.target = self;
+            ci.tag = sm.surface;
+            ci.representedObject = @(c.id.c_str());
+            ci.state = c.on ? NSControlStateValueOn : NSControlStateValueOff;
+            [sub addItem:ci];
+        }
+        head.submenu = sub;
+        [menu insertItem:head atIndex:at++];
+    }
+
     const orc::MenuLines m = orc::menuLines(g_surface);
     self.uf1Line.title    = @(m.uf1.c_str());
     self.uf8Line.title    = @(m.uf8.c_str());
@@ -183,6 +216,12 @@ static NSImage* qrImage(NSString* text, CGFloat side)
 }
 
 - (void)openStudioControl:(id)sender { [[OrcWebSettings shared] presentPage:@"moreme"]; }
+
+- (void)pickShow:(NSMenuItem*)sender
+{
+    NSString* ident = sender.representedObject;
+    orc::pickShow(static_cast<int>(sender.tag), ident ? std::string(ident.UTF8String) : std::string());
+}
 
 - (void)copyMoremeAddress:(id)sender
 {

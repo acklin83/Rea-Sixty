@@ -37,6 +37,10 @@
 //   expect uf1 potname|potvalue|softlabel <n> <text>
 //   expect uf1 fader <percent>    expect uf1 solo|cut|sel on|off
 //   expect uf1 softlamp <n> on|dim|off     expect uf1 lamp <key name> on|dim|off
+// The UC1 likewise:
+//   uc1 knob <name> <steps>   uc1 button <name>   uc1 show
+//   expect uc1 title|left|right|info|readout|busreadout <text>   expect uc1 number <n>
+//   expect uc1 ring <knob> <percent>    expect uc1 lamp <key name> on|dim|off
 //
 // The data folder (store, settings, log) is a fresh one in the system's temp
 // folder each run, so a run never sees the last one's store.
@@ -233,6 +237,30 @@ int main(int argc, char** argv)
                             s->soft[static_cast<size_t>(i)].lamp == 2 ? "on" : s->soft[static_cast<size_t>(i)].lamp ? "dim" : "off");
             continue;
         }
+        if (cmd == "uc1") {
+            auto u = x.uc1();
+            std::string sub;
+            ss >> sub;
+            if (!u) { fail(lineNo, "the extension has no UC1 face"); continue; }
+            if (sub == "knob") {
+                ss >> w >> n;
+                const int id = ext::uc1KnobId(w);
+                if (id < 0) fail(lineNo, "no UC1 knob " + w);
+                else u->knob(static_cast<std::uint8_t>(id), n);
+            } else if (sub == "button") {
+                ss >> w;
+                const int id = ext::uc1ButtonId(w);
+                if (id < 0) fail(lineNo, "no UC1 key " + w);
+                else { u->button(static_cast<std::uint8_t>(id), true); u->button(static_cast<std::uint8_t>(id), false); }
+            } else if (sub != "show") {
+                fail(lineNo, "uc1 what? " + sub);
+            }
+            settle(x);
+            const auto s = u->show();
+            std::printf("UC1   | %s < %s > %s | %s | %d | %s | %s\n", s->left.c_str(), s->title.c_str(), s->right.c_str(),
+                        s->info.c_str(), s->number, s->readout.c_str(), s->busReadout.c_str());
+            continue;
+        }
         if (cmd == "fader" && face) {
             ss >> n >> v;
             glass.touched[static_cast<size_t>(n - 1) & 7] = true;
@@ -343,6 +371,35 @@ int main(int argc, char** argv)
                         : f == "title" ? s->title : f == "subtitle" ? s->subtitle : f == "time" ? s->time : "?";
                 }
                 if (got != want) fail(lineNo, "uf1 " + f + " is \"" + got + "\", not \"" + want + "\"");
+            } else if (what == "uc1") {
+                auto u = x.uc1();
+                if (!u) { fail(lineNo, "the extension has no UC1 face"); continue; }
+                const auto s = u->show();
+                std::string f, got, want;
+                ss >> f;
+                if (f == "ring") {
+                    ss >> w >> v;
+                    const int id = ext::uc1KnobId(w);
+                    const double r = id < 0 ? -1 : s->rings[static_cast<size_t>(id)];
+                    if (std::abs((r < 0 ? -100 : r * 100.0) - v) > 1.0) fail(lineNo, "uc1 ring " + w + " is at " + std::to_string(r * 100.0));
+                    continue;
+                }
+                if (f == "lamp") {
+                    ss >> w >> want;
+                    const int id = ext::uc1ButtonId(w);
+                    if (id < 0) { fail(lineNo, "no UC1 key " + w); continue; }
+                    const ext::KeyLamp& k = s->keys[static_cast<size_t>(id)];
+                    const int l = k.set ? k.lamp : 0;
+                    got = l == 2 ? "on" : l == 1 ? "dim" : "off";
+                } else if (f == "number") {
+                    ss >> want;
+                    got = std::to_string(s->number);
+                } else {
+                    want = rest(ss);
+                    got = f == "title" ? s->title : f == "left" ? s->left : f == "right" ? s->right : f == "info" ? s->info
+                        : f == "readout" ? s->readout : f == "busreadout" ? s->busReadout : "?";
+                }
+                if (got != want) fail(lineNo, "uc1 " + f + " is \"" + got + "\", not \"" + want + "\"");
             } else if (what == "running" || what == "failed") {
                 const bool running = x.state() == ext::RunState::Running;
                 if (running != (what == "running")) fail(lineNo, "the extension is " + std::string(running ? "running" : "not running: " + x.reason()));

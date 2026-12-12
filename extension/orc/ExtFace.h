@@ -273,6 +273,69 @@ class Uf1Link {
     std::array<std::atomic<bool>, static_cast<size_t>(Uf1Turn::Count)> queued_{};
 };
 
+// ── the UC1 (stage 2b) ───────────────────────────────────────────────────────
+// A channel strip: the centre display (three names, the colour bar's text, a
+// number, two readout lines), a ring on every pot, the keys' lamps, the input and
+// output meters. ORC keeps 360 and PRESETS (Frank 12.12.2026).
+
+struct Uc1Show {
+    std::string   title, left, right;   // the three names, the middle one large
+    std::string   info;                 // the colour bar's text, 12 characters
+    bool          hasRgb = false;
+    std::uint32_t rgb = 0;
+    int           number = 0;           // the segment number, 0 = none
+    std::string   readout, busReadout;  // the channel strip's and the bus compressor's line
+    std::array<double, 32>  rings{};    // by knob id, 0..1; < 0 dark
+    std::array<KeyLamp, 32> keys{};     // by button id
+    double meterInL = 0, meterInR = 0, meterOutL = 0, meterOutR = 0;   // 0..1, 1 = 0 dB
+    Uc1Show() { rings.fill(-1); }
+};
+
+// The pots by name (onKnob, show{ knobs }) and the keys (onButton, show{ keys }).
+// Not keys of an extension: 360 and PRESETS.
+const char* uc1KnobName(std::uint8_t id);
+int         uc1KnobId(const std::string& name);
+const char* uc1ButtonName(std::uint8_t id);
+int         uc1ButtonId(const std::string& name);
+
+struct Uc1Refs { int onKnob = 0, onButton = 0, onLeave = 0; };
+
+class Uc1Link {
+  public:
+    Uc1Link(std::string id, std::string name, std::shared_ptr<Port> port, Uc1Refs refs)
+        : id_(std::move(id)), name_(std::move(name)), port_(std::move(port)), refs_(refs),
+          show_(std::make_shared<Uc1Show>())
+    {
+    }
+    const std::string& id() const   { return id_; }
+    const std::string& name() const { return name_; }
+    bool alive() const              { return port_->alive(); }
+    std::shared_ptr<const Uc1Show> show() const
+    {
+        std::lock_guard<std::mutex> lk(mu_);
+        return show_;
+    }
+    void setShow(std::shared_ptr<const Uc1Show> s)
+    {
+        std::lock_guard<std::mutex> lk(mu_);
+        show_ = std::move(s);
+    }
+
+    // Device thread. Turns are folded per pot while the script is busy.
+    void knob(std::uint8_t id, int steps);
+    void button(std::uint8_t id, bool down);
+    void leave();
+
+  private:
+    const std::string     id_, name_;
+    std::shared_ptr<Port> port_;
+    const Uc1Refs         refs_;
+    mutable std::mutex    mu_;
+    std::shared_ptr<const Uc1Show> show_;
+    std::array<std::atomic<int>, 32>  steps_{};
+    std::array<std::atomic<bool>, 32> queued_{};
+};
+
 // ── actions ──────────────────────────────────────────────────────────────────
 
 // One action of one extension (orc.actions.add). ORC registers it as the builtin
@@ -315,6 +378,7 @@ bool takeShow(int surface, std::string& id);
 // lights the show actions' lamps.
 void setShowing(int surface, const std::string& id);
 bool isShowing(const std::string& id);
+std::string showingOn(int surface);   // "" = TotalMix (or the DAW) shows
 
 // The surface whose device thread this is, 0 when unknown (the main thread, a
 // chain run later). Each surface sets it on its own input thread, so a builtin

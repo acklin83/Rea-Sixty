@@ -14,6 +14,7 @@
 // handlers), painting on the Surface's loop thread (tick). Between the two:
 // atomics, one small mutex for the last edit, and the TotalMix manager's lock.
 
+#include "ExtUc1Face.h"
 #include "RmeInput.h"
 #include "SurfaceSleep.h"
 #include "UC1Device.h"
@@ -22,6 +23,7 @@
 #include <atomic>
 #include <chrono>
 #include <cstdint>
+#include <memory>
 #include <mutex>
 #include <string>
 #include <vector>
@@ -60,6 +62,9 @@ class Uc1Surface {
     void setMenu_(int m);
     void note_(const char* param, bool busComp);   // a value just changed: read it out
     void send_(const reasixty::rme::input::Writes& w);
+    // ⇨ AN EXTENSION ON THE UC1 (ExtUc1Face.h, plan stage 2b): the face showing,
+    // -1 = TotalMix. One that stopped gives the surface back (LP6).
+    int  extNow_() const;
     std::int64_t nowMs_() const;
 
     reasixty::rme::input::State& in_;
@@ -97,6 +102,11 @@ class Uc1Surface {
     std::array<std::vector<std::uint16_t>, 32> cRing_;   // per knob id, uc1::ringFrames' cache
     std::uint8_t cMeter_[4][16] = {};  // I/O meters, uc1::ioMeterFrames' caches: in L, in R, out L, out R
     bool         darkSent_ = false;
+
+    // The extensions' UC1 faces, made when the surface is, kept for its life.
+    std::vector<std::unique_ptr<ExtUc1Face>> ext_;
+    std::atomic<int>                         extMode_{-1};
+    int                                      extPainted_ = -1;   // loop thread
 
     std::chrono::steady_clock::time_point lastTry_{};
     std::string        lastErr_;

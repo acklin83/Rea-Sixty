@@ -1,6 +1,7 @@
 #include "Uc1Surface.h"
 
 #include "Bindings.h"
+#include "ExtHost.h"
 #include "Brightness.h"
 #include "OrcLog.h"
 #include "RmeFace.h"
@@ -61,6 +62,8 @@ Here here(const rmei::State& in, const rme::State& st)
 Uc1Surface::Uc1Surface(rmei::State& in, surfsleep::Clock& sleep, std::atomic<bool>& settings)
     : in_(in), sleep_(sleep), settings_(settings)
 {
+    if (auto* h = ext::Host::current())
+        for (auto& link : h->uc1Faces()) ext_.push_back(std::make_unique<ExtUc1Face>(link));
     cLamp_.fill(-1);
     dev_.setButtonHandler([this](const uc1::ButtonEvent& e) { onButton_(e); });
     dev_.setKnobHandler([this](const uc1::KnobEvent& e) { onKnob_(e); });
@@ -169,8 +172,41 @@ void Uc1Surface::pushLight(bool asleep, int led, int lcd)
 
 // ── painting, on the loop thread ─────────────────────────────────────────────
 
+int Uc1Surface::extNow_() const
+{
+    const int m = extMode_.load();
+    if (m < 0 || m >= static_cast<int>(ext_.size()) || !ext_[static_cast<size_t>(m)]->alive()) return -1;
+    return m;
+}
+
 void Uc1Surface::paint_()
 {
+    // ⇨ WHICH FACE: an extension's, asked for by a show action or the menu
+    // (ExtFace.h requestShow); the same one again, or the menu's "TotalMix" (an
+    // empty id), goes back. The edge repaints everything, either way.
+    {
+        std::string want;
+        if (ext::takeShow(ext::kSurfaceUc1, want)) {
+            for (std::size_t i = 0; i < ext_.size(); ++i)
+                if (ext_[i]->id() == want && ext_[i]->alive())
+                    extMode_.store(extNow_() == static_cast<int>(i) ? -1 : static_cast<int>(i));
+            if (want.empty()) extMode_.store(-1);
+        }
+        const int m = extNow_();
+        if (m != extPainted_) {
+            if (extPainted_ >= 0) ext_[static_cast<size_t>(extPainted_)]->leave();
+            extPainted_ = m;
+            repaint_.store(true);
+            ext::setShowing(ext::kSurfaceUc1, m >= 0 ? ext_[static_cast<size_t>(m)]->id() : std::string());
+        }
+        // The extension's glass, unless PRESETS has it (ORC's, painted below).
+        if (m >= 0 && menu_.load() == kMain) {
+            const bool force = repaint_.exchange(false) || shownMenu_ != kMain;
+            shownMenu_ = kMain;
+            ext_[static_cast<size_t>(m)]->paint([this](std::vector<std::uint8_t> f) { dev_.send(std::move(f)); }, force);
+            return;
+        }
+    }
     if (repaint_.exchange(false)) {
         shownMenu_ = -1;
         cChannel_.clear();
@@ -426,8 +462,14 @@ void Uc1Surface::note_(const char* param, bool busComp)
 
 void Uc1Surface::onKnob_(const uc1::KnobEvent& e)
 {
+    ext::setInputSurface(ext::kSurfaceUc1);
     if (sleep_.wake(nowMs_(), true)) return;       // a turn on a dark surface only wakes
     if (e.delta == 0) return;
+    // An extension shows: every pot is its own (Frank 12.12.2026), unless PRESETS is open.
+    if (const int m = extNow_(); m >= 0 && menu_.load() == kMain) {
+        ext_[static_cast<size_t>(m)]->knob(e);
+        return;
+    }
     auto& mgr = rme::manager();
     const rme::State  st  = mgr.snapshot();
     const rme::Config cfg = mgr.config();
@@ -499,9 +541,16 @@ void Uc1Surface::onKnob_(const uc1::KnobEvent& e)
 
 void Uc1Surface::onButton_(const uc1::ButtonEvent& e)
 {
+    ext::setInputSurface(ext::kSurfaceUc1);
     const bool woke = sleep_.wake(nowMs_(), e.pressed);
     if (wakeSwallow_.button(e.id, e.pressed, woke)) return;
     const uc1rme::Key k = uc1rme::key(e.id);
+    // An extension shows: every key is its own, but 360 and PRESETS (Frank 12.12.2026).
+    if (const int m = extNow_(); m >= 0 && menu_.load() == kMain
+        && k.kind != uc1rme::Kind::Settings && k.kind != uc1rme::Kind::Presets) {
+        ext_[static_cast<size_t>(m)]->button(e);
+        return;
+    }
     if (k.kind == uc1rme::Kind::Fine) { fineHeld_.store(e.pressed); return; }
     if (!e.pressed) return;
 

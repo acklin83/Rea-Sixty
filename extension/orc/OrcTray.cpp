@@ -13,6 +13,7 @@
 #include <objbase.h>
 #include <shellapi.h>
 #include <string>
+#include <vector>
 #include <windowsx.h>
 
 #pragma comment(lib, "shell32.lib")
@@ -53,6 +54,7 @@ constexpr wchar_t kMutexName[]   = L"Local\\ch.stoersender.orc";   // the instal
 
 enum Item : UINT {
     kNoCommand = 1, kCopyAddress, kStudioControl, kSettings, kManual, kQuit, kQrImage,
+    kShowFirst = 1000,   // the surfaces' submenus: kShowFirst + the choice's number
 };
 
 Surface*              g_surface = nullptr;
@@ -172,6 +174,19 @@ void showMenu(POINT at)
         ::AppendMenuW(m, MF_OWNERDRAW, kQrImage, nullptr);
     }
     if (lines.deskShown) ::AppendMenuW(m, MF_STRING, kStudioControl, L"MoreMe…");
+    // ⇨ WHAT EACH SURFACE SHOWS (Frank 12.12.2026): one submenu per surface.
+    std::vector<std::pair<int, std::string>> showPicks;   // by command - kShowFirst
+    const auto menus = showMenus(g_surface);
+    if (!menus.empty()) ::AppendMenuW(m, MF_SEPARATOR, 0, nullptr);
+    for (const auto& sm : menus) {
+        HMENU sub = ::CreatePopupMenu();
+        for (const auto& c : sm.choices) {
+            const UINT id = kShowFirst + static_cast<UINT>(showPicks.size());
+            showPicks.emplace_back(sm.surface, c.id);
+            ::AppendMenuW(sub, MF_STRING | (c.on ? MF_CHECKED : 0), id, widen(c.title).c_str());
+        }
+        ::AppendMenuW(m, MF_POPUP, reinterpret_cast<UINT_PTR>(sub), widen(sm.title).c_str());
+    }
     ::AppendMenuW(m, MF_SEPARATOR, 0, nullptr);
     ::AppendMenuW(m, MF_STRING, kSettings, L"Settings…");
     ::AppendMenuW(m, MF_STRING, kManual, L"Manual");
@@ -187,6 +202,11 @@ void showMenu(POINT at)
     ::PostMessageW(g_wnd, WM_NULL, 0, 0);
     ::DestroyMenu(m);
 
+    if (cmd >= kShowFirst && cmd < kShowFirst + showPicks.size()) {
+        const auto& p = showPicks[cmd - kShowFirst];
+        pickShow(p.first, p.second);
+        return;
+    }
     switch (cmd) {
         case kCopyAddress:
             if (::OpenClipboard(g_wnd)) {

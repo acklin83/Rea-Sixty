@@ -5,6 +5,7 @@
 // copies would drift (Learning #51).
 
 #include <string>
+#include <vector>
 
 namespace orc {
 
@@ -19,5 +20,22 @@ struct MenuLines {
 
 // `surface` may be null: the first lines then stay as bare names.
 MenuLines menuLines(const Surface* surface);
+
+// ⇨ WHAT A SURFACE SHOWS, FROM THE MENU (Frank 12.12.2026: one submenu per
+// surface). For each surface that is open and that an extension has a face on:
+// TotalMix first, then the extensions, the one showing ticked.
+struct ShowChoice {
+    std::string id;      // the extension, "" = TotalMix
+    std::string title;
+    bool        on = false;
+};
+struct ShowMenu {
+    std::string             title;   // "Show on UF8"
+    int                     surface = 0;   // ext::kSurface* bit
+    std::vector<ShowChoice> choices;
+};
+std::vector<ShowMenu> showMenus(const Surface* surface);
+// The user picked one: the surface switches on its next pass.
+void pickShow(int surface, const std::string& id);
 
 } // namespace orc

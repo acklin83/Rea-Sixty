@@ -739,6 +739,88 @@ struct Api {
         return 0;
     }
 
+    // ── stage 2b: the UC1 face ────────────────────────────────────────────────
+
+    // orc.uc1.face{ name, onKnob, onButton, onLeave }
+    static int uc1Face(lua_State* L)
+    {
+        Extension& x = ext(L);
+        needMain(L, "orc.uc1.face");
+        const auto& sf = x.manifest_.surfaces;
+        if (std::find(sf.begin(), sf.end(), "uc1") == sf.end())
+            luaL_error(L, "orc.uc1.face: \"uc1\" is not among the manifest's surfaces");
+        if (x.uc1_) luaL_error(L, "orc.uc1.face: an extension has one UC1 face");
+        luaL_checktype(L, 1, LUA_TTABLE);
+        const char* w = "orc.uc1.face";
+        std::string name = optText(L, 1, "name", w);
+        if (name.empty()) name = x.manifest_.name;
+        Uc1Refs r;
+        r.onKnob   = optFunction(L, 1, "onKnob", w);
+        r.onButton = optFunction(L, 1, "onButton", w);
+        r.onLeave  = optFunction(L, 1, "onLeave", w);
+        x.uc1_ = std::make_shared<Uc1Link>(x.manifest_.id, name, x.port_, r);
+        lua_createtable(L, 0, 1);
+        lua_pushcfunction(L, &Api::uc1Show, "show");
+        lua_setfield(L, -2, "show");
+        lua_setreadonly(L, -1, 1);
+        return 1;
+    }
+
+    // face:show{ title, left, right, info, colour, number, readout, busReadout,
+    //            knobs = { name = 0..1 }, keys = {...}, meters = { inL, inR, outL, outR } }
+    static int uc1Show(lua_State* L)
+    {
+        Extension& x = ext(L);
+        if (!x.uc1_) luaL_error(L, "face:show: no face (orc.uc1.face)");
+        const int t = lua_gettop(L) >= 2 ? 2 : 1;
+        luaL_checktype(L, t, LUA_TTABLE);
+        auto show = std::make_shared<Uc1Show>();
+        const char* w = "face:show";
+        show->title      = optText(L, t, "title", w);
+        show->left       = optText(L, t, "left", w);
+        show->right      = optText(L, t, "right", w);
+        show->info       = optText(L, t, "info", w);
+        show->readout    = optText(L, t, "readout", w);
+        show->busReadout = optText(L, t, "busReadout", w);
+        show->hasRgb     = optRgb(L, t, "colour", show->rgb, w);
+        show->number     = std::clamp(static_cast<int>(optNumber(L, t, "number", 0, w)), 0, 999);
+
+        lua_getfield(L, t, "knobs");
+        if (lua_istable(L, -1)) {
+            const int kt = lua_gettop(L);
+            lua_pushnil(L);
+            while (lua_next(L, kt) != 0) {
+                if (lua_type(L, -2) != LUA_TSTRING) luaL_error(L, "face:show: knobs go by name");
+                const std::string name = lua_tostring(L, -2);
+                const int id = uc1KnobId(name);
+                if (id < 0) luaL_error(L, "face:show: no knob \"%s\"", name.c_str());
+                if (lua_type(L, -1) != LUA_TNUMBER) luaL_error(L, "face:show: knobs.%s is a number from 0 to 1", name.c_str());
+                const double v = lua_tonumber(L, -1);
+                show->rings[static_cast<size_t>(id)] = v < 0 ? -1 : std::min(v, 1.0);
+                lua_pop(L, 1);
+            }
+        } else if (!lua_isnil(L, -1)) {
+            luaL_error(L, "face:show: knobs is not a table");
+        }
+        lua_pop(L, 1);
+
+        lua_getfield(L, t, "meters");
+        if (lua_istable(L, -1)) {
+            const int e = lua_gettop(L);
+            show->meterInL  = std::clamp(optNumber(L, e, "inL", 0, "meters"), 0.0, 1.0);
+            show->meterInR  = std::clamp(optNumber(L, e, "inR", 0, "meters"), 0.0, 1.0);
+            show->meterOutL = std::clamp(optNumber(L, e, "outL", 0, "meters"), 0.0, 1.0);
+            show->meterOutR = std::clamp(optNumber(L, e, "outR", 0, "meters"), 0.0, 1.0);
+        } else if (!lua_isnil(L, -1)) {
+            luaL_error(L, "face:show: meters is not a table");
+        }
+        lua_pop(L, 1);
+
+        readKeyLamps(L, t, &uc1ButtonId, show->keys, w);
+        x.uc1_->setShow(std::move(show));
+        return 0;
+    }
+
     // ── stage 2: actions ──────────────────────────────────────────────────────
 
     // orc.actions.add{ id, name, kind = "press" | "toggle", run, state }
@@ -1399,6 +1481,9 @@ bool Extension::setup_()
         sub("uf1");
         fn("face", &Api::uf1Face);
         close("uf1");
+        sub("uc1");
+        fn("face", &Api::uc1Face);
+        close("uc1");
         sub("actions");
         fn("add", &Api::actionsAdd);
         close("actions");

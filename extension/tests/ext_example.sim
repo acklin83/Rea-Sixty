@@ -96,5 +96,22 @@ uf1 button flip
 expect action freeze off
 uf1 channel -3
 expect uf1 name Level 8
+
+# The UC1: the picked strip (8, after the UF1's channel encoder above).
+uc1 show
+expect uc1 title Level 8
+expect uc1 left Level 7
+expect uc1 right Level 1
+expect uc1 number 8
+expect uc1 readout Level 50%
+expect uc1 ring level 50
+uc1 knob level 10
+expect uc1 readout Level 60%
+expect uc1 ring level 60
+uc1 button cut
+expect uc1 lamp cut on
+expect uc1 lamp solo dim
+uc1 knob channel 1
+expect uc1 title Level 1
 expect log started 1.0.0
 expect running

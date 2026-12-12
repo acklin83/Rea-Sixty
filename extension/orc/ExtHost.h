@@ -64,6 +64,7 @@ class Host {
     // The UF8 faces of the extensions that loaded, in folder order.
     std::vector<std::shared_ptr<Uf8Link>> uf8Faces() const;
     std::vector<std::shared_ptr<Uf1Link>> uf1Faces() const;
+    std::vector<std::shared_ptr<Uc1Link>> uc1Faces() const;
     // An event for every running extension ("surfacesLost", "surfacesBack").
     void postEventAll(const std::string& event);
 

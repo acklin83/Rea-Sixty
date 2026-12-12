@@ -1,9 +1,11 @@
 // ORC extensions, stage 2b (plan .local-docs/orc-extensions-plan.md, section 13):
-// an extension's UF1 face. The script's show into frames through ExtUf1Face, the
-// UF1's input back to the script. Frames go to a recorder; no device.
+// an extension's UF1 and UC1 faces. The script's show into frames through
+// ExtUf1Face / ExtUc1Face, the controls' input back to the script. Frames go to a
+// recorder; no device.
 
 #include "ExtFace.h"
 #include "ExtRuntime.h"
+#include "ExtUc1Face.h"
 #include "ExtUf1Face.h"
 
 #include "lua.h"
@@ -197,10 +199,53 @@ int main()
         auto x = run("badkey", "local f = orc.uf1.face {}\nf:show { keys = { ['360'] = 'bright' } }\n", "[\"uf1\"]");
         EXPECT(x->state() == RunState::Failed && contains(x->reason(), "no key \"360\""));
     }
+    // ── the UC1 ───────────────────────────────────────────────────────────────
+    {
+        auto x = run("uc1",
+            "local face = orc.uc1.face {\n"
+            "  onKnob = function(name, n) orc.log('knob ' .. name .. ' ' .. n) end,\n"
+            "  onButton = function(name, d) orc.log('button ' .. name .. ' ' .. tostring(d)) end,\n"
+            "  onLeave = function() orc.log('left') end,\n"
+            "}\n"
+            "face:show { title = 'Lamp 2', left = 'Lamp 1', right = 'Lamp 3', info = 'Living room', colour = 'FF8000',\n"
+            "            number = 2, readout = 'Bri 80%', knobs = { hfGain = 0.5, level = 1 },\n"
+            "            keys = { solo = 'bright', eqIn = 'dim' }, meters = { inL = 1, outR = 0.5 } }\n",
+            "[\"uc1\"]");
+        EXPECT(x->state() == RunState::Running && x->uc1() && x->faceSurfaces() == kSurfaceUc1);
+        const auto s = x->uc1()->show();
+        EXPECT(s->title == "Lamp 2" && s->number == 2 && s->rings[::uc1::knob::kCSHfGain] == 0.5);
+        EXPECT(s->rings[::uc1::knob::kCSLowPass] < 0 && s->keys[::uc1::button::kSolo].lamp == 2);
+        EXPECT(s->meterInL == 1.0 && s->meterOutR == 0.5);
+        ExtUc1Face face(x->uc1());
+        Recorder rec;
+        face.paint([&](std::vector<std::uint8_t> f) { rec.frames.push_back(std::move(f)); }, true);
+        EXPECT(rec.hasText("Lamp 2") && rec.hasText("Living room") && rec.hasText("Bri 80%"));
+        const std::size_t first = rec.frames.size();
+        face.paint([&](std::vector<std::uint8_t> f) { rec.frames.push_back(std::move(f)); }, false);
+        EXPECT(rec.frames.size() == first);   // nothing new: nothing sent
+        face.knob({ ::uc1::knob::kCSHfGain, 3 });
+        face.knob({ ::uc1::knob::kChannelEncoder, 3 });   // three counts = one detent
+        face.button({ ::uc1::button::kSolo, true });
+        face.leave();
+        face.leave();
+        settle(*x);
+        const std::string l = log(*x);
+        EXPECT(contains(l, "knob hfGain 3") && contains(l, "knob channel 1") && contains(l, "button solo true"));
+        std::size_t left = 0;
+        for (std::size_t p = l.find("left"); p != std::string::npos; p = l.find("left", p + 1)) ++left;
+        EXPECT(left == 1);
+        if (g_fail) std::printf("%s", l.c_str());
+    }
+    {
+        auto x = run("uc1badknob", "local f = orc.uc1.face {}\nf:show { knobs = { presets = 1 } }\n", "[\"uc1\"]");
+        EXPECT(x->state() == RunState::Failed && contains(x->reason(), "no knob \"presets\""));
+    }
+    EXPECT(uc1ButtonId("presets") == -1 && !uc1ButtonName(::uc1::button::k360) && uc1KnobId("level") == 0x16);
+
     EXPECT(uf1KeyId("mode") == ::uf1::btn::kMode && uf1KeyId("play") == ::uf1::btn::kPlay);
     EXPECT(!uf1KeyName(::uf1::btn::k360) && !uf1KeyName(::uf1::btn::kDisplaySoft1));
 
-    if (g_fail) { std::printf("ext_uf1: %d failed\n", g_fail); return 1; }
-    std::printf("ext_uf1: all passed\n");
+    if (g_fail) { std::printf("ext_surfaces: %d failed\n", g_fail); return 1; }
+    std::printf("ext_surfaces: all passed\n");
     return 0;
 }
