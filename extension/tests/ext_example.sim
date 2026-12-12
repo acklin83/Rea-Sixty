@@ -66,5 +66,35 @@ expect setting colour Green
 press reset
 wait 600
 expect status average 50%
+
+# The UF1: the picked strip on the fader, levels 1 to 4 on the pots.
+uf1 show
+expect uf1 name Level 1
+expect uf1 title Example
+expect uf1 subtitle 1/8
+expect uf1 potname 2 Level 2
+expect uf1 softlabel 4 Live
+expect uf1 fader 50
+uf1 fader 0.25
+expect uf1 value 25%
+expect value 1 0.25
+uf1 jog 2
+expect uf1 name Level 3
+expect uf1 subtitle 3/8
+uf1 faderpot 10
+expect uf1 readout 60%
+uf1 vpot 1 5
+expect uf1 potvalue 1 30%
+uf1 button solo
+expect uf1 solo on
+expect uf1 time 100
+uf1 soft 4
+expect uf1 softlamp 4 on
+expect uf1 lamp flip on
+expect action freeze on
+uf1 button flip
+expect action freeze off
+uf1 channel -3
+expect uf1 name Level 8
 expect log started 1.0.0
 expect running

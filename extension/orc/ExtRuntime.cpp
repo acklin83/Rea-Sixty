@@ -615,6 +615,130 @@ struct Api {
         return 0;
     }
 
+    // ── stage 2b: the UF1 face ────────────────────────────────────────────────
+
+    // orc.uf1.face{ name, onFader, onTouch, onVpot, onFaderPot, onJog, onChannel,
+    //               onSoftKey, onButton, onLeave }
+    static int uf1Face(lua_State* L)
+    {
+        Extension& x = ext(L);
+        needMain(L, "orc.uf1.face");
+        const auto& sf = x.manifest_.surfaces;
+        if (std::find(sf.begin(), sf.end(), "uf1") == sf.end())
+            luaL_error(L, "orc.uf1.face: \"uf1\" is not among the manifest's surfaces");
+        if (x.uf1_) luaL_error(L, "orc.uf1.face: an extension has one UF1 face");
+        luaL_checktype(L, 1, LUA_TTABLE);
+        const char* w = "orc.uf1.face";
+        std::string name = optText(L, 1, "name", w);
+        if (name.empty()) name = x.manifest_.name;
+        Uf1Refs r;
+        r.onFader    = optFunction(L, 1, "onFader", w);
+        r.onTouch    = optFunction(L, 1, "onTouch", w);
+        r.onVpot     = optFunction(L, 1, "onVpot", w);
+        r.onFaderPot = optFunction(L, 1, "onFaderPot", w);
+        r.onJog      = optFunction(L, 1, "onJog", w);
+        r.onChannel  = optFunction(L, 1, "onChannel", w);
+        r.onSoftKey  = optFunction(L, 1, "onSoftKey", w);
+        r.onButton   = optFunction(L, 1, "onButton", w);
+        r.onLeave    = optFunction(L, 1, "onLeave", w);
+        x.uf1_ = std::make_shared<Uf1Link>(x.manifest_.id, name, x.port_, r);
+        lua_createtable(L, 0, 1);
+        lua_pushcfunction(L, &Api::uf1Show, "show");
+        lua_setfield(L, -2, "show");
+        lua_setreadonly(L, -1, 1);
+        return 1;
+    }
+
+    // face:show{ strip = {...}, pots = {...}, softKeys = {...}, title, subtitle, time, keys = {...} }
+    static int uf1Show(lua_State* L)
+    {
+        Extension& x = ext(L);
+        if (!x.uf1_) luaL_error(L, "face:show: no face (orc.uf1.face)");
+        const int t = lua_gettop(L) >= 2 ? 2 : 1;
+        luaL_checktype(L, t, LUA_TTABLE);
+        auto show = std::make_shared<Uf1Show>();
+        const char* w = "face:show";
+        show->title    = optText(L, t, "title", w);
+        show->subtitle = optText(L, t, "subtitle", w);
+        show->time     = optText(L, t, "time", w);
+
+        lua_getfield(L, t, "strip");
+        if (lua_istable(L, -1)) {
+            const int e = lua_gettop(L);
+            const char* ws = "strip";
+            show->name    = optText(L, e, "name", ws);
+            show->value   = optText(L, e, "value", ws);
+            show->readout = optText(L, e, "readout", ws);
+            show->number  = optText(L, e, "number", ws);
+            show->info    = optText(L, e, "info", ws);
+            show->softKey = optText(L, e, "softKey", ws);
+            show->hasRgb  = optRgb(L, e, "colour", show->rgb, ws);
+            const double f = optNumber(L, e, "fader", -1, ws);
+            const double r = optNumber(L, e, "ring", -1, ws);
+            show->fader = f < 0 ? -1 : std::min(f, 1.0);
+            show->ring  = r < 0 ? -1 : std::min(r, 1.0);
+            show->meter = std::clamp(optNumber(L, e, "meter", 0, ws), 0.0, 1.0);
+            show->solo  = optBool(L, e, "solo", ws);
+            show->cut   = optBool(L, e, "cut", ws);
+            show->sel   = optBool(L, e, "sel", ws);
+        } else if (!lua_isnil(L, -1)) {
+            luaL_error(L, "face:show: strip is not a table");
+        }
+        lua_pop(L, 1);
+
+        char where[32];
+        lua_getfield(L, t, "pots");
+        if (lua_istable(L, -1)) {
+            const int pt = lua_gettop(L);
+            for (int i = 0; i < 4; ++i) {
+                lua_rawgeti(L, pt, i + 1);
+                if (lua_istable(L, -1)) {
+                    const int e = lua_gettop(L);
+                    snprintf(where, sizeof where, "pots[%d]", i + 1);
+                    Uf1Pot& p = show->pots[static_cast<size_t>(i)];
+                    p.name   = optText(L, e, "name", where);
+                    p.value  = optText(L, e, "value", where);
+                    const double r = optNumber(L, e, "ring", -1, where);
+                    p.ring   = r < 0 ? -1 : std::min(r, 1.0);
+                    p.hasRgb = optRgb(L, e, "colour", p.rgb, where);
+                } else if (!lua_isnil(L, -1)) {
+                    luaL_error(L, "face:show: pots[%d] is not a table", i + 1);
+                }
+                lua_pop(L, 1);
+            }
+        } else if (!lua_isnil(L, -1)) {
+            luaL_error(L, "face:show: pots is not a table");
+        }
+        lua_pop(L, 1);
+
+        lua_getfield(L, t, "softKeys");
+        if (lua_istable(L, -1)) {
+            const int st = lua_gettop(L);
+            for (int i = 0; i < 4; ++i) {
+                lua_rawgeti(L, st, i + 1);
+                if (lua_istable(L, -1)) {
+                    const int e = lua_gettop(L);
+                    snprintf(where, sizeof where, "softKeys[%d]", i + 1);
+                    Uf8SoftKey& k = show->soft[static_cast<size_t>(i)];
+                    k.label = optText(L, e, "label", where);
+                    k.lamp  = optLamp(L, e, "lamp", where);
+                    std::uint32_t rgb = 0;
+                    if (optRgb(L, e, "colour", rgb, where)) k.rgb = rgb;
+                } else if (!lua_isnil(L, -1)) {
+                    luaL_error(L, "face:show: softKeys[%d] is not a table", i + 1);
+                }
+                lua_pop(L, 1);
+            }
+        } else if (!lua_isnil(L, -1)) {
+            luaL_error(L, "face:show: softKeys is not a table");
+        }
+        lua_pop(L, 1);
+
+        readKeyLamps(L, t, &uf1KeyId, show->keys, w);
+        x.uf1_->setShow(std::move(show));
+        return 0;
+    }
+
     // ── stage 2: actions ──────────────────────────────────────────────────────
 
     // orc.actions.add{ id, name, kind = "press" | "toggle", run, state }
@@ -1272,6 +1396,9 @@ bool Extension::setup_()
         sub("uf8");
         fn("face", &Api::uf8Face);
         close("uf8");
+        sub("uf1");
+        fn("face", &Api::uf1Face);
+        close("uf1");
         sub("actions");
         fn("add", &Api::actionsAdd);
         close("actions");

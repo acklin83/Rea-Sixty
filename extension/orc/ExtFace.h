@@ -187,6 +187,92 @@ class Uf8Link {
     std::atomic<bool>                           chanQueued_{false};
 };
 
+// ── the UF1 (stage 2b) ───────────────────────────────────────────────────────
+// Its left half is one channel (fader, small display, SOLO / CUT / SEL, the pot
+// above the fader, the soft key over the channel), its right half four pots, four
+// soft keys and the large screen in its overview layout.
+
+struct Uf1Pot {
+    std::string name;    // over the pot, 8 characters
+    std::string value;   // under it, about 14
+    double      ring = -1;           // 0..1 on its bar, -1: empty
+    bool        hasRgb = false;      // the colour bar over the pot
+    std::uint32_t rgb = 0;
+};
+
+struct Uf1Show {
+    // The channel on the left.
+    std::string   name, value, readout, number;
+    std::string   info;              // the text in the colour bar, 12 characters
+    std::string   softKey;           // the label of the soft key over the channel
+    bool          hasRgb = false;
+    std::uint32_t rgb = 0;
+    double        fader = -1;        // 0..1, -1: the motor stays
+    double        ring  = -1;        // the pot above the fader, 0..1, -1: empty
+    double        meter = 0;
+    bool          solo = false, cut = false, sel = false;
+    // The right half and the large screen.
+    std::array<Uf1Pot, 4>     pots{};
+    std::array<Uf8SoftKey, 4> soft{};
+    std::string               title, subtitle;   // CELL1 (10), CELL2 (5)
+    std::string               time;              // the segment field, 10 characters
+    std::array<KeyLamp, 64>   keys{};            // by UF1 key id
+};
+
+// Keys by name, for onButton and show{ keys }: every key but the four display
+// soft keys (onSoftKey) and 360 (ORC's). nullptr / -1 = no such key.
+const char* uf1KeyName(std::uint8_t id);
+int         uf1KeyId(const std::string& name);
+
+struct Uf1Refs {
+    int onFader = 0, onTouch = 0, onVpot = 0, onFaderPot = 0, onJog = 0, onChannel = 0;
+    int onSoftKey = 0, onButton = 0, onLeave = 0;
+};
+
+// What turns: one pot, the pot above the fader, the jog, the channel encoder.
+enum class Uf1Turn : int { Pot1 = 0, Pot2, Pot3, Pot4, FaderPot, Jog, Channel, Count };
+
+class Uf1Link {
+  public:
+    Uf1Link(std::string id, std::string name, std::shared_ptr<Port> port, Uf1Refs refs)
+        : id_(std::move(id)), name_(std::move(name)), port_(std::move(port)), refs_(refs),
+          show_(std::make_shared<Uf1Show>())
+    {
+    }
+    const std::string& id() const   { return id_; }
+    const std::string& name() const { return name_; }
+    bool alive() const              { return port_->alive(); }
+    std::shared_ptr<const Uf1Show> show() const
+    {
+        std::lock_guard<std::mutex> lk(mu_);
+        return show_;
+    }
+    void setShow(std::shared_ptr<const Uf1Show> s)
+    {
+        std::lock_guard<std::mutex> lk(mu_);
+        show_ = std::move(s);
+    }
+
+    // Device thread. Fader and turns are folded while the script is busy.
+    void fader(double pos);
+    void touch(bool down);
+    void turn(Uf1Turn what, int steps);
+    void softKey(int key, bool down);      // 0..3
+    void button(std::uint8_t id, bool down);
+    void leave();
+
+  private:
+    const std::string     id_, name_;
+    std::shared_ptr<Port> port_;
+    const Uf1Refs         refs_;
+    mutable std::mutex    mu_;
+    std::shared_ptr<const Uf1Show> show_;
+    std::atomic<double> faderPos_{0};
+    std::atomic<bool>   faderQueued_{false};
+    std::array<std::atomic<int>, static_cast<size_t>(Uf1Turn::Count)>  steps_{};
+    std::array<std::atomic<bool>, static_cast<size_t>(Uf1Turn::Count)> queued_{};
+};
+
 // ── actions ──────────────────────────────────────────────────────────────────
 
 // One action of one extension (orc.actions.add). ORC registers it as the builtin

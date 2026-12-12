@@ -99,10 +99,11 @@ class Extension {
     // True if loading is over. Only then are uf8(), actions() and schema() fixed.
     bool waitLoaded(int ms);
     std::shared_ptr<Uf8Link>                        uf8() const     { return uf8_; }
+    std::shared_ptr<Uf1Link>                        uf1() const     { return uf1_; }
     const std::vector<std::shared_ptr<ActionLink>>& actions() const { return actions_; }
     const std::vector<Field>&                       schema() const  { return schema_; }
     // The surfaces the extension draws on (kSurface* bits): a face was declared.
-    int faceSurfaces() const { return uf8_ ? kSurfaceUf8 : 0; }
+    int faceSurfaces() const { return (uf8_ ? kSurfaceUf8 : 0) | (uf1_ ? kSurfaceUf1 : 0); }
 
     // ⇨ THE SETTINGS PAGE (any thread). Values are the user's: the page writes them,
     // the script reads them and can only propose (LP3). Kept in data/settings.json,
@@ -184,6 +185,7 @@ class Extension {
     // Declared in the main chunk, fixed once loaded_ is set.
     std::shared_ptr<Port>                    port_ = std::make_shared<Port>();
     std::shared_ptr<Uf8Link>                 uf8_;
+    std::shared_ptr<Uf1Link>                 uf1_;
     std::vector<std::shared_ptr<ActionLink>> actions_;
     std::vector<Field>                       schema_;
     bool                                     schemaSet_ = false;

@@ -863,7 +863,9 @@ static void testExtensions()
     const std::string freeze = "ext:ch.stoersender.example:freeze";
     const std::string show = "ext_show:ch.stoersender.example";
     EXPECT(bnd::builtinRegistered(reset) && bnd::builtinRegistered(freeze) && bnd::builtinRegistered(show));
-    EXPECT(!bnd::builtinRegistered("ext_show_all:ch.stoersender.example"));   // a face on one surface only
+    // Faces on the UF8 and the UF1: "all surfaces" means more than "this one".
+    EXPECT(bnd::builtinRegistered("ext_show_all:ch.stoersender.example"));
+    EXPECT(bnd::builtinDisplayName("ext_show_all:ch.stoersender.example") == "Show Example on all surfaces");
     EXPECT(std::string(bnd::builtinCategory(freeze)) == "Extensions");
     EXPECT(orc::offersAction(reset) && orc::offersAction(show));
     EXPECT(bnd::builtinDisplayName(reset) == "Example: All levels to 50%");
@@ -886,9 +888,16 @@ static void testExtensions()
     EXPECT(lit);
     // Show: from no surface's thread, every surface the extension has a face on.
     std::string id;
-    while (ex::takeShow(ex::kSurfaceUf8, id)) {}
+    while (ex::takeShow(ex::kSurfaceUf8, id) || ex::takeShow(ex::kSurfaceUf1, id)) {}
     EXPECT(bnd::invokeBuiltin(show, 0));
     EXPECT(ex::takeShow(ex::kSurfaceUf8, id) && id == "ch.stoersender.example");
+    EXPECT(ex::takeShow(ex::kSurfaceUf1, id) && id == "ch.stoersender.example");
+    // From the UF1's thread: only the UF1, which has a face; the UF8 is left alone.
+    std::thread([&] {
+        ex::setInputSurface(ex::kSurfaceUf1);
+        bnd::invokeBuiltin(show, 0);
+    }).join();
+    EXPECT(ex::takeShow(ex::kSurfaceUf1, id) && !ex::takeShow(ex::kSurfaceUf8, id));
 
     // The page: the extension, its fields, and an edit through it.
     set::Context c;

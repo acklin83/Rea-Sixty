@@ -148,8 +148,27 @@ void seedTransportKeys()
 // ⛔ Runs on the device's worker thread. Everything it touches is either atomic
 // (the input state) or has its own lock (the manager), and it never calls into
 // the window.
+int Surface::uf1ExtNow_() const
+{
+    const int m = uf1Mode_.load();
+    if (m < 0 || m >= static_cast<int>(uf1Ext_.size()) || !uf1Ext_[static_cast<size_t>(m)]->alive()) return -1;
+    return m;
+}
+
+bool Surface::uf1RunsShow_(std::uint8_t id) const
+{
+    namespace bnd = uf8::bindings;
+    const bnd::ButtonId b = bnd::fromUf1DeviceId(id);
+    if (b == bnd::ButtonId::None) return false;
+    const int mod = static_cast<int>(bnd::currentModifierSnapshot());
+    const bnd::ActionSlot* sl = orc::runsSlot(bnd::getBinding(bnd::getActiveLayer(), b), mod);
+    return sl && (sl->action.rfind("ext_show:", 0) == 0 || sl->action.rfind("ext_show_all:", 0) == 0);
+}
+
 void Surface::onEvent_(const ::uf1::InputEvent& ev)
 {
+    // A builtin fired from here knows its key is on the UF1 (ext_show:<id>).
+    orc::ext::setInputSurface(orc::ext::kSurfaceUf1);
     // ⇨ A UF1 THAT JUST OPENED TURNS ITS OWN JOG (OpenQuiet.h, 25.11.2026: 16
     // detents of Main in its first 1.6 s). Nothing, not even the wake.
     if (ev.kind == ::uf1::InputKind::EncoderRotate && reasixty::inputSettling()) {
@@ -169,6 +188,28 @@ void Surface::onEvent_(const ::uf1::InputEvent& ev)
     if (ev.kind == ::uf1::InputKind::Button) {
         if (wakeSwallow_.button(ev.id, ev.pressed, woke)) return;
     } else if (woke && ev.kind == ::uf1::InputKind::EncoderRotate) {
+        return;
+    }
+
+    // ⇨ AN EXTENSION SHOWS: every control is its own (Frank 12.12.2026: "immer
+    // alles"), the jog included. ORC keeps 360 and the keys with a show action.
+    if (const int m = uf1ExtNow_(); m >= 0) {
+        if (ev.kind == ::uf1::InputKind::FaderTouch) {
+            faderTouched_.store(ev.pressed);
+            if (ev.pressed) dev_.sendPriority(::uf1::buildMotorEnable(false));
+        } else if (ev.kind == ::uf1::InputKind::FaderPosition) {
+            faderPos_.store(ev.position);
+            faderHasPos_.store(true);
+        }
+        if (ev.kind == ::uf1::InputKind::Button && ev.id == ::uf1::btn::k360) {
+            if (ev.pressed) settingsRequest_.store(true);
+            return;
+        }
+        if (ev.kind == ::uf1::InputKind::Button && uf1RunsShow_(ev.id)) {
+            uf8::bindings::dispatch(uf8::bindings::fromUf1DeviceId(ev.id), ev.pressed);
+            return;
+        }
+        uf1Ext_[static_cast<size_t>(m)]->input(ev);
         return;
     }
 
@@ -329,6 +370,9 @@ void Surface::start()
     // writes to the same file name the extension does, in the same log folder.
     if (!uf8_) uf8_ = std::make_unique<Uf8Surface>(in_, uf8ScBank_, sleep_, settingsRequest_, settingsShown_);
     if (!uc1_) uc1_ = std::make_unique<Uc1Surface>(in_, sleep_, settingsRequest_);
+    if (uf1Ext_.empty())
+        if (auto* h = orc::ext::Host::current())
+            for (auto& link : h->uf1Faces()) uf1Ext_.push_back(std::make_unique<ExtUf1Face>(link));
 
     if (const char* t = std::getenv("ORC_TRACE"); t && *t && std::string(t) != "0") {
         dev_.setFrameTrace(true);
@@ -485,6 +529,18 @@ void Surface::loop_()
         [this](std::vector<std::uint8_t> f) { ++sent_; dev_.sendPriority(std::move(f)); },
     };
     rmef::Cache faceCache;
+    // What an extension's face needs of the surface: the one V-Pot row, the one
+    // soft-key row, the pacer, the fader (ExtUf1Face.h).
+    Uf1ExtHooks extHooks;
+    extHooks.emitVpotRow  = host.emitVpotRow;
+    extHooks.emitSoftKeys = [&skCache, skSink](const std::array<uf1spread::SkCell, 4>& cells, bool f) {
+        uf1sk::emitRow(cells, f, /*ledsBorrowed*/ false, /*menuOpen*/ false, skCache, skSink);
+    };
+    extHooks.publishCycle  = host.publishCycle;
+    extHooks.faderTouched  = host.faderTouched;
+    extHooks.faderPos      = host.faderPos;
+    extHooks.settingsShown = [this] { return settingsShown_.load(); };
+    int extPainted = -1;   // the extension face last painted, -1 = TotalMix
     // The handover check's own state, local to this loop (one surface, one loop).
     auto lastCheck = std::chrono::steady_clock::time_point{};
     bool yielding  = false;
@@ -695,8 +751,32 @@ void Surface::loop_()
         // ⇨ ONE PASS OF THE SIDE-CAR PAINTER, the extension's own. It paints
         // "no TotalMix" when the link is down, so it runs whenever the surface
         // is open, not only when the mixer answers.
+        // ⇨ WHICH FACE: an extension's, asked for by a show action or the menu
+        // (ExtFace.h requestShow), the same one again goes back to TotalMix.
+        {
+            std::string want;
+            if (orc::ext::takeShow(orc::ext::kSurfaceUf1, want)) {
+                for (std::size_t i = 0; i < uf1Ext_.size(); ++i)
+                    if (uf1Ext_[i]->id() == want && uf1Ext_[i]->alive())
+                        uf1Mode_.store(uf1ExtNow_() == static_cast<int>(i) ? -1 : static_cast<int>(i));
+                if (want.empty()) uf1Mode_.store(-1);   // the menu's "TotalMix"
+            }
+            const int m = uf1ExtNow_();
+            if (m != extPainted) {
+                // ⛔ THE EDGE REPAINTS EVERYTHING: whoever comes next believes
+                // nothing the other left on the glass.
+                if (extPainted >= 0) uf1Ext_[static_cast<size_t>(extPainted)]->leave();
+                extPainted = m;
+                force = true;
+                faceCache = rmef::Cache{};
+                ptCache.fill(0);
+                skCache = uf1sk::RowCache{};
+                orc::ext::setShowing(orc::ext::kSurfaceUf1, m >= 0 ? uf1Ext_[static_cast<size_t>(m)]->id() : std::string());
+            }
+        }
         if (dev_.isOpen()) {
-            rmef::paint(faceCache, in_, host, out, force);
+            if (extPainted >= 0) uf1Ext_[static_cast<size_t>(extPainted)]->paint(out, extHooks, force);
+            else                 rmef::paint(faceCache, in_, host, out, force);
             force = false;
             cycleActive_.store(true);
         } else {

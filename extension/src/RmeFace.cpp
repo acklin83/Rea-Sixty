@@ -56,7 +56,7 @@ static void paintSmall(Cache& cc, const Out& o,
                        const std::string& name, const std::string& db,
                        const std::string& line, int chNo, int palette,
                        int barPos, bool barCentre, const std::string& chSoft,
-                       const std::string& barText, bool force)
+                       const std::string& barText, bool force, bool dbUnit = true)
 {
     if (force) {
         // Einmal alles leer, auch die LEDs und den Readout-Balken, die dieser
@@ -110,8 +110,8 @@ static void paintSmall(Cache& cc, const Out& o,
         p.push_back(0x00);
         for (size_t k = 0; k < 6; ++k)
             p.push_back(k < db.size() ? static_cast<uint8_t>(db[k]) : 0x00);
-        p.push_back(db.empty() ? 0x20 : 'd');
-        p.push_back(db.empty() ? 0x20 : 'B');
+        p.push_back(db.empty() || !dbUnit ? 0x20 : 'd');
+        p.push_back(db.empty() || !dbUnit ? 0x20 : 'B');
         o.send(::uf1::buildScreen(::uf1::scr::kOutputDb, p));
     }
     if (force || line != cc.sLine) { cc.sLine = line; text(::uf1::scr::kValueLine, line); }
@@ -151,6 +151,32 @@ static void paintSmall(Cache& cc, const Out& o,
 }
 
 } // namespace
+
+void paintSmallZone(Cache& c, const Out& o, const std::string& name, const std::string& readout,
+                    const std::string& line, int chNo, int palette, int barPos, bool barCentre,
+                    const std::string& chSoft, const std::string& barText, bool force, bool dbUnit)
+{
+    paintSmall(c, o, name, readout, line, chNo, palette, barPos, barCentre, chSoft, barText, force, dbUnit);
+}
+
+void paintStripKeys(Cache& cc, const Out& o, bool soloOn, bool muted, bool selOn, bool force)
+{
+    // Dieselben Bytes wie im Kanalmaler (uf1PaintChannelStrip_): SOLO/CUT hell
+    // oder gedimmt, SEL weiss oder dunkel.
+    const int packed = (muted ? 1 : 0) | (soloOn ? 2 : 0) | (selOn ? 4 : 0);
+    if (!force && packed == cc.sPacked) return;
+    cc.sPacked = packed;
+    auto led = [&](uint8_t id, bool on, uint8_t litPrim, uint8_t dim) {
+        if (force) o.send(::uf1::buildLed(id, true));
+        o.send(::uf1::buildLedPrimary(id, on ? litPrim : dim));
+        o.send(::uf1::buildLedLevel(id, on ? ::uf1::led::kFf39Lit : dim));
+    };
+    led(::uf1::led::kSolo, soloOn, ::uf1::led::kPrimSoloLit, ::uf1::led::kDimSolo);
+    led(::uf1::led::kCut,  muted,  ::uf1::led::kPrimCutLit,  ::uf1::led::kDimCut);
+    if (force) o.send(::uf1::buildLed(::uf1::led::kSel, true));
+    o.send(::uf1::buildColourRgb(::uf1::led::kSel, selOn ? 0xFFFFFFu : 0x000000u));
+    o.send(::uf1::buildLedLevel(::uf1::led::kSel, ::uf1::led::kFf39Lit));
+}
 
 // ── die Tasten-Lampen ────────────────────────────────────────────────────────
 
@@ -542,20 +568,7 @@ void paint(Cache& cc, input::State& in, const Host& h, const Out& o, bool force)
         const bool muted  = sel >= 0 && rmeu::muted(st, row, sel);
         const bool soloOn = sel >= 0 && rmeu::soloLampOn(st, row, sel, sub);
         const bool selOn  = sel >= 0 && row == rmeu::Row::Output && sel == sub;
-        const int packed = (muted ? 1 : 0) | (soloOn ? 2 : 0) | (selOn ? 4 : 0);
-        if (force || packed != cc.sPacked) {
-            cc.sPacked = packed;
-            auto led = [&](uint8_t id, bool on, uint8_t litPrim, uint8_t dim) {
-                if (force) o.send(::uf1::buildLed(id, true));
-                o.send(::uf1::buildLedPrimary(id, on ? litPrim : dim));
-                o.send(::uf1::buildLedLevel(id, on ? ::uf1::led::kFf39Lit : dim));
-            };
-            led(::uf1::led::kSolo, soloOn, ::uf1::led::kPrimSoloLit, ::uf1::led::kDimSolo);
-            led(::uf1::led::kCut,  muted,  ::uf1::led::kPrimCutLit,  ::uf1::led::kDimCut);
-            if (force) o.send(::uf1::buildLed(::uf1::led::kSel, true));
-            o.send(::uf1::buildColourRgb(::uf1::led::kSel, selOn ? 0xFFFFFFu : 0x000000u));
-            o.send(::uf1::buildLedLevel(::uf1::led::kSel, ::uf1::led::kFf39Lit));
-        }
+        paintStripKeys(cc, o, soloOn, muted, selOn, force);
     }
     // ── Die Tasten-Lampen des Side-Cars (keyLamps, Frank 27.09.) ────────────
     // < > hell, solange es in diese Richtung weitergeht: in STRIP die Seiten,

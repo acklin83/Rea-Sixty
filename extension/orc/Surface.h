@@ -22,12 +22,14 @@
 #include <mutex>
 #include <string>
 #include <thread>
+#include <vector>
 
 #include "RmeInput.h"
 #include "SurfaceSleep.h"
 #include "Uf1Pacer.h"
 #include "UF1Device.h"
 #include "Uf1Spread.h"
+#include "ExtUf1Face.h"
 #include "Uc1Surface.h"
 #include "Uf8Surface.h"
 
@@ -76,6 +78,11 @@ class Surface {
     void loop_();
 
     void onEvent_(const ::uf1::InputEvent& ev);
+    // ⇨ AN EXTENSION ON THE UF1 (ExtUf1Face.h, plan stage 2b): the face showing,
+    // -1 = TotalMix. One that stopped gives the surface back (LP6).
+    int  uf1ExtNow_() const;
+    // A UF1 key whose binding is a show action (ext_show:<id>): ORC's in every view.
+    bool uf1RunsShow_(std::uint8_t id) const;
     void pacerLoop_();
     bool softKeys_(const ::uf1::InputEvent& ev);
 
@@ -119,6 +126,11 @@ class Surface {
     // start(), after the members it points at.
     std::unique_ptr<Uf8Surface> uf8_;
     std::unique_ptr<Uc1Surface> uc1_;   // ORC DAW Bridge plan, block U (04.12.2026)
+
+    // The extensions' UF1 faces, made in start() from the host's list and kept for
+    // the surface's life (no face is freed under the device thread).
+    std::vector<std::unique_ptr<ExtUf1Face>> uf1Ext_;
+    std::atomic<int>                         uf1Mode_{-1};
 
     std::atomic<bool>     faderTouched_{false};
     std::atomic<uint16_t> faderPos_{0};

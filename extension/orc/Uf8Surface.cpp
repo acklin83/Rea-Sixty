@@ -385,6 +385,8 @@ void Uf8Surface::paint_()
         if (ext::takeShow(ext::kSurfaceUf8, id)) {
             for (size_t i = 0; i < extIds_.size(); ++i)
                 if (extIds_[i] == id && extAlive_[i]()) setMode_(kExtBase + static_cast<int>(i));
+            // The menu's "TotalMix" (an empty id): back to the ground state.
+            if (id.empty() && mode_.load() >= kExtBase) mode_.store(kGround);
         }
     }
     // ⛔ THE EDGE REPAINTS EVERYTHING, whoever moved it: a LAYER key, a DAW

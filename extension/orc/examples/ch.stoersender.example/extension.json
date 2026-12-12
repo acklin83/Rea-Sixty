@@ -8,6 +8,6 @@
   "license": "MIT",
   "repo": "https://github.com/acklin83/ORC",
   "main": "main.luau",
-  "surfaces": ["uf8"],
+  "surfaces": ["uf8", "uf1"],
   "permissions": { "net": [], "files": false, "peer": false }
 }

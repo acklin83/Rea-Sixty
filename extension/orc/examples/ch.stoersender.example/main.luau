@@ -5,6 +5,9 @@
 -- level at once, soft key 8 and FLIP freeze them, the CHANNEL encoder moves all
 -- eight. The levels survive a restart (orc.store).
 --
+-- On the UF1 the same levels: the fader and its pot move the strip that is picked,
+-- the jog or the channel encoder picks another, the four pots show levels 1 to 4.
+--
 -- Put "Show Example" on a key to call the face up; LAYER 1 goes back.
 
 local levels = {}
@@ -14,6 +17,7 @@ for i = 1, 8 do
     marked[i] = false
 end
 local frozen = false
+local picked = 1   -- the strip on the UF1's fader
 
 local colours = { Blue = "0099FF", Green = "3FCF6A", Orange = "FF8C1A" }
 
@@ -21,11 +25,42 @@ local function percent(v)
     return tostring(math.floor(v * 100 + 0.5)) .. "%"
 end
 
-local face
+local face, uf1face
+
+local function softKeys(n)
+    local keys = {
+        { label = "All 0", lamp = "dim" },
+        { label = "All 50", lamp = "dim" },
+        { label = "All 100", lamp = "dim" },
+    }
+    keys[n] = { label = frozen and "Frozen" or "Live", lamp = frozen and "bright" or "dim", colour = "FF8C1A" }
+    return keys
+end
+
+local function drawUf1(colour)
+    local v = levels[picked]
+    local pots = {}
+    for i = 1, 4 do
+        pots[i] = { name = "Level " .. i, value = percent(levels[i]), ring = levels[i], colour = colour }
+    end
+    uf1face:show {
+        strip = {
+            name = "Level " .. picked, value = percent(v), readout = percent(v), number = picked, info = "Example",
+            colour = colour, fader = v, ring = v, meter = v, solo = v >= 1, cut = v <= 0, sel = marked[picked],
+        },
+        pots = pots,
+        softKeys = softKeys(4),
+        title = "Example",
+        subtitle = picked .. "/8",
+        time = tostring(math.floor(v * 100 + 0.5)),
+        keys = { flip = frozen and "bright" or "dim" },
+    }
+end
 
 local function draw()
     local colour = colours[orc.settings.get("colour")] or colours.Blue
     local showPercent = orc.settings.get("showPercent")
+    drawUf1(colour)
     local strips = {}
     for i = 1, 8 do
         local v = levels[i]
@@ -44,12 +79,7 @@ local function draw()
     end
     face:show {
         strips = strips,
-        softKeys = {
-            { label = "All 0", lamp = "dim" },
-            { label = "All 50", lamp = "dim" },
-            { label = "All 100", lamp = "dim" },
-            [8] = { label = frozen and "Frozen" or "Live", lamp = frozen and "bright" or "dim", colour = "FF8C1A" },
-        },
+        softKeys = softKeys(8),
         keys = { flip = frozen and "bright" or "dim" },
     }
 end
@@ -67,6 +97,19 @@ end
 
 local function freeze()
     frozen = not frozen
+    draw()
+end
+
+local function onSoftKey(key, down, freezeKey)
+    if not down then return end
+    if key == 1 then setAll(0)
+    elseif key == 2 then setAll(0.5)
+    elseif key == 3 then setAll(1)
+    elseif key == freezeKey then freeze() end
+end
+
+local function pick(steps)
+    picked = (picked - 1 + steps) % 8 + 1
     draw()
 end
 
@@ -94,12 +137,24 @@ face = orc.uf8.face {
     onButton = function(name, down)
         if name == "flip" and down then freeze() end
     end,
-    onSoftKey = function(key, down)
+    onSoftKey = function(key, down) onSoftKey(key, down, 8) end,
+}
+
+uf1face = orc.uf1.face {
+    name = "Example",
+    onFader = function(pos) set(picked, pos); draw() end,
+    onFaderPot = function(steps) set(picked, levels[picked] + steps * 0.01); draw() end,
+    onVpot = function(pot, steps) set(pot, levels[pot] + steps * 0.01); draw() end,
+    onJog = pick,
+    onChannel = pick,
+    onSoftKey = function(key, down) onSoftKey(key, down, 4) end,
+    onButton = function(name, down)
         if not down then return end
-        if key == 1 then setAll(0)
-        elseif key == 2 then setAll(0.5)
-        elseif key == 3 then setAll(1)
-        elseif key == 8 then freeze() end
+        if name == "solo" then set(picked, 1)
+        elseif name == "cut" then set(picked, 0)
+        elseif name == "sel" then marked[picked] = not marked[picked]
+        elseif name == "flip" then frozen = not frozen end
+        draw()
     end,
 }
 
@@ -111,7 +166,7 @@ orc.actions.add {
 }
 
 orc.settings.schema {
-    { type = "note", label = "Eight levels on the UF8, to try out extensions. Nothing leaves ORC." },
+    { type = "note", label = "Eight levels on the UF8 and the UF1, to try out extensions. Nothing leaves ORC." },
     { type = "toggle", key = "showPercent", label = "Show percent", default = true },
     { type = "choice", key = "colour", label = "Colour", options = { "Blue", "Green", "Orange" }, default = "Blue" },
     { type = "button", key = "reset", label = "All levels to 50%", run = function() setAll(0.5) end },

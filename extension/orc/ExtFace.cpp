@@ -153,6 +153,120 @@ int uf8KeyId(const std::string& name)
     return -1;
 }
 
+// ── the UF1 ──────────────────────────────────────────────────────────────────
+// The ids are the device's (UF1Protocol.h btn::, Bindings.cpp fromUf1DeviceId).
+
+namespace {
+const std::pair<std::uint8_t, const char*> kUf1Keys[] = {
+    { 0x00, "foot1" },       { 0x01, "foot2" },
+    { 0x08, "faderPotPush" }, { 0x09, "push1" }, { 0x0A, "push2" }, { 0x0B, "push3" }, { 0x0C, "push4" },
+    { 0x0D, "channelPush" }, { 0x18, "channelSoftKey" },
+    { 0x1D, "solo" },        { 0x1E, "cut" },        { 0x1F, "sel" },
+    { 0x20, "mode" },        { 0x21, "bankLeft" },   { 0x22, "five8" },      { 0x23, "bankRight" },
+    { 0x24, "arrowLeft" },   { 0x26, "arrowRight" }, { 0x27, "scrub" },
+    { 0x28, "up" },          { 0x29, "left" },       { 0x2A, "centre" },     { 0x2B, "right" }, { 0x2C, "down" },
+    { 0x30, "tLeft" },       { 0x31, "tRight" },     { 0x32, "cycle" },      { 0x33, "click" },
+    { 0x34, "t1" },          { 0x35, "t2" },         { 0x36, "shift" },
+    { 0x38, "flip" },        { 0x39, "master" },
+    { 0x3A, "rwd" },         { 0x3B, "ffw" },        { 0x3C, "stop" },       { 0x3D, "play" },  { 0x3E, "rec" },
+};
+} // namespace
+
+const char* uf1KeyName(std::uint8_t id)
+{
+    for (const auto& [k, n] : kUf1Keys)
+        if (k == id) return n;
+    return nullptr;
+}
+
+int uf1KeyId(const std::string& name)
+{
+    for (const auto& [k, n] : kUf1Keys)
+        if (name == n) return k;
+    return -1;
+}
+
+void Uf1Link::fader(double pos)
+{
+    if (!refs_.onFader) return;
+    faderPos_.store(std::clamp(pos, 0.0, 1.0));
+    if (faderQueued_.exchange(true)) return;
+    const int ref = refs_.onFader;
+    port_->post([this, ref](lua_State* T) {
+        faderQueued_.store(false);
+        lua_getref(T, ref);
+        lua_pushnumber(T, faderPos_.load());
+        return 1;
+    });
+}
+
+void Uf1Link::touch(bool down)
+{
+    if (!refs_.onTouch) return;
+    const int ref = refs_.onTouch;
+    port_->post([down, ref](lua_State* T) {
+        lua_getref(T, ref);
+        lua_pushboolean(T, down);
+        return 1;
+    });
+}
+
+void Uf1Link::turn(Uf1Turn what, int steps)
+{
+    const auto i = static_cast<size_t>(what);
+    if (i >= steps_.size() || steps == 0) return;
+    const bool pot = what <= Uf1Turn::Pot4;
+    const int ref = pot ? refs_.onVpot : what == Uf1Turn::FaderPot ? refs_.onFaderPot
+                  : what == Uf1Turn::Jog ? refs_.onJog : refs_.onChannel;
+    if (!ref) return;
+    steps_[i].fetch_add(steps);
+    if (queued_[i].exchange(true)) return;
+    port_->post([this, i, pot, ref](lua_State* T) {
+        queued_[i].store(false);
+        const int n = steps_[i].exchange(0);
+        if (n == 0) return -1;
+        lua_getref(T, ref);
+        if (pot) lua_pushinteger(T, static_cast<int>(i) + 1);
+        lua_pushinteger(T, n);
+        return pot ? 2 : 1;
+    });
+}
+
+void Uf1Link::softKey(int k, bool down)
+{
+    if (k < 0 || k >= 4 || !refs_.onSoftKey) return;
+    const int ref = refs_.onSoftKey;
+    port_->post([k, down, ref](lua_State* T) {
+        lua_getref(T, ref);
+        lua_pushinteger(T, k + 1);
+        lua_pushboolean(T, down);
+        return 2;
+    });
+}
+
+void Uf1Link::button(std::uint8_t id, bool down)
+{
+    const char* name = uf1KeyName(id);
+    if (!name || !refs_.onButton) return;
+    const int ref = refs_.onButton;
+    port_->post([name, down, ref](lua_State* T) {
+        lua_getref(T, ref);
+        lua_pushstring(T, name);
+        lua_pushboolean(T, down);
+        return 2;
+    });
+}
+
+void Uf1Link::leave()
+{
+    if (!refs_.onLeave) return;
+    const int ref = refs_.onLeave;
+    port_->post([ref](lua_State* T) {
+        lua_getref(T, ref);
+        return 0;
+    });
+}
+
 // ── actions ──────────────────────────────────────────────────────────────────
 
 void fireAction(const std::shared_ptr<ActionLink>& a)

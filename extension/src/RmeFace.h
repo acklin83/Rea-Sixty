@@ -146,6 +146,15 @@ std::array<KeyLamp, 18> keyLamps(const LampFacts& f);
 void emitLamps(const KeyLamp* lamps, std::size_t n, int* cache,
                std::chrono::steady_clock::time_point& navSent, const Out& o, bool force);
 
+// ⇨ THE SMALL DISPLAY AND SOLO / CUT / SEL, the painter's own pieces, for a host
+// that paints the UF1 with something else than TotalMix (ORC's extensions,
+// orc/ExtUf1Face.cpp), so those cells keep one writer of their bytes.
+// `readout` is the dB field, 6 characters; `dbUnit` adds "dB" after it.
+void paintSmallZone(Cache& c, const Out& o, const std::string& name, const std::string& readout,
+                    const std::string& line, int chNo, int palette, int barPos, bool barCentre,
+                    const std::string& chSoft, const std::string& barText, bool force, bool dbUnit);
+void paintStripKeys(Cache& c, const Out& o, bool solo, bool cut, bool sel, bool force);
+
 // A level as the side-car writes it: TotalMix' own readout, off as "-".
 std::string dbText(double db);
 

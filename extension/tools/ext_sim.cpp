@@ -28,6 +28,16 @@
 //   expect running|failed
 //   # a comment
 //
+// The UF1, when the extension has a face there: the same words after "uf1", and
+// what the script showed, as text (no UF1 in software exists, so this is the
+// script's description, not the glass):
+//   uf1 fader <0..1>   uf1 vpot <pot> <steps>   uf1 faderpot|jog|channel <steps>
+//   uf1 soft <key>     uf1 button <name>        uf1 show
+//   expect uf1 name|value|readout|number|info|softkey|title|subtitle|time <text>
+//   expect uf1 potname|potvalue|softlabel <n> <text>
+//   expect uf1 fader <percent>    expect uf1 solo|cut|sel on|off
+//   expect uf1 softlamp <n> on|dim|off     expect uf1 lamp <key name> on|dim|off
+//
 // The data folder (store, settings, log) is a fresh one in the system's temp
 // folder each run, so a run never sees the last one's store.
 
@@ -38,6 +48,7 @@
 #include "ExtUf8Face.h"
 #include "Uf8SimPaint.h"
 
+#include <algorithm>
 #include <atomic>
 #include <chrono>
 #include <cmath>
@@ -182,6 +193,46 @@ int main(int argc, char** argv)
         double v = 0;
         std::string w;
 
+        if (cmd == "uf1") {
+            auto u = x.uf1();
+            std::string sub;
+            ss >> sub;
+            if (!u) { fail(lineNo, "the extension has no UF1 face"); continue; }
+            if (sub == "fader") {
+                ss >> v;
+                u->touch(true);
+                u->fader(v);
+                u->touch(false);
+            } else if (sub == "vpot") {
+                ss >> n >> v;
+                if (n >= 1 && n <= 4) u->turn(static_cast<ext::Uf1Turn>(n - 1), static_cast<int>(v));
+            } else if (sub == "faderpot" || sub == "jog" || sub == "channel") {
+                ss >> n;
+                u->turn(sub == "faderpot" ? ext::Uf1Turn::FaderPot : sub == "jog" ? ext::Uf1Turn::Jog
+                                                                    : ext::Uf1Turn::Channel, n);
+            } else if (sub == "soft") {
+                ss >> n;
+                u->softKey(n - 1, true);
+                u->softKey(n - 1, false);
+            } else if (sub == "button") {
+                ss >> w;
+                const int id = ext::uf1KeyId(w);
+                if (id < 0) fail(lineNo, "no UF1 key " + w);
+                else { u->button(static_cast<std::uint8_t>(id), true); u->button(static_cast<std::uint8_t>(id), false); }
+            } else if (sub != "show") {
+                fail(lineNo, "uf1 what? " + sub);
+            }
+            settle(x);
+            const auto s = u->show();
+            std::printf("UF1   | %s  %s  %s  %s | %s %s | time %s\n", s->name.c_str(), s->value.c_str(), s->readout.c_str(),
+                        s->fader < 0 ? "-" : (std::to_string(static_cast<int>(s->fader * 100 + 0.5)) + "%").c_str(),
+                        s->title.c_str(), s->subtitle.c_str(), s->time.c_str());
+            for (int i = 0; i < 4; ++i)
+                std::printf("  pot %d %-8s %-14s  soft %d %-12s %s\n", i + 1, s->pots[static_cast<size_t>(i)].name.c_str(),
+                            s->pots[static_cast<size_t>(i)].value.c_str(), i + 1, s->soft[static_cast<size_t>(i)].label.c_str(),
+                            s->soft[static_cast<size_t>(i)].lamp == 2 ? "on" : s->soft[static_cast<size_t>(i)].lamp ? "dim" : "off");
+            continue;
+        }
         if (cmd == "fader" && face) {
             ss >> n >> v;
             glass.touched[static_cast<size_t>(n - 1) & 7] = true;
@@ -257,7 +308,42 @@ int main(int argc, char** argv)
             std::string what;
             ss >> what;
             const auto& g = glass.sim;
-            if (what == "running" || what == "failed") {
+            if (what == "uf1") {
+                auto u = x.uf1();
+                if (!u) { fail(lineNo, "the extension has no UF1 face"); continue; }
+                const auto s = u->show();
+                std::string f;
+                ss >> f;
+                auto lampWordOf = [](int l) { return l == 2 ? "on" : l == 1 ? "dim" : "off"; };
+                std::string got, want;
+                if (f == "potname" || f == "potvalue" || f == "softlabel" || f == "softlamp") {
+                    ss >> n;
+                    const auto i = static_cast<size_t>(std::clamp(n, 1, 4) - 1);
+                    want = rest(ss);
+                    got = f == "potname" ? s->pots[i].name : f == "potvalue" ? s->pots[i].value
+                        : f == "softlabel" ? s->soft[i].label : lampWordOf(s->soft[i].lamp);
+                } else if (f == "lamp") {
+                    ss >> w >> want;
+                    const int id = ext::uf1KeyId(w);
+                    if (id < 0) { fail(lineNo, "no UF1 key " + w); continue; }
+                    const ext::KeyLamp& k = s->keys[static_cast<size_t>(id)];
+                    got = lampWordOf(k.set ? k.lamp : 0);
+                } else if (f == "solo" || f == "cut" || f == "sel") {
+                    ss >> want;
+                    got = (f == "solo" ? s->solo : f == "cut" ? s->cut : s->sel) ? "on" : "off";
+                } else if (f == "fader") {
+                    ss >> v;
+                    if (std::abs((s->fader < 0 ? -100 : s->fader * 100.0) - v) > 1.0)
+                        fail(lineNo, "uf1 fader is at " + std::to_string(s->fader * 100.0) + " %");
+                    continue;
+                } else {
+                    want = rest(ss);
+                    got = f == "name" ? s->name : f == "value" ? s->value : f == "readout" ? s->readout
+                        : f == "number" ? s->number : f == "info" ? s->info : f == "softkey" ? s->softKey
+                        : f == "title" ? s->title : f == "subtitle" ? s->subtitle : f == "time" ? s->time : "?";
+                }
+                if (got != want) fail(lineNo, "uf1 " + f + " is \"" + got + "\", not \"" + want + "\"");
+            } else if (what == "running" || what == "failed") {
                 const bool running = x.state() == ext::RunState::Running;
                 if (running != (what == "running")) fail(lineNo, "the extension is " + std::string(running ? "running" : "not running: " + x.reason()));
             } else if (what == "name" || what == "value" || what == "readout" || what == "softlabel") {

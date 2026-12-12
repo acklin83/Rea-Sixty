@@ -1430,7 +1430,7 @@ if(APPLE OR WIN32)
     set(ORC_EXT_SOURCES orc/ExtManifest.cpp orc/ExtJson.cpp orc/ExtRuntime.cpp orc/ExtFace.cpp orc/ExtHost.cpp src/Sha256.cpp)
     # What ties them to ORC (stage 2): the face on the UF8 and the builtins. These
     # need ORC's surfaces and the bindings, the host above does not.
-    set(ORC_EXT_ORC_SOURCES orc/ExtUf8Face.cpp orc/ExtActions.cpp)
+    set(ORC_EXT_ORC_SOURCES orc/ExtUf8Face.cpp orc/ExtUf1Face.cpp orc/ExtActions.cpp)
 endif()
 
 if(APPLE)
@@ -1702,6 +1702,18 @@ if(APPLE)
     add_test(NAME ext_example COMMAND ext_sim
         "${CMAKE_CURRENT_SOURCE_DIR}/orc/examples/ch.stoersender.example"
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/ext_example.sim")
+    # Stage 2b: an extension's UF1 face, into recorded frames. It paints with
+    # TotalMix' own pieces (RmeFace), so it links what test_uf8_faces links.
+    add_executable(test_ext_uf1 tests/test_ext_uf1.cpp orc/ExtUf1Face.cpp ${ORC_EXT_SOURCES} ${ORC_SHARED_SOURCES} ${ORC_DAW_SOURCES})
+    add_dependencies(test_ext_uf1 orc_libusb)
+    target_include_directories(test_ext_uf1 PRIVATE src orc vendor/WDL "${WDL_DIR}" tests
+        "${ORC_LIBUSB_PREFIX}/install/include/libusb-1.0")
+    target_compile_options(test_ext_uf1 PRIVATE -mmacosx-version-min=13.0)
+    target_link_options(test_ext_uf1 PRIVATE -mmacosx-version-min=13.0)
+    target_link_libraries(test_ext_uf1 PRIVATE orc_luau "${ORC_LIBUSB_DYLIB}" Threads::Threads
+        "-framework Foundation" "-framework CoreFoundation")
+    set_target_properties(test_ext_uf1 PROPERTIES BUILD_RPATH "${ORC_LIBUSB_PREFIX}/install/lib")
+    add_test(NAME ext_uf1 COMMAND test_ext_uf1)
 
     # The DAW bridge without a DAW or a device: slots, owners, the socket, the
     # face on a UF8 in software (ORC DAW Bridge plan, stage 2).
@@ -1811,6 +1823,11 @@ if(WIN32 AND ORC_WINDOWS)
     add_test(NAME ext_example COMMAND ext_sim
         "${CMAKE_CURRENT_SOURCE_DIR}/orc/examples/ch.stoersender.example"
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/ext_example.sim")
+    add_executable(test_ext_uf1 tests/test_ext_uf1.cpp orc/ExtUf1Face.cpp ${ORC_EXT_SOURCES} ${ORC_SHARED_SOURCES} ${ORC_DAW_SOURCES})
+    orc_windows_program(test_ext_uf1)
+    target_include_directories(test_ext_uf1 PRIVATE tests)
+    target_link_libraries(test_ext_uf1 PRIVATE orc_luau)
+    add_test(NAME ext_uf1 COMMAND test_ext_uf1)
 
     add_executable(test_daw_bridge tests/test_daw_bridge.cpp orc/Uf8Faces.cpp ${ORC_SHARED_SOURCES} ${ORC_DAW_SOURCES})
     orc_windows_program(test_daw_bridge)
@@ -1895,7 +1912,7 @@ if(WIN32 AND ORC_WINDOWS)
         COMMAND ${CMAKE_COMMAND} -E copy_directory
             "${CMAKE_CURRENT_SOURCE_DIR}/orc/settings" "$<TARGET_FILE_DIR:orc>/settings")
 
-    add_custom_target(orc_windows_all DEPENDS orc test_orc_settings test_uf8_faces test_ext_host ext_sim test_ext_face test_daw_bridge daw_sim test_mcu_layer test_uc1_rme test_orc_keys test_orc_handover
+    add_custom_target(orc_windows_all DEPENDS orc test_orc_settings test_uf8_faces test_ext_host ext_sim test_ext_face test_ext_uf1 test_daw_bridge daw_sim test_mcu_layer test_uc1_rme test_orc_keys test_orc_handover
         test_orc_phones test_orc_websocket test_orc_phones_server
         test_rme_osc test_rme_input test_rme_softkeys test_rme_face)
 endif()
