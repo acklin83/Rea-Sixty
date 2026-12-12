@@ -192,6 +192,19 @@ bool Client::connect(const std::string& host, int port, const std::string& path,
     return true;
 }
 
+bool Client::adopt(long long sock, const std::string& host, int port, const std::string& path,
+                   int timeoutMs)
+{
+    close();
+    err_.clear();
+    closeCode_ = 0;
+    closeReason_.clear();
+    if (sock == -1) { err_ = "no socket"; return false; }
+    sock_ = sock;
+    if (!handshake(host, port, path, timeoutMs)) { close(); return false; }
+    return true;
+}
+
 bool Client::handshake(const std::string& host, int port, const std::string& path,
                        int timeoutMs)
 {

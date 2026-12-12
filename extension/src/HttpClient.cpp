@@ -16,6 +16,12 @@ uint64_t begin(const std::string&, const std::string&,
     return 0;   // could not start — no client on this platform yet
 }
 
+uint64_t beginWith(const std::string&, const std::string&,
+                   const std::vector<std::string>&, const std::string&, const Options&)
+{
+    return 0;
+}
+
 bool poll(uint64_t, Response& out)
 {
     out = Response{};

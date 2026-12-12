@@ -1427,7 +1427,10 @@ if(APPLE OR WIN32)
         set_target_properties(orc_luau PROPERTIES MSVC_RUNTIME_LIBRARY "MultiThreaded")
     endif()
     # The host: manifest, JSON between Luau and text, one extension, the folder.
-    set(ORC_EXT_SOURCES orc/ExtManifest.cpp orc/ExtJson.cpp orc/ExtRuntime.cpp orc/ExtFace.cpp orc/ExtHost.cpp src/Sha256.cpp)
+    set(ORC_EXT_SOURCES orc/ExtManifest.cpp orc/ExtJson.cpp orc/ExtRuntime.cpp orc/ExtFace.cpp orc/ExtHost.cpp orc/ExtPermit.cpp orc/ExtNet.cpp src/Sha256.cpp)
+    # What ExtNet stands on (stage 3): the system's HTTPS client and the WebSocket.
+    # ORC has both in ORC_SHARED_SOURCES; a target without those adds these.
+    set(ORC_EXT_NET_DEPS src/WsClient.cpp ${ORC_HTTP_SOURCE})
     # What ties them to ORC (stage 2): the face on the UF8 and the builtins. These
     # need ORC's surfaces and the bindings, the host above does not.
     set(ORC_EXT_ORC_SOURCES orc/ExtUf8Face.cpp orc/ExtUf1Face.cpp orc/ExtUc1Face.cpp orc/ExtActions.cpp)
@@ -1677,24 +1680,41 @@ if(APPLE)
 
     # ORC's extensions, stage 1: manifest, Luau with its limits, the host. A
     # scratch folder only, no device, no network.
-    add_executable(test_ext_host tests/test_ext_host.cpp ${ORC_EXT_SOURCES})
+    add_executable(test_ext_host tests/test_ext_host.cpp ${ORC_EXT_SOURCES} ${ORC_EXT_NET_DEPS})
     target_include_directories(test_ext_host PRIVATE src orc vendor/WDL "${WDL_DIR}" tests)
     target_compile_options(test_ext_host PRIVATE -mmacosx-version-min=13.0)
     target_link_options(test_ext_host PRIVATE -mmacosx-version-min=13.0)
-    target_link_libraries(test_ext_host PRIVATE orc_luau Threads::Threads)
+    target_link_libraries(test_ext_host PRIVATE orc_luau Threads::Threads "-framework Foundation")
     add_test(NAME ext_host COMMAND test_ext_host)
+    # Stage 3: the network under orc.http/tcp/udp/ws, against servers on 127.0.0.1.
+    add_executable(test_ext_net tests/test_ext_net.cpp orc/ExtNet.cpp orc/ExtPermit.cpp src/Sha256.cpp ${ORC_EXT_NET_DEPS})
+    target_include_directories(test_ext_net PRIVATE src orc vendor/WDL "${WDL_DIR}" tests)
+    target_compile_options(test_ext_net PRIVATE -mmacosx-version-min=13.0)
+    target_link_options(test_ext_net PRIVATE -mmacosx-version-min=13.0)
+    target_link_libraries(test_ext_net PRIVATE Threads::Threads "-framework Foundation")
+    add_test(NAME ext_net COMMAND test_ext_net)
+    find_package(Python3 COMPONENTS Interpreter QUIET)
+    if(Python3_Interpreter_FOUND)
+        add_test(NAME ext_net_https COMMAND ${Python3_EXECUTABLE} "${CMAKE_CURRENT_SOURCE_DIR}/tests/ext_https.py"
+            $<TARGET_FILE:test_ext_net> "${CMAKE_CURRENT_BINARY_DIR}/ext_https_scratch")
+    endif()
+    add_executable(test_ext_permissions tests/test_ext_permissions.cpp orc/ExtPermit.cpp src/Sha256.cpp)
+    target_include_directories(test_ext_permissions PRIVATE src orc vendor/WDL "${WDL_DIR}" tests)
+    target_compile_options(test_ext_permissions PRIVATE -mmacosx-version-min=13.0)
+    target_link_options(test_ext_permissions PRIVATE -mmacosx-version-min=13.0)
+    add_test(NAME ext_permissions COMMAND test_ext_permissions)
 
     # Stage 2: an extension on a UF8 in software. ext_sim is the authors' tool
     # (tools/ext_sim.cpp); its run of the example extension is a test, and
     # test_ext_face drives the face, the actions and the settings directly.
-    set(ORC_EXT_SIM_SOURCES ${ORC_EXT_SOURCES} orc/ExtUf8Face.cpp src/TrackName.cpp src/Palette.cpp src/Protocol.cpp)
+    set(ORC_EXT_SIM_SOURCES ${ORC_EXT_SOURCES} ${ORC_EXT_NET_DEPS} orc/ExtUf8Face.cpp src/TrackName.cpp src/Palette.cpp src/Protocol.cpp)
     add_executable(ext_sim tools/ext_sim.cpp ${ORC_EXT_SIM_SOURCES})
     add_executable(test_ext_face tests/test_ext_face.cpp ${ORC_EXT_SIM_SOURCES})
     foreach(t ext_sim test_ext_face)
         target_include_directories(${t} PRIVATE src orc vendor/WDL "${WDL_DIR}" tests)
         target_compile_options(${t} PRIVATE -mmacosx-version-min=13.0)
         target_link_options(${t} PRIVATE -mmacosx-version-min=13.0)
-        target_link_libraries(${t} PRIVATE orc_luau Threads::Threads)
+        target_link_libraries(${t} PRIVATE orc_luau Threads::Threads "-framework Foundation")
         target_compile_definitions(${t} PRIVATE ORC_VERSION="${MACOSX_BUNDLE_SHORT_VERSION_STRING}"
             ORC_EXAMPLE_DIR="${CMAKE_CURRENT_SOURCE_DIR}/orc/examples/ch.stoersender.example")
     endforeach()
@@ -1804,18 +1824,32 @@ if(WIN32 AND ORC_WINDOWS)
     add_executable(test_uf8_faces tests/test_uf8_faces.cpp orc/Uf8Faces.cpp ${ORC_SHARED_SOURCES} ${ORC_DAW_SOURCES})
     orc_windows_program(test_uf8_faces)
     add_test(NAME uf8_faces COMMAND test_uf8_faces)
-    add_executable(test_ext_host tests/test_ext_host.cpp ${ORC_EXT_SOURCES})
+    add_executable(test_ext_host tests/test_ext_host.cpp ${ORC_EXT_SOURCES} ${ORC_EXT_NET_DEPS})
     orc_windows_settings(test_ext_host)
     target_include_directories(test_ext_host PRIVATE src orc vendor/WDL "${WDL_DIR}" tests)
-    target_link_libraries(test_ext_host PRIVATE orc_luau Threads::Threads)
+    target_link_libraries(test_ext_host PRIVATE orc_luau Threads::Threads winhttp)
     add_test(NAME ext_host COMMAND test_ext_host)
-    set(ORC_EXT_SIM_SOURCES ${ORC_EXT_SOURCES} orc/ExtUf8Face.cpp src/TrackName.cpp src/Palette.cpp src/Protocol.cpp)
+    add_executable(test_ext_permissions tests/test_ext_permissions.cpp orc/ExtPermit.cpp src/Sha256.cpp)
+    orc_windows_settings(test_ext_permissions)
+    target_include_directories(test_ext_permissions PRIVATE src orc vendor/WDL "${WDL_DIR}" tests)
+    add_test(NAME ext_permissions COMMAND test_ext_permissions)
+    add_executable(test_ext_net tests/test_ext_net.cpp orc/ExtNet.cpp orc/ExtPermit.cpp src/Sha256.cpp ${ORC_EXT_NET_DEPS})
+    orc_windows_settings(test_ext_net)
+    target_include_directories(test_ext_net PRIVATE src orc vendor/WDL "${WDL_DIR}" tests)
+    target_link_libraries(test_ext_net PRIVATE Threads::Threads winhttp)
+    add_test(NAME ext_net COMMAND test_ext_net)
+    find_package(Python3 COMPONENTS Interpreter QUIET)
+    if(Python3_Interpreter_FOUND)
+        add_test(NAME ext_net_https COMMAND ${Python3_EXECUTABLE} "${CMAKE_CURRENT_SOURCE_DIR}/tests/ext_https.py"
+            $<TARGET_FILE:test_ext_net> "${CMAKE_CURRENT_BINARY_DIR}/ext_https_scratch")
+    endif()
+    set(ORC_EXT_SIM_SOURCES ${ORC_EXT_SOURCES} ${ORC_EXT_NET_DEPS} orc/ExtUf8Face.cpp src/TrackName.cpp src/Palette.cpp src/Protocol.cpp)
     add_executable(ext_sim tools/ext_sim.cpp ${ORC_EXT_SIM_SOURCES})
     add_executable(test_ext_face tests/test_ext_face.cpp ${ORC_EXT_SIM_SOURCES})
     foreach(t ext_sim test_ext_face)
         orc_windows_settings(${t})
         target_include_directories(${t} PRIVATE src orc vendor/WDL "${WDL_DIR}" tests)
-        target_link_libraries(${t} PRIVATE orc_luau Threads::Threads)
+        target_link_libraries(${t} PRIVATE orc_luau Threads::Threads winhttp)
         target_compile_definitions(${t} PRIVATE ORC_VERSION="${MACOSX_BUNDLE_SHORT_VERSION_STRING}"
             ORC_EXAMPLE_DIR="${CMAKE_CURRENT_SOURCE_DIR}/orc/examples/ch.stoersender.example")
     endforeach()
@@ -1912,7 +1946,7 @@ if(WIN32 AND ORC_WINDOWS)
         COMMAND ${CMAKE_COMMAND} -E copy_directory
             "${CMAKE_CURRENT_SOURCE_DIR}/orc/settings" "$<TARGET_FILE_DIR:orc>/settings")
 
-    add_custom_target(orc_windows_all DEPENDS orc test_orc_settings test_uf8_faces test_ext_host ext_sim test_ext_face test_ext_surfaces test_daw_bridge daw_sim test_mcu_layer test_uc1_rme test_orc_keys test_orc_handover
+    add_custom_target(orc_windows_all DEPENDS orc test_orc_settings test_uf8_faces test_ext_host test_ext_permissions test_ext_net ext_sim test_ext_face test_ext_surfaces test_daw_bridge daw_sim test_mcu_layer test_uc1_rme test_orc_keys test_orc_handover
         test_orc_phones test_orc_websocket test_orc_phones_server
         test_rme_osc test_rme_input test_rme_softkeys test_rme_face)
 endif()

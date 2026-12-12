@@ -41,6 +41,13 @@ class Client {
     bool connect(const std::string& host, int port, const std::string& path,
                  int timeoutMs);
 
+    // The Upgrade handshake on a socket somebody else connected (ORC's extensions,
+    // orc/ExtNet.cpp: they connect only to an address their permissions allow, so
+    // the name must not be resolved a second time here). The client owns `sock`
+    // from now on, also when this fails. `host` goes into the Host header.
+    bool adopt(long long sock, const std::string& host, int port, const std::string& path,
+               int timeoutMs);
+
     // Masked text frame. false = the peer is gone; the caller should close.
     bool sendText(const std::string& s);
 

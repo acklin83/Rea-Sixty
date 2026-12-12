@@ -22,8 +22,12 @@
 
 #include "HttpClient.h"
 
+#include <winsock2.h>
+#include <ws2tcpip.h>
 #include <windows.h>
 #include <winhttp.h>
+
+#include <cstdio>
 
 #include <atomic>
 #include <map>
@@ -88,14 +92,66 @@ std::string errorText(DWORD code)
 
 // The whole synchronous round trip. Returns a filled Response; transport
 // failures come back with status 0 and a non-empty error, matching macOS.
+// The response headers, one "Name: value" per line after the status line.
+void parseRawHeaders(const std::wstring& raw, Response& r)
+{
+    std::string text;
+    if (!raw.empty()) {
+        const int need = ::WideCharToMultiByte(CP_UTF8, 0, raw.c_str(), (int)raw.size(), nullptr, 0, nullptr, nullptr);
+        if (need > 0) {
+            text.assign((size_t)need, '\0');
+            ::WideCharToMultiByte(CP_UTF8, 0, raw.c_str(), (int)raw.size(), &text[0], need, nullptr, nullptr);
+        }
+    }
+    size_t pos = text.find("\r\n");   // skip the status line
+    while (pos != std::string::npos) {
+        pos += 2;
+        const size_t end = text.find("\r\n", pos);
+        const std::string line = text.substr(pos, end == std::string::npos ? std::string::npos : end - pos);
+        const size_t colon = line.find(':');
+        if (colon != std::string::npos && colon > 0) {
+            std::string k = line.substr(0, colon);
+            for (char& c : k) if (c >= 'A' && c <= 'Z') c = (char)(c - 'A' + 'a');
+            size_t v0 = colon + 1;
+            while (v0 < line.size() && line[v0] == ' ') ++v0;
+            r.headers.emplace_back(std::move(k), line.substr(v0));
+        }
+        pos = end;
+    }
+}
+
+std::string addressText(const SOCKADDR_STORAGE& sa)
+{
+    char buf[64] = {};
+    if (sa.ss_family == AF_INET) {
+        const sockaddr_in* in = reinterpret_cast<const sockaddr_in*>(&sa);
+        const unsigned char* b = reinterpret_cast<const unsigned char*>(&in->sin_addr);
+        snprintf(buf, sizeof(buf), "%u.%u.%u.%u", b[0], b[1], b[2], b[3]);
+        return buf;
+    }
+    if (sa.ss_family == AF_INET6) {
+        const sockaddr_in6* in6 = reinterpret_cast<const sockaddr_in6*>(&sa);
+        const unsigned char* b = reinterpret_cast<const unsigned char*>(&in6->sin6_addr);
+        std::string s;
+        for (int k = 0; k < 8; ++k) {
+            snprintf(buf, sizeof(buf), "%s%x", k ? ":" : "", (unsigned)(b[2 * k] << 8 | b[2 * k + 1]));
+            s += buf;
+        }
+        return s;
+    }
+    return std::string();
+}
+
 Response perform(const std::string& method,
                  const std::string& url,
                  const std::vector<std::string>& headers,
                  const std::string& body,
-                 int timeoutSeconds,
-                 bool allowUntrustedCert)
+                 const Options& options,
+                 bool extended)
 {
     Response r;
+    const int  timeoutSeconds     = options.timeoutSeconds;
+    const bool allowUntrustedCert = options.allowUntrustedCert;
 
     const std::wstring wurl = widen(url);
 
@@ -169,6 +225,12 @@ Response perform(const std::string& method,
                            &flags, (DWORD)sizeof(flags));
     }
 
+    // beginWith(): a 3xx is the answer, the script follows it itself (HttpClient.h).
+    if (!options.followRedirects) {
+        DWORD policy = WINHTTP_OPTION_REDIRECT_POLICY_NEVER;
+        ::WinHttpSetOption(request, WINHTTP_OPTION_REDIRECT_POLICY, &policy, (DWORD)sizeof(policy));
+    }
+
     // Callers hand us full header lines; WinHTTP wants them CRLF-joined.
     std::wstring headerBlock;
     for (const std::string& h : headers) {
@@ -213,6 +275,28 @@ Response perform(const std::string& method,
                                   WINHTTP_NO_HEADER_INDEX)) {
             r.status = (long)status;
         }
+        if (extended) {
+            DWORD rawSize = 0;
+            ::WinHttpQueryHeaders(request, WINHTTP_QUERY_RAW_HEADERS_CRLF, WINHTTP_HEADER_NAME_BY_INDEX,
+                                  WINHTTP_NO_OUTPUT_BUFFER, &rawSize, WINHTTP_NO_HEADER_INDEX);
+            if (rawSize > 0) {
+                std::wstring raw(rawSize / sizeof(wchar_t) + 1, L'\0');
+                if (::WinHttpQueryHeaders(request, WINHTTP_QUERY_RAW_HEADERS_CRLF, WINHTTP_HEADER_NAME_BY_INDEX,
+                                          &raw[0], &rawSize, WINHTTP_NO_HEADER_INDEX)) {
+                    raw.resize(rawSize / sizeof(wchar_t));
+                    parseRawHeaders(raw, r);
+                }
+            }
+        }
+        // After WinHttpReceiveResponse: the address the answer came from
+        // (learn.microsoft.com, WINHTTP_CONNECTION_INFO).
+        if (extended && options.wantRemote) {
+            WINHTTP_CONNECTION_INFO info{};
+            info.cbSize = sizeof(info);
+            DWORD infoSize = sizeof(info);
+            if (::WinHttpQueryOption(request, WINHTTP_OPTION_CONNECTION_INFO, &info, &infoSize))
+                r.remoteIp = addressText(info.RemoteAddress);
+        }
 
         // 8 KB is WinHTTP's own internal read buffer size, and its docs ask for
         // a read buffer at least that large.
@@ -238,12 +322,14 @@ Response perform(const std::string& method,
 
 } // namespace
 
-uint64_t begin(const std::string& method,
+namespace {
+
+uint64_t start(const std::string& method,
                const std::string& url,
                const std::vector<std::string>& headers,
                const std::string& body,
-               int timeoutSeconds,
-               bool allowUntrustedCert)
+               const Options& options,
+               bool extended)
 {
     const uint64_t id = g_nextId.fetch_add(1);
     {
@@ -253,10 +339,8 @@ uint64_t begin(const std::string& method,
 
     std::thread worker;
     try {
-        worker = std::thread([id, method, url, headers, body, timeoutSeconds,
-                              allowUntrustedCert] {
-            Response r = perform(method, url, headers, body, timeoutSeconds,
-                                 allowUntrustedCert);
+        worker = std::thread([id, method, url, headers, body, options, extended] {
+            Response r = perform(method, url, headers, body, options, extended);
             std::lock_guard<std::mutex> lk(g_mutex);
             auto it = g_requests.find(id);
             if (it != g_requests.end()) {   // still wanted (not cancelled)
@@ -281,6 +365,30 @@ uint64_t begin(const std::string& method,
     // Cancelled before we could park the thread — nobody will ever join it.
     worker.detach();
     return id;
+}
+
+} // namespace
+
+uint64_t begin(const std::string& method,
+               const std::string& url,
+               const std::vector<std::string>& headers,
+               const std::string& body,
+               int timeoutSeconds,
+               bool allowUntrustedCert)
+{
+    Options o;
+    o.timeoutSeconds = timeoutSeconds;
+    o.allowUntrustedCert = allowUntrustedCert;
+    return start(method, url, headers, body, o, /*extended*/ false);
+}
+
+uint64_t beginWith(const std::string& method,
+                   const std::string& url,
+                   const std::vector<std::string>& headers,
+                   const std::string& body,
+                   const Options& options)
+{
+    return start(method, url, headers, body, options, /*extended*/ true);
 }
 
 bool poll(uint64_t id, Response& out)

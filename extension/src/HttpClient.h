@@ -25,6 +25,7 @@
 
 #include <cstdint>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace reasixty::http {
@@ -33,6 +34,21 @@ struct Response {
     long        status = 0;   // HTTP status code; 0 means a transport failure
     std::string body;
     std::string error;        // non-empty only on transport failure (no TLS, DNS, timeout…)
+    // Filled by beginWith() only (begin() leaves them empty):
+    std::vector<std::pair<std::string, std::string>> headers;   // names in lower case
+    std::string remoteIp;     // the address the system connected to, "" if unknown
+};
+
+// ⇨ beginWith(): ORC's extensions (orc/ExtNet.h, plan .local-docs/orc-extensions-
+// plan.md section 14, decision E3). The system resolves the name itself, so the
+// extension's permission check needs the address it really connected to, and a
+// redirect must come back to the script instead of being followed to a host
+// nobody checked. Rea-Sixty never calls this; begin() is unchanged.
+struct Options {
+    int  timeoutSeconds     = 20;
+    bool allowUntrustedCert = false;   // ⛔ see begin()
+    bool followRedirects    = true;    // false: a 3xx is the answer
+    bool wantRemote         = false;   // fill remoteIp (macOS waits for the task metrics)
 };
 
 // Start a request. `method` is any verb the server understands ("GET", "POST",
@@ -57,6 +73,14 @@ uint64_t begin(const std::string& method,
                const std::string& body = {},
                int timeoutSeconds = 20,
                bool allowUntrustedCert = false);
+
+// The same with Options; also fills Response::headers. macOS and Windows fill
+// remoteIp when asked; Linux (Rea-Sixty only) leaves it empty.
+uint64_t beginWith(const std::string& method,
+                   const std::string& url,
+                   const std::vector<std::string>& headers,
+                   const std::string& body,
+                   const Options& options);
 
 // If the request `id` has finished, fill `out` and return true (the result is
 // then forgotten — poll once). If still in flight, return false. An unknown id

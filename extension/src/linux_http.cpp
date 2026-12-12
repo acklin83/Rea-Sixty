@@ -171,7 +171,8 @@ Response perform(const std::string& method,
                  const std::vector<std::string>& headers,
                  const std::string& body,
                  int timeoutSeconds,
-                 bool allowUntrustedCert)
+                 bool allowUntrustedCert,
+                 bool followRedirects = true)
 {
     Response r;
 
@@ -200,7 +201,7 @@ Response perform(const std::string& method,
     c.easy_setopt(easy, kOptWriteData, &r.body);
     c.easy_setopt(easy, kOptUserAgent, "Rea-Sixty/1.0");
     c.easy_setopt(easy, kOptTimeout, (long)(timeoutSeconds > 0 ? timeoutSeconds : 20));
-    c.easy_setopt(easy, kOptFollowLocation, 1L);
+    c.easy_setopt(easy, kOptFollowLocation, followRedirects ? 1L : 0L);
     c.easy_setopt(easy, kOptMaxRedirs, 5L);
     // Without NOSIGNAL libcurl arms SIGALRM for its DNS timeout, which in a
     // host process we do not own is a way to kill REAPER, not to time out.
@@ -243,12 +244,14 @@ Response perform(const std::string& method,
 
 } // namespace
 
-uint64_t begin(const std::string& method,
+namespace {
+uint64_t start(const std::string& method,
                const std::string& url,
                const std::vector<std::string>& headers,
                const std::string& body,
                int timeoutSeconds,
-               bool allowUntrustedCert)
+               bool allowUntrustedCert,
+               bool followRedirects)
 {
     const uint64_t id = g_nextId.fetch_add(1);
     {
@@ -259,9 +262,9 @@ uint64_t begin(const std::string& method,
     std::thread worker;
     try {
         worker = std::thread([id, method, url, headers, body, timeoutSeconds,
-                              allowUntrustedCert] {
+                              allowUntrustedCert, followRedirects] {
             Response r = perform(method, url, headers, body, timeoutSeconds,
-                                 allowUntrustedCert);
+                                 allowUntrustedCert, followRedirects);
             std::lock_guard<std::mutex> lk(g_mutex);
             auto it = g_requests.find(id);
             if (it != g_requests.end()) {   // still wanted (not cancelled)
@@ -286,6 +289,29 @@ uint64_t begin(const std::string& method,
     // Cancelled before we could park the thread — nobody will ever join it.
     worker.detach();
     return id;
+}
+} // namespace
+
+uint64_t begin(const std::string& method,
+               const std::string& url,
+               const std::vector<std::string>& headers,
+               const std::string& body,
+               int timeoutSeconds,
+               bool allowUntrustedCert)
+{
+    return start(method, url, headers, body, timeoutSeconds, allowUntrustedCert, true);
+}
+
+// Linux is Rea-Sixty only (ORC runs on the Mac and Windows): redirects honoured,
+// headers and remoteIp left empty.
+uint64_t beginWith(const std::string& method,
+                   const std::string& url,
+                   const std::vector<std::string>& headers,
+                   const std::string& body,
+                   const Options& options)
+{
+    return start(method, url, headers, body, options.timeoutSeconds, options.allowUntrustedCert,
+                 options.followRedirects);
 }
 
 bool poll(uint64_t id, Response& out)
