@@ -132,6 +132,10 @@ bool base64Decode(const std::string& in, std::string& out)
 }
 
 const char* const kEvents[] = { "start", "stop", "settings", "surfacesLost", "surfacesBack" };
+// orc.peer.on(...): kept with the others as "peer.<event>".
+const char* const kPeerEvents[] = { "connect", "message", "disconnect" };
+constexpr std::size_t kMaxPeerLine = 60 * 1024;          // under the socket's 64 KB line
+constexpr std::size_t kMaxPeerOut  = 1024 * 1024;        // queued for the app part
 
 constexpr std::size_t kMaxText    = 256;   // one text from a script for a surface or the page
 constexpr int         kMaxActions = 64;
@@ -1399,6 +1403,48 @@ struct Api {
         return 1;
     }
 
+    // ── orc.peer: the app part (stage 3.8) ────────────────────────────────────
+    static void needPeer(lua_State* L, const char* what)
+    {
+        Extension& x = ext(L);
+        if (!x.manifest_.permissions.peer) luaL_error(L, "%s: the extension has no peer permission", what);
+    }
+    // orc.peer.on("connect" | "message" | "disconnect", fn)
+    static int peerOn(lua_State* L)
+    {
+        needPeer(L, "orc.peer.on");
+        const char* name = luaL_checkstring(L, 1);
+        luaL_checktype(L, 2, LUA_TFUNCTION);
+        bool known = false;
+        for (const char* e : kPeerEvents) known = known || !std::strcmp(e, name);
+        if (!known) luaL_error(L, "orc.peer.on: no event \"%s\" (connect, message, disconnect)", name);
+        ext(L).handlers_[std::string("peer.") + name].push_back(lua_ref(L, 2));
+        return 0;
+    }
+    // orc.peer.send(tbl): one line of JSON to the app part. False when none is connected.
+    static int peerSend(lua_State* L)
+    {
+        Extension& x = ext(L);
+        needPeer(L, "orc.peer.send");
+        luaL_checkany(L, 1);
+        std::string json, err;
+        if (!luaToJson(L, 1, json, err)) luaL_error(L, "orc.peer.send: %s", err.c_str());
+        if (json.size() > kMaxPeerLine) luaL_error(L, "orc.peer.send: longer than 60 KB");
+        std::lock_guard<std::mutex> lk(x.peerMu_);
+        if (!x.peerConn_ || x.peerOutBytes_ + json.size() > kMaxPeerOut) { lua_pushboolean(L, 0); return 1; }
+        x.peerOutBytes_ += json.size();
+        x.peerOut_.push_back(std::move(json));
+        lua_pushboolean(L, 1);
+        return 1;
+    }
+    static int peerConnectedNow(lua_State* L)
+    {
+        Extension& x = ext(L);
+        std::lock_guard<std::mutex> lk(x.peerMu_);
+        lua_pushboolean(L, x.peerConn_ != 0);
+        return 1;
+    }
+
     // ── orc.files: the extension's own folder, data/files ─────────────────────
     static constexpr std::size_t kMaxFolderBytes = 64u << 20;
 
@@ -1753,6 +1799,72 @@ std::vector<std::string> Extension::permissionWords() const
     });
 }
 
+bool Extension::peerWanted() const
+{
+    if (!manifest_.permissions.peer || !allowed_.load() || state_.load() != RunState::Running) return false;
+    std::lock_guard<std::mutex> lk(mu_);
+    return loaded_;
+}
+
+void Extension::peerConnected(std::uint64_t conn, const std::string& ver)
+{
+    {
+        std::lock_guard<std::mutex> lk(peerMu_);
+        peerConn_ = conn;
+        peerOut_.clear();
+        peerOutBytes_ = 0;
+    }
+    post([this, ver](lua_State*) {
+        fire_("peer.connect", limits_.callMs, [ver](lua_State* T) {
+            lua_pushlstring(T, ver.data(), ver.size());
+            return 1;
+        });
+        return -1;
+    });
+}
+
+void Extension::peerLine(std::uint64_t conn, const std::string& text)
+{
+    {
+        std::lock_guard<std::mutex> lk(peerMu_);
+        if (conn != peerConn_) return;
+    }
+    post([this, text](lua_State*) {
+        // ⛔ Untrusted (LP5): a line that is no JSON is logged and dropped.
+        fire_("peer.message", limits_.callMs, [this, text](lua_State* T) {
+            std::string err;
+            if (!pushJson(T, text, err)) {
+                log_("app part sent a line that is not JSON: " + err);
+                return -1;
+            }
+            return 1;
+        });
+        return -1;
+    });
+}
+
+void Extension::peerDisconnected(std::uint64_t conn)
+{
+    {
+        std::lock_guard<std::mutex> lk(peerMu_);
+        if (conn != peerConn_) return;
+        peerConn_ = 0;
+        peerOut_.clear();
+        peerOutBytes_ = 0;
+    }
+    postEvent("peer.disconnect");
+}
+
+std::vector<std::string> Extension::peerTake(std::uint64_t conn)
+{
+    std::lock_guard<std::mutex> lk(peerMu_);
+    std::vector<std::string> out;
+    if (conn != peerConn_) return out;
+    out.swap(peerOut_);
+    peerOutBytes_ = 0;
+    return out;
+}
+
 void Extension::syncNetFields_()
 {
     std::map<std::string, std::string> fields;
@@ -2043,6 +2155,11 @@ bool Extension::setup_()
         fn("encode", &Api::oscEncode);
         fn("decode", &Api::oscDecode);
         close("osc");
+        sub("peer");
+        fn("on", &Api::peerOn);
+        fn("send", &Api::peerSend);
+        fn("connected", &Api::peerConnectedNow);
+        close("peer");
         sub("files");
         fn("read", &Api::filesRead);
         fn("write", &Api::filesWrite);

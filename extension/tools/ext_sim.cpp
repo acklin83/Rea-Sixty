@@ -145,8 +145,15 @@ int main(int argc, char** argv)
 
     ext::Extension x(m, folder, data.string(), ORC_VERSION, ext::Limits{},
                      [](const std::string&, const std::string& line) { std::printf("  log: %s\n", line.c_str()); });
+    // ⇨ The author's own machine: ext_sim allows what the manifest asks for, and
+    // says so (in ORC the user does, on the extension's page).
+    if (x.needsConsent()) {
+        std::printf("ext_sim allows its permissions (ORC asks the user):\n");
+        x.allow();
+    }
     x.start();
     if (!x.waitLoaded(10000)) { std::fprintf(stderr, "did not finish loading\n"); return 1; }
+    for (const std::string& w : x.permissionWords()) std::printf("  - %s\n", w.c_str());
     settle(x);
 
     std::unique_ptr<Uf8Face> face;

@@ -27,7 +27,8 @@
 // status/propose (ExtFace.h has what crosses to the surfaces and the page).
 //
 // Stage 3: orc.http.request, orc.tcp.connect, orc.udp.open, orc.ws.connect,
-// orc.osc.encode/decode, orc.files.read/write/list/remove, orc.hmac (ExtNet.h has
+// orc.osc.encode/decode, orc.files.read/write/list/remove, orc.hmac, orc.peer
+// (send, connected, on "connect"/"message"/"disconnect") (ExtNet.h has
 // the network underneath, ExtPermit.h the check).
 //
 // ⛔ CONSENT FIRST (plan section 14, decision E1). An extension that asks for
@@ -146,6 +147,14 @@ class Extension {
     // The permissions in words, field ids as their labels (after loading).
     std::vector<std::string> permissionWords() const;
 
+    // ⇨ THE APP PART (stage 3.8, DawPeer.h; the bridge socket's thread calls these).
+    // peerWanted: running, loaded, "peer" asked for and allowed.
+    bool peerWanted() const;
+    void peerConnected(std::uint64_t conn, const std::string& ver);
+    void peerLine(std::uint64_t conn, const std::string& text);
+    void peerDisconnected(std::uint64_t conn);
+    std::vector<std::string> peerTake(std::uint64_t conn);
+
   private:
     friend struct Api;
 
@@ -230,6 +239,11 @@ class Extension {
     };
     std::map<int, NetOp> netOps_;      // the thread's own
     int                  nextNetOp_ = 1;
+    // The app part's connection and what the script sent it (peerMu_, any thread).
+    mutable std::mutex       peerMu_;
+    std::uint64_t            peerConn_ = 0;    // 0: none
+    std::vector<std::string> peerOut_;
+    std::size_t              peerOutBytes_ = 0;
 
     // Shared with other threads.
     mutable std::mutex      mu_;

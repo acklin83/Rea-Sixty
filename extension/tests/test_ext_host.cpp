@@ -510,6 +510,46 @@ end)
     host.stopAll();
 }
 
+// Stage 3.8: the app part as the extension sees it (the socket is test_daw_bridge's).
+static void testPeer(const std::string& base)
+{
+    const std::string id = "com.test.peer";
+    const std::string root = base + "/extensions";
+    writeFile(root + "/" + id + "/extension.json", manifestJson(id, ",\"permissions\":{\"peer\":true}"));
+    writeFile(root + "/" + id + "/main.luau", R"(
+orc.peer.on("connect", function(ver) orc.log("peer connect " .. ver .. " " .. tostring(orc.peer.connected())) end)
+orc.peer.on("message", function(m) orc.log("peer says " .. m.ev .. " " .. m.v); orc.peer.send({ ev = "ack", v = m.v * 2 }) end)
+orc.peer.on("disconnect", function() orc.log("peer gone " .. tostring(orc.peer.connected())) end)
+orc.on("start", function() orc.log("peer ext up " .. tostring(orc.peer.send({ ev = "early" }))) end)
+)");
+    Lines lines;
+    Host host(root, "9.9.9", relaxed(), lines.fn());
+    host.startAll();
+    Extension* x = host.find(id);
+    EXPECT(x && !x->peerWanted());                 // not before the user's yes
+    std::string err;
+    EXPECT(host.allow(id, err));
+    EXPECT(waitFor([&] { return lines.has("peer ext up false"); }));   // nobody connected yet
+    EXPECT(x->peerWanted() && host.anyPeer());
+    EXPECT(Host::peerRouter()->accepts(id) == false);   // Host::current() is not set here
+    x->peerConnected(7, "0.3");
+    EXPECT(waitFor([&] { return lines.has("peer connect 0.3 true"); }));
+    x->peerLine(7, "{\"ev\":\"level\",\"v\":21}");
+    x->peerLine(6, "{\"ev\":\"level\",\"v\":99}");   // an old connection: ignored
+    x->peerLine(7, "not json");
+    EXPECT(waitFor([&] { return lines.has("peer says level 21"); }));
+    EXPECT(waitFor([&] { return lines.has("not JSON"); }));
+    std::vector<std::string> out;
+    EXPECT(waitFor([&] { auto v = x->peerTake(7); out.insert(out.end(), v.begin(), v.end()); return !out.empty(); }));
+    EXPECT(out.size() == 1 && contains(out[0], "\"ack\"") && contains(out[0], "42"));
+    EXPECT(x->peerTake(6).empty());
+    EXPECT(!lines.has("peer says level 99"));
+    x->peerDisconnected(6);                         // not the current one
+    x->peerDisconnected(7);
+    EXPECT(waitFor([&] { return lines.has("peer gone false"); }));
+    host.stopAll();
+}
+
 int main()
 {
     const std::string scratch = testscratch::makeDir("orc_ext_");
@@ -522,6 +562,7 @@ int main()
     testStore(scratch + "/store");
     testHost(scratch + "/host");
     testNetwork(scratch + "/net");
+    testPeer(scratch + "/peer");
 
     std::error_code ec;
     fs::remove_all(scratch, ec);

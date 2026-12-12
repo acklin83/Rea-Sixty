@@ -115,8 +115,19 @@ class Bridge {
     // The answer to one line from a client. `slot` is -1 before "hello"; a
     // "hello" sets it (or refuses). `reply` collects lines for this client only;
     // `close` = drop the connection after sending them.
-    struct Result { int slot = -1; std::vector<std::string> reply; bool close = false; };
+    // `ext`: the hello of an extension's app part (DawPeer.h); no slot, the server
+    // routes the connection to the extension from now on. `extVer`: its version (LP7).
+    struct Result { int slot = -1; std::vector<std::string> reply; bool close = false;
+                    std::string ext, extVer; };
     Result line(int slot, const std::string& text);
+
+    // ⇨ LP1: the socket may run for extensions alone. Then a DAW's hello is
+    // refused and DAW clients are dropped (DawServer.cpp). Surface sets it every pass.
+    void setSlotsOpen(bool open) { slotsOpen_.store(open); }
+    bool slotsOpen() const { return slotsOpen_.load(); }
+  private:
+    std::atomic<bool> slotsOpen_{true};
+  public:
 
     // The connection on `slot` went away: the slot empties, and if it was the
     // active one, the next connected slot takes over.

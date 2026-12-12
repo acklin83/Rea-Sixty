@@ -545,6 +545,7 @@ void Surface::loop_()
     auto lastCheck = std::chrono::steady_clock::time_point{};
     bool yielding  = false;
     bool released  = false;   // the receipt for this handover is written
+    int  lastDawPort = rme::Config::kDawPortDefault;   // the socket's port while REAPER has the surfaces
     std::string lastOpenErr;
 
     while (!quit_.load()) {
@@ -628,8 +629,14 @@ void Surface::loop_()
                     }
                 }
                 // The DAW bridge is ORC's only while ORC has the surfaces, its
-                // MIDI ports too (Frank F3: not in REAPER's MIDI list).
-                orc::daw::server().keep(false, 0);
+                // MIDI ports too (Frank F3: not in REAPER's MIDI list). The socket
+                // stays for the extensions' app parts (LP1), without DAW slots.
+                {
+                    const orc::ext::Host* h = orc::ext::Host::current();
+                    const bool peers = orc::ext::kShipped && h && h->anyPeer();
+                    orc::daw::bridge().setSlotsOpen(false);
+                    orc::daw::server().keep(peers, lastDawPort);
+                }
                 orc::daw::midiPorts().keep(false, {});
                 std::this_thread::sleep_for(std::chrono::milliseconds(33));
                 continue;
@@ -797,8 +804,16 @@ void Surface::loop_()
 
         // ⇨ THE DAW BRIDGE (ORC DAW Bridge plan, stage 2): listening while it is
         // switched on and the UF8 is in use, on the port rme.json says.
-        orc::daw::server().keep(orc::daw::kShipped && use.dawEnabled && use.uf8Enabled,
-                                use.dawPort);
+        // And for the extensions' app parts (LP1): the socket runs while any wants
+        // it, the DAW slots only on the old terms.
+        {
+            const bool daw = orc::daw::kShipped && use.dawEnabled && use.uf8Enabled;
+            const orc::ext::Host* h = orc::ext::Host::current();
+            const bool peers = orc::ext::kShipped && h && h->anyPeer();
+            orc::daw::bridge().setSlotsOpen(daw);
+            lastDawPort = use.dawPort;
+            orc::daw::server().keep(daw || peers, use.dawPort);
+        }
         // And its MIDI ports (DawMidi.h), on the same terms: only while ORC has
         // the UF8, so REAPER's MIDI list never shows them. One per slot that is on.
         {

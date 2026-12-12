@@ -19,6 +19,7 @@
 // so its UF8 face, its actions and its settings page are known before ORC starts
 // the surfaces. ORC registers the actions as builtins (ExtActions.cpp) right after.
 
+#include "DawPeer.h"
 #include "ExtRuntime.h"
 
 #include <memory>
@@ -73,6 +74,12 @@ class Host {
     // key (ExtPermit.h), so a changed list waits again. ⛔ In the root, never in
     // an extension's own folder: one with "files" could write its own yes there.
     bool allow(const std::string& id, std::string& err);
+
+    // ⇨ THE APP PARTS (stage 3.8): does any running extension want the bridge's
+    // socket (LP1: it runs for them even with the DAW bridge off), and the router
+    // the socket hands their connections to (it asks Host::current()).
+    bool anyPeer() const;
+    static orc::daw::PeerRouter* peerRouter();
 
     // The host ORC runs, for the settings page and the surfaces; nullptr when
     // extensions are off. Set by main once, before the surfaces start.

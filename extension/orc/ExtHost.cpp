@@ -172,6 +172,53 @@ bool Host::allow(const std::string& id, std::string& err)
     return true;
 }
 
+bool Host::anyPeer() const
+{
+    for (const auto& x : running_)
+        if (x->peerWanted()) return true;
+    return false;
+}
+
+namespace {
+// ⛔ On the socket's thread. Host::current() is set before the surfaces start and
+// cleared before stopAll, like for the surfaces.
+struct HostPeers final : orc::daw::PeerRouter {
+    static Extension* ext(const std::string& id)
+    {
+        Host* h = Host::current();
+        return h ? h->find(id) : nullptr;
+    }
+    bool accepts(const std::string& id) override
+    {
+        Extension* x = ext(id);
+        return x && x->peerWanted();
+    }
+    void connected(const std::string& id, std::uint64_t conn, const std::string& ver) override
+    {
+        if (Extension* x = ext(id)) x->peerConnected(conn, ver);
+    }
+    void line(const std::string& id, std::uint64_t conn, const std::string& text) override
+    {
+        if (Extension* x = ext(id)) x->peerLine(conn, text);
+    }
+    void disconnected(const std::string& id, std::uint64_t conn) override
+    {
+        if (Extension* x = ext(id)) x->peerDisconnected(conn);
+    }
+    std::vector<std::string> takeOutgoing(const std::string& id, std::uint64_t conn) override
+    {
+        Extension* x = ext(id);
+        return x ? x->peerTake(conn) : std::vector<std::string>{};
+    }
+};
+} // namespace
+
+orc::daw::PeerRouter* Host::peerRouter()
+{
+    static HostPeers p;
+    return &p;
+}
+
 Host* Host::current()          { return g_current.load(); }
 void  Host::setCurrent(Host* h) { g_current.store(h); }
 

@@ -1,4 +1,5 @@
 #include "DawBridge.h"
+#include "DawPeer.h"
 
 #include "Bindings.h"
 #include "JsonTree.h"
@@ -158,6 +159,26 @@ Bridge::Result Bridge::line(int slot, const std::string& text)
         const int proto = has(root, "proto") ? std::atoi(raw(root, "proto")) : 1;
         if (proto < 1 || proto > kProto) {
             r.reply.push_back(errorLine("ORC speaks proto " + std::to_string(kProto)));
+            r.close = true;
+            return r;
+        }
+        // ⇨ An extension's app part (DawPeer.h): no slot, ever (LP2).
+        if (has(root, "ext")) {
+            const std::string id = strOf(root, "ext");
+            PeerRouter* pr = peerRouter();
+            if (id.empty() || !pr || !pr->accepts(id)) {
+                r.reply.push_back(errorLine("no running extension " + id + " takes an app part"));
+                r.close = true;
+                return r;
+            }
+            r.ext = id;
+            r.extVer = strOf(root, "ver");
+            r.reply.push_back("{\"ev\":\"hello\",\"proto\":" + std::to_string(kProto) + ",\"ext\":" + jsonString(id) + "}");
+            return r;
+        }
+        // LP1: the socket may be up for extensions only.
+        if (!slotsOpen_.load()) {
+            r.reply.push_back(errorLine("the DAW bridge is off"));
             r.close = true;
             return r;
         }

@@ -3,8 +3,10 @@
 #include "DawServer.h"
 
 #include "DawBridge.h"
+#include "DawPeer.h"
 #include "OrcLog.h"
 
+#include <atomic>
 #include <chrono>
 #include <cstdint>
 #include <map>
@@ -22,13 +24,20 @@ constexpr std::size_t kMaxPending = 1024 * 1024; // a client that stops reading 
 constexpr int         kPollMs     = 5;           // how soon a fader move leaves ORC
 
 struct Conn {
-    sock_t      fd   = kNone;
-    int         slot = -1;
-    std::string in, out;
-    bool        closing = false, dead = false;
+    sock_t        fd   = kNone;
+    int           slot = -1;
+    std::string   ext;           // an extension's app part (DawPeer.h), no slot
+    std::uint64_t id   = 0;      // for the router: which connection of that extension
+    std::string   in, out;
+    bool          closing = false, dead = false;
 };
 
+std::atomic<PeerRouter*> g_router{nullptr};
+
 } // namespace
+
+void        setPeerRouter(PeerRouter* r) { g_router.store(r); }
+PeerRouter* peerRouter()                 { return g_router.load(); }
 
 Server& server()
 {
@@ -104,6 +113,7 @@ void Server::loop_(std::uintptr_t listenValue)
     const sock_t listenFd = static_cast<sock_t>(listenValue);
     std::map<sock_t, Conn> conns;
     Bridge& br = bridge();
+    std::uint64_t nextId = 1;
 
     auto queue = [](Conn& c, const std::string& line) {
         c.out += line;
@@ -131,7 +141,25 @@ void Server::loop_(std::uintptr_t listenValue)
             c.in.erase(0, nl + 1);
             if (!text.empty() && text.back() == '\r') text.pop_back();
             if (text.empty()) continue;
+            if (!c.ext.empty()) {
+                if (PeerRouter* pr = peerRouter()) pr->line(c.ext, c.id, text);
+                continue;
+            }
             const Bridge::Result r = br.line(c.slot, text);
+            if (!r.ext.empty()) {
+                // A newer app part of the same extension replaces the older.
+                for (auto& [ofd, other] : conns)
+                    if (&other != &c && other.ext == r.ext && !other.closing) {
+                        queue(other, errorLine("another app part of " + r.ext + " connected"));
+                        other.closing = true;
+                    }
+                c.ext = r.ext;
+                c.id  = nextId++;
+                for (const auto& l : r.reply) queue(c, l);
+                if (PeerRouter* pr = peerRouter()) pr->connected(c.ext, c.id, r.extVer);
+                orc::logLine("ORC: app part of %s connected\n", c.ext.c_str());
+                continue;
+            }
             if (r.slot != c.slot && r.slot >= 0) {
                 c.slot = r.slot;
                 orc::logLine("DAW: slot %d connected\n", c.slot + 1);
@@ -147,6 +175,12 @@ void Server::loop_(std::uintptr_t listenValue)
         for (auto& [fd, c] : conns) {
             // What the surface queued for this client's slot.
             if (c.slot >= 0) for (const auto& l : br.takeOutgoing(c.slot)) queue(c, l);
+            // What the extension sent its app part.
+            if (!c.ext.empty() && !c.closing)
+                if (PeerRouter* pr = peerRouter())
+                    for (const auto& l : pr->takeOutgoing(c.ext, c.id)) queue(c, l);
+            // LP1: the socket runs for extensions alone, the DAW bridge is off.
+            if (c.slot >= 0 && !br.slotsOpen()) c.dead = true;
             short ev = POLLIN;
             if (!c.out.empty()) ev |= POLLOUT;
             fds.push_back(pollfd{ fd, ev, 0 });
@@ -192,6 +226,10 @@ void Server::loop_(std::uintptr_t listenValue)
                 br.detach(it->second.slot);
                 orc::logLine("DAW: slot %d disconnected\n", it->second.slot + 1);
             }
+            if (!it->second.ext.empty()) {
+                if (PeerRouter* pr = peerRouter()) pr->disconnected(it->second.ext, it->second.id);
+                orc::logLine("ORC: app part of %s disconnected\n", it->second.ext.c_str());
+            }
             orc::sock::closeSock(it->second.fd);
             it = conns.erase(it);
         }
@@ -199,6 +237,8 @@ void Server::loop_(std::uintptr_t listenValue)
     }
     for (auto& [fd, c] : conns) {
         if (c.slot >= 0) br.detach(c.slot);
+        if (!c.ext.empty())
+            if (PeerRouter* pr = peerRouter()) pr->disconnected(c.ext, c.id);
         orc::sock::closeSock(fd);
     }
     orc::sock::closeSock(listenFd);

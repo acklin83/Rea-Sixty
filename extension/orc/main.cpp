@@ -52,6 +52,7 @@
 #include "LogPath.h"
 #include "OrcConfig.h"
 #include "OrcFiles.h"
+#include "DawPeer.h"
 #include "ExtHost.h"
 #include "OrcModes.h"
 #include "OrcProfile.h"
@@ -93,6 +94,7 @@ void closeDown()
     // First: its thread may be calling into everything below.
     orc::settings::server().stop();
     g_surface->stop();
+    orc::daw::setPeerRouter(nullptr);
     orc::ext::Host::setCurrent(nullptr);
     if (g_extensions) g_extensions->stopAll();
     orc::phones::server().stop();
@@ -198,6 +200,8 @@ int main()
         g_extensions->startAll();
         orc::ext::registerBuiltins(*g_extensions);
         orc::ext::Host::setCurrent(g_extensions.get());
+        // Their app parts come in through the bridge's socket (stage 3.8, DawPeer.h).
+        orc::daw::setPeerRouter(orc::ext::Host::peerRouter());
     }
 
     // The link's settings, ORC's own copy of them. ⛔ Not the extension's file:

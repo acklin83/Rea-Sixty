@@ -11,7 +11,7 @@ def main():
     openssl = shutil.which("openssl")
     if not openssl:
         print("ext_https: no openssl command, skipped")
-        return 0
+        return 77   # ctest shows it as skipped (SKIP_RETURN_CODE)
     os.makedirs(scratch, exist_ok=True)
     d = tempfile.mkdtemp(dir=scratch)
     cert, key = os.path.join(d, "cert.pem"), os.path.join(d, "key.pem")
@@ -42,7 +42,12 @@ def main():
     t = threading.Thread(target=srv.serve_forever, daemon=True)
     t.start()
     env = dict(os.environ, ORC_EXT_HTTPS_PORT=str(port))
-    r = subprocess.run([exe], env=env)
+    r = subprocess.run([exe], env=env, capture_output=True, text=True)
+    sys.stdout.write(r.stdout)
+    sys.stderr.write(r.stderr)
+    if r.returncode == 0 and "https checked" not in r.stdout:
+        print("ext_https: the test did not reach the https part")
+        return 1
     srv.shutdown()
     shutil.rmtree(d, ignore_errors=True)
     return r.returncode

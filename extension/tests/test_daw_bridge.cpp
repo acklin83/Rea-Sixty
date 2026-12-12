@@ -13,6 +13,7 @@
 #include "Bindings.h"
 #include "BindingsHost.h"
 #include "DawBridge.h"
+#include "DawPeer.h"
 #include "DawMcu.h"
 #include "DawProfileStore.h"
 #include "DawServer.h"
@@ -22,6 +23,7 @@
 
 #include <chrono>
 #include <cstdio>
+#include <mutex>
 #include <string>
 #include <thread>
 #include <vector>
@@ -230,6 +232,92 @@ int main()
         EXPECT(!two.start(srv.port(), err) && !err.empty());
         srv.stop();
         EXPECT(!srv.running());
+    }
+
+    // ── 2b. extensions' app parts on the same socket (extensions plan, 3.8) ──
+    {
+        struct FakeRouter final : daw::PeerRouter {
+            std::mutex mu;
+            std::vector<std::string> events, out;
+            std::uint64_t conn = 0;
+            bool accepts(const std::string& id) override { return id == "ch.test.lights"; }
+            void connected(const std::string& id, std::uint64_t c, const std::string& ver) override
+            {
+                std::lock_guard<std::mutex> lk(mu);
+                conn = c;
+                events.push_back("connect " + id + " " + ver);
+            }
+            void line(const std::string& id, std::uint64_t c, const std::string& text) override
+            {
+                std::lock_guard<std::mutex> lk(mu);
+                events.push_back("line " + id + " " + std::to_string(c == conn) + " " + text);
+            }
+            void disconnected(const std::string& id, std::uint64_t c) override
+            {
+                std::lock_guard<std::mutex> lk(mu);
+                events.push_back("gone " + id + " " + std::to_string(c == conn));
+            }
+            std::vector<std::string> takeOutgoing(const std::string&, std::uint64_t c) override
+            {
+                std::lock_guard<std::mutex> lk(mu);
+                std::vector<std::string> v;
+                if (c == conn) v.swap(out);
+                return v;
+            }
+            bool saw(const std::string& e)
+            {
+                std::lock_guard<std::mutex> lk(mu);
+                for (const auto& x : events) if (x == e) return true;
+                return false;
+            }
+        } router;
+        br.reset();
+        daw::setPeerRouter(&router);
+        daw::Server srv;
+        std::string err;
+        EXPECT(srv.start(0, err));
+
+        // An app part: no slot, its lines go to the extension and back.
+        Client a;
+        EXPECT(a.connect(srv.port()));
+        a.send("{\"ev\":\"hello\",\"proto\":1,\"ext\":\"ch.test.lights\",\"ver\":\"0.3\"}");
+        EXPECT(contains(a.next(), "\"ext\":\"ch.test.lights\""));
+        EXPECT(waitFor([&] { return router.saw("connect ch.test.lights 0.3"); }));
+        EXPECT(!br.anyConnected());                       // LP2: no DAW slot taken
+        a.send("{\"ev\":\"level\",\"v\":0.5}");
+        EXPECT(waitFor([&] { return router.saw("line ch.test.lights 1 {\"ev\":\"level\",\"v\":0.5}"); }));
+        { std::lock_guard<std::mutex> lk(router.mu); router.out.push_back("{\"ev\":\"scene\",\"n\":2}"); }
+        EXPECT(contains(a.next(), "\"scene\""));
+
+        // A newer one replaces it; the old one hears why and is closed.
+        Client b;
+        EXPECT(b.connect(srv.port()));
+        b.send("{\"ev\":\"hello\",\"proto\":1,\"ext\":\"ch.test.lights\",\"ver\":\"0.4\"}");
+        EXPECT(contains(b.next(), "\"ext\""));
+        EXPECT(contains(a.next(), "another app part"));
+        EXPECT(waitFor([&] { return router.saw("connect ch.test.lights 0.4"); }));
+        EXPECT(waitFor([&] { return router.saw("gone ch.test.lights 0"); }));   // the old one, not current
+
+        // An id nobody takes: refused and closed.
+        Client c;
+        EXPECT(c.connect(srv.port()));
+        c.send("{\"ev\":\"hello\",\"proto\":1,\"ext\":\"ch.test.nobody\"}");
+        EXPECT(contains(c.next(), "no running extension"));
+
+        // LP1: the socket runs for extensions alone; a DAW is refused.
+        br.setSlotsOpen(false);
+        Client d;
+        EXPECT(d.connect(srv.port()));
+        d.send("{\"ev\":\"hello\",\"proto\":1,\"daw\":\"Sim\"}");
+        EXPECT(contains(d.next(), "the DAW bridge is off"));
+        EXPECT(!br.anyConnected());
+        br.setSlotsOpen(true);
+
+        b.close();
+        EXPECT(waitFor([&] { return router.saw("gone ch.test.lights 1"); }));
+        srv.stop();
+        daw::setPeerRouter(nullptr);
+        br.reset();
     }
 
     // ── 3. the DAW face, on the glass ────────────────────────────────────────
