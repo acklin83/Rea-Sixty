@@ -41,6 +41,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <filesystem>
+#include <fstream>
 #include <string>
 #include <sys/stat.h>
 #include <thread>
@@ -854,6 +855,15 @@ static void testExtensions()
     fs::create_directories(root, ec);
     fs::copy(ORC_EXAMPLE_DIR, root + "/ch.stoersender.example", fs::copy_options::recursive, ec);
     EXPECT(!ec);
+    // Stage 3: one that asks for the network waits for the user's yes (decision E1).
+    {
+        fs::create_directories(root + "/ch.test.netpage", ec);
+        std::ofstream(root + "/ch.test.netpage/extension.json")
+            << R"({"id":"ch.test.netpage","name":"Net Page","version":"1.0.0","api":1,"minOrc":"1.0.0","main":"main.luau",)"
+               R"("permissions":{"net":[{"host":"user:device","ports":[80]}]}})";
+        std::ofstream(root + "/ch.test.netpage/main.luau")
+            << "orc.settings.schema{ { type = 'address', key = 'device', label = 'Device address' } }\n";
+    }
     static ex::Host host(root, "2.0.0");
     host.startAll();
     ex::registerBuiltins(host);
@@ -916,6 +926,19 @@ static void testExtensions()
     set::apply(R"({"t":"extSet","id":"nobody.here","k":"colour","v":"Green"})", c);   // ignored
     EXPECT(c.error.empty());
 
+    // Consent on the page.
+    st = set::stateJson(c);
+    EXPECT(has(st, R"("id":"ch.test.netpage")"));
+    EXPECT(has(st, R"("consent":"waiting","perms":["Talks to the address you enter in \u201cDevice address\u201d, on port 80."])")
+           || has(st, "\"consent\":\"waiting\",\"perms\":[\"Talks to the address you enter in \xE2\x80\x9C" "Device address" "\xE2\x80\x9D, on port 80.\"]"));
+    EXPECT(has(st, R"("consent":"none")"));   // the example asks for nothing
+    set::apply(R"({"t":"extAllow","id":"ch.test.netpage"})", c);
+    EXPECT(c.error.empty());
+    EXPECT(host.find("ch.test.netpage") && host.find("ch.test.netpage")->allowed());
+    EXPECT(fs::exists(root + "/consent.json"));
+    st = set::stateJson(c);
+    EXPECT(has(st, R"("consent":"allowed")"));
+
     ex::Host::setCurrent(nullptr);
     host.stopAll();
     EXPECT(!has(set::stateJson(c), R"("ext":)"));
@@ -952,7 +975,9 @@ static void testPageHasEverything(const std::string& res)
         "TotalMix listen on port", "Studio name", "Logo", "Choose", "Default Logo",
         "USB driver",
         // The extensions (stage 2).
-        "Extensions", "Installed", "No extensions installed.", "Found: ", "Use", "Log", "Show " }) {
+        "Extensions", "Installed", "No extensions installed.", "Found: ", "Use", "Log", "Show ",
+        // Stage 3: the user's yes.
+        "Permissions", "This extension starts once you allow it to:", "Allow", "Waiting for you" }) {
         if (!has(page, word)) { std::printf("FAIL the page has no \"%s\"\n", word); ++g_fail; }
     }
     // ⛔ It is MoreMe (Frank 04.11.2026).

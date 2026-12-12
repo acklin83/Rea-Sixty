@@ -26,6 +26,16 @@
 // Stage 2: orc.uf8.face + face:show, orc.actions.add, orc.settings.schema/get/
 // status/propose (ExtFace.h has what crosses to the surfaces and the page).
 //
+// Stage 3: orc.http.request, orc.tcp.connect, orc.udp.open, orc.ws.connect,
+// orc.osc.encode/decode, orc.files.read/write/list/remove, orc.hmac (ExtNet.h has
+// the network underneath, ExtPermit.h the check).
+//
+// ⛔ CONSENT FIRST (plan section 14, decision E1). An extension that asks for
+// net, files or peer loads (face, actions and page are there) but its "start"
+// fires only once the user has allowed its permissions on its page; until then
+// every network and file call raises. No network or files in the main chunk at
+// all: an extension starts talking in orc.on("start").
+//
 // ⛔ DECLARED WHILE LOADING, FIXED AFTER. orc.uf8.face, orc.actions.add and
 // orc.settings.schema work only in the main chunk. ORC registers the builtins on
 // its main thread before any surface runs (the builtin table has no lock), so a
@@ -48,6 +58,8 @@
 struct lua_State;
 
 namespace orc::ext {
+
+namespace net { struct Owner; class Stream; class Datagram; }
 
 struct Limits {
     int         callMs     = 50;
@@ -125,6 +137,15 @@ class Extension {
     // "surfacesLost" / "surfacesBack" and the like, from outside.
     void postEvent(const std::string& event);
 
+    // ⇨ CONSENT (decision E1, any thread). needsConsent: net, files or peer asked
+    // for. allowed: the user said yes (or nothing needs it). allow() starts what
+    // waited; the host calls it before start() for a consent it kept.
+    bool needsConsent() const;
+    bool allowed() const { return allowed_.load(); }
+    void allow();
+    // The permissions in words, field ids as their labels (after loading).
+    std::vector<std::string> permissionWords() const;
+
   private:
     friend struct Api;
 
@@ -148,6 +169,9 @@ class Extension {
     void fire_(const char* event, int ms, const Job& args = {});
     void refreshActionStates_();
     void markLoaded_();
+    // The address fields' values to net_ (the permission check reads them there).
+    void syncNetFields_();
+    void dropNetOp_(int op, lua_State* L);
     // Checks the page's text against the field and turns it into JSON.
     bool settingJson_(const Field& f, const std::string& text, std::string& json, std::string& err) const;
     const Field* field_(const std::string& key) const;
@@ -194,6 +218,18 @@ class Extension {
     std::vector<std::shared_ptr<ActionLink>> actions_;
     std::vector<Field>                       schema_;
     bool                                     schemaSet_ = false;
+
+    // Stage 3. net_ is shared with the network threads (never `this`).
+    std::shared_ptr<net::Owner> net_;
+    std::atomic<bool>           allowed_{false};
+    bool                        startDeferred_ = false;   // the thread's own
+    struct NetOp {
+        int cb = 0, onOpen = 0, onData = 0, onClose = 0, onError = 0;
+        std::shared_ptr<net::Stream>   stream;
+        std::shared_ptr<net::Datagram> dgram;
+    };
+    std::map<int, NetOp> netOps_;      // the thread's own
+    int                  nextNetOp_ = 1;
 
     // Shared with other threads.
     mutable std::mutex      mu_;

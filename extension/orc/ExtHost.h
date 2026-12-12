@@ -68,6 +68,12 @@ class Host {
     // An event for every running extension ("surfacesLost", "surfacesBack").
     void postEventAll(const std::string& event);
 
+    // ⇨ CONSENT (plan section 14, decision E1). The user allowed the permissions
+    // of `id` on its page: kept in <root>/consent.json against the permissions'
+    // key (ExtPermit.h), so a changed list waits again. ⛔ In the root, never in
+    // an extension's own folder: one with "files" could write its own yes there.
+    bool allow(const std::string& id, std::string& err);
+
     // The host ORC runs, for the settings page and the surfaces; nullptr when
     // extensions are off. Set by main once, before the surfaces start.
     static Host* current();

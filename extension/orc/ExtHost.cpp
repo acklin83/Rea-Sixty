@@ -1,15 +1,40 @@
 #include "ExtHost.h"
 
+#include "ExtJson.h"
+#include "ExtPermit.h"
+#include "OrcFiles.h"
+
 #include <algorithm>
 #include <atomic>
 #include <filesystem>
 #include <fstream>
+#include <map>
 #include <sstream>
 #include <system_error>
 
 namespace fs = std::filesystem;
 
 namespace orc::ext {
+namespace {
+
+std::map<std::string, std::string> readConsent(const std::string& root)
+{
+    std::map<std::string, std::string> out;
+    std::ifstream f(root + "/consent.json", std::ios::binary);
+    if (!f) return out;
+    std::ostringstream ss;
+    ss << f.rdbuf();
+    std::map<std::string, std::string> raw;
+    std::string err;
+    if (!parseStore(ss.str(), raw, err)) return out;
+    for (const auto& [id, json] : raw) {
+        std::string key;
+        if (jsonScalarText(json, key)) out[id] = key;
+    }
+    return out;
+}
+
+} // namespace
 
 Host::Host(std::string root, std::string orcVersion, Limits limits, Extension::LogFn log)
     : root_(std::move(root)), orcVersion_(std::move(orcVersion)), limits_(limits), log_(std::move(log))
@@ -31,6 +56,7 @@ void Host::startAll()
     std::error_code ec;
     fs::create_directories(root_, ec);
 
+    std::map<std::string, std::string> consent = readConsent(root_);
     std::vector<std::string> folders;
     for (fs::directory_iterator it(root_, ec), end; !ec && it != end; it.increment(ec))
         if (it->is_directory(ec)) folders.push_back(it->path().filename().string());
@@ -68,7 +94,9 @@ void Host::startAll()
             problems_.push_back(entry);
             continue;
         }
+        const std::string key = permissionsKey(m.permissions);
         auto x = std::make_unique<Extension>(std::move(m), dir, dir + "/data", orcVersion_, limits_, log_);
+        if (x->needsConsent() && consent[name] == key) x->allow();
         x->start();
         running_.push_back(std::move(x));
     }
@@ -125,6 +153,25 @@ void Host::postEventAll(const std::string& event)
 namespace {
 std::atomic<Host*> g_current{nullptr};
 }
+bool Host::allow(const std::string& id, std::string& err)
+{
+    Extension* x = find(id);
+    if (!x) { err = "no extension " + id; return false; }
+    std::map<std::string, std::string> consent = readConsent(root_);
+    consent[id] = permissionsKey(x->manifest().permissions);
+    std::map<std::string, std::string> json;
+    for (const auto& [k, v] : consent) json[k] = jsonQuote(v);
+    const std::string path = root_ + "/consent.json", tmp = path + ".tmp";
+    {
+        std::ofstream f(tmp, std::ios::binary | std::ios::trunc);
+        f << storeToJson(json);
+        if (!f) { err = "cannot write consent.json"; return false; }
+    }
+    if (!orc_files::replaceFile(tmp, path)) { err = "cannot write consent.json"; return false; }
+    x->allow();
+    return true;
+}
+
 Host* Host::current()          { return g_current.load(); }
 void  Host::setCurrent(Host* h) { g_current.store(h); }
 

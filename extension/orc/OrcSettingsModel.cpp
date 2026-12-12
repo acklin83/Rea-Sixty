@@ -877,15 +877,19 @@ std::string extJson()
         const bool loaded = x->waitLoaded(0);
         std::vector<std::string> log = x->recentLog();
         if (log.size() > 40) log.erase(log.begin(), log.end() - 40);
-        std::string fields = "[]";
+        std::string fields = "[]", perms = "[]";
         if (loaded) {
             const auto view = x->settingsView();
             fields = arr(x->schema(), [&](const ex::Field& f) { return extFieldJson(f, view); });
+            perms = arr(x->permissionWords(), [](const std::string& w) { return jstr(w); });
         }
+        // Decision E1: "waiting" until the user allows net, files or peer.
+        const char* consent = !x->needsConsent() ? "none" : x->allowed() ? "allowed" : "waiting";
         items.push_back("{\"id\":" + jstr(e.id) + ",\"name\":" + jstr(x->manifest().name)
                         + ",\"version\":" + jstr(e.version) + ",\"author\":" + jstr(x->manifest().author)
                         + ",\"state\":" + jstr(runStateName(e.state)) + ",\"reason\":" + jstr(e.reason)
                         + ",\"face\":" + jbool(loaded && x->faceSurfaces() != 0)
+                        + ",\"consent\":" + jstr(consent) + ",\"perms\":" + perms
                         + ",\"log\":" + arr(log, [](const std::string& l) { return jstr(l); })
                         + ",\"fields\":" + fields + "}");
     }
@@ -903,6 +907,7 @@ void applyExt(const std::string& t, const wdl_json_element* m, Context& c)
     if (t == "extSet")         { if (!x->setSetting(k, text(m, "v"), err)) c.error = err; }
     else if (t == "extAccept") { if (!x->acceptProposal(k, err)) c.error = err; }
     else if (t == "extButton") x->pressButton(k);
+    else if (t == "extAllow")  { if (!h->allow(x->manifest().id, err)) c.error = err; }
 }
 
 } // namespace

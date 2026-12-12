@@ -2,6 +2,8 @@
 // JSON between Luau and text, one extension running with its limits, and the host
 // that finds them. Only a scratch folder; nothing reaches a device or the network.
 
+#include "OrcSock.h"   // ⛔ first (winsock2)
+
 #include "ExtHost.h"
 #include "ExtJson.h"
 #include "ExtManifest.h"
@@ -9,6 +11,7 @@
 
 #include "lua.h"
 
+#include <atomic>
 #include <chrono>
 #include <cstdio>
 #include <filesystem>
@@ -358,6 +361,155 @@ static void testHost(const std::string& base)
     EXPECT(host.list().empty());
 }
 
+// ── stage 3: the network from Luau, consent, files, OSC, HMAC ─────────────────
+
+// A server on 127.0.0.1: `answer(request)` is written back, then the line closes
+// (HTTP), or every piece is echoed (answer == nullptr).
+struct LocalServer {
+    orc::sock::sock_t fd = orc::sock::kNone;
+    int               port = 0;
+    std::atomic<bool> stop{false};
+    std::thread       th;
+    explicit LocalServer(std::function<std::string(const std::string&)> answer)
+    {
+        orc::sock::startup();
+        fd = ::socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
+        sockaddr_in me{};
+        me.sin_family = AF_INET;
+        me.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+        ::bind(fd, reinterpret_cast<sockaddr*>(&me), sizeof(me));
+        ::listen(fd, 8);
+        socklen_t len = sizeof(me);
+        ::getsockname(fd, reinterpret_cast<sockaddr*>(&me), &len);
+        port = ntohs(me.sin_port);
+        orc::sock::setNonBlocking(fd);
+        th = std::thread([this, answer] {
+            while (!stop.load()) {
+                std::vector<pollfd> fds{ pollfd{ fd, POLLIN, 0 } };
+                if (orc::sock::pollAll(fds, 20) <= 0) continue;
+                const orc::sock::sock_t c = ::accept(fd, nullptr, nullptr);
+                if (c == orc::sock::kNone) continue;
+                std::string in;
+                char buf[4096];
+                const auto until = std::chrono::steady_clock::now() + std::chrono::seconds(3);
+                while (std::chrono::steady_clock::now() < until && !stop.load()) {
+                    std::vector<pollfd> cf{ pollfd{ c, POLLIN, 0 } };
+                    if (orc::sock::pollAll(cf, 20) <= 0) continue;
+                    const long n = orc::sock::recvSome(c, buf, sizeof(buf));
+                    if (n <= 0) break;
+                    in.append(buf, static_cast<std::size_t>(n));
+                    if (!answer) {
+                        orc::sock::sendSome(c, buf, static_cast<std::size_t>(n));
+                        continue;
+                    }
+                    if (in.find("\r\n\r\n") != std::string::npos) {
+                        const std::string out = answer(in);
+                        orc::sock::sendSome(c, out.data(), out.size());
+                        break;
+                    }
+                }
+                orc::sock::closeSock(c);
+            }
+        });
+    }
+    ~LocalServer()
+    {
+        stop.store(true);
+        th.join();
+        orc::sock::closeSock(fd);
+    }
+};
+
+static void testNetwork(const std::string& base)
+{
+    LocalServer http([](const std::string&) {
+        return std::string("HTTP/1.1 200 OK\r\nX-Thing: yes\r\nContent-Length: 5\r\n\r\nlevel");
+    });
+    LocalServer echo(nullptr);
+    const std::string hp = std::to_string(http.port), ep = std::to_string(echo.port);
+    const std::string id = "com.test.net";
+    const std::string root = base + "/extensions";
+    const std::string perms = ",\"permissions\":{\"net\":[{\"host\":\"user:host\",\"ports\":[" + hp + "," + ep + "]}],\"files\":true}";
+    writeFile(root + "/" + id + "/extension.json", manifestJson(id, perms));
+    writeFile(root + "/" + id + "/main.luau", R"(
+orc.settings.schema{ { type = "address", key = "host", label = "Device", default = "127.0.0.1" } }
+local inMain = pcall(function() orc.http.request({ url = "http://127.0.0.1:)" + hp + R"(/" }, function() end) end)
+orc.log("main net " .. tostring(inMain))
+orc.timer.after(1, function()
+  local ok, e = pcall(function() orc.http.request({ url = "http://127.0.0.1:)" + hp + R"(/" }, function() end) end)
+  orc.log("early " .. tostring(ok) .. " " .. tostring(e))
+end)
+orc.on("start", function()
+  orc.log("on start ran")
+  orc.http.request({ url = "http://127.0.0.1:)" + hp + R"(/x", headers = { Accept = "text/plain" } }, function(res)
+    orc.log("http " .. tostring(res.ok) .. " " .. res.status .. " " .. res.body .. " " .. tostring(res.headers["x-thing"]))
+  end)
+  local bad = pcall(function() orc.http.request({ url = "http://10.9.9.9:)" + hp + R"(/" }, function() end) end)
+  orc.log("refused " .. tostring(not bad))
+  orc.files.write("a/b.txt", "hello")
+  orc.log("files " .. orc.files.read("a/b.txt") .. " " .. table.concat(orc.files.list(), ",") .. " " .. tostring(orc.files.read("none")))
+  local escaped = pcall(function() orc.files.write("../store.json", "x") end)
+  orc.log("escape " .. tostring(escaped))
+  local p = orc.osc.encode("/1/volume1", "fis", 0.5, 3, "x")
+  local m = orc.osc.decode(p)[1]
+  orc.log("osc " .. m.address .. " " .. m.types .. " " .. m.args[1] .. " " .. m.args[2] .. " " .. m.args[3])
+  orc.log("hmac " .. orc.hmac("Jefe", "what do ya want for nothing?"))
+  local c
+  c = orc.tcp.connect{ host = "127.0.0.1", port = )" + ep + R"(,
+    onOpen = function() c:send("ping") end,
+    onData = function(d) orc.log("tcp " .. d); c:close() end,
+    onClose = function(why) orc.log("tcp closed " .. why) end }
+end)
+)");
+    Lines lines;
+    Limits lim = relaxed();
+    Host host(root, "9.9.9", lim, lines.fn());
+    host.startAll();
+    Extension* x = host.find(id);
+    EXPECT(x != nullptr);
+    if (!x) return;
+    EXPECT(x->needsConsent() && !x->allowed());
+    EXPECT(waitFor([&] { return lines.has("waiting for the user"); }));
+    EXPECT(lines.has("main net false"));
+    EXPECT(waitFor([&] { return lines.has("early false"); }));
+    EXPECT(lines.has("early false") && lines.has("waiting for the user to allow"));
+    EXPECT(!lines.has("on start ran"));
+    const auto words = x->permissionWords();
+    EXPECT(words.size() == 2 && contains(words[0], "\xE2\x80\x9C" "Device" "\xE2\x80\x9D") && contains(words[1], "own folder"));
+
+    std::string err;
+    EXPECT(host.allow(id, err));
+    EXPECT(waitFor([&] { return lines.has("on start ran"); }));
+    EXPECT(waitFor([&] { return lines.has("http true 200 level yes"); }));
+    EXPECT(lines.has("refused true"));
+    EXPECT(lines.has("files hello a/b.txt nil"));
+    EXPECT(lines.has("escape false"));
+    EXPECT(lines.has("osc /1/volume1 fis 0.5 3 x"));
+    EXPECT(lines.has("hmac 5bdcc146bf60754e6a042426089575c75a003f089d2739839dec58b964ec3843"));
+    EXPECT(waitFor([&] { return lines.has("tcp ping"); }));
+    EXPECT(waitFor([&] { return lines.has("tcp closed"); }));
+    if (!lines.has("tcp closed")) std::printf("%s", lines.all().c_str());
+
+    // The yes is kept: the next start does not wait.
+    host.stopAll();
+    lines.v.clear();
+    host.startAll();
+    x = host.find(id);
+    EXPECT(x && x->allowed());
+    EXPECT(waitFor([&] { return lines.has("on start ran"); }));
+    // More permissions: waits again.
+    host.stopAll();
+    lines.v.clear();
+    writeFile(root + "/" + id + "/extension.json",
+              manifestJson(id, ",\"permissions\":{\"net\":[{\"host\":\"user:host\",\"ports\":[" + hp + "," + ep + ",9]}],\"files\":true}"));
+    host.startAll();
+    x = host.find(id);
+    EXPECT(x && !x->allowed());
+    EXPECT(waitFor([&] { return lines.has("waiting for the user"); }));
+    EXPECT(!lines.has("on start ran"));
+    host.stopAll();
+}
+
 int main()
 {
     const std::string scratch = testscratch::makeDir("orc_ext_");
@@ -369,6 +521,7 @@ int main()
     testSandbox(scratch + "/sandbox");
     testStore(scratch + "/store");
     testHost(scratch + "/host");
+    testNetwork(scratch + "/net");
 
     std::error_code ec;
     fs::remove_all(scratch, ec);

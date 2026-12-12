@@ -1,6 +1,9 @@
 #include "ExtRuntime.h"
 
 #include "ExtJson.h"
+#include "ExtNet.h"
+#include "ExtOsc.h"
+#include "ExtPermit.h"
 #include "OrcFiles.h"
 #include "Sha256.h"
 
@@ -1000,6 +1003,476 @@ struct Api {
         x.proposed_[key] = text;   // the page's text, checked
         return 0;
     }
+    // ── stage 3: the network and files ────────────────────────────────────────
+
+    // ⛔ Not in the main chunk, not without the permission, not before the user
+    // allowed it (decision E1).
+    static void needNet(lua_State* L, const char* what, bool files = false)
+    {
+        Extension& x = ext(L);
+        if (x.inMain_) luaL_error(L, "%s: not while loading; start the network in orc.on(\"start\")", what);
+        if (files ? !x.manifest_.permissions.files : x.manifest_.permissions.net.empty())
+            luaL_error(L, "%s: the extension has no %s permission", what, files ? "files" : "net");
+        if (!x.allowed_.load()) luaL_error(L, "%s: waiting for the user to allow the extension's permissions", what);
+    }
+
+    // A string field of up to `max` bytes ("" when absent).
+    static std::string optBytes(lua_State* L, int t, const char* k, std::size_t max, const char* where)
+    {
+        lua_getfield(L, t, k);
+        std::string out;
+        if (lua_type(L, -1) == LUA_TSTRING) {
+            size_t n = 0;
+            const char* s = lua_tolstring(L, -1, &n);
+            if (n > max) luaL_error(L, "%s.%s: longer than %d bytes", where, k, static_cast<int>(max));
+            out.assign(s, n);
+        } else if (!lua_isnil(L, -1)) {
+            luaL_error(L, "%s.%s: text expected", where, k);
+        }
+        lua_pop(L, 1);
+        return out;
+    }
+
+    // A job for the extension's thread: callback `which` of operation `op` with
+    // what `push` puts on the stack. `last`: the operation is over, its refs go.
+    static Job netCall(int op, int NetOpRef, std::function<int(lua_State*)> push, bool last)
+    {
+        return [op, NetOpRef, push, last](lua_State* T) -> int {
+            Extension& x = *Extension::of(T);
+            auto it = x.netOps_.find(op);
+            if (it == x.netOps_.end()) return -1;
+            const Extension::NetOp& o = it->second;
+            const int ref = NetOpRef == 0 ? o.cb : NetOpRef == 1 ? o.onOpen : NetOpRef == 2 ? o.onData
+                          : NetOpRef == 3 ? o.onClose : o.onError;
+            if (!ref) {
+                if (last) x.dropNetOp_(op, T);
+                return -1;
+            }
+            lua_getref(T, ref);
+            const int n = push ? push(T) : 0;
+            if (last) x.dropNetOp_(op, T);   // the function and its arguments are on the stack
+            return n;
+        };
+    }
+    enum { kCb = 0, kOpen = 1, kData = 2, kClose = 3, kError = 4 };
+
+    static int newOp(Extension& x, Extension::NetOp o)
+    {
+        const int op = x.nextNetOp_++;
+        x.netOps_[op] = std::move(o);
+        return op;
+    }
+
+    // orc.http.request({ method, url, headers, body, timeout, untrustedCert }, function(res) ... end)
+    static int httpRequest(lua_State* L)
+    {
+        Extension& x = ext(L);
+        const char* W = "orc.http.request";
+        needNet(L, W);
+        luaL_checktype(L, 1, LUA_TTABLE);
+        luaL_checktype(L, 2, LUA_TFUNCTION);
+        net::HttpCall c;
+        c.method = optBytes(L, 1, "method", 16, W);
+        if (c.method.empty()) c.method = "GET";
+        c.url = optBytes(L, 1, "url", 8192, W);
+        c.body = optBytes(L, 1, "body", net::kMaxBody, W);
+        c.timeoutMs = static_cast<int>(optNumber(L, 1, "timeout", net::kDefaultTimeout, W));
+        c.untrustedCert = optBool(L, 1, "untrustedCert", W);
+        lua_getfield(L, 1, "headers");
+        if (lua_istable(L, -1)) {
+            const int ht = lua_gettop(L);
+            lua_pushnil(L);
+            while (lua_next(L, ht) != 0) {
+                if (lua_type(L, -2) != LUA_TSTRING || !lua_isstring(L, -1))
+                    luaL_error(L, "%s.headers: name = value, both text", W);
+                c.headers.emplace_back(lua_tostring(L, -2), lua_tostring(L, -1));
+                lua_pop(L, 1);
+            }
+        } else if (!lua_isnil(L, -1)) {
+            luaL_error(L, "%s.headers: a table", W);
+        }
+        lua_pop(L, 1);
+        Extension::NetOp o;
+        o.cb = lua_ref(L, 2);
+        const int op = newOp(x, o);
+        auto port = x.port_;
+        std::string err;
+        const bool ok = net::httpRequest(x.net_, std::move(c), [port, op](net::HttpResult r) {
+            auto res = std::make_shared<net::HttpResult>(std::move(r));
+            port->post(netCall(op, kCb, [res](lua_State* T) {
+                const bool good = res->ok && res->status >= 200 && res->status < 300;
+                lua_createtable(T, 0, 5);
+                lua_pushboolean(T, good);                       lua_setfield(T, -2, "ok");
+                lua_pushinteger(T, static_cast<int>(res->status)); lua_setfield(T, -2, "status");
+                lua_pushlstring(T, res->body.data(), res->body.size()); lua_setfield(T, -2, "body");
+                const std::string e = !res->ok ? res->error : good ? std::string() : "HTTP " + std::to_string(res->status);
+                lua_pushlstring(T, e.data(), e.size());         lua_setfield(T, -2, "error");
+                lua_createtable(T, 0, static_cast<int>(res->headers.size()));
+                for (const auto& h : res->headers) {
+                    lua_pushlstring(T, h.second.data(), h.second.size());
+                    lua_setfield(T, -2, h.first.c_str());
+                }
+                lua_setfield(T, -2, "headers");
+                return 1;
+            }, true));
+        }, err);
+        if (!ok) {
+            x.dropNetOp_(op, L);
+            x.log_("refused: " + err);
+            luaL_error(L, "%s: %s", W, err.c_str());
+        }
+        return 0;
+    }
+
+    // conn:send(data) / ws:send(text): true when queued.
+    static int streamSend(lua_State* L)
+    {
+        Extension& x = ext(L);
+        const int op = static_cast<int>(lua_tointeger(L, lua_upvalueindex(1)));
+        const int base = lua_istable(L, 1) ? 2 : 1;
+        size_t n = 0;
+        const char* s = luaL_checklstring(L, base, &n);
+        auto it = x.netOps_.find(op);
+        lua_pushboolean(L, it != x.netOps_.end() && it->second.stream && it->second.stream->send(std::string(s, n)));
+        return 1;
+    }
+    // conn:close(), ws:close(), sock:close(): onClose follows.
+    static int opClose(lua_State* L)
+    {
+        Extension& x = ext(L);
+        const int op = static_cast<int>(lua_tointeger(L, lua_upvalueindex(1)));
+        auto it = x.netOps_.find(op);
+        if (it != x.netOps_.end()) {
+            if (it->second.stream) it->second.stream->close();
+            if (it->second.dgram) it->second.dgram->close();
+        }
+        return 0;
+    }
+    // sock:send(host, port, data): true when queued.
+    static int dgramSend(lua_State* L)
+    {
+        Extension& x = ext(L);
+        const int op = static_cast<int>(lua_tointeger(L, lua_upvalueindex(1)));
+        const int base = lua_istable(L, 1) ? 2 : 1;
+        const std::string host = luaL_checkstring(L, base);
+        const int port = luaL_checkinteger(L, base + 1);
+        size_t n = 0;
+        const char* s = luaL_checklstring(L, base + 2, &n);
+        auto it = x.netOps_.find(op);
+        lua_pushboolean(L, it != x.netOps_.end() && it->second.dgram && it->second.dgram->sendTo(host, port, std::string(s, n)));
+        return 1;
+    }
+
+    // The handle the script holds: { send = ..., close = ... }, read-only.
+    static void pushHandle(lua_State* L, int op, lua_CFunction send, const char* sendName)
+    {
+        lua_createtable(L, 0, 2);
+        lua_pushinteger(L, op);
+        lua_pushcclosure(L, send, sendName, 1);
+        lua_setfield(L, -2, "send");
+        lua_pushinteger(L, op);
+        lua_pushcclosure(L, &Api::opClose, "close", 1);
+        lua_setfield(L, -2, "close");
+        lua_setreadonly(L, -1, 1);
+    }
+
+    static net::StreamEvents streamEvents(const std::shared_ptr<Port>& port, int op, bool ws)
+    {
+        net::StreamEvents ev;
+        ev.onOpen = [port, op] { port->post(netCall(op, kOpen, nullptr, false)); };
+        ev.onData = [port, op](std::string d) {
+            auto sp = std::make_shared<std::string>(std::move(d));
+            port->post(netCall(op, kData, [sp](lua_State* T) {
+                lua_pushlstring(T, sp->data(), sp->size());
+                return 1;
+            }, false));
+        };
+        ev.onClose = [port, op, ws](int code, std::string why) {
+            port->post(netCall(op, kClose, [code, why, ws](lua_State* T) {
+                if (ws) {
+                    lua_pushinteger(T, code);
+                    lua_pushlstring(T, why.data(), why.size());
+                    return 2;
+                }
+                lua_pushlstring(T, why.data(), why.size());
+                return 1;
+            }, true));
+        };
+        return ev;
+    }
+
+    // orc.tcp.connect{ host, port, timeout, onOpen, onData, onClose } -> conn
+    static int tcpConnect(lua_State* L)
+    {
+        Extension& x = ext(L);
+        const char* W = "orc.tcp.connect";
+        needNet(L, W);
+        luaL_checktype(L, 1, LUA_TTABLE);
+        const std::string host = optBytes(L, 1, "host", 253, W);
+        const int port = static_cast<int>(optNumber(L, 1, "port", 0, W));
+        const int timeout = static_cast<int>(optNumber(L, 1, "timeout", net::kDefaultTimeout, W));
+        Extension::NetOp o;
+        o.onOpen  = optFunction(L, 1, "onOpen", W);
+        o.onData  = optFunction(L, 1, "onData", W);
+        o.onClose = optFunction(L, 1, "onClose", W);
+        const int op = newOp(x, o);
+        std::string err;
+        auto st = net::tcpConnect(x.net_, host, port, timeout, streamEvents(x.port_, op, false), err);
+        if (!st) {
+            x.dropNetOp_(op, L);
+            luaL_error(L, "%s: %s", W, err.c_str());
+        }
+        x.netOps_[op].stream = st;
+        pushHandle(L, op, &Api::streamSend, "send");
+        return 1;
+    }
+
+    // orc.ws.connect{ url, timeout, onOpen, onMessage, onClose(code, reason) } -> ws
+    static int wsConnect(lua_State* L)
+    {
+        Extension& x = ext(L);
+        const char* W = "orc.ws.connect";
+        needNet(L, W);
+        luaL_checktype(L, 1, LUA_TTABLE);
+        const std::string url = optBytes(L, 1, "url", 8192, W);
+        const int timeout = static_cast<int>(optNumber(L, 1, "timeout", net::kDefaultTimeout, W));
+        Extension::NetOp o;
+        o.onOpen  = optFunction(L, 1, "onOpen", W);
+        o.onData  = optFunction(L, 1, "onMessage", W);
+        o.onClose = optFunction(L, 1, "onClose", W);
+        const int op = newOp(x, o);
+        std::string err;
+        auto st = net::wsConnect(x.net_, url, timeout, streamEvents(x.port_, op, true), err);
+        if (!st) {
+            x.dropNetOp_(op, L);
+            luaL_error(L, "%s: %s", W, err.c_str());
+        }
+        x.netOps_[op].stream = st;
+        pushHandle(L, op, &Api::streamSend, "send");
+        return 1;
+    }
+
+    // orc.udp.open{ port, onMessage(data, host, port), onError(why), onClose(why) } -> sock
+    static int udpOpen(lua_State* L)
+    {
+        Extension& x = ext(L);
+        const char* W = "orc.udp.open";
+        needNet(L, W);
+        if (lua_isnoneornil(L, 1)) lua_newtable(L);
+        luaL_checktype(L, 1, LUA_TTABLE);
+        const int localPort = static_cast<int>(optNumber(L, 1, "port", 0, W));
+        Extension::NetOp o;
+        o.onData  = optFunction(L, 1, "onMessage", W);
+        o.onError = optFunction(L, 1, "onError", W);
+        o.onClose = optFunction(L, 1, "onClose", W);
+        const int op = newOp(x, o);
+        auto port = x.port_;
+        net::DatagramEvents ev;
+        ev.onMessage = [port, op](std::string d, std::string ip, int from) {
+            auto sp = std::make_shared<std::string>(std::move(d));
+            port->post(netCall(op, kData, [sp, ip, from](lua_State* T) {
+                lua_pushlstring(T, sp->data(), sp->size());
+                lua_pushlstring(T, ip.data(), ip.size());
+                lua_pushinteger(T, from);
+                return 3;
+            }, false));
+        };
+        ev.onError = [port, op](std::string why) {
+            port->post(netCall(op, kError, [why](lua_State* T) {
+                lua_pushlstring(T, why.data(), why.size());
+                return 1;
+            }, false));
+        };
+        ev.onClose = [port, op](std::string why) {
+            port->post(netCall(op, kClose, [why](lua_State* T) {
+                lua_pushlstring(T, why.data(), why.size());
+                return 1;
+            }, true));
+        };
+        std::string err;
+        auto dg = net::udpOpen(x.net_, localPort, std::move(ev), err);
+        if (!dg) {
+            x.dropNetOp_(op, L);
+            luaL_error(L, "%s: %s", W, err.c_str());
+        }
+        x.netOps_[op].dgram = dg;
+        pushHandle(L, op, &Api::dgramSend, "send");
+        return 1;
+    }
+
+    // orc.osc.encode(address, types, ...) -> bytes
+    static int oscEncode(lua_State* L)
+    {
+        osc::Message m;
+        m.address = luaL_checkstring(L, 1);
+        m.types = lua_isnoneornil(L, 2) ? std::string() : luaL_checkstring(L, 2);
+        int arg = 3;
+        for (char t : m.types) {
+            osc::Arg a;
+            a.type = t;
+            switch (t) {
+                case 'i': case 'h': a.i = static_cast<int64_t>(luaL_checknumber(L, arg++)); break;
+                case 'f': case 'd': a.f = luaL_checknumber(L, arg++); break;
+                case 's': case 'b': {
+                    size_t n = 0;
+                    const char* s = luaL_checklstring(L, arg++, &n);
+                    a.s.assign(s, n);
+                    break;
+                }
+                case 'T': case 'F': case 'N': break;
+                default: luaL_error(L, "orc.osc.encode: type '%c' is not supported (i f s b T F N h d)", t);
+            }
+            m.args.push_back(std::move(a));
+        }
+        std::string out, err;
+        if (!osc::encode(m, out, err)) luaL_error(L, "orc.osc.encode: %s", err.c_str());
+        lua_pushlstring(L, out.data(), out.size());
+        return 1;
+    }
+
+    // orc.osc.decode(bytes) -> { { address, types, args = { ... , n } }, ... }
+    static int oscDecode(lua_State* L)
+    {
+        size_t n = 0;
+        const char* s = luaL_checklstring(L, 1, &n);
+        std::vector<osc::Message> msgs;
+        std::string err;
+        if (!osc::decode(std::string(s, n), msgs, err)) {
+            lua_pushnil(L);
+            lua_pushstring(L, err.c_str());
+            return 2;
+        }
+        lua_createtable(L, static_cast<int>(msgs.size()), 0);
+        for (std::size_t k = 0; k < msgs.size(); ++k) {
+            const osc::Message& m = msgs[k];
+            lua_createtable(L, 0, 3);
+            lua_pushstring(L, m.address.c_str()); lua_setfield(L, -2, "address");
+            lua_pushstring(L, m.types.c_str());   lua_setfield(L, -2, "types");
+            lua_createtable(L, static_cast<int>(m.args.size()), 1);
+            for (std::size_t a = 0; a < m.args.size(); ++a) {
+                const osc::Arg& v = m.args[a];
+                switch (v.type) {
+                    case 'i': case 'h': lua_pushnumber(L, static_cast<double>(v.i)); break;
+                    case 'f': case 'd': lua_pushnumber(L, v.f); break;
+                    case 's': case 'b': lua_pushlstring(L, v.s.data(), v.s.size()); break;
+                    case 'T': lua_pushboolean(L, 1); break;
+                    case 'F': lua_pushboolean(L, 0); break;
+                    default: lua_pushnil(L); break;
+                }
+                lua_rawseti(L, -2, static_cast<int>(a + 1));
+            }
+            lua_pushinteger(L, static_cast<int>(m.args.size()));
+            lua_setfield(L, -2, "n");
+            lua_setfield(L, -2, "args");
+            lua_rawseti(L, -2, static_cast<int>(k + 1));
+        }
+        return 1;
+    }
+
+    // orc.hmac(key, data [, raw]): HMAC-SHA-256, hex unless raw.
+    static int hmac(lua_State* L)
+    {
+        size_t kn = 0, dn = 0;
+        const char* k = luaL_checklstring(L, 1, &kn);
+        const char* d = luaL_checklstring(L, 2, &dn);
+        const bool raw = lua_toboolean(L, 3) != 0;
+        unsigned char key[64] = {};
+        if (kn > 64) reasixty::sha256(k, kn, key);
+        else         std::memcpy(key, k, kn);
+        std::string inner(64, '\0'), outer(64, '\0');
+        for (int i = 0; i < 64; ++i) {
+            inner[i] = static_cast<char>(key[i] ^ 0x36);
+            outer[i] = static_cast<char>(key[i] ^ 0x5c);
+        }
+        inner.append(d, dn);
+        unsigned char ih[32], oh[32];
+        reasixty::sha256(inner.data(), inner.size(), ih);
+        outer.append(reinterpret_cast<const char*>(ih), 32);
+        reasixty::sha256(outer.data(), outer.size(), oh);
+        if (raw) {
+            lua_pushlstring(L, reinterpret_cast<const char*>(oh), 32);
+        } else {
+            char hex[65];
+            for (int i = 0; i < 32; ++i) snprintf(hex + 2 * i, 3, "%02x", oh[i]);
+            lua_pushlstring(L, hex, 64);
+        }
+        return 1;
+    }
+
+    // ── orc.files: the extension's own folder, data/files ─────────────────────
+    static constexpr std::size_t kMaxFolderBytes = 64u << 20;
+
+    static std::string filesDir(Extension& x) { return x.dataDir_ + "/files"; }
+
+    static std::string filePath(lua_State* L, const char* what, int idx)
+    {
+        Extension& x = ext(L);
+        const std::string rel = luaL_checkstring(L, idx);
+        if (!safeRelativePath(rel)) luaL_error(L, "%s: \"%s\" is not a path in the extension's folder", what, rel.c_str());
+        std::error_code ec;
+        fs::create_directories(filesDir(x), ec);
+        std::string full;
+        if (!insideFolder(filesDir(x), rel, full)) luaL_error(L, "%s: \"%s\" leads out of the extension's folder", what, rel.c_str());
+        return full;
+    }
+
+    static int filesRead(lua_State* L)
+    {
+        needNet(L, "orc.files.read", true);
+        const std::string path = filePath(L, "orc.files.read", 1);
+        std::error_code ec;
+        if (!fs::is_regular_file(path, ec)) { lua_pushnil(L); return 1; }
+        std::string data;
+        if (!readFile(path, data, kMaxFileBytes)) luaL_error(L, "orc.files.read: cannot read it (at most 4 MB)");
+        lua_pushlstring(L, data.data(), data.size());
+        return 1;
+    }
+
+    static int filesWrite(lua_State* L)
+    {
+        Extension& x = ext(L);
+        needNet(L, "orc.files.write", true);
+        const std::string path = filePath(L, "orc.files.write", 1);
+        size_t n = 0;
+        const char* s = luaL_checklstring(L, 2, &n);
+        if (n > kMaxFileBytes) luaL_error(L, "orc.files.write: at most 4 MB per file");
+        std::error_code ec;
+        std::uintmax_t total = 0;
+        for (fs::recursive_directory_iterator it(filesDir(x), ec), end; !ec && it != end; it.increment(ec))
+            if (it->is_regular_file(ec) && it->path().string() != path) total += it->file_size(ec);
+        if (total + n > kMaxFolderBytes) luaL_error(L, "orc.files.write: the folder would hold more than 64 MB");
+        fs::create_directories(fs::path(path).parent_path(), ec);
+        if (!writeFileReplacing(path, std::string(s, n))) luaL_error(L, "orc.files.write: cannot write it");
+        return 0;
+    }
+
+    static int filesList(lua_State* L)
+    {
+        Extension& x = ext(L);
+        needNet(L, "orc.files.list", true);
+        std::error_code ec;
+        fs::create_directories(filesDir(x), ec);
+        const fs::path base(filesDir(x));
+        std::vector<std::string> names;
+        for (fs::recursive_directory_iterator it(base, ec), end; !ec && it != end; it.increment(ec))
+            if (it->is_regular_file(ec)) names.push_back(fs::relative(it->path(), base, ec).generic_string());
+        std::sort(names.begin(), names.end());
+        lua_createtable(L, static_cast<int>(names.size()), 0);
+        for (std::size_t k = 0; k < names.size(); ++k) {
+            lua_pushstring(L, names[k].c_str());
+            lua_rawseti(L, -2, static_cast<int>(k + 1));
+        }
+        return 1;
+    }
+
+    static int filesRemove(lua_State* L)
+    {
+        needNet(L, "orc.files.remove", true);
+        const std::string path = filePath(L, "orc.files.remove", 1);
+        std::error_code ec;
+        lua_pushboolean(L, fs::is_regular_file(path, ec) && fs::remove(path, ec));
+        return 1;
+    }
 };
 
 // ── Extension ─────────────────────────────────────────────────────────────────
@@ -1014,6 +1487,21 @@ Extension::Extension(Manifest manifest, std::string folder, std::string dataDir,
     , logFn_(std::move(log))
     , thread_(std::make_unique<ThreadHandle>())
 {
+    net_ = std::make_shared<net::Owner>();
+    net_->id    = manifest_.id;
+    net_->perms = manifest_.permissions;
+    net_->port  = port_;
+    // Refusals from a network thread reach the log through the extension's own
+    // thread: the thread may outlive this object, the port says when it is gone.
+    std::weak_ptr<Port> weak = port_;
+    net_->log = [weak](const std::string& line) {
+        if (auto p = weak.lock())
+            p->post([line](lua_State* T) {
+                Extension::of(T)->log_(line);
+                return -1;
+            });
+    };
+    allowed_.store(!orc::ext::needsConsent(manifest_.permissions));
 }
 
 Extension::~Extension() { stop(); }
@@ -1240,6 +1728,56 @@ void Extension::postEvent(const std::string& event)
     });
 }
 
+// ── consent and the network (stage 3) ────────────────────────────────────────
+
+bool Extension::needsConsent() const { return orc::ext::needsConsent(manifest_.permissions); }
+
+void Extension::allow()
+{
+    if (allowed_.exchange(true)) return;
+    post([this](lua_State*) {
+        if (startDeferred_) {
+            startDeferred_ = false;
+            log_("permissions allowed");
+            fire_("start", limits_.callMs);
+        }
+        return -1;
+    });
+}
+
+std::vector<std::string> Extension::permissionWords() const
+{
+    return describePermissions(manifest_.permissions, [this](const std::string& key) {
+        const Field* f = field_(key);
+        return f ? f->label : std::string();
+    });
+}
+
+void Extension::syncNetFields_()
+{
+    std::map<std::string, std::string> fields;
+    {
+        std::lock_guard<std::mutex> lk(settingsMu_);
+        for (const Field& f : schema_) {
+            if (f.type != FieldType::Address) continue;
+            auto it = settings_.find(f.key);
+            const std::string json = it != settings_.end() ? it->second : f.def;
+            std::string text;
+            if (!json.empty() && jsonScalarText(json, text)) fields[f.key] = text;
+        }
+    }
+    net_->setFields(std::move(fields));
+}
+
+void Extension::dropNetOp_(int op, lua_State* L)
+{
+    auto it = netOps_.find(op);
+    if (it == netOps_.end()) return;
+    for (int ref : { it->second.cb, it->second.onOpen, it->second.onData, it->second.onClose, it->second.onError })
+        if (ref) lua_unref(L, ref);
+    netOps_.erase(it);
+}
+
 // ── the settings page ────────────────────────────────────────────────────────
 
 const Field* Extension::field_(const std::string& key) const
@@ -1325,6 +1863,7 @@ bool Extension::setSetting(const std::string& key, const std::string& text, std:
         proposed_.erase(key);
         saveSettings_();
     }
+    if (f->type == FieldType::Address) syncNetFields_();
     const std::string sent = clear ? f->def : json;
     post([this, key, sent](lua_State*) {
         fire_("settings", limits_.callMs, [key, sent](lua_State* T) {
@@ -1453,7 +1992,7 @@ bool Extension::setup_()
             lua_setfield(L_, -2, name);
         };
 
-        lua_createtable(L_, 0, 12);   // orc
+        lua_createtable(L_, 0, 24);   // orc
         fn("log", &Api::log);
         fn("on", &Api::on);
         fn("now", &Api::now);
@@ -1487,6 +2026,29 @@ bool Extension::setup_()
         sub("actions");
         fn("add", &Api::actionsAdd);
         close("actions");
+        fn("hmac", &Api::hmac);
+        sub("http");
+        fn("request", &Api::httpRequest);
+        close("http");
+        sub("tcp");
+        fn("connect", &Api::tcpConnect);
+        close("tcp");
+        sub("ws");
+        fn("connect", &Api::wsConnect);
+        close("ws");
+        sub("udp");
+        fn("open", &Api::udpOpen);
+        close("udp");
+        sub("osc");
+        fn("encode", &Api::oscEncode);
+        fn("decode", &Api::oscDecode);
+        close("osc");
+        sub("files");
+        fn("read", &Api::filesRead);
+        fn("write", &Api::filesWrite);
+        fn("list", &Api::filesList);
+        fn("remove", &Api::filesRemove);
+        close("files");
         sub("settings");
         fn("schema", &Api::settingsSchema);
         fn("get", &Api::settingsGet);
@@ -1523,6 +2085,9 @@ void Extension::teardown_()
 {
     // Faces and builtins outside let go first: nothing posts into a closed state.
     port_->detach();
+    // The network threads see this within net::kPollMs and close what they hold.
+    net_->closed.store(true);
+    netOps_.clear();
     if (L_) lua_close(L_);
     L_ = T_ = nullptr;
     handlers_.clear();
@@ -1549,8 +2114,22 @@ void Extension::threadMain_()
     }
     // ⛔ From here the face, the actions and the schema are fixed: ORC reads them
     // from its main thread once waitLoaded returns.
+    if (ok) syncNetFields_();
     markLoaded_();
-    if (ok) fire_("start", limits_.callMs);
+    if (ok) {
+        for (const NetRule& r : manifest_.permissions.net) {
+            if (r.host.rfind("user:", 0) != 0) continue;
+            const Field* f = field_(r.host.substr(5));
+            if (!f || f->type != FieldType::Address)
+                log_("the permission " + r.host + " names no address field of the settings page: it allows nothing");
+        }
+        if (allowed_.load()) {
+            fire_("start", limits_.callMs);
+        } else {
+            startDeferred_ = true;
+            log_("waiting for the user to allow its permissions on its settings page");
+        }
+    }
     if (ok) refreshActionStates_();
 
     while (state_.load() == RunState::Running) {

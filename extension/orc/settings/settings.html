@@ -111,6 +111,7 @@ td select,td input[type=text],.pick{min-width:96px}
 .skhead{display:grid;grid-template-columns:auto minmax(120px,220px) minmax(120px,220px) 112px 112px;justify-content:start;gap:12px;align-items:end;margin-bottom:12px}
 .skhead label{display:block;font-size:12px;color:var(--fg2)}.skhead label>*{margin-top:4px;font-size:14px;color:var(--fg)}
 pre.log{margin:0;font:12px/1.5 ui-monospace,Menlo,Consolas,monospace;color:var(--fg2);white-space:pre-wrap;word-break:break-word;max-height:320px;overflow:auto;user-select:text;-webkit-user-select:text}
+ul.perms{margin:4px 0 8px;padding-left:18px;color:var(--fg2)}ul.perms li{margin:2px 0}
 .logo{width:56px;height:56px;border-radius:10px;flex:none;object-fit:contain}
 @media(max-width:820px){.split{grid-template-columns:minmax(0,1fr)}.skhead{grid-template-columns:minmax(0,1fr);justify-content:stretch}#bankList{display:grid;grid-template-columns:repeat(auto-fill,minmax(130px,1fr));gap:2px}}
 </style></head><body>
@@ -306,7 +307,7 @@ const DRAW={
        row('Password','<input type="password" class="wid" data-pw="1" value="'+(o.hasPassword?'xxxxxxxx':'')+'"'+M({t:'obsPassword'})+'>'),row('Status',status(o.status,o.status!=='off'))]))
     +'</div>'},
   extensions(){const L=S.ext||[];
-    const st=e=>status(e.state==='problem'?'Not loaded':e.state==='failed'?'Stopped':e.state==='running'?'Running':e.state==='stopped'?'Off':'Starting',e.state==='running');
+    const st=e=>status(e.state==='problem'?'Not loaded':e.state==='failed'?'Stopped':e.consent==='waiting'?'Waiting for you':e.state==='running'?'Running':e.state==='stopped'?'Off':'Starting',e.state==='running'&&e.consent!=='waiting');
     return '<div class="cards">'
     +card('Extensions',(L.length?table(['Name','Version','State',''],L.map(e=>'<td class="k">'+(e.state==='problem'?esc(e.name):'<a href="#ext:'+esc(e.id)+'" style="color:inherit">'+esc(e.name)+'</a>')+'</td><td class="w">'+esc(e.version)+'</td><td class="w" data-live>'+st(e)+'</td><td class="dimtext" data-live>'+esc(e.reason)+'</td>')):'<p class="note">No extensions installed.</p>')
       +'<p class="note mt">ORC loads the extensions in <span class="sel-text">'+esc(S.extDir)+'</span> when it starts, one folder per extension.</p>',true)
@@ -354,6 +355,8 @@ function drawExt(id){
     +card(E.name,rows([row('Version',esc(E.version)),row('By',esc(E.author||'--')),row('State',status(E.state==='running'?'Running':E.state==='failed'?'Stopped':E.state,E.state==='running'))]
       .concat(E.reason?[row('Why','<span data-live class="note">'+esc(E.reason)+'</span>')]:[])
       .concat(E.face?[row('On the UF8','<span class="note">Put "Show '+esc(E.name)+'" on a key (Keys or Soft Keys).</span>')]:[])))
+    +(E.consent==='waiting'?card('Permissions','<p class="note">This extension starts once you allow it to:</p><ul class="perms">'+E.perms.map(w=>'<li>'+esc(w)+'</li>').join('')+'</ul><div class="acts"><button type="button" class="b"'+M({t:'extAllow',id:E.id})+'>Allow</button></div>',true)
+      :E.consent==='allowed'?card('Permissions','<ul class="perms">'+E.perms.map(w=>'<li>'+esc(w)+'</li>').join('')+'</ul>'):'')
     +(fieldRows.length?card('Settings',rows(fieldRows)):'')
     +card('Log','<pre class="log" data-live>'+esc(E.log.join('\n'))+'</pre>',true)
     +'</div>';
