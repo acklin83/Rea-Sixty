@@ -51,3 +51,40 @@ Auftrag Frank: „weiter mit Stufe 2“. Plan `.local-docs/orc-extensions-plan.m
 - Am Gerät gesehen hat das noch niemand. Zum Ausprobieren braucht es einen Build mit `-DORC_EXTENSIONS=ON` und den
   Beispielordner in `~/Library/Application Support/ORC/extensions/`. Danach „Show Example“ auf eine Taste legen.
 - Stufe 2b (UF1 und UC1) oder Stufe 3 (Netz und Rechte), auf Franks Wort.
+
+# Stufe 2b: UF1, UC1 und „immer alles“ (12.12.2026, später)
+
+Auftrag Frank: „Kannst mir 2 weiter bauen“, Rückfrage ergab Stufe 2b.
+
+## Entscheide Frank
+
+- **Immer alles:** Eine Extension, deren Ansicht aktiv ist, bekommt jedes Bedienelement, auch den CHANNEL-Encoder der
+  UF8 und den Jog der UF1. „Main gehört ja zur RME Extension und wird mit dieser aktiv.“
+- **ORC behält:** 360, auf der UF8 LAYER 1-3, und jede Taste mit einer „Show …“-Aktion. Auf der UC1 zusätzlich
+  PRESETS.
+- **Hue und DynaMount** behalten CHANNEL = Main bis zu ihrem Umzug (Stufe 4).
+- **Umschalten** über „Show <Name>“ auf einer Taste und über das ORC-Menü, pro Fläche ein Untermenü.
+
+## Gebaut
+
+- `db86c5cb` **UF8:** CHANNEL-Encoder, jede Taste mit Namen (`onButton`) und ihre Lampen (`show{ keys }`). Eine
+  User-Taste mit Show-Aktion bleibt in jeder Ansicht bei ORC.
+- `7a8e32cf` **UF1:** `orc.uf1.face` (Fader, Pots, Jog, Channel, Soft-Keys, Tasten).
+  - `ExtUf1Face` malt mit den Teilen von TotalMix in Layout 1: V-Pot-Reihe, Soft-Key-Reihe, Pacer, kleine Anzeige
+    und SOLO/CUT/SEL.
+  - Die letzten zwei sind jetzt in `RmeFace` öffentlich, TotalMix ist unverändert (61/61 ctest).
+  - Beim Wechsel malt die Fläche alles neu.
+- `5d0295c9` **UC1 und Menü:**
+  - `orc.uc1.face` (Regler und Tasten nach Namen, Anzeige, Ringe, Lampen, Meter). PRESETS malt über das Face.
+  - Menü: „Show on UF8/UF1/UC1 ▸ TotalMix / Example“ auf Mac und Windows.
+- Beispiel auf allen drei Flächen, `ext_sim` für UF1 und UC1 als Text, `test_ext_surfaces`.
+
+## Offen
+
+- Am Gerät gesehen hat das noch niemand. Besonders zu prüfen:
+  - ob die UF1 in Layout 1 alle Felder der Extension malt;
+  - die UF1-Rückkehr zu TotalMix (alles neu gemalt?);
+  - die UC1-Lampen.
+- Zum Ausprobieren: ORC mit `-DORC_EXTENSIONS=ON` bauen und `orc/examples/ch.stoersender.example` nach
+  `~/Library/Application Support/ORC/extensions/` kopieren.
+- Nächste Stufe: 3 (Netz und Rechte), auf Franks Wort.
