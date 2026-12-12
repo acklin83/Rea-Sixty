@@ -33,4 +33,9 @@ std::string storeToJson(const std::map<std::string, std::string>& values);
 // A JSON string literal for `s`, quotes included.
 std::string jsonQuote(const std::string& s);
 
+// A JSON scalar as the settings page writes it: a string's text, "1"/"0" for
+// true/false, a number as written, "" for null. False for an array, an object or
+// text that does not parse.
+bool jsonScalarText(const std::string& json, std::string& out);
+
 } // namespace orc::ext

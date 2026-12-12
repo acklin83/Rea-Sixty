@@ -5,6 +5,8 @@
 #include "OrcMedia.h"
 #include "Brightness.h"
 #include "DawBridge.h"
+#include "ExtHost.h"
+#include "ExtUf8Face.h"
 #include "OrcConfig.h"
 #include "OrcKeyboard.h"
 #include "OrcLog.h"
@@ -67,6 +69,13 @@ Uf8Surface::Uf8Surface(rmei::State& in, std::atomic<int>& scBank,
     faces_[static_cast<size_t>(Mode::Hue)]      = makeHueFace(ctx_);
     faces_[static_cast<size_t>(Mode::Dyna)]     = makeDynaFace(ctx_);
     faces_[static_cast<size_t>(Mode::Daw)]      = makeDawFace(ctx_);
+    if (auto* host = ext::Host::current()) {
+        for (auto& link : host->uf8Faces()) {
+            extIds_.push_back(link->id());
+            extAlive_.push_back([link] { return link->alive(); });
+            extFaces_.push_back(makeExtensionFace(link));
+        }
+    }
     resetCache_();
     dev_.setRawInputHandler([this](const std::uint8_t* d, std::size_t n) { onRaw_(d, n); });
 }
@@ -117,22 +126,28 @@ void Uf8Surface::send_(const u8s::Writes& w)
     for (const auto& [addr, val] : w) mgr.send(addr, val);
 }
 
-Uf8Surface::Mode Uf8Surface::mode_now_() const
+int Uf8Surface::modeNow_() const
 {
     const int m = mode_.load();
-    if (m != kGround) return static_cast<Mode>(m);
-    return daw::bridge().anyConnected() ? Mode::Daw : Mode::TotalMix;
+    if (m >= kExtBase) {
+        // LP6: an extension that stopped leaves the ground state behind.
+        const auto i = static_cast<size_t>(m - kExtBase);
+        if (i < extFaces_.size() && extAlive_[i]()) return m;
+    } else if (m != kGround) {
+        return m;
+    }
+    return static_cast<int>(daw::bridge().anyConnected() ? Mode::Daw : Mode::TotalMix);
 }
 
-void Uf8Surface::setMode_(Mode m)
+void Uf8Surface::setMode_(int m)
 {
-    const Mode cur = mode_now_();
+    const int cur = modeNow_();
     // The same key again: back to the ground state (the DAW while one is
     // connected, TotalMix otherwise; plan 2.2 and DAW Bridge plan section 5).
-    const int next = (m == cur) ? kGround : static_cast<int>(m);
+    const int next = (m == cur) ? kGround : m;
     if (next == mode_.load()) return;
     mode_.store(next);
-    if (mode_now_() == cur) return;   // TotalMix picked while it is the ground: nothing moves
+    if (modeNow_() == cur) return;   // TotalMix picked while it is the ground: nothing moves
     face_().leave();
     side_.chanView.store(false);
     // ⛔ THE EDGE REPAINTS EVERYTHING: both painters dedup against what they
@@ -231,8 +246,8 @@ void Uf8Surface::paintLeds_()
     // the key's own table colour, kCue for the cue's yellow.
     constexpr std::int64_t kTable = kLampTable, kCue = kLampCue;
     using Lamp = Uf8Lamp;
-    // The DAW lights none of the three: all dim, as "available".
-    const int mode = static_cast<int>(mode_now_());
+    // The DAW and the extensions light none of the three: all dim, as "available".
+    const int mode = modeNow_();
     // SEND/PLUG-IN, PAGE, BANK and whether PAN means anything: the face's.
     Uf8FaceLamps fl;
     face_().lamps(fl);
@@ -362,19 +377,32 @@ void Uf8Surface::paint_()
     // An action asked for the DAW (daw_slot_*): its slot is set, the UF8 goes to
     // the ground state, which is the DAW while one is connected.
     if (daw::bridge().takeShowRequest() && mode_.exchange(kGround) != kGround) repaint_.store(true);
-    // ⛔ THE EDGE REPAINTS EVERYTHING, whoever moved it: a LAYER key, a DAW
-    // connecting or going, the DAW's slot changing. Both painters dedup against
-    // what they believe the device shows (the Hue lesson of 27.08.2026).
+    // An action asked for an extension's face (ext_show:<id>, ExtActions.cpp).
+    // Asked again while it shows, the surface goes back, as with a LAYER key.
     {
-        const int now = static_cast<int>(mode_now_())
-                      + (mode_now_() == Mode::Daw ? 16 * daw::bridge().active() : 0);
+        std::string id;
+        if (ext::takeShow(ext::kSurfaceUf8, id)) {
+            for (size_t i = 0; i < extIds_.size(); ++i)
+                if (extIds_[i] == id && extAlive_[i]()) setMode_(kExtBase + static_cast<int>(i));
+        }
+    }
+    // ⛔ THE EDGE REPAINTS EVERYTHING, whoever moved it: a LAYER key, a DAW
+    // connecting or going, the DAW's slot changing, an extension's face called
+    // up or its extension stopping. Both painters dedup against what they believe
+    // the device shows (the Hue lesson of 27.08.2026).
+    {
+        constexpr int kStride = 1024;   // above every mode, kExtBase + faces included
+        const int m   = modeNow_();
+        const int now = m + (m == static_cast<int>(Mode::Daw) ? kStride * daw::bridge().active() : 0);
         if (now != painted_) {
-            if (painted_ >= 0 && painted_ % 16 != static_cast<int>(mode_now_())) {
-                faces_[static_cast<size_t>(painted_ % 16)]->leave();
+            if (painted_ >= 0 && painted_ % kStride != m) {
+                faceAt_(painted_ % kStride).leave();
                 side_.chanView.store(false);
             }
             painted_ = now;
             repaint_.store(true);
+            ext::setShowing(ext::kSurfaceUf8,
+                            m >= kExtBase ? extIds_[static_cast<size_t>(m - kExtBase)] : std::string());
         }
     }
     if (repaint_.exchange(false)) {
@@ -448,6 +476,8 @@ void Uf8Surface::paint_()
 
 void Uf8Surface::onRaw_(const std::uint8_t* data, std::size_t len)
 {
+    // A builtin fired from here knows its key is on the UF8 (ext_show:<id>).
+    ext::setInputSurface(ext::kSurfaceUf8);
     std::vector<uf8frames::Frame> frames;
     uf8frames::feed(asm_, data, len, frames, [](uf8frames::Skip, const std::uint8_t*, std::size_t) {});
     for (const auto& f : frames) onFrame_(f);
@@ -575,14 +605,14 @@ void Uf8Surface::onButton_(std::uint8_t id, bool pressed)
             // ⇨ SHIFT + LAYER 1: the next DAW slot (Frank, F12, 04.12.2026). From
             // a side-car it first brings the DAW back, on the slot it was on.
             if (shiftNow_() && daw::bridge().anyConnected()) {
-                if (mode_now_() == Mode::Daw) daw::bridge().cycle();
+                if (modeNow_() == static_cast<int>(Mode::Daw)) daw::bridge().cycle();
                 else                          mode_.store(kGround);
                 return;
             }
-            setMode_(Mode::TotalMix);
+            setMode_(static_cast<int>(Mode::TotalMix));
             return;
-        case kLayer2: setMode_(Mode::Hue);      return;
-        case kLayer3: setMode_(Mode::Dyna);     return;
+        case kLayer2: setMode_(static_cast<int>(Mode::Hue));  return;
+        case kLayer3: setMode_(static_cast<int>(Mode::Dyna)); return;
         case kFlip:   flip_.store(!flip_.load()); return;
         case kBtn360: settings_.store(true);    return;
         default: break;

@@ -4,6 +4,7 @@
 #include "DawBridge.h"
 #include "DawMidi.h"
 #include "DawServer.h"
+#include "ExtHost.h"
 
 #include "OrcConfig.h"
 #include "OrcLight.h"
@@ -517,6 +518,8 @@ void Surface::loop_()
                     // Hue, OBS and the stands too: one program talks to them
                     // at a time.
                     orc::modes::stopWorkers();
+                    // The extensions keep running and draw nothing (plan F).
+                    if (auto* h = orc::ext::Host::current()) h->postEventAll("surfacesLost");
                 }
                 if (!want && yielding) {
                     orc::logLine("ORC: REAPER let go of the UF1, taking it and TotalMix back\n");
@@ -537,6 +540,7 @@ void Surface::loop_()
                         orc::modes::syncIn(back);
                     }
                     orc::modes::startWorkers();
+                    if (auto* h = orc::ext::Host::current()) h->postEventAll("surfacesBack");
                 }
                 yielding = want;
             }

@@ -23,7 +23,15 @@
 // The API of stage 1: orc.log, orc.on, orc.timer.after/every/cancel, orc.now,
 // orc.store.get/set, orc.json.encode/decode, orc.base64.encode/decode,
 // orc.sha256, orc.extension, orc.version.
+// Stage 2: orc.uf8.face + face:show, orc.actions.add, orc.settings.schema/get/
+// status/propose (ExtFace.h has what crosses to the surfaces and the page).
+//
+// ⛔ DECLARED WHILE LOADING, FIXED AFTER. orc.uf8.face, orc.actions.add and
+// orc.settings.schema work only in the main chunk. ORC registers the builtins on
+// its main thread before any surface runs (the builtin table has no lock), so a
+// face or an action added later would have nowhere to go.
 
+#include "ExtFace.h"
 #include "ExtManifest.h"
 
 #include <atomic>
@@ -87,6 +95,31 @@ class Extension {
     // state belongs to.
     static Extension* of(lua_State* L);
 
+    // Blocks until main has run, or the extension failed before, or `ms` passed.
+    // True if loading is over. Only then are uf8(), actions() and schema() fixed.
+    bool waitLoaded(int ms);
+    std::shared_ptr<Uf8Link>                        uf8() const     { return uf8_; }
+    const std::vector<std::shared_ptr<ActionLink>>& actions() const { return actions_; }
+    const std::vector<Field>&                       schema() const  { return schema_; }
+    // The surfaces the extension draws on (kSurface* bits): a face was declared.
+    int faceSurfaces() const { return uf8_ ? kSurfaceUf8 : 0; }
+
+    // ⇨ THE SETTINGS PAGE (any thread). Values are the user's: the page writes them,
+    // the script reads them and can only propose (LP3). Kept in data/settings.json,
+    // apart from orc.store, so a script cannot write an address the user did not type.
+    struct SettingsView {
+        std::map<std::string, std::string> values;     // key -> JSON text, set ones only
+        std::map<std::string, std::string> status;     // status lines
+        std::map<std::string, std::string> proposed;   // key -> the page's text
+    };
+    SettingsView settingsView() const;
+    // The page's text for a field: "1"/"0" for a toggle, the text otherwise.
+    bool setSetting(const std::string& key, const std::string& text, std::string& err);
+    bool acceptProposal(const std::string& key, std::string& err);
+    bool pressButton(const std::string& key);
+    // "surfacesLost" / "surfacesBack" and the like, from outside.
+    void postEvent(const std::string& event);
+
   private:
     friend struct Api;
 
@@ -100,12 +133,20 @@ class Extension {
     bool setup_();
     void teardown_();
     // Calls the function on top of T's stack with `nargs` arguments under the
-    // limit `ms`. False if it failed; the extension is failed then.
-    bool call_(int nargs, int ms, const char* what);
+    // limit `ms`. False if it failed; the extension is failed then. `result`:
+    // the call's first result as a boolean.
+    bool call_(int nargs, int ms, const char* what, bool* result = nullptr);
     // Compiles and loads a file of the extension onto S's stack (a function).
     // False with the message on the stack.
     bool loadChunk_(lua_State* S, const std::string& rel);
-    void fire_(const char* event, int ms);
+    // Every handler of `event`, each with the arguments `args` pushes.
+    void fire_(const char* event, int ms, const Job& args = {});
+    void refreshActionStates_();
+    void markLoaded_();
+    // Checks the page's text against the field and turns it into JSON.
+    bool settingJson_(const Field& f, const std::string& text, std::string& json, std::string& err) const;
+    const Field* field_(const std::string& key) const;
+    void saveSettings_();
     void fail_(const std::string& why);
     void log_(const std::string& line);
     void saveStore_(bool force);
@@ -138,6 +179,14 @@ class Extension {
     bool         storeDirty_ = false;
     std::int64_t storeSavedMs_ = 0;
     std::vector<std::string> loading_;   // require: files being loaded, for cycles
+    bool         inMain_ = false;        // the main chunk runs: faces, actions, schema allowed
+
+    // Declared in the main chunk, fixed once loaded_ is set.
+    std::shared_ptr<Port>                    port_ = std::make_shared<Port>();
+    std::shared_ptr<Uf8Link>                 uf8_;
+    std::vector<std::shared_ptr<ActionLink>> actions_;
+    std::vector<Field>                       schema_;
+    bool                                     schemaSet_ = false;
 
     // Shared with other threads.
     mutable std::mutex      mu_;
@@ -147,6 +196,11 @@ class Extension {
     std::atomic<RunState>   state_{RunState::NotStarted};
     std::string             reason_;
     std::deque<std::string> recent_;
+    bool                    loaded_ = false;
+    std::condition_variable loadedCv_;
+    // The settings page's values (settingsMu_, any thread).
+    mutable std::mutex                 settingsMu_;
+    std::map<std::string, std::string> settings_, status_, proposed_;
 
     struct ThreadHandle;
     std::unique_ptr<ThreadHandle> thread_;

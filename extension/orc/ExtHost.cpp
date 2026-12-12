@@ -1,6 +1,7 @@
 #include "ExtHost.h"
 
 #include <algorithm>
+#include <atomic>
 #include <filesystem>
 #include <fstream>
 #include <sstream>
@@ -71,7 +72,41 @@ void Host::startAll()
         x->start();
         running_.push_back(std::move(x));
     }
+    // All load side by side; then each is waited for. The main chunk has its own
+    // limit (Limits::loadMs), the rest is reading and compiling.
+    for (auto& x : running_) {
+        if (!x->waitLoaded(limits_.loadMs + 5000) && log_)
+            log_(x->manifest().id, "did not finish loading in time: no face, no actions");
+    }
 }
+
+std::vector<Extension*> Host::extensions() const
+{
+    std::vector<Extension*> out;
+    for (const auto& x : running_) out.push_back(x.get());
+    return out;
+}
+
+std::vector<std::shared_ptr<Uf8Link>> Host::uf8Faces() const
+{
+    std::vector<std::shared_ptr<Uf8Link>> out;
+    for (const auto& x : running_) {
+        if (!x->waitLoaded(0)) continue;
+        if (auto f = x->uf8()) out.push_back(std::move(f));
+    }
+    return out;
+}
+
+void Host::postEventAll(const std::string& event)
+{
+    for (const auto& x : running_) x->postEvent(event);
+}
+
+namespace {
+std::atomic<Host*> g_current{nullptr};
+}
+Host* Host::current()          { return g_current.load(); }
+void  Host::setCurrent(Host* h) { g_current.store(h); }
 
 std::vector<Entry> Host::list() const
 {

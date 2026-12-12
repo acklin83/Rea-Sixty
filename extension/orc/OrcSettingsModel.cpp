@@ -6,6 +6,8 @@
 #include "DawProfileStore.h"
 #include "DawServer.h"
 #include "DynaMountManager.h"
+#include "ExtHost.h"
+#include "ExtJson.h"
 #include "HueManager.h"
 #include "JsonTree.h"
 #include "ObsManager.h"
@@ -825,6 +827,84 @@ void applyMoreme(const std::string& t, const wdl_json_element* m, Context& c)
     storeMoreme(c, s, pin);
 }
 
+// ⇨ THE EXTENSIONS (plan .local-docs/orc-extensions-plan.md, block E, stage 2):
+// each with its state, its log and the fields its schema describes. ⛔ Every text
+// in here comes from an extension: the page escapes it like any other (esc).
+// A secret's value never comes back, only whether there is one (as OBS' password).
+const char* runStateName(orc::ext::RunState s)
+{
+    switch (s) {
+        case orc::ext::RunState::Running: return "running";
+        case orc::ext::RunState::Stopped: return "stopped";
+        case orc::ext::RunState::Failed:  return "failed";
+        default:                          return "starting";
+    }
+}
+
+std::string extFieldJson(const orc::ext::Field& f, const orc::ext::Extension::SettingsView& v)
+{
+    namespace ex = orc::ext;
+    std::string value;
+    const auto set = v.values.find(f.key);
+    const std::string json = set != v.values.end() ? set->second : f.def;
+    if (!json.empty()) (void)ex::jsonScalarText(json, value);
+    const bool secret = f.type == ex::FieldType::Secret;
+    std::string o = "{\"type\":" + jstr(ex::fieldTypeName(f.type)) + ",\"key\":" + jstr(f.key)
+                  + ",\"label\":" + jstr(f.label) + ",\"hint\":" + jstr(f.hint)
+                  + ",\"value\":" + jstr(secret ? std::string() : value)
+                  + ",\"has\":" + jbool(set != v.values.end());
+    if (f.type == ex::FieldType::Choice) o += ",\"options\":" + arr(f.options, [](const std::string& x) { return jstr(x); });
+    if (const auto st = v.status.find(f.key); st != v.status.end()) o += ",\"status\":" + jstr(st->second);
+    if (const auto pr = v.proposed.find(f.key); pr != v.proposed.end()) o += ",\"proposed\":" + jstr(pr->second);
+    return o + "}";
+}
+
+std::string extJson()
+{
+    namespace ex = orc::ext;
+    ex::Host* h = ex::Host::current();
+    if (!h) return "[]";
+    std::vector<std::string> items;
+    for (const auto& e : h->list()) {
+        if (!e.problem.empty()) {
+            items.push_back("{\"id\":" + jstr(e.folder) + ",\"name\":" + jstr(e.folder)
+                            + ",\"version\":" + jstr(e.version) + ",\"state\":\"problem\",\"reason\":"
+                            + jstr(e.problem) + ",\"log\":[],\"fields\":[]}");
+            continue;
+        }
+        ex::Extension* x = h->find(e.id);
+        if (!x) continue;
+        const bool loaded = x->waitLoaded(0);
+        std::vector<std::string> log = x->recentLog();
+        if (log.size() > 40) log.erase(log.begin(), log.end() - 40);
+        std::string fields = "[]";
+        if (loaded) {
+            const auto view = x->settingsView();
+            fields = arr(x->schema(), [&](const ex::Field& f) { return extFieldJson(f, view); });
+        }
+        items.push_back("{\"id\":" + jstr(e.id) + ",\"name\":" + jstr(x->manifest().name)
+                        + ",\"version\":" + jstr(e.version) + ",\"author\":" + jstr(x->manifest().author)
+                        + ",\"state\":" + jstr(runStateName(e.state)) + ",\"reason\":" + jstr(e.reason)
+                        + ",\"face\":" + jbool(loaded && x->faceSurfaces() != 0)
+                        + ",\"log\":" + arr(log, [](const std::string& l) { return jstr(l); })
+                        + ",\"fields\":" + fields + "}");
+    }
+    return arr(items, [](const std::string& i) { return i; });
+}
+
+void applyExt(const std::string& t, const wdl_json_element* m, Context& c)
+{
+    namespace ex = orc::ext;
+    ex::Host* h = ex::Host::current();
+    ex::Extension* x = h ? h->find(text(m, "id")) : nullptr;
+    if (!x) return;
+    const std::string k = text(m, "k");
+    std::string err;
+    if (t == "extSet")         { if (!x->setSetting(k, text(m, "v"), err)) c.error = err; }
+    else if (t == "extAccept") { if (!x->acceptProposal(k, err)) c.error = err; }
+    else if (t == "extButton") x->pressButton(k);
+}
+
 } // namespace
 
 std::vector<std::string> rmeActions()
@@ -924,6 +1004,7 @@ void apply(const std::string& json, Context& c)
     if (t == "rme")        applyRme(m, c);
     else if (t == "ask")   rme::manager().refresh();
     else if (starts("dawProf") || starts("dawKey")) applyDawProfile(t, m, c);
+    else if (starts("ext")) applyExt(t, m, c);
 #if defined(_WIN32)
     else if (t == "usbInstall") {
         // ORC binds what it can use. The UC1 stays with SSL 360.
@@ -1118,6 +1199,10 @@ std::string stateJson(const Context& c)
              }) + "}";
         o += ",\"dawKeys\":" + dawKeysJson();
     }
+
+    // ⇨ THE EXTENSIONS: not sent before ORC ships them (ExtHost.h, kShipped).
+    if (orc::ext::kShipped && orc::ext::Host::current())
+        o += ",\"ext\":" + extJson() + ",\"extDir\":" + jstr(orc::supportDir() + "/extensions");
 
     // Who wears a TotalMix colour: mixer channels only. The effects carry a
     // colour we set ourselves (RmeState, State::fx), not one from TotalMix.

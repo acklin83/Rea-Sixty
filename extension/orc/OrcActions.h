@@ -20,7 +20,7 @@ namespace orc {
 inline bool offersAction(const std::string& builtin)
 {
     const std::string cat = uf8::bindings::builtinCategory(builtin);
-    return cat == "RME" || cat == "Brightness" || cat == "Media" || cat == "DAW";
+    return cat == "RME" || cat == "Brightness" || cat == "Media" || cat == "DAW" || cat == "Extensions";
 }
 
 // What ORC runs on a key: a builtin it has registered. Anything else on a key is

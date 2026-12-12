@@ -130,6 +130,133 @@ bool base64Decode(const std::string& in, std::string& out)
 
 const char* const kEvents[] = { "start", "stop", "settings", "surfacesLost", "surfacesBack" };
 
+constexpr std::size_t kMaxText    = 256;   // one text from a script for a surface or the page
+constexpr int         kMaxActions = 64;
+constexpr int         kMaxFields  = 64;
+
+// [a-z0-9_] (lowerOnly) or [A-Za-z0-9_], 1 to 64 characters.
+bool validKey(const std::string& k, bool lowerOnly)
+{
+    if (k.empty() || k.size() > 64) return false;
+    for (unsigned char c : k) {
+        const bool ok = (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '_'
+                     || (!lowerOnly && c >= 'A' && c <= 'Z');
+        if (!ok) return false;
+    }
+    return true;
+}
+
+// A host name or an address as a user types it: letters, digits, '.', '-', ':'
+// (IPv6), at most 253 characters.
+bool validAddress(const std::string& a)
+{
+    if (a.size() > 253) return false;
+    for (unsigned char c : a) {
+        const bool ok = (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9')
+                     || c == '.' || c == '-' || c == ':';
+        if (!ok) return false;
+    }
+    return true;
+}
+
+// "RRGGBB" or "#RRGGBB".
+bool parseRgb(std::string s, std::uint32_t& out)
+{
+    if (!s.empty() && s[0] == '#') s.erase(0, 1);
+    if (s.size() != 6) return false;
+    std::uint32_t v = 0;
+    for (unsigned char c : s) {
+        int d = -1;
+        if (c >= '0' && c <= '9') d = c - '0';
+        else if (c >= 'a' && c <= 'f') d = c - 'a' + 10;
+        else if (c >= 'A' && c <= 'F') d = c - 'A' + 10;
+        if (d < 0) return false;
+        v = (v << 4) | static_cast<std::uint32_t>(d);
+    }
+    out = v;
+    return true;
+}
+
+// ── reading a table the script handed in ──────────────────────────────────────
+// Each raises a Luau error that names the place (`where`) when the type is wrong.
+
+std::string optText(lua_State* L, int t, const char* k, const char* where)
+{
+    lua_getfield(L, t, k);
+    std::string out;
+    if (lua_type(L, -1) == LUA_TSTRING || lua_type(L, -1) == LUA_TNUMBER) {
+        size_t n = 0;
+        const char* s = lua_tolstring(L, -1, &n);
+        out.assign(s, std::min(n, kMaxText));
+    } else if (!lua_isnil(L, -1)) {
+        luaL_error(L, "%s.%s: text expected", where, k);
+    }
+    lua_pop(L, 1);
+    return out;
+}
+
+double optNumber(lua_State* L, int t, const char* k, double dflt, const char* where)
+{
+    lua_getfield(L, t, k);
+    double out = dflt;
+    if (lua_type(L, -1) == LUA_TNUMBER) out = lua_tonumber(L, -1);
+    else if (!lua_isnil(L, -1)) luaL_error(L, "%s.%s: number expected", where, k);
+    lua_pop(L, 1);
+    return out;
+}
+
+bool optBool(lua_State* L, int t, const char* k, const char* where)
+{
+    lua_getfield(L, t, k);
+    bool out = false;
+    if (lua_type(L, -1) == LUA_TBOOLEAN) out = lua_toboolean(L, -1) != 0;
+    else if (!lua_isnil(L, -1)) luaL_error(L, "%s.%s: true or false expected", where, k);
+    lua_pop(L, 1);
+    return out;
+}
+
+// A function field: its registry ref, 0 when absent.
+int optFunction(lua_State* L, int t, const char* k, const char* where)
+{
+    lua_getfield(L, t, k);
+    int ref = 0;
+    if (lua_isfunction(L, -1)) ref = lua_ref(L, -1);
+    else if (!lua_isnil(L, -1)) luaL_error(L, "%s.%s: function expected", where, k);
+    lua_pop(L, 1);
+    return ref;
+}
+
+bool optRgb(lua_State* L, int t, const char* k, std::uint32_t& out, const char* where)
+{
+    const std::string s = optText(L, t, k, where);
+    if (s.empty()) return false;
+    if (!parseRgb(s, out)) luaL_error(L, "%s.%s: a colour is \"RRGGBB\"", where, k);
+    return true;
+}
+
+// "off" / "dim" / "bright", 0 / 1 / 2, or true (bright) / false.
+int optLamp(lua_State* L, int t, const char* k, const char* where)
+{
+    lua_getfield(L, t, k);
+    int out = 0;
+    const int ty = lua_type(L, -1);
+    if (ty == LUA_TSTRING) {
+        const std::string s = lua_tostring(L, -1);
+        if (s == "off") out = 0;
+        else if (s == "dim") out = 1;
+        else if (s == "bright") out = 2;
+        else luaL_error(L, "%s.%s: \"off\", \"dim\" or \"bright\"", where, k);
+    } else if (ty == LUA_TNUMBER) {
+        out = std::clamp(static_cast<int>(lua_tonumber(L, -1)), 0, 2);
+    } else if (ty == LUA_TBOOLEAN) {
+        out = lua_toboolean(L, -1) ? 2 : 0;
+    } else if (ty != LUA_TNIL) {
+        luaL_error(L, "%s.%s: \"off\", \"dim\" or \"bright\"", where, k);
+    }
+    lua_pop(L, 1);
+    return out;
+}
+
 } // namespace
 
 // ── the thread with room for the compiler's recursion ─────────────────────────
@@ -342,6 +469,289 @@ struct Api {
         lua_setfield(L, cache, rel.c_str());
         return 1;
     }
+
+    // ── stage 2: the UF8 face ─────────────────────────────────────────────────
+
+    static void needMain(lua_State* L, const char* what)
+    {
+        if (!ext(L).inMain_) luaL_error(L, "%s: only while the extension loads (in its main chunk)", what);
+    }
+
+    // orc.uf8.face{ name, onFader, onTouch, onVpot, onSoftKey, onKey, onLeave }
+    static int uf8Face(lua_State* L)
+    {
+        Extension& x = ext(L);
+        needMain(L, "orc.uf8.face");
+        const auto& sf = x.manifest_.surfaces;
+        if (std::find(sf.begin(), sf.end(), "uf8") == sf.end())
+            luaL_error(L, "orc.uf8.face: \"uf8\" is not among the manifest's surfaces");
+        if (x.uf8_) luaL_error(L, "orc.uf8.face: an extension has one UF8 face");
+        luaL_checktype(L, 1, LUA_TTABLE);
+        std::string name = optText(L, 1, "name", "orc.uf8.face");
+        if (name.empty()) name = x.manifest_.name;
+        Uf8Refs r;
+        r.onFader   = optFunction(L, 1, "onFader", "orc.uf8.face");
+        r.onTouch   = optFunction(L, 1, "onTouch", "orc.uf8.face");
+        r.onVpot    = optFunction(L, 1, "onVpot", "orc.uf8.face");
+        r.onSoftKey = optFunction(L, 1, "onSoftKey", "orc.uf8.face");
+        r.onKey     = optFunction(L, 1, "onKey", "orc.uf8.face");
+        r.onLeave   = optFunction(L, 1, "onLeave", "orc.uf8.face");
+        x.uf8_ = std::make_shared<Uf8Link>(x.manifest_.id, name, x.port_, r);
+        lua_createtable(L, 0, 1);
+        lua_pushcfunction(L, &Api::uf8Show, "show");
+        lua_setfield(L, -2, "show");
+        lua_setreadonly(L, -1, 1);
+        return 1;
+    }
+
+    // face:show{ strips = {...}, softKeys = {...} }: what the UF8 shows from now on.
+    static int uf8Show(lua_State* L)
+    {
+        Extension& x = ext(L);
+        if (!x.uf8_) luaL_error(L, "face:show: no face (orc.uf8.face)");
+        const int t = lua_gettop(L) >= 2 ? 2 : 1;   // face:show{...} or face.show{...}
+        luaL_checktype(L, t, LUA_TTABLE);
+        auto show = std::make_shared<Uf8Show>();
+        char where[32];
+
+        lua_getfield(L, t, "strips");
+        if (lua_istable(L, -1)) {
+            const int st = lua_gettop(L);
+            for (int i = 0; i < kUf8Strips; ++i) {
+                lua_rawgeti(L, st, i + 1);
+                if (lua_istable(L, -1)) {
+                    const int e = lua_gettop(L);
+                    snprintf(where, sizeof where, "strips[%d]", i + 1);
+                    Uf8Strip& s = show->strips[static_cast<size_t>(i)];
+                    s.present = true;
+                    s.name    = optText(L, e, "name", where);
+                    s.value   = optText(L, e, "value", where);
+                    s.readout = optText(L, e, "readout", where);
+                    s.hasRgb  = optRgb(L, e, "colour", s.rgb, where);
+                    const double f = optNumber(L, e, "fader", -1, where);
+                    const double r = optNumber(L, e, "ring", -1, where);
+                    s.fader = f < 0 ? -1 : std::min(f, 1.0);
+                    s.ring  = r < 0 ? -1 : std::min(r, 1.0);
+                    s.meter = std::clamp(optNumber(L, e, "meter", 0, where), 0.0, 1.0);
+                    s.solo  = optBool(L, e, "solo", where);
+                    s.cut   = optBool(L, e, "cut", where);
+                    s.sel   = optBool(L, e, "sel", where);
+                } else if (!lua_isnil(L, -1)) {
+                    luaL_error(L, "face:show: strips[%d] is not a table", i + 1);
+                }
+                lua_pop(L, 1);
+            }
+        } else if (!lua_isnil(L, -1)) {
+            luaL_error(L, "face:show: strips is not a table");
+        }
+        lua_pop(L, 1);
+
+        lua_getfield(L, t, "softKeys");
+        if (lua_istable(L, -1)) {
+            const int st = lua_gettop(L);
+            for (int i = 0; i < kUf8Strips; ++i) {
+                lua_rawgeti(L, st, i + 1);
+                if (lua_istable(L, -1)) {
+                    const int e = lua_gettop(L);
+                    snprintf(where, sizeof where, "softKeys[%d]", i + 1);
+                    Uf8SoftKey& k = show->soft[static_cast<size_t>(i)];
+                    k.label = optText(L, e, "label", where);
+                    k.lamp  = optLamp(L, e, "lamp", where);
+                    std::uint32_t rgb = 0;
+                    if (optRgb(L, e, "colour", rgb, where)) k.rgb = rgb;
+                } else if (!lua_isnil(L, -1)) {
+                    luaL_error(L, "face:show: softKeys[%d] is not a table", i + 1);
+                }
+                lua_pop(L, 1);
+            }
+        } else if (!lua_isnil(L, -1)) {
+            luaL_error(L, "face:show: softKeys is not a table");
+        }
+        lua_pop(L, 1);
+
+        x.uf8_->setShow(std::move(show));
+        return 0;
+    }
+
+    // ── stage 2: actions ──────────────────────────────────────────────────────
+
+    // orc.actions.add{ id, name, kind = "press" | "toggle", run, state }
+    static int actionsAdd(lua_State* L)
+    {
+        Extension& x = ext(L);
+        needMain(L, "orc.actions.add");
+        luaL_checktype(L, 1, LUA_TTABLE);
+        const std::string id   = optText(L, 1, "id", "orc.actions.add");
+        const std::string name = optText(L, 1, "name", "orc.actions.add");
+        const std::string label = optText(L, 1, "label", "orc.actions.add");
+        std::string kind = optText(L, 1, "kind", "orc.actions.add");
+        if (kind.empty()) kind = "press";
+        if (!validKey(id, true)) luaL_error(L, "orc.actions.add: id is 1 to 64 of a-z, 0-9, _");
+        if (name.empty() || name.size() > 64) luaL_error(L, "orc.actions.add: name has 1 to 64 characters");
+        if (label.size() > 12) luaL_error(L, "orc.actions.add: label has at most 12 characters");
+        if (kind != "press" && kind != "toggle") luaL_error(L, "orc.actions.add: kind is \"press\" or \"toggle\"");
+        for (const auto& a : x.actions_)
+            if (a->id == id) luaL_error(L, "orc.actions.add: \"%s\" is there already", id.c_str());
+        if (static_cast<int>(x.actions_.size()) >= kMaxActions)
+            luaL_error(L, "orc.actions.add: more than %d actions", kMaxActions);
+        lua_getfield(L, 1, "run");
+        if (!lua_isfunction(L, -1)) luaL_error(L, "orc.actions.add: run is a function");
+        lua_pop(L, 1);
+        lua_getfield(L, 1, "state");
+        const bool hasState = !lua_isnil(L, -1);
+        lua_pop(L, 1);
+        if (hasState && kind != "toggle") luaL_error(L, "orc.actions.add: only a toggle has a state");
+        auto a = std::make_shared<ActionLink>();
+        a->extId    = x.manifest_.id;
+        a->id       = id;
+        a->name     = name;
+        a->label    = label;
+        a->toggle   = kind == "toggle";
+        a->runRef   = optFunction(L, 1, "run", "orc.actions.add");
+        a->stateRef = optFunction(L, 1, "state", "orc.actions.add");
+        a->port     = x.port_;
+        x.actions_.push_back(std::move(a));
+        return 0;
+    }
+
+    // ── stage 2: the settings page ────────────────────────────────────────────
+
+    // orc.settings.schema{ { type, key, label, hint, default, options, min, max, run }, ... }
+    static int settingsSchema(lua_State* L)
+    {
+        Extension& x = ext(L);
+        needMain(L, "orc.settings.schema");
+        if (x.schemaSet_) luaL_error(L, "orc.settings.schema: once per extension");
+        luaL_checktype(L, 1, LUA_TTABLE);
+        std::vector<Field> fields;
+        const int n = lua_objlen(L, 1);
+        if (n > kMaxFields) luaL_error(L, "orc.settings.schema: more than %d fields", kMaxFields);
+        char where[40];
+        for (int i = 1; i <= n; ++i) {
+            lua_rawgeti(L, 1, i);
+            if (!lua_istable(L, -1)) luaL_error(L, "orc.settings.schema: field %d is not a table", i);
+            const int e = lua_gettop(L);
+            snprintf(where, sizeof where, "orc.settings.schema[%d]", i);
+            Field f;
+            const std::string ty = optText(L, e, "type", where);
+            if (!fieldTypeFrom(ty, f.type)) luaL_error(L, "%s: no type \"%s\"", where, ty.c_str());
+            f.key   = optText(L, e, "key", where);
+            f.label = optText(L, e, "label", where);
+            f.hint  = optText(L, e, "hint", where);
+            if (f.type != FieldType::Note || !f.key.empty()) {
+                if (!validKey(f.key, false)) luaL_error(L, "%s: key is 1 to 64 of A-Z, a-z, 0-9, _", where);
+                for (const auto& o : fields)
+                    if (o.key == f.key) luaL_error(L, "%s: key \"%s\" twice", where, f.key.c_str());
+            }
+            if (f.type == FieldType::Choice) {
+                lua_getfield(L, e, "options");
+                if (!lua_istable(L, -1)) luaL_error(L, "%s: a choice needs options", where);
+                const int on = lua_objlen(L, -1);
+                for (int k = 1; k <= on && k <= 64; ++k) {
+                    lua_rawgeti(L, -1, k);
+                    if (!lua_isstring(L, -1)) luaL_error(L, "%s: options are texts", where);
+                    f.options.emplace_back(lua_tostring(L, -1));
+                    lua_pop(L, 1);
+                }
+                lua_pop(L, 1);
+                if (f.options.empty()) luaL_error(L, "%s: a choice needs options", where);
+            }
+            if (f.type == FieldType::Number) {
+                f.min = optNumber(L, e, "min", 0, where);
+                f.max = optNumber(L, e, "max", 0, where);
+            }
+            if (f.type == FieldType::Button) {
+                f.runRef = optFunction(L, e, "run", where);
+                if (!f.runRef) luaL_error(L, "%s: a button needs run", where);
+            }
+            lua_getfield(L, e, "default");
+            if (!lua_isnil(L, -1)) {
+                const int d = lua_gettop(L);
+                const int dt = lua_type(L, d);
+                const bool okType =
+                    (f.type == FieldType::Toggle && dt == LUA_TBOOLEAN)
+                 || (f.type == FieldType::Number && dt == LUA_TNUMBER)
+                 || ((f.type == FieldType::Text || f.type == FieldType::Address || f.type == FieldType::Choice)
+                     && dt == LUA_TSTRING);
+                if (!okType) luaL_error(L, "%s: this default does not fit a %s field", where, ty.c_str());
+                if (f.type == FieldType::Choice
+                    && std::find(f.options.begin(), f.options.end(), lua_tostring(L, d)) == f.options.end())
+                    luaL_error(L, "%s: the default is none of the options", where);
+                std::string json, err;
+                if (!luaToJson(L, d, json, err)) luaL_error(L, "%s: %s", where, err.c_str());
+                f.def = json;
+            }
+            lua_pop(L, 1);
+            fields.push_back(std::move(f));
+            lua_pop(L, 1);
+        }
+        x.schema_    = std::move(fields);
+        x.schemaSet_ = true;
+        return 0;
+    }
+
+    static const Field& valueField(lua_State* L, const char* what, const std::string& key)
+    {
+        const Field* f = ext(L).field_(key);
+        if (!f || !fieldHoldsValue(f->type)) luaL_error(L, "%s: no field \"%s\" with a value", what, key.c_str());
+        return *f;
+    }
+
+    // orc.settings.get(key): what the user set, else the default, else nil.
+    static int settingsGet(lua_State* L)
+    {
+        Extension& x = ext(L);
+        const std::string key = luaL_checkstring(L, 1);
+        const Field& f = valueField(L, "orc.settings.get", key);
+        std::string json;
+        {
+            std::lock_guard<std::mutex> lk(x.settingsMu_);
+            auto it = x.settings_.find(key);
+            json = it != x.settings_.end() ? it->second : f.def;
+        }
+        if (json.empty()) { lua_pushnil(L); return 1; }
+        std::string err;
+        if (!pushJson(L, json, err)) luaL_error(L, "orc.settings.get: %s", err.c_str());
+        return 1;
+    }
+
+    // orc.settings.status(key, text): a status line on the page.
+    static int settingsStatus(lua_State* L)
+    {
+        Extension& x = ext(L);
+        const std::string key = luaL_checkstring(L, 1);
+        const Field* f = x.field_(key);
+        if (!f || f->type != FieldType::Status) luaL_error(L, "orc.settings.status: no status field \"%s\"", key.c_str());
+        size_t n = 0;
+        const char* s = lua_isnoneornil(L, 2) ? "" : luaL_checklstring(L, 2, &n);
+        std::lock_guard<std::mutex> lk(x.settingsMu_);
+        x.status_[key] = std::string(s, std::min(n, kMaxText));
+        return 0;
+    }
+
+    // orc.settings.propose(key, value): the page offers it, the user takes it or not.
+    // nil takes a proposal back.
+    static int settingsPropose(lua_State* L)
+    {
+        Extension& x = ext(L);
+        const std::string key = luaL_checkstring(L, 1);
+        const Field& f = valueField(L, "orc.settings.propose", key);
+        if (f.type == FieldType::Secret) luaL_error(L, "orc.settings.propose: not for a secret");
+        if (lua_isnoneornil(L, 2)) {
+            std::lock_guard<std::mutex> lk(x.settingsMu_);
+            x.proposed_.erase(key);
+            return 0;
+        }
+        std::string text;
+        if (lua_type(L, 2) == LUA_TBOOLEAN) text = lua_toboolean(L, 2) ? "1" : "0";
+        else if (lua_isstring(L, 2)) text = lua_tostring(L, 2);
+        else luaL_error(L, "orc.settings.propose: text, a number or true/false");
+        std::string json, err;
+        if (!x.settingJson_(f, text, json, err)) luaL_error(L, "orc.settings.propose: %s", err.c_str());
+        std::lock_guard<std::mutex> lk(x.settingsMu_);
+        x.proposed_[key] = text;   // the page's text, checked
+        return 0;
+    }
 };
 
 // ── Extension ─────────────────────────────────────────────────────────────────
@@ -391,7 +801,7 @@ void Extension::start()
         return nullptr;
     }, this) == 0;
     pthread_attr_destroy(&attr);
-    if (!thread_->started) fail_("no thread");
+    if (!thread_->started) { fail_("no thread"); markLoaded_(); }
 #endif
 }
 
@@ -410,6 +820,7 @@ void Extension::stop()
         thread_->started = false;
     }
 #endif
+    port_->detach();
 }
 
 void Extension::post(std::function<int(lua_State*)> pushCall)
@@ -503,10 +914,10 @@ bool Extension::loadChunk_(lua_State* S, const std::string& rel)
     return r == 0;
 }
 
-bool Extension::call_(int nargs, int ms, const char* what)
+bool Extension::call_(int nargs, int ms, const char* what, bool* result)
 {
     deadline_ = nowMs_() + ms;
-    const int status = lua_pcall(T_, nargs, 0, 0);
+    const int status = lua_pcall(T_, nargs, result ? 1 : 0, 0);
     deadline_ = kNoDeadline;
     if (memOver_) {
         lua_settop(T_, 0);
@@ -526,11 +937,12 @@ bool Extension::call_(int nargs, int ms, const char* what)
         fail_(std::string(what) + ": " + msg);
         return false;
     }
+    if (result) *result = lua_toboolean(T_, -1) != 0;
     lua_settop(T_, 0);
     return true;
 }
 
-void Extension::fire_(const char* event, int ms)
+void Extension::fire_(const char* event, int ms, const Job& args)
 {
     auto it = handlers_.find(event);
     if (it == handlers_.end()) return;
@@ -538,8 +950,172 @@ void Extension::fire_(const char* event, int ms)
     for (int ref : refs) {
         if (state_.load() == RunState::Failed) return;
         lua_getref(T_, ref);
-        if (!call_(0, ms, (std::string("on ") + event).c_str())) return;
+        const int n = args ? args(T_) : 0;
+        if (n < 0) { lua_settop(T_, 0); return; }
+        if (!call_(n, ms, (std::string("on ") + event).c_str())) return;
     }
+}
+
+// The lamps of the toggles: each `state` asked once per round of work, on this
+// thread; the surfaces read the answer (ActionLink::on).
+void Extension::refreshActionStates_()
+{
+    for (const auto& a : actions_) {
+        if (!a->toggle || !a->stateRef || state_.load() != RunState::Running) continue;
+        lua_getref(T_, a->stateRef);
+        bool on = false;
+        if (!call_(0, limits_.callMs, ("state of " + a->id).c_str(), &on)) return;
+        a->on.store(on);
+    }
+}
+
+void Extension::markLoaded_()
+{
+    {
+        std::lock_guard<std::mutex> lk(mu_);
+        loaded_ = true;
+    }
+    loadedCv_.notify_all();
+}
+
+bool Extension::waitLoaded(int ms)
+{
+    std::unique_lock<std::mutex> lk(mu_);
+    return loadedCv_.wait_for(lk, std::chrono::milliseconds(ms), [this] { return loaded_; });
+}
+
+void Extension::postEvent(const std::string& event)
+{
+    post([this, event](lua_State*) {
+        fire_(event.c_str(), limits_.callMs);
+        return -1;
+    });
+}
+
+// ── the settings page ────────────────────────────────────────────────────────
+
+const Field* Extension::field_(const std::string& key) const
+{
+    for (const auto& f : schema_)
+        if (!f.key.empty() && f.key == key) return &f;
+    return nullptr;
+}
+
+bool Extension::settingJson_(const Field& f, const std::string& text, std::string& json, std::string& err) const
+{
+    switch (f.type) {
+        case FieldType::Toggle:
+            if (text != "0" && text != "1" && text != "true" && text != "false") { err = "on or off"; return false; }
+            json = (text == "1" || text == "true") ? "true" : "false";
+            return true;
+        case FieldType::Number: {
+            char* end = nullptr;
+            const double v = std::strtod(text.c_str(), &end);
+            if (text.empty() || !end || *end != '\0' || v != v) { err = f.label + ": a number"; return false; }
+            if (f.max > f.min && (v < f.min || v > f.max)) {
+                char b[96];
+                snprintf(b, sizeof b, ": from %g to %g", f.min, f.max);
+                err = f.label + b;
+                return false;
+            }
+            char b[40];
+            snprintf(b, sizeof b, "%.17g", v);
+            json = b;
+            return true;
+        }
+        case FieldType::Choice:
+            if (std::find(f.options.begin(), f.options.end(), text) == f.options.end()) {
+                err = f.label + ": none of the options";
+                return false;
+            }
+            json = jsonQuote(text);
+            return true;
+        case FieldType::Address:
+            if (!validAddress(text)) { err = f.label + ": a host name or an IP address"; return false; }
+            json = jsonQuote(text);
+            return true;
+        case FieldType::Text:
+        case FieldType::Secret:
+            if (text.size() > kMaxText) { err = f.label + ": at most 256 characters"; return false; }
+            json = jsonQuote(text);
+            return true;
+        default:
+            err = "this field has no value";
+            return false;
+    }
+}
+
+void Extension::saveSettings_()
+{
+    // settingsMu_ held by the caller.
+    if (!writeFileReplacing(dataDir_ + "/settings.json", storeToJson(settings_)))
+        log_("could not save settings.json");
+}
+
+Extension::SettingsView Extension::settingsView() const
+{
+    std::lock_guard<std::mutex> lk(settingsMu_);
+    return { settings_, status_, proposed_ };
+}
+
+bool Extension::setSetting(const std::string& key, const std::string& text, std::string& err)
+{
+    {
+        std::lock_guard<std::mutex> lk(mu_);
+        if (!loaded_) { err = "the extension is still loading"; return false; }
+    }
+    const Field* f = field_(key);
+    if (!f || !fieldHoldsValue(f->type)) { err = "no field " + key; return false; }
+    std::string json;
+    // Empty text: back to the default (a number, a text, an address, a secret).
+    const bool clear = text.empty() && f->type != FieldType::Toggle && f->type != FieldType::Choice;
+    if (!clear && !settingJson_(*f, text, json, err)) return false;
+    {
+        std::lock_guard<std::mutex> lk(settingsMu_);
+        if (clear) settings_.erase(key);
+        else       settings_[key] = json;
+        proposed_.erase(key);
+        saveSettings_();
+    }
+    const std::string sent = clear ? f->def : json;
+    post([this, key, sent](lua_State*) {
+        fire_("settings", limits_.callMs, [key, sent](lua_State* T) {
+            lua_pushlstring(T, key.data(), key.size());
+            std::string e;
+            if (sent.empty() || !pushJson(T, sent, e)) lua_pushnil(T);
+            return 2;
+        });
+        return -1;
+    });
+    return true;
+}
+
+bool Extension::acceptProposal(const std::string& key, std::string& err)
+{
+    std::string text;
+    {
+        std::lock_guard<std::mutex> lk(settingsMu_);
+        auto it = proposed_.find(key);
+        if (it == proposed_.end()) { err = "nothing proposed for " + key; return false; }
+        text = it->second;
+    }
+    return setSetting(key, text, err);
+}
+
+bool Extension::pressButton(const std::string& key)
+{
+    {
+        std::lock_guard<std::mutex> lk(mu_);
+        if (!loaded_) return false;
+    }
+    const Field* f = field_(key);
+    if (!f || f->type != FieldType::Button) return false;
+    const int ref = f->runRef;
+    post([ref](lua_State* T) {
+        lua_getref(T, ref);
+        return 0;
+    });
+    return true;
 }
 
 void Extension::saveStore_(bool force)
@@ -577,6 +1153,21 @@ bool Extension::setup_()
                 store_.clear();
             }
             for (const auto& [k, v] : store_) storeSize_ += k.size() + v.size();
+        }
+    }
+    // The settings page's values, the same format. Keys the schema does not know
+    // stay in the file (an older or newer version may know them).
+    {
+        std::string text;
+        const std::string path = dataDir_ + "/settings.json";
+        if (fs::exists(path, ec) && readFile(path, text, 1u << 20)) {
+            std::string err;
+            std::lock_guard<std::mutex> lk(settingsMu_);
+            if (!parseStore(text, settings_, err)) {
+                orc_files::replaceFile(path, dataDir_ + "/settings.bad.json");
+                log_("settings.json was unreadable, kept as settings.bad.json: " + err);
+                settings_.clear();
+            }
         }
     }
 
@@ -636,6 +1227,18 @@ bool Extension::setup_()
         fn("encode", &Api::b64Encode);
         fn("decode", &Api::b64Decode);
         close("base64");
+        sub("uf8");
+        fn("face", &Api::uf8Face);
+        close("uf8");
+        sub("actions");
+        fn("add", &Api::actionsAdd);
+        close("actions");
+        sub("settings");
+        fn("schema", &Api::settingsSchema);
+        fn("get", &Api::settingsGet);
+        fn("status", &Api::settingsStatus);
+        fn("propose", &Api::settingsPropose);
+        close("settings");
         lua_createtable(L_, 0, 4);    // orc.extension
         lua_pushstring(L_, manifest_.id.c_str());      lua_setfield(L_, -2, "id");
         lua_pushstring(L_, manifest_.name.c_str());    lua_setfield(L_, -2, "name");
@@ -658,11 +1261,14 @@ bool Extension::setup_()
 
     deadline_ = kNoDeadline;
     startMs_  = nowMs_();
+    port_->attach([this](Job j) { post(std::move(j)); });
     return true;
 }
 
 void Extension::teardown_()
 {
+    // Faces and builtins outside let go first: nothing posts into a closed state.
+    port_->detach();
     if (L_) lua_close(L_);
     L_ = T_ = nullptr;
     handlers_.clear();
@@ -673,6 +1279,7 @@ void Extension::threadMain_()
 {
     if (!setup_()) {
         teardown_();
+        markLoaded_();
         return;
     }
     log_("started " + manifest_.version);
@@ -682,9 +1289,15 @@ void Extension::threadMain_()
         const char* m = lua_tostring(T_, -1);
         fail_(m ? m : "cannot load " + manifest_.main);
     } else {
+        inMain_ = true;
         ok = call_(0, limits_.loadMs, manifest_.main.c_str());
+        inMain_ = false;
     }
+    // ⛔ From here the face, the actions and the schema are fixed: ORC reads them
+    // from its main thread once waitLoaded returns.
+    markLoaded_();
     if (ok) fire_("start", limits_.callMs);
+    if (ok) refreshActionStates_();
 
     while (state_.load() == RunState::Running) {
         std::deque<std::function<int(lua_State*)>> work;
@@ -698,6 +1311,7 @@ void Extension::threadMain_()
             work.swap(queue_);
         }
 
+        bool worked = !work.empty();
         for (auto& w : work) {
             if (state_.load() != RunState::Running) break;
             const int nargs = w(T_);
@@ -726,9 +1340,11 @@ void Extension::threadMain_()
             lua_getref(T_, ref);
             const bool fine = call_(0, limits_.callMs, "timer");
             if (once && L_) lua_unref(L_, ref);
+            worked = true;
             if (!fine) break;
         }
 
+        if (worked) refreshActionStates_();
         saveStore_(false);
     }
 

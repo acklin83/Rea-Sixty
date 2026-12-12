@@ -212,6 +212,23 @@ bool pushJson(lua_State* L, const std::string& json, std::string& err)
     return push(L, v, err, 0);
 }
 
+bool jsonScalarText(const std::string& json, std::string& out)
+{
+    const std::string wrapped = "[" + json + "]";
+    wdl_json_parser p;
+    const wdl_json_element* root = p.parse(wrapped.c_str(), static_cast<int>(wrapped.size()));
+    JsonTreeGuard rootGuard{p, root};
+    if (!root || !root->is_array()) return false;
+    const wdl_json_element* v = root->enum_item(0);
+    if (!v || !v->m_value || v->is_array() || v->is_object()) return false;
+    if (v->m_value_string)                  out = v->m_value;
+    else if (!std::strcmp(v->m_value, "true"))  out = "1";
+    else if (!std::strcmp(v->m_value, "false")) out = "0";
+    else if (!std::strcmp(v->m_value, "null"))  out.clear();
+    else                                    out = v->m_value;
+    return true;
+}
+
 bool parseStore(const std::string& json, std::map<std::string, std::string>& out, std::string& err)
 {
     out.clear();

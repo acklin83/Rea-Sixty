@@ -1,0 +1,242 @@
+#pragma once
+//
+// ⇨ ORC EXTENSIONS, WHAT A SCRIPT HANDS TO THE SURFACES (plan .local-docs/orc-extensions-plan.md,
+// blocks A, B, E, F, stage 2).
+//
+// What crosses from an extension's thread to the rest of ORC, as plain data:
+//   - the UF8 face: what the strips show (Uf8Show, a snapshot the script replaces
+//     with face:show) and the controls' input going back (Uf8Link),
+//   - the actions a key can run (ActionLink),
+//   - the settings page (Field, the schema; values live in the extension).
+//
+// ⛔ NOTHING HERE KNOWS A DEVICE. No UF8 frame, no ORC surface type: the face that
+// paints a Uf8Show lives in orc/ExtUf8Face.cpp, the builtins in orc/ExtActions.cpp.
+// So the runtime stays loadable by Rea-Sixty later (F8).
+//
+// ⛔ THE SNAPSHOT IS THE ONLY WAY ACROSS. The loop thread paints the latest Uf8Show
+// it finds; it never waits for a script and never calls one. Input goes the other
+// way through Port::post, which only queues. A slow script shows older values, it
+// never stalls a fader (plan A, risk "Luau im 60-Hz-Takt").
+
+#include <array>
+#include <atomic>
+#include <cstdint>
+#include <functional>
+#include <memory>
+#include <mutex>
+#include <string>
+#include <vector>
+
+struct lua_State;
+
+namespace orc::ext {
+
+// Work for an extension's thread (Extension::post): pushes a function and its
+// arguments onto T, returns how many arguments, -1 for nothing to call.
+using Job = std::function<int(lua_State* T)>;
+
+// The way into one extension's queue, shared by everything outside that holds on
+// to it (a face, a builtin). Detached when the extension stops: post() does nothing
+// after that, and alive() is false.
+class Port {
+  public:
+    void post(Job j) const
+    {
+        std::lock_guard<std::mutex> lk(mu_);
+        if (sink_) sink_(std::move(j));
+    }
+    bool alive() const { return alive_.load(); }
+
+    // The extension's side.
+    void attach(std::function<void(Job)> sink)
+    {
+        std::lock_guard<std::mutex> lk(mu_);
+        sink_ = std::move(sink);
+        alive_.store(true);
+    }
+    void detach()
+    {
+        std::lock_guard<std::mutex> lk(mu_);
+        sink_ = nullptr;
+        alive_.store(false);
+    }
+
+  private:
+    mutable std::mutex         mu_;
+    std::function<void(Job)>   sink_;
+    std::atomic<bool>          alive_{false};
+};
+
+// ── the UF8 ──────────────────────────────────────────────────────────────────
+
+constexpr int kUf8Strips = 8;
+
+// One strip as the script described it. Text is UTF-8 here; the face makes it
+// Latin-1 and cuts it to the field (8 characters).
+struct Uf8Strip {
+    bool          present = false;   // false: the strip is dark
+    std::string   name;              // the scribble strip's top line
+    std::string   value;             // the value line under it
+    std::string   readout;           // the fader's readout
+    bool          hasRgb = false;
+    std::uint32_t rgb = 0;           // colour bar and SEL's colour
+    double        fader = -1;        // 0..1, -1: the motor stays where it is
+    double        ring  = -1;        // 0..1 on the V-Pot ring, -1: ring dark
+    double        meter = 0;         // 0..1
+    bool          solo = false, cut = false, sel = false;
+};
+
+struct Uf8SoftKey {
+    std::string   label;             // over the key, 8 characters
+    int           lamp = 0;          // 0 dark, 1 dim, 2 bright
+    std::uint32_t rgb = 0xFFFFFF;
+};
+
+struct Uf8Show {
+    std::array<Uf8Strip, kUf8Strips>   strips{};
+    std::array<Uf8SoftKey, kUf8Strips> soft{};
+};
+
+// The keys a strip hands to onKey, by name in the script.
+enum class StripKey : int { Solo = 0, Cut = 1, Sel = 2, Push = 3 };
+inline const char* stripKeyName(StripKey k)
+{
+    switch (k) {
+        case StripKey::Solo: return "solo";
+        case StripKey::Cut:  return "cut";
+        case StripKey::Sel:  return "sel";
+        default:             return "push";
+    }
+}
+
+// The script's callbacks for its face (registry refs, 0 = none). Read on the
+// extension's thread only.
+struct Uf8Refs {
+    int onFader = 0, onTouch = 0, onVpot = 0, onSoftKey = 0, onKey = 0, onLeave = 0;
+};
+
+// One extension's UF8 face. The surface paints show() and hands the controls in;
+// strips, pots and keys are 0-based here and 1-based in the script.
+//
+// Fader moves and V-Pot turns are folded together while the script is busy: the
+// script gets the latest position, and the sum of the steps, never a backlog.
+class Uf8Link {
+  public:
+    Uf8Link(std::string id, std::string name, std::shared_ptr<Port> port, Uf8Refs refs)
+        : id_(std::move(id)), name_(std::move(name)), port_(std::move(port)), refs_(refs),
+          show_(std::make_shared<Uf8Show>())
+    {
+    }
+
+    const std::string& id() const   { return id_; }
+    const std::string& name() const { return name_; }
+    bool alive() const              { return port_->alive(); }
+
+    // Loop thread.
+    std::shared_ptr<const Uf8Show> show() const
+    {
+        std::lock_guard<std::mutex> lk(mu_);
+        return show_;
+    }
+
+    // The extension's thread (face:show).
+    void setShow(std::shared_ptr<const Uf8Show> s)
+    {
+        std::lock_guard<std::mutex> lk(mu_);
+        show_ = std::move(s);
+    }
+
+    // Device thread.
+    void fader(int strip, double pos);
+    void touch(int strip, bool down);
+    void vpot(int pot, int steps);
+    void softKey(int key, bool down);
+    void key(int strip, StripKey which);
+    void leave();
+
+  private:
+    const std::string     id_, name_;
+    std::shared_ptr<Port> port_;
+    const Uf8Refs         refs_;
+    mutable std::mutex    mu_;
+    std::shared_ptr<const Uf8Show> show_;
+
+    std::array<std::atomic<double>, kUf8Strips> faderPos_{};
+    std::array<std::atomic<bool>, kUf8Strips>   faderQueued_{};
+    std::array<std::atomic<int>, kUf8Strips>    potSteps_{};
+    std::array<std::atomic<bool>, kUf8Strips>   potQueued_{};
+};
+
+// ── actions ──────────────────────────────────────────────────────────────────
+
+// One action of one extension (orc.actions.add). ORC registers it as the builtin
+// builtinName() (ExtActions.cpp); a press posts `run`, the lamp reads `on`, which
+// the extension's thread refreshes from `state` after each round of work.
+struct ActionLink {
+    std::string           extId, id, name;
+    std::string           label;   // on a key, at most 12 characters; empty: the name, cut
+    bool                  toggle = false;
+    int                   runRef = 0, stateRef = 0;
+    std::shared_ptr<Port> port;
+    std::atomic<bool>     on{false};
+
+    std::string builtinName() const { return actionBuiltin(extId, id); }
+    static std::string actionBuiltin(const std::string& ext, const std::string& action)
+    {
+        return "ext:" + ext + ":" + action;
+    }
+};
+
+// A press of the action (any thread): runs `run` on the extension's thread. A
+// toggle without a `state` function switches its own lamp.
+void fireAction(const std::shared_ptr<ActionLink>& a);
+
+// What calls up an extension's face: ext_show:<id> switches the surface the key is
+// on (every surface the extension has a face on, if it has none there),
+// ext_show_all:<id> every surface the extension has a face on (LP11).
+inline std::string showBuiltin(const std::string& ext)    { return "ext_show:" + ext; }
+inline std::string showAllBuiltin(const std::string& ext) { return "ext_show_all:" + ext; }
+
+// The surfaces as bits, for the manifest's "surfaces" and the show requests.
+constexpr int kSurfaceUf8 = 1, kSurfaceUf1 = 2, kSurfaceUc1 = 4;
+int surfaceBit(const std::string& name);   // "uf8" -> kSurfaceUf8, 0 unknown
+
+// ⇨ A SHOW ACTION REACHES THE SURFACES THROUGH HERE (any thread in, loop threads
+// out), as the DAW bridge's requestShow does. The latest request per surface wins.
+void requestShow(const std::string& id, int surfaces);
+bool takeShow(int surface, std::string& id);
+// Which extension's face a surface shows ("" none), set by the surface's loop;
+// lights the show actions' lamps.
+void setShowing(int surface, const std::string& id);
+bool isShowing(const std::string& id);
+
+// The surface whose device thread this is, 0 when unknown (the main thread, a
+// chain run later). Each surface sets it on its own input thread, so a builtin
+// knows which surface's key fired it.
+int  inputSurface();
+void setInputSurface(int surface);
+
+// ── the settings page (plan E, F2: only ORC's building blocks) ───────────────
+
+enum class FieldType { Text, Number, Toggle, Choice, Address, Secret, Button, Status, Note };
+
+struct Field {
+    FieldType                type = FieldType::Text;
+    std::string              key;
+    std::string              label;
+    std::string              hint;
+    std::string              def;       // the default as JSON text, "" for none
+    std::vector<std::string> options;   // Choice
+    double                   min = 0, max = 0;   // Number, max > min to check
+    int                      runRef = 0;          // Button
+};
+
+const char* fieldTypeName(FieldType t);
+bool        fieldTypeFrom(const std::string& s, FieldType& out);
+// A field the page writes and the script reads (not a button, status or note).
+inline bool fieldHoldsValue(FieldType t)
+{
+    return t != FieldType::Button && t != FieldType::Status && t != FieldType::Note;
+}
+
+} // namespace orc::ext

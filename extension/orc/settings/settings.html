@@ -110,6 +110,7 @@ td select,td input[type=text],.pick{min-width:96px}
 .bk small{color:var(--fg2);font-size:12px}
 .skhead{display:grid;grid-template-columns:auto minmax(120px,220px) minmax(120px,220px) 112px 112px;justify-content:start;gap:12px;align-items:end;margin-bottom:12px}
 .skhead label{display:block;font-size:12px;color:var(--fg2)}.skhead label>*{margin-top:4px;font-size:14px;color:var(--fg)}
+pre.log{margin:0;font:12px/1.5 ui-monospace,Menlo,Consolas,monospace;color:var(--fg2);white-space:pre-wrap;word-break:break-word;max-height:320px;overflow:auto;user-select:text;-webkit-user-select:text}
 .logo{width:56px;height:56px;border-radius:10px;flex:none;object-fit:contain}
 @media(max-width:820px){.split{grid-template-columns:minmax(0,1fr)}.skhead{grid-template-columns:minmax(0,1fr);justify-content:stretch}#bankList{display:grid;grid-template-columns:repeat(auto-fill,minmax(130px,1fr));gap:2px}}
 </style></head><body>
@@ -133,10 +134,15 @@ const GROUPS=[
   {h:'ORC',p:[['general','General'],['surfaces','Surfaces'],['keys','Keys']]},
   {h:'RME TotalMix',rme:true,p:[['connection','Connection'],['uf1','UF1'],['uf8','UF8'],['soft','Soft Keys'],['colours','Colours'],['moreme','MoreMe']]},
   {h:'DAW',daw:true,p:[['daw','Bridge'],['dawkeys','Keys']]},
-  {h:'Studio',p:[['hue','Hue'],['dyna','DynaMount'],['obs','OBS']]}];
-const PAGES=GROUPS.flatMap(g=>g.p);
+  {h:'Studio',p:[['hue','Hue'],['dyna','DynaMount'],['obs','OBS']]},
+  // ⇨ EXTENSIONS (plan .local-docs/orc-extensions-plan.md, block E): the list, then one page
+  // per extension, built from the fields its script describes. Only with S.ext (ORC 2.0).
+  {h:'Extensions',ext:true,p:[['extensions','Installed']]}];
+let PAGES=GROUPS.flatMap(g=>g.p);
 const KINDS=['Keys','TotalMix snapshots','TotalMix layouts','OBS scenes','TotalMix submixes'];
-let ws=null,S=null,page=PAGES.some(p=>p[0]===location.hash.slice(1))?location.hash.slice(1):'general';
+// An extension's page is 'ext:<id>'; known only once ORC has sent the list.
+let ws=null,S=null,page=PAGES.some(p=>p[0]===location.hash.slice(1))||location.hash.startsWith('#ext:')?location.hash.slice(1):'general';
+let extSig='';
 // The DAW Keys page: the profile and soft-key bank showing, and a delete asked once.
 let dawProf=null,dawBank=0,dawDelAsk=false;
 let curBank=0,menuOpen=false,menuAt=0,pending=false,deskSrc='',setupOpen=false;
@@ -299,6 +305,12 @@ const DRAW={
     +card('OBS, soft-key banks',rows([row('Talk to OBS',onoff({t:'obs',f:'enabled'},o.enabled)),row('Host',field({t:'obs',f:'host'},o.host,'class="wid"')),row('Port',field({t:'obs',f:'port'},o.port,'class="num"')),
        row('Password','<input type="password" class="wid" data-pw="1" value="'+(o.hasPassword?'xxxxxxxx':'')+'"'+M({t:'obsPassword'})+'>'),row('Status',status(o.status,o.status!=='off'))]))
     +'</div>'},
+  extensions(){const L=S.ext||[];
+    const st=e=>status(e.state==='problem'?'Not loaded':e.state==='failed'?'Stopped':e.state==='running'?'Running':e.state==='stopped'?'Off':'Starting',e.state==='running');
+    return '<div class="cards">'
+    +card('Extensions',(L.length?table(['Name','Version','State',''],L.map(e=>'<td class="k">'+(e.state==='problem'?esc(e.name):'<a href="#ext:'+esc(e.id)+'" style="color:inherit">'+esc(e.name)+'</a>')+'</td><td class="w">'+esc(e.version)+'</td><td class="w" data-live>'+st(e)+'</td><td class="dimtext" data-live>'+esc(e.reason)+'</td>')):'<p class="note">No extensions installed.</p>')
+      +'<p class="note mt">ORC loads the extensions in <span class="sel-text">'+esc(S.extDir)+'</span> when it starts, one folder per extension.</p>',true)
+    +'</div>'},
   moreme(){const m=S.moreme,open=setupOpen||!m.desk;
     return '<div class="mmline">'
     +'<span><span class="lab">Headphone mixes in the browser</span>'+onoff({t:'mmOn'},m.enabled)+'</span>'
@@ -314,9 +326,58 @@ const DRAW={
       +'</div>':'')},
 };
 
+// One extension's page: what it is, its fields, its log. ⛔ Every text comes from the
+// extension: esc() on all of it (the helpers above do).
+function drawExt(id){
+  const E=(S.ext||[]).find(e=>e.id===id);if(!E)return '<p class="note">This extension is not loaded.</p>';
+  const m=(f,o)=>Object.assign({t:'extSet',id:E.id,k:f.key},o||{});
+  const off=E.state!=='running';
+  const ctl=f=>{
+    switch(f.type){
+      case 'toggle': return onoff(m(f),f.value==='1');
+      case 'choice': return sel(m(f),f.options.map(o=>opt(o,o,f.value)).join(''),f.options.includes(f.value)?f.value:null);
+      case 'number': return field(m(f),f.value,'class="num" placeholder="'+esc(f.hint)+'"');
+      case 'secret': return '<input type="password" class="wid" data-pw="1" value="'+(f.has?'xxxxxxxx':'')+'"'+M(m(f))+'>';
+      case 'button': return '<button type="button" class="b sm"'+(off?' disabled':'')+M({t:'extButton',id:E.id,k:f.key})+'>'+esc(f.label)+'</button>';
+      case 'status': return status(f.status||'--',!!f.status);
+      default:       return field(m(f),f.value,'class="wid" placeholder="'+esc(f.hint)+'"');
+    }
+  };
+  const fieldRows=E.fields.map(f=>{
+    if(f.type==='note')return row('','<span class="note">'+esc(f.label||f.hint)+'</span>');
+    let v=ctl(f);
+    if(f.proposed!==undefined)v+='<span class="note" data-live>Found: '+esc(f.proposed)+'</span><button type="button" class="b sm"'+M({t:'extAccept',id:E.id,k:f.key})+'>Use</button>';
+    if(f.hint&&f.type!=='text'&&f.type!=='address'&&f.type!=='number')v+='<span class="note">'+esc(f.hint)+'</span>';
+    return row(f.type==='button'?'':f.label,v);
+  });
+  return '<div class="cards">'
+    +card(E.name,rows([row('Version',esc(E.version)),row('By',esc(E.author||'--')),row('State',status(E.state==='running'?'Running':E.state==='failed'?'Stopped':E.state,E.state==='running'))]
+      .concat(E.reason?[row('Why','<span data-live class="note">'+esc(E.reason)+'</span>')]:[])
+      .concat(E.face?[row('On the UF8','<span class="note">Put "Show '+esc(E.name)+'" on a key (Keys or Soft Keys).</span>')]:[])))
+    +(fieldRows.length?card('Settings',rows(fieldRows)):'')
+    +card('Log','<pre class="log" data-live>'+esc(E.log.join('\n'))+'</pre>',true)
+    +'</div>';
+}
+
 // ---- drawing ----
-$('#nav').innerHTML=GROUPS.map((g,gi)=>'<div class="navh" data-g="'+gi+'">'+esc(g.h)+'</div>'+g.p.map(p=>'<button type="button" data-p="'+p[0]+'" data-g="'+gi+'">'+p[1]+'</button>').join('')).join('');
+function buildNav(){
+  $('#nav').innerHTML=GROUPS.map((g,gi)=>'<div class="navh" data-g="'+gi+'">'+esc(g.h)+'</div>'+g.p.map(p=>'<button type="button" data-p="'+esc(p[0])+'" data-g="'+gi+'">'+esc(p[1])+'</button>').join('')).join('');
+  document.querySelectorAll('#nav button').forEach(b=>b.onclick=()=>go(b.dataset.p));
+}
+buildNav();
 $('#pages').innerHTML=PAGES.map(p=>'<div class="page" id="pg-'+p[0]+'"></div>').join('');
+// The extensions ORC sent: a nav entry and a page each. ⛔ Pages are only added,
+// never rebuilt: #pages holds MoreMe's frame, which would reload.
+function syncExt(){
+  const L=S.ext||[],sig=L.map(e=>e.id+'\u0001'+e.name+'\u0001'+e.state).join('\u0002');
+  if(sig===extSig)return;
+  extSig=sig;
+  const g=GROUPS.find(x=>x.ext);
+  g.p=[['extensions','Installed']].concat(L.filter(e=>e.state!=='problem').map(e=>['ext:'+e.id,e.name]));
+  PAGES=GROUPS.flatMap(x=>x.p);
+  PAGES.forEach(p=>{if(!document.getElementById('pg-'+p[0])){const d=document.createElement('div');d.className='page';d.id='pg-'+p[0];$('#pages').appendChild(d)}});
+  buildNav();
+}
 // ⛔ The frame stays where it is: moving or rebuilding it would reload the performers.
 $('#pg-moreme').innerHTML='<div id="mmHead"></div><iframe id="desk" title="MoreMe" allow="clipboard-write"></iframe>';
 const inMenu=()=>menuOpen&&Date.now()-menuAt<60000;
@@ -327,10 +388,11 @@ function busy(){
 }
 function draw(){
   if(!S)return;
+  syncExt();
   // Which pages show: the DAW group only when ORC sends one (DawBridge.h, kShipped),
   // the TotalMix group only with TotalMix on, but its Connection always.
   const shown=p=>{const g=GROUPS.find(x=>x.p.some(y=>y[0]===p));
-    return !(g.daw&&!S.daw)&&!(g.rme&&!S.general.enabled&&p!=='connection')};
+    return !!g&&!(g.daw&&!S.daw)&&!(g.ext&&!S.ext)&&!(g.rme&&!S.general.enabled&&p!=='connection')};
   document.querySelectorAll('#nav button').forEach(b=>b.hidden=!shown(b.dataset.p));
   document.querySelectorAll('#nav .navh').forEach(h=>h.hidden=!GROUPS[+h.dataset.g].p.some(p=>shown(p[0])));
   if(!shown(page))page='general';
@@ -344,8 +406,9 @@ function draw(){
     deskSrc=S.moreme.desk;
     if(deskSrc)$('#desk').src=deskSrc;else $('#desk').removeAttribute('src');
   }
-  const html=DRAW[page]();
-  const box=page==='moreme'?$('#mmHead'):$('#pg-'+page);
+  const html=page.startsWith('ext:')?drawExt(page.slice(4)):DRAW[page]();
+  // getElementById: an extension's id has dots, which a selector would read as classes.
+  const box=page==='moreme'?$('#mmHead'):document.getElementById('pg-'+page);
   if(busy()){
     pending=true;
     const t=document.createElement('template');t.innerHTML=html;
@@ -361,7 +424,6 @@ function draw(){
 }
 function go(p){page=p;history.replaceState(null,'','#'+p);closePop();draw()}
 window.orcShow=go;
-document.querySelectorAll('#nav button').forEach(b=>b.onclick=()=>go(b.dataset.p));
 window.addEventListener('hashchange',()=>{const p=location.hash.slice(1);if(PAGES.some(x=>x[0]===p))go(p)});
 
 // ---- edits ----

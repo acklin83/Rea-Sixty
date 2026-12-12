@@ -29,7 +29,9 @@
 #include <cstdint>
 #include <memory>
 #include <mutex>
+#include <functional>
 #include <string>
+#include <vector>
 
 namespace orc {
 
@@ -80,6 +82,11 @@ class Uf8Surface {
     // goes back to it, so with a DAW connected LAYER 1 twice is back on the DAW.
     enum class Mode : int { TotalMix = 0, Hue = 1, Dyna = 2, Daw = 3 };
     static constexpr int kModeCount = 4;
+    // ⇨ AND THE EXTENSIONS' FACES (ExtUf8Face.h, plan stage 2): mode kExtBase + i
+    // is extension face i, called up by its show action (ext_show:<id>), never by a
+    // LAYER key (F1). An extension that stops gives the surface back to the ground
+    // state, what LAYER 1 shows (LP6).
+    static constexpr int kExtBase = 16;
 
     // QUICK 1-3, NAV / NUDGE / FOCUS, NORM / REC / AUTO: bound on the Soft Keys
     // page. Puts Sleep on QUICK 1 where orc.json still has the factory layer it
@@ -89,12 +96,17 @@ class Uf8Surface {
 
   private:
     void onRaw_(const std::uint8_t* data, std::size_t len);
-    // The mode the surface is in: the one picked, or the ground state.
-    Mode mode_now_() const;
-    // The face of that mode. Exactly one per pass.
-    Uf8Face& face_() const { return *faces_[static_cast<size_t>(mode_now_())]; }
+    // The mode the surface is in: the one picked, or the ground state. A Mode, or
+    // kExtBase + an extension face.
+    int modeNow_() const;
+    // The face of a mode. Exactly one per pass.
+    Uf8Face& faceAt_(int m) const
+    {
+        return m >= kExtBase ? *extFaces_[static_cast<size_t>(m - kExtBase)] : *faces_[static_cast<size_t>(m)];
+    }
+    Uf8Face& face_() const { return faceAt_(modeNow_()); }
     void paintLeds_();
-    void setMode_(Mode m);
+    void setMode_(int m);
     void onFrame_(const uf8frames::Frame& f);
     void onButton_(std::uint8_t id, bool pressed);
     void paint_();
@@ -159,6 +171,11 @@ class Uf8Surface {
     // Last: they refer to the members above.
     Uf8FaceCtx                                       ctx_;
     std::array<std::unique_ptr<Uf8Face>, kModeCount> faces_;
+    // The extensions that loaded before this surface was made (ExtHost.h): fixed
+    // for the surface's life, so no face is ever freed under the device thread.
+    std::vector<std::string>                         extIds_;
+    std::vector<std::function<bool()>>               extAlive_;
+    std::vector<std::unique_ptr<Uf8Face>>            extFaces_;
 };
 
 } // namespace orc

@@ -1,0 +1,56 @@
+# The example extension (orc/examples/ch.stoersender.example) on a UF8 in software,
+# run by ext_sim in CI (ctest ext_example). Strips, keys and pots count from 1.
+expect running
+expect name 1 Level 1
+expect value 1 50%
+expect readout 1 50%
+expect fader 1 50
+expect softlabel 1 All 0
+expect softkey 1 dim
+
+# A fader under the hand, a V-Pot.
+fader 2 0.25
+expect value 2 25%
+expect fader 2 25
+vpot 2 5
+expect value 2 30%
+
+# SOLO, CUT, SEL, a push.
+key 3 solo
+expect value 3 100%
+expect solo 3 on
+key 3 cut
+expect cut 3 on
+expect solo 3 dim
+key 4 sel
+expect sel 4 on
+key 4 push
+expect value 4 50%
+
+# Soft keys and actions.
+soft 3
+expect value 8 100%
+action reset
+expect value 1 50%
+expect action freeze off
+action freeze
+expect action freeze on
+expect softkey 8 on
+expect softlabel 8 Frozen
+fader 1 0.1
+expect value 1 50%
+expect fader 1 50
+soft 8
+expect action freeze off
+
+# The settings page.
+set showPercent 0
+expect value 1 0.50
+expect setting showPercent 0
+set colour Green
+expect setting colour Green
+button reset
+wait 600
+expect status average 50%
+expect log started 1.0.0
+expect running

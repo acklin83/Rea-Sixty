@@ -60,6 +60,7 @@
 #include "PhonesServer.h"
 #include "RmeManager.h"
 #include "SettingsServer.h"
+#include "ExtActions.h"
 #include "Surface.h"
 
 #if defined(_WIN32)
@@ -92,6 +93,7 @@ void closeDown()
     // First: its thread may be calling into everything below.
     orc::settings::server().stop();
     g_surface->stop();
+    orc::ext::Host::setCurrent(nullptr);
     if (g_extensions) g_extensions->stopAll();
     orc::phones::server().stop();
     rme::manager().stop();
@@ -182,8 +184,11 @@ int main()
     orc::modes::load();
     reasixty::modes::registerBuiltins(reasixty::modes::BuiltinHost{});
 
-    // ⇨ EXTENSIONS (plan .local-docs/orc-extensions-plan.md, stage 1): every valid
-    // one in <supportDir>/extensions runs. Nothing draws on a surface yet.
+    // ⇨ EXTENSIONS (plan .local-docs/orc-extensions-plan.md, stages 1 and 2): every
+    // valid one in <supportDir>/extensions runs. startAll returns once each has
+    // loaded; their actions become builtins here, on the main thread, before the
+    // surfaces start (the builtin table has no lock), and the UF8 makes a face for
+    // each that has one (Uf8Surface).
     if (orc::ext::kShipped) {
         g_extensions = std::make_unique<orc::ext::Host>(
             orc::supportDir() + "/extensions", orc::version(), orc::ext::Limits{},
@@ -191,6 +196,8 @@ int main()
                 orc::logLine("ORC ext %s: %s\n", id.c_str(), line.c_str());
             });
         g_extensions->startAll();
+        orc::ext::registerBuiltins(*g_extensions);
+        orc::ext::Host::setCurrent(g_extensions.get());
     }
 
     // The link's settings, ORC's own copy of them. ⛔ Not the extension's file:

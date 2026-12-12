@@ -14,6 +14,10 @@
 //
 // Stage 1 runs every valid extension it finds. Switching one off, installing and
 // updating come with the marketplace (stage 5).
+//
+// ⇨ STAGE 2: startAll waits until each extension has loaded (its main chunk ran),
+// so its UF8 face, its actions and its settings page are known before ORC starts
+// the surfaces. ORC registers the actions as builtins (ExtActions.cpp) right after.
 
 #include "ExtRuntime.h"
 
@@ -54,6 +58,18 @@ class Host {
     std::vector<Entry> list() const;
     // The running extension with this id, or nullptr.
     Extension* find(const std::string& id) const;
+    // Every extension startAll started, in folder order (failed ones too).
+    std::vector<Extension*> extensions() const;
+
+    // The UF8 faces of the extensions that loaded, in folder order.
+    std::vector<std::shared_ptr<Uf8Link>> uf8Faces() const;
+    // An event for every running extension ("surfacesLost", "surfacesBack").
+    void postEventAll(const std::string& event);
+
+    // The host ORC runs, for the settings page and the surfaces; nullptr when
+    // extensions are off. Set by main once, before the surfaces start.
+    static Host* current();
+    static void  setCurrent(Host* h);
 
   private:
     const std::string      root_;

@@ -1,0 +1,13 @@
+{
+  "id": "ch.stoersender.example",
+  "name": "Example",
+  "version": "1.0.0",
+  "api": 1,
+  "minOrc": "1.8.3",
+  "author": "Störsender Studio",
+  "license": "MIT",
+  "repo": "https://github.com/acklin83/ORC",
+  "main": "main.luau",
+  "surfaces": ["uf8"],
+  "permissions": { "net": [], "files": false, "peer": false }
+}

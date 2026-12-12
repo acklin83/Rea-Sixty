@@ -1805,6 +1805,10 @@ std::vector<std::string> builtinNames();
 // or fewer, which is the surface's cap. Empty for a builtin with no entry —
 // every new builtin should get one (see kBuiltinLabels in Bindings.cpp).
 const char* builtinShortLabel(const std::string& name);
+// A short label for a builtin registered at run time (ORC's extensions, whose
+// names no table can know). Main thread, at startup, like setBuiltinKind; the
+// table above wins for a name it has.
+void setBuiltinShortLabel(const std::string& name, const std::string& label);
 
 // LED resolution helpers — slot's override wins, else falls back to
 // the binding's top-level LED config. Out-params are written

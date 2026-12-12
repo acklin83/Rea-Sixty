@@ -14,6 +14,8 @@
 #include "Bindings.h"
 #include "BindingsHost.h"
 #include "DynaMountManager.h"
+#include "ExtActions.h"
+#include "ExtHost.h"
 #include "HueManager.h"
 #include "ObsManager.h"
 #include "OrcConfig.h"
@@ -33,6 +35,7 @@
 
 #include "TestScratch.h"
 
+#include <algorithm>
 #include <atomic>
 #include <chrono>
 #include <cstdio>
@@ -838,6 +841,77 @@ static void testServer(const std::string& res)
 }
 
 // Every control of the old window (the plan's list) is on the page.
+// ⇨ THE EXTENSIONS (plan .local-docs/orc-extensions-plan.md, stage 2): the example
+// from the source in <supportDir>/extensions, its actions as builtins in the
+// picker's own category, a press reaching the script, its page and an edit on it.
+// This target builds with ORC_EXTENSIONS, so the page part is sent.
+static void testExtensions()
+{
+    namespace ex = orc::ext;
+    namespace fs = std::filesystem;
+    const std::string root = orc::supportDir() + "/extensions";
+    std::error_code ec;
+    fs::create_directories(root, ec);
+    fs::copy(ORC_EXAMPLE_DIR, root + "/ch.stoersender.example", fs::copy_options::recursive, ec);
+    EXPECT(!ec);
+    static ex::Host host(root, "2.0.0");
+    host.startAll();
+    ex::registerBuiltins(host);
+    ex::Host::setCurrent(&host);
+
+    const std::string reset = "ext:ch.stoersender.example:reset";
+    const std::string freeze = "ext:ch.stoersender.example:freeze";
+    const std::string show = "ext_show:ch.stoersender.example";
+    EXPECT(bnd::builtinRegistered(reset) && bnd::builtinRegistered(freeze) && bnd::builtinRegistered(show));
+    EXPECT(!bnd::builtinRegistered("ext_show_all:ch.stoersender.example"));   // a face on one surface only
+    EXPECT(std::string(bnd::builtinCategory(freeze)) == "Extensions");
+    EXPECT(orc::offersAction(reset) && orc::offersAction(show));
+    EXPECT(bnd::builtinDisplayName(reset) == "Example: All levels to 50%");
+    EXPECT(bnd::builtinDisplayName(show) == "Show Example");
+    EXPECT(std::string(bnd::builtinShortLabel(reset)) == "All 50%");
+    EXPECT(std::string(bnd::builtinShortLabel(show)) == "Example");
+    EXPECT(bnd::builtinKind(freeze) == bnd::BuiltinKind::Switch && bnd::builtinKind(reset) == bnd::BuiltinKind::Once);
+    // In the keys' menu with the other actions ORC runs.
+    const auto acts = set::rmeActions();
+    EXPECT(std::find(acts.begin(), acts.end(), show) != acts.end());
+
+    // A press goes to the script; the toggle's lamp comes back from its state.
+    EXPECT(!bnd::builtinStateOf(freeze, 0));
+    EXPECT(bnd::invokeBuiltin(freeze, 0));
+    bool lit = false;
+    for (int i = 0; i < 500 && !lit; ++i) {
+        lit = bnd::builtinStateOf(freeze, 0);
+        std::this_thread::sleep_for(std::chrono::milliseconds(5));
+    }
+    EXPECT(lit);
+    // Show: from no surface's thread, every surface the extension has a face on.
+    std::string id;
+    while (ex::takeShow(ex::kSurfaceUf8, id)) {}
+    EXPECT(bnd::invokeBuiltin(show, 0));
+    EXPECT(ex::takeShow(ex::kSurfaceUf8, id) && id == "ch.stoersender.example");
+
+    // The page: the extension, its fields, and an edit through it.
+    set::Context c;
+    std::string st = set::stateJson(c);
+    EXPECT(has(st, R"("ext":[{"id":"ch.stoersender.example","name":"Example","version":"1.0.0")"));
+    EXPECT(has(st, R"("state":"running")") && has(st, R"("face":true)"));
+    EXPECT(has(st, R"({"type":"choice","key":"colour","label":"Colour","hint":"","value":"Blue","has":false,"options":["Blue","Green","Orange"]})"));
+    EXPECT(has(st, R"("extDir":")"));
+    set::apply(R"({"t":"extSet","id":"ch.stoersender.example","k":"colour","v":"Purple"})", c);
+    EXPECT(has(c.error, "none of the options"));
+    set::apply(R"({"t":"extSet","id":"ch.stoersender.example","k":"colour","v":"Green"})", c);
+    EXPECT(c.error.empty());
+    st = set::stateJson(c);
+    EXPECT(has(st, R"("key":"colour","label":"Colour","hint":"","value":"Green","has":true)"));
+    set::apply(R"({"t":"extButton","id":"ch.stoersender.example","k":"reset"})", c);
+    set::apply(R"({"t":"extSet","id":"nobody.here","k":"colour","v":"Green"})", c);   // ignored
+    EXPECT(c.error.empty());
+
+    ex::Host::setCurrent(nullptr);
+    host.stopAll();
+    EXPECT(!has(set::stateJson(c), R"("ext":)"));
+}
+
 static void testPageHasEverything(const std::string& res)
 {
     const std::string page = file(res + "/settings.html");
@@ -867,7 +941,9 @@ static void testPageHasEverything(const std::string& res)
         "V-Pot + FLIP", "Saturation", "Warmth", "mic name", "192.168.1.50",
         "Headphone mixes in the browser", "Address", "PIN", "Page port", "TotalMix send to port",
         "TotalMix listen on port", "Studio name", "Logo", "Choose", "Default Logo",
-        "USB driver" }) {
+        "USB driver",
+        // The extensions (stage 2).
+        "Extensions", "Installed", "No extensions installed.", "Found: ", "Use", "Log", "Show " }) {
         if (!has(page, word)) { std::printf("FAIL the page has no \"%s\"\n", word); ++g_fail; }
     }
     // ⛔ It is MoreMe (Frank 04.11.2026).
@@ -921,6 +997,7 @@ int main()
     testBackslashInFiles();
     testServer(ORC_SETTINGS_DIR);
     testPageHasEverything(ORC_SETTINGS_DIR);
+    testExtensions();
 
     if (g_fail) { std::printf("test_orc_settings: %d failed\n", g_fail); return 1; }
     std::printf("test_orc_settings: ok\n");

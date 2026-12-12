@@ -9184,6 +9184,11 @@ const char* builtinCategory(const std::string& n)
     if (n.rfind("daw_slot_", 0) == 0)
         return "DAW";
 
+    // ORC's extensions (orc/ExtActions.cpp): what each one offers, and calling
+    // up its face. Only ORC registers them, from the extensions it loaded.
+    if (n.rfind("ext:", 0) == 0 || n.rfind("ext_show:", 0) == 0 || n.rfind("ext_show_all:", 0) == 0)
+        return "Extensions";
+
     return "";
 }
 
@@ -10458,10 +10463,18 @@ static const BuiltinLabel kBuiltinLabels[] = {
     { "zoom_up", "Zoom Up" },
 };
 
+namespace { std::unordered_map<std::string, std::string> g_builtinShortLabels; }
+
+void setBuiltinShortLabel(const std::string& name, const std::string& label)
+{
+    g_builtinShortLabels[name] = label.size() > 12 ? label.substr(0, 12) : label;
+}
+
 const char* builtinShortLabel(const std::string& n)
 {
     for (const auto& e : kBuiltinLabels)
         if (n == e.name) return e.label;
+    if (auto it = g_builtinShortLabels.find(n); it != g_builtinShortLabels.end()) return it->second.c_str();
     return "";
 }
 
@@ -10483,7 +10496,7 @@ const std::vector<const char*>& builtinCategoryOrder()
         "Bank / Page", "Automation", "Zoom", "Sends / Receives",
         "Selection Sets", "Parameter Groups", "Tracks", "Master",
         "Brightness", "Modifiers", "FX Param", "Sticky Pot", "Hue", "DynaMount", "OBS",
-        "RME", "Media", "DAW",
+        "RME", "Media", "DAW", "Extensions",
     };
     return kCats;
 }

@@ -1,0 +1,311 @@
+// ext_sim: an ORC extension without ORC and without a surface (plan
+// .local-docs/orc-extensions-plan.md, block K, stage 2).
+//
+//   ext_sim <extension folder> [commands file]
+//
+// Loads the extension with ORC's limits, puts its UF8 face on a UF8 in software
+// (Uf8Sim, painted as Uf8Surface paints) and reads commands, from the file or from
+// the terminal. Prints the strips after each command that touches the surface.
+// Exit code 1 when an `expect` failed or the extension stopped with an error, so a
+// commands file is a test (CI runs the example's, tests/ext_example.sim).
+//
+// Commands, one per line, strips / pots / keys counted from 1:
+//   fader <strip> <0..1>        a hand on the fader, moving it there, letting go
+//   touch <strip> on|off        move <strip> <0..1>
+//   vpot <pot> <steps>          soft <key> [down|up]        key <strip> solo|cut|sel|push
+//   action <id>                 the extension's action, as a key would run it
+//   set <field> <text>          the settings page writes a field ("" clears)
+//   button <field>              accept <field>
+//   show                        log                         wait <ms>
+//   expect name|value|readout|softlabel <strip> <text>
+//   expect solo|cut|sel|softkey <strip> on|dim|off   (a strip key that is off glows dim)
+//   expect fader <strip> <percent>     the motor's target, within 1 %
+//   expect action <id> on|off           expect status <field> <text>
+//   expect setting <field> <text>       expect log <text>
+//   expect running|failed
+//   # a comment
+//
+// The data folder (store, settings, log) is a fresh one in the system's temp
+// folder each run, so a run never sees the last one's store.
+
+#include "ExtFace.h"
+#include "ExtJson.h"
+#include "ExtManifest.h"
+#include "ExtRuntime.h"
+#include "ExtUf8Face.h"
+#include "Uf8SimPaint.h"
+
+#include <atomic>
+#include <chrono>
+#include <cmath>
+#include <cstdio>
+#include <cstdlib>
+#include <filesystem>
+#include <fstream>
+#include <iostream>
+#include <sstream>
+#include <string>
+#include <thread>
+#include <vector>
+
+#ifndef ORC_VERSION
+#define ORC_VERSION "?"
+#endif
+
+namespace fs = std::filesystem;
+using namespace orc;
+
+namespace {
+
+int g_fail = 0;
+
+// Every job posted before has run, and the round after it (the toggles' lamps).
+bool settle(ext::Extension& x)
+{
+    auto stage = std::make_shared<std::atomic<int>>(0);
+    x.post([&x, stage](lua_State*) {
+        x.post([stage](lua_State*) { stage->store(2); return -1; });
+        stage->store(1);
+        return -1;
+    });
+    const auto end = std::chrono::steady_clock::now() + std::chrono::seconds(5);
+    while (stage->load() != 2 && x.state() == ext::RunState::Running) {
+        if (std::chrono::steady_clock::now() > end) return false;
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    }
+    return true;
+}
+
+const char* lampWord(uf8sim::Lamp l)
+{
+    return l == uf8sim::Lamp::On ? "on" : l == uf8sim::Lamp::Dim ? "dim" : "off";
+}
+
+std::string rest(std::istringstream& in)
+{
+    std::string r;
+    std::getline(in, r);
+    const auto a = r.find_first_not_of(' ');
+    if (a == std::string::npos) return "";
+    r = r.substr(a);
+    if (r.size() >= 2 && r.front() == '"' && r.back() == '"') r = r.substr(1, r.size() - 2);
+    return r;
+}
+
+void fail(int line, const std::string& what)
+{
+    std::printf("FAIL line %d: %s\n", line, what.c_str());
+    ++g_fail;
+}
+
+} // namespace
+
+int main(int argc, char** argv)
+{
+    if (argc < 2) {
+        std::fprintf(stderr, "usage: ext_sim <extension folder> [commands file]\n");
+        return 2;
+    }
+    const std::string folder = argv[1];
+    std::string text;
+    {
+        std::ifstream f(folder + "/extension.json", std::ios::binary);
+        if (!f) { std::fprintf(stderr, "no extension.json in %s\n", folder.c_str()); return 2; }
+        std::ostringstream ss;
+        ss << f.rdbuf();
+        text = ss.str();
+    }
+    ext::Manifest m;
+    std::string err;
+    if (!ext::parseManifest(text, ORC_VERSION, m, err)) {
+        std::fprintf(stderr, "extension.json: %s\n", err.c_str());
+        return 2;
+    }
+    std::error_code ec;
+    const fs::path data = fs::temp_directory_path(ec) / ("ext_sim-" + m.id);
+    fs::remove_all(data, ec);
+
+    ext::Extension x(m, folder, data.string(), ORC_VERSION, ext::Limits{},
+                     [](const std::string&, const std::string& line) { std::printf("  log: %s\n", line.c_str()); });
+    x.start();
+    if (!x.waitLoaded(10000)) { std::fprintf(stderr, "did not finish loading\n"); return 1; }
+    settle(x);
+
+    std::unique_ptr<Uf8Face> face;
+    if (auto link = x.uf8()) face = makeExtensionFace(link);
+    Uf8SimPaint glass;
+    auto paint = [&] { if (face) glass.paint(*face); };
+    auto render = [&] {
+        if (!face) { std::printf("(no UF8 face)\n"); return; }
+        std::printf("%s", glass.sim.render().c_str());
+        // The value line and the soft keys' labels, which render() leaves out.
+        auto row = [&](const char* name, const std::array<std::string, 8>& cells) {
+            std::string r = name;
+            for (int s = 0; s < 8; ++s) {
+                char b[16];
+                snprintf(b, sizeof b, "%-9.8s", cells[static_cast<size_t>(s)].c_str());
+                r += b;
+            }
+            std::printf("%s\n", r.c_str());
+        };
+        row("line  |", glass.sim.valueLine);
+        row("soft  |", glass.sim.slotLabel);
+    };
+    paint();
+    std::printf("%s %s: %s\n", m.id.c_str(), m.version.c_str(),
+                x.state() == ext::RunState::Running ? "running" : x.reason().c_str());
+    for (const auto& a : x.actions())
+        std::printf("  action %s: %s%s\n", a->id.c_str(), a->name.c_str(), a->toggle ? " (toggle)" : "");
+    render();
+
+    std::ifstream file;
+    if (argc >= 3) {
+        file.open(argv[2]);
+        if (!file) { std::fprintf(stderr, "cannot read %s\n", argv[2]); return 2; }
+    }
+    std::istream& in = argc >= 3 ? static_cast<std::istream&>(file) : std::cin;
+    std::string line;
+    int lineNo = 0;
+    while (std::getline(in, line)) {
+        ++lineNo;
+        if (!line.empty() && line.back() == '\r') line.pop_back();
+        std::istringstream ss(line);
+        std::string cmd;
+        ss >> cmd;
+        if (cmd.empty() || cmd[0] == '#') continue;
+        if (argc >= 3) std::printf("> %s\n", line.c_str());
+        bool redraw = true;
+        int n = 0;
+        double v = 0;
+        std::string w;
+
+        if (cmd == "fader" && face) {
+            ss >> n >> v;
+            glass.touched[static_cast<size_t>(n - 1) & 7] = true;
+            face->faderTouched(n - 1);
+            face->faderMoved(n - 1, v);
+            face->faderReleased(n - 1);
+            glass.touched[static_cast<size_t>(n - 1) & 7] = false;
+        } else if (cmd == "touch" && face) {
+            ss >> n >> w;
+            glass.touched[static_cast<size_t>(n - 1) & 7] = w == "on";
+            if (w == "on") face->faderTouched(n - 1); else face->faderReleased(n - 1);
+        } else if (cmd == "move" && face) {
+            ss >> n >> v;
+            face->faderMoved(n - 1, v);
+        } else if (cmd == "vpot" && face) {
+            ss >> n >> v;
+            face->vpot(n - 1, static_cast<int>(v));
+        } else if (cmd == "soft" && face) {
+            ss >> n >> w;
+            if (w != "up") face->softKey(n - 1, true);
+            if (w != "down") face->softKey(n - 1, false);
+        } else if (cmd == "key" && face) {
+            ss >> n >> w;
+            const int k = w == "solo" ? 0 : w == "cut" ? 1 : w == "sel" ? 2 : -1;
+            if (k >= 0) face->button(static_cast<std::uint8_t>(uf8key::kStripKeys + (n - 1) * 3 + k));
+            else if (w == "push") face->button(static_cast<std::uint8_t>(uf8key::kVpotPush1 + n - 1));
+            else fail(lineNo, "key: solo, cut, sel or push");
+        } else if (cmd == "action") {
+            ss >> w;
+            bool found = false;
+            for (const auto& a : x.actions())
+                if (a->id == w) { ext::fireAction(a); found = true; }
+            if (!found) fail(lineNo, "no action " + w);
+        } else if (cmd == "set") {
+            ss >> w;
+            if (!x.setSetting(w, rest(ss), err)) fail(lineNo, "set " + w + ": " + err);
+        } else if (cmd == "button") {
+            ss >> w;
+            if (!x.pressButton(w)) fail(lineNo, "no button " + w);
+        } else if (cmd == "accept") {
+            ss >> w;
+            if (!x.acceptProposal(w, err)) fail(lineNo, err);
+        } else if (cmd == "wait") {
+            ss >> n;
+            std::this_thread::sleep_for(std::chrono::milliseconds(n));
+        } else if (cmd == "show") {
+            // below
+        } else if (cmd == "log") {
+            for (const auto& l : x.recentLog()) std::printf("  %s\n", l.c_str());
+            redraw = false;
+        } else if (cmd == "expect") {
+            redraw = false;
+            settle(x);
+            paint();
+            std::string what;
+            ss >> what;
+            const auto& g = glass.sim;
+            if (what == "running" || what == "failed") {
+                const bool running = x.state() == ext::RunState::Running;
+                if (running != (what == "running")) fail(lineNo, "the extension is " + std::string(running ? "running" : "not running: " + x.reason()));
+            } else if (what == "name" || what == "value" || what == "readout" || what == "softlabel") {
+                ss >> n;
+                const std::string want = rest(ss);
+                const auto i = static_cast<size_t>(n - 1) & 7;
+                const std::string got = what == "name" ? g.upper[i] : what == "value" ? g.valueLine[i]
+                                      : what == "readout" ? g.faderDb[i] : g.slotLabel[i];
+                if (got != want) fail(lineNo, what + " " + std::to_string(n) + " is \"" + got + "\", not \"" + want + "\"");
+            } else if (what == "solo" || what == "cut" || what == "sel" || what == "softkey") {
+                ss >> n >> w;
+                const int s = n - 1;
+                const uf8sim::Lamp l = what == "solo" ? g.solo(s) : what == "cut" ? g.cut(s)
+                                     : what == "sel" ? g.sel(s) : g.topKey(s);
+                if (w != lampWord(l)) fail(lineNo, what + " " + std::to_string(n) + " is " + lampWord(l) + ", not " + w);
+            } else if (what == "fader") {
+                ss >> n >> v;
+                const int pb = g.motorPb[static_cast<size_t>(n - 1) & 7];
+                const double pct = pb < 0 ? -100 : pb * 100.0 / 15583.0;
+                if (std::abs(pct - v) > 1.0) fail(lineNo, "fader " + std::to_string(n) + " is at " + std::to_string(pct) + " %");
+            } else if (what == "action") {
+                ss >> w;
+                std::string want;
+                ss >> want;
+                bool found = false;
+                for (const auto& a : x.actions()) {
+                    if (a->id != w) continue;
+                    found = true;
+                    if ((want == "on") != a->on.load()) fail(lineNo, "action " + w + " is " + (a->on.load() ? "on" : "off"));
+                }
+                if (!found) fail(lineNo, "no action " + w);
+            } else if (what == "status" || what == "setting") {
+                ss >> w;
+                const std::string want = rest(ss);
+                const auto view = x.settingsView();
+                std::string got;
+                if (what == "status") {
+                    const auto it = view.status.find(w);
+                    if (it != view.status.end()) got = it->second;
+                } else {
+                    const auto it = view.values.find(w);
+                    if (it != view.values.end()) (void)ext::jsonScalarText(it->second, got);
+                }
+                if (got != want) fail(lineNo, what + " " + w + " is \"" + got + "\", not \"" + want + "\"");
+            } else if (what == "log") {
+                const std::string want = rest(ss);
+                bool found = false;
+                for (const auto& l : x.recentLog()) found = found || l.find(want) != std::string::npos;
+                if (!found) fail(lineNo, "nothing in the log says \"" + want + "\"");
+            } else {
+                fail(lineNo, "expect what? " + what);
+            }
+        } else {
+            fail(lineNo, "unknown command: " + cmd);
+            redraw = false;
+        }
+        if (redraw) {
+            settle(x);
+            paint();
+            render();
+        }
+    }
+
+    if (x.state() == ext::RunState::Failed) {
+        std::printf("the extension stopped: %s\n", x.reason().c_str());
+        ++g_fail;
+    }
+    x.stop();
+    fs::remove_all(data, ec);
+    if (g_fail) std::printf("ext_sim: %d failed\n", g_fail);
+    return g_fail ? 1 : 0;
+}

@@ -1427,7 +1427,10 @@ if(APPLE OR WIN32)
         set_target_properties(orc_luau PROPERTIES MSVC_RUNTIME_LIBRARY "MultiThreaded")
     endif()
     # The host: manifest, JSON between Luau and text, one extension, the folder.
-    set(ORC_EXT_SOURCES orc/ExtManifest.cpp orc/ExtJson.cpp orc/ExtRuntime.cpp orc/ExtHost.cpp src/Sha256.cpp)
+    set(ORC_EXT_SOURCES orc/ExtManifest.cpp orc/ExtJson.cpp orc/ExtRuntime.cpp orc/ExtFace.cpp orc/ExtHost.cpp src/Sha256.cpp)
+    # What ties them to ORC (stage 2): the face on the UF8 and the builtins. These
+    # need ORC's surfaces and the bindings, the host above does not.
+    set(ORC_EXT_ORC_SOURCES orc/ExtUf8Face.cpp orc/ExtActions.cpp)
 endif()
 
 if(APPLE)
@@ -1467,7 +1470,7 @@ if(APPLE)
         orc/DawMidiMac.cpp
         orc/DawAppsMac.mm
         # ORC's extensions (ExtHost.h), with Luau (orc_luau above).
-        ${ORC_EXT_SOURCES})
+        ${ORC_EXT_SOURCES} ${ORC_EXT_ORC_SOURCES})
     target_link_libraries(orc PRIVATE orc_luau)
     # ⇨ THE ICON, RENDERED FROM THE WORDMARK (orc/OrcLogo.cpp, Frank 29.09.2026:
     # "einfach ORC als Buchstaben"). orc_icon draws every size macOS wants,
@@ -1637,11 +1640,13 @@ if(APPLE)
         orc/OrcSettingsModel.cpp orc/SettingsServer.cpp orc/OrcModes.cpp orc/OrcConfig.cpp
         orc/OrcProfile.cpp orc/PhonesServer.cpp orc/Phones.cpp orc/Performers.cpp orc/WebSocket.cpp
         "${WDL_DIR}/WDL/sha.cpp" ${ORC_SHARED_SOURCES} ${ORC_DAW_SOURCES}
-        orc/DawMidiNone.cpp)   # the page asks the MIDI ports; a test has none
+        orc/DawMidiNone.cpp    # the page asks the MIDI ports; a test has none
+        ${ORC_EXT_SOURCES} orc/ExtActions.cpp)   # and the extensions' page asks the host
     add_executable(test_orc_settings tests/test_orc_settings.cpp ${ORC_SETTINGS_TEST_SOURCES})
     # A page to look at in a browser or offscreen: the same server on a scratch HOME.
     add_executable(orc_settings_demo tools/orc_settings_demo.cpp ${ORC_SETTINGS_TEST_SOURCES})
     foreach(t test_orc_settings orc_settings_demo)
+        target_link_libraries(${t} PRIVATE orc_luau)
         add_dependencies(${t} orc_libusb)
         target_include_directories(${t} PRIVATE src orc vendor/WDL "${WDL_DIR}"
             "${ORC_LIBUSB_PREFIX}/install/include/libusb-1.0")
@@ -1652,7 +1657,10 @@ if(APPLE)
         set_target_properties(${t} PROPERTIES BUILD_RPATH "${ORC_LIBUSB_PREFIX}/install/lib")
     endforeach()
     target_compile_definitions(test_orc_settings PRIVATE
-        ORC_SETTINGS_DIR="${CMAKE_CURRENT_SOURCE_DIR}/orc/settings")
+        ORC_SETTINGS_DIR="${CMAKE_CURRENT_SOURCE_DIR}/orc/settings"
+        # The extensions' page is sent only where they ship: this test sees it.
+        ORC_EXTENSIONS=1
+        ORC_EXAMPLE_DIR="${CMAKE_CURRENT_SOURCE_DIR}/orc/examples/ch.stoersender.example")
     add_test(NAME orc_settings COMMAND test_orc_settings)
 
     # ORC's UF8 faces, each mode without a device (ORC DAW Bridge plan, stage 1).
@@ -1675,6 +1683,25 @@ if(APPLE)
     target_link_options(test_ext_host PRIVATE -mmacosx-version-min=13.0)
     target_link_libraries(test_ext_host PRIVATE orc_luau Threads::Threads)
     add_test(NAME ext_host COMMAND test_ext_host)
+
+    # Stage 2: an extension on a UF8 in software. ext_sim is the authors' tool
+    # (tools/ext_sim.cpp); its run of the example extension is a test, and
+    # test_ext_face drives the face, the actions and the settings directly.
+    set(ORC_EXT_SIM_SOURCES ${ORC_EXT_SOURCES} orc/ExtUf8Face.cpp src/TrackName.cpp src/Palette.cpp src/Protocol.cpp)
+    add_executable(ext_sim tools/ext_sim.cpp ${ORC_EXT_SIM_SOURCES})
+    add_executable(test_ext_face tests/test_ext_face.cpp ${ORC_EXT_SIM_SOURCES})
+    foreach(t ext_sim test_ext_face)
+        target_include_directories(${t} PRIVATE src orc vendor/WDL "${WDL_DIR}" tests)
+        target_compile_options(${t} PRIVATE -mmacosx-version-min=13.0)
+        target_link_options(${t} PRIVATE -mmacosx-version-min=13.0)
+        target_link_libraries(${t} PRIVATE orc_luau Threads::Threads)
+        target_compile_definitions(${t} PRIVATE ORC_VERSION="${MACOSX_BUNDLE_SHORT_VERSION_STRING}"
+            ORC_EXAMPLE_DIR="${CMAKE_CURRENT_SOURCE_DIR}/orc/examples/ch.stoersender.example")
+    endforeach()
+    add_test(NAME ext_face COMMAND test_ext_face)
+    add_test(NAME ext_example COMMAND ext_sim
+        "${CMAKE_CURRENT_SOURCE_DIR}/orc/examples/ch.stoersender.example"
+        "${CMAKE_CURRENT_SOURCE_DIR}/tests/ext_example.sim")
 
     # The DAW bridge without a DAW or a device: slots, owners, the socket, the
     # face on a UF8 in software (ORC DAW Bridge plan, stage 2).
@@ -1748,13 +1775,18 @@ if(WIN32 AND ORC_WINDOWS)
         orc/OrcSettingsModel.cpp orc/SettingsServer.cpp orc/OrcModes.cpp orc/OrcConfig.cpp
         orc/OrcProfile.cpp orc/PhonesServer.cpp orc/Phones.cpp orc/Performers.cpp orc/WebSocket.cpp src/WinUsbDriver.cpp
         "${WDL_DIR}/WDL/sha.cpp" ${ORC_SHARED_SOURCES} ${ORC_DAW_SOURCES}
-        orc/DawMidiNone.cpp)   # the page asks the MIDI ports; a test has none
+        orc/DawMidiNone.cpp    # the page asks the MIDI ports; a test has none
+        ${ORC_EXT_SOURCES} orc/ExtActions.cpp)   # and the extensions' page asks the host
     add_executable(test_orc_settings tests/test_orc_settings.cpp ${ORC_SETTINGS_TEST_SOURCES})
     orc_windows_program(test_orc_settings)
+    target_link_libraries(test_orc_settings PRIVATE orc_luau)
     add_dependencies(test_orc_settings reasixty_winusb_inf_gen)
     target_include_directories(test_orc_settings PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/generated")
     target_compile_definitions(test_orc_settings PRIVATE
-        ORC_SETTINGS_DIR="${CMAKE_CURRENT_SOURCE_DIR}/orc/settings")
+        ORC_SETTINGS_DIR="${CMAKE_CURRENT_SOURCE_DIR}/orc/settings"
+        # The extensions' page is sent only where they ship: this test sees it.
+        ORC_EXTENSIONS=1
+        ORC_EXAMPLE_DIR="${CMAKE_CURRENT_SOURCE_DIR}/orc/examples/ch.stoersender.example")
     add_test(NAME orc_settings COMMAND test_orc_settings)
 
     add_executable(test_uf8_faces tests/test_uf8_faces.cpp orc/Uf8Faces.cpp ${ORC_SHARED_SOURCES} ${ORC_DAW_SOURCES})
@@ -1765,6 +1797,20 @@ if(WIN32 AND ORC_WINDOWS)
     target_include_directories(test_ext_host PRIVATE src orc vendor/WDL "${WDL_DIR}" tests)
     target_link_libraries(test_ext_host PRIVATE orc_luau Threads::Threads)
     add_test(NAME ext_host COMMAND test_ext_host)
+    set(ORC_EXT_SIM_SOURCES ${ORC_EXT_SOURCES} orc/ExtUf8Face.cpp src/TrackName.cpp src/Palette.cpp src/Protocol.cpp)
+    add_executable(ext_sim tools/ext_sim.cpp ${ORC_EXT_SIM_SOURCES})
+    add_executable(test_ext_face tests/test_ext_face.cpp ${ORC_EXT_SIM_SOURCES})
+    foreach(t ext_sim test_ext_face)
+        orc_windows_settings(${t})
+        target_include_directories(${t} PRIVATE src orc vendor/WDL "${WDL_DIR}" tests)
+        target_link_libraries(${t} PRIVATE orc_luau Threads::Threads)
+        target_compile_definitions(${t} PRIVATE ORC_VERSION="${MACOSX_BUNDLE_SHORT_VERSION_STRING}"
+            ORC_EXAMPLE_DIR="${CMAKE_CURRENT_SOURCE_DIR}/orc/examples/ch.stoersender.example")
+    endforeach()
+    add_test(NAME ext_face COMMAND test_ext_face)
+    add_test(NAME ext_example COMMAND ext_sim
+        "${CMAKE_CURRENT_SOURCE_DIR}/orc/examples/ch.stoersender.example"
+        "${CMAKE_CURRENT_SOURCE_DIR}/tests/ext_example.sim")
 
     add_executable(test_daw_bridge tests/test_daw_bridge.cpp orc/Uf8Faces.cpp ${ORC_SHARED_SOURCES} ${ORC_DAW_SOURCES})
     orc_windows_program(test_daw_bridge)
@@ -1829,7 +1875,7 @@ if(WIN32 AND ORC_WINDOWS)
         ${ORC_DAW_SOURCES}
         # No MIDI ports on Windows yet (DawMidi.h, plan block H).
         orc/DawMidiNone.cpp
-        ${ORC_EXT_SOURCES})
+        ${ORC_EXT_SOURCES} ${ORC_EXT_ORC_SOURCES})
     orc_windows_program(orc)
     target_link_libraries(orc PRIVATE orc_luau)
     target_compile_definitions(orc PRIVATE ORC_VERSION="${MACOSX_BUNDLE_SHORT_VERSION_STRING}")
@@ -1849,7 +1895,7 @@ if(WIN32 AND ORC_WINDOWS)
         COMMAND ${CMAKE_COMMAND} -E copy_directory
             "${CMAKE_CURRENT_SOURCE_DIR}/orc/settings" "$<TARGET_FILE_DIR:orc>/settings")
 
-    add_custom_target(orc_windows_all DEPENDS orc test_orc_settings test_uf8_faces test_ext_host test_daw_bridge daw_sim test_mcu_layer test_uc1_rme test_orc_keys test_orc_handover
+    add_custom_target(orc_windows_all DEPENDS orc test_orc_settings test_uf8_faces test_ext_host ext_sim test_ext_face test_daw_bridge daw_sim test_mcu_layer test_uc1_rme test_orc_keys test_orc_handover
         test_orc_phones test_orc_websocket test_orc_phones_server
         test_rme_osc test_rme_input test_rme_softkeys test_rme_face)
 endif()
