@@ -132,6 +132,15 @@ struct FakeObs {
     std::atomic<int>         conns{0};
     std::string              current = "Live";
 
+    // What the server got, for a failure's report.
+    std::string dump()
+    {
+        std::lock_guard<std::mutex> lk(mu);
+        std::string s = "  connections: " + std::to_string(conns.load()) + "\n";
+        for (const auto& f : got) s += "  got: " + f + "\n";
+        return s;
+    }
+
     void start()
     {
         srv.start([this](sock_t c, Server&) {
@@ -142,6 +151,7 @@ struct FakeObs {
             writeAll(c, wsFrame(std::string("{\"op\":0,\"d\":{\"obsWebSocketVersion\":\"5.5.4\",\"obsStudioVersion\":\"32.2.2\","
                                             "\"rpcVersion\":1,\"authentication\":{\"challenge\":\"") + kChal
                                 + "\",\"salt\":\"" + kSalt + "\"}}}"));
+            std::string carry;   // frames that came in one read with the last one
             const auto until = std::chrono::steady_clock::now() + std::chrono::seconds(20);
             while (!srv.stop.load() && std::chrono::steady_clock::now() < until) {
                 if (kick.exchange(false)) {
@@ -153,7 +163,7 @@ struct FakeObs {
                     return;
                 }
                 bool eof = false;
-                const std::string f = wsRead(c, &eof);
+                const std::string f = wsRead(c, &eof, &carry);
                 if (eof) return;   // the extension let go: take the next connection
                 if (f.empty()) continue;
                 {
@@ -269,7 +279,7 @@ static void testObs(const std::string& base)
     host.postEventAll("modes");
     EXPECT(waitFor([&] { return statusOf(x) == "off"; }));
 
-    if (g_fail) std::printf("%s", lines.all().c_str());
+    if (g_fail) std::printf("%s%s  status: %s\n", lines.all().c_str(), obs.dump().c_str(), statusOf(x).c_str());
     host.stopAll();
     setModesStore({});
 }

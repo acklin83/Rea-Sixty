@@ -66,9 +66,9 @@ struct Server {
 
 // Blocking-ish read on a server socket until `done(buffer)` or 3 s.
 // `eof`: set when the client closed (rather than just went quiet).
-inline std::string readUntil(sock_t c, const std::function<bool(const std::string&)>& done, bool* eof = nullptr)
+inline std::string readUntil(sock_t c, const std::function<bool(const std::string&)>& done, bool* eof = nullptr,
+                             std::string in = std::string())
 {
-    std::string in;
     char buf[4096];
     const auto until = std::chrono::steady_clock::now() + std::chrono::seconds(3);
     while (!done(in) && std::chrono::steady_clock::now() < until) {
@@ -123,8 +123,10 @@ inline std::string wsClose(int code, const std::string& why)
 }
 
 // Reads one masked client text frame (up to 64 KB), unmasked. "" when none came;
-// `eof` set when the client closed.
-inline std::string wsRead(sock_t c, bool* eof = nullptr)
+// `eof` set when the client closed. ⛔ Two frames can arrive in one read: pass
+// `carry` (one per connection) and the bytes after this frame wait there for the
+// next call instead of being lost.
+inline std::string wsRead(sock_t c, bool* eof = nullptr, std::string* carry = nullptr)
 {
     auto need = [](const std::string& b) -> std::size_t {
         if (b.size() < 2) return 2;
@@ -133,8 +135,14 @@ inline std::string wsRead(sock_t c, bool* eof = nullptr)
         if (b.size() < 4) return 4;
         return 8 + ((static_cast<std::size_t>(static_cast<unsigned char>(b[2])) << 8) | static_cast<unsigned char>(b[3]));
     };
-    const std::string head = readUntil(c, [&](const std::string& b) { return b.size() >= need(b); }, eof);
-    if (head.size() < 2 || head.size() < need(head)) return {};
+    std::string start;
+    if (carry) start.swap(*carry);
+    const std::string head = readUntil(c, [&](const std::string& b) { return b.size() >= need(b); }, eof, start);
+    if (head.size() < 2 || head.size() < need(head)) {
+        if (carry) *carry = head;   // a part of a frame: keep it
+        return {};
+    }
+    if (carry) *carry = head.substr(need(head));
     const std::size_t len7 = static_cast<unsigned char>(head[1]) & 0x7f;
     const std::size_t at = len7 < 126 ? 2 : 4;
     const std::size_t n = need(head) - at - 4;
