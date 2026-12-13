@@ -597,7 +597,10 @@ orc.settings.schema({ { type = "address", key = "host", label = "Host" } })
         EXPECT(lines.has("installed from ORC's package"));
         Extension* x = host.find(id);
         EXPECT(x && x->privileged() && x->allowed());              // no "Allow" for it
-        EXPECT(waitFor([&] { return lines.has("read 127.0.0.1"); }));
+        // ⛔ Wait for the last thing start does (the bank), not for a log line in the
+        // middle of it: what follows that line may not be done yet (macos-arm64, 13.12.).
+        EXPECT(waitFor([&] { auto bk = host.obsBank(); return bk && bk->keys()[0].present; }));
+        EXPECT(lines.has("read 127.0.0.1"));
         EXPECT(lines.has("modes true bank true") && lines.has("only its keys") && lines.has("no newline"));
         {
             std::lock_guard<std::mutex> lk(modesMu);
