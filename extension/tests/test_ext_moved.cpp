@@ -454,7 +454,10 @@ static void testDyna(const std::string& base)
     EXPECT(link != nullptr);
     if (!link) return;
     std::shared_ptr<const Uf8Show> sh;
-    EXPECT(waitFor([&] { sh = link->show(); return sh && sh->strips[0].present && sh->strips[0].value.rfind("X30", 0) == 0; }));
+    // ⛔ The exact line: the script sets the page's status before it draws, so the
+    // status "Gen1" can be there while the face still shows the stand as OFF.
+    EXPECT(waitFor([&] { sh = link->show(); return sh && sh->strips[0].present && sh->strips[0].value == "X30  Y10  R45 "; }));
+    if (sh && sh->strips[0].value != "X30  Y10  R45 ") std::printf("  strip 1 value: \"%s\"\n", sh->strips[0].value.c_str());
     if (sh) {
         EXPECT(sh->strips[0].name == "Snare" && sh->strips[0].type == "DYNA" && sh->strips[0].number == "1");
         EXPECT(sh->strips[0].value == "X30  Y10  R45 " && sh->strips[0].readout == "X30");
