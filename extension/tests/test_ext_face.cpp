@@ -14,6 +14,7 @@
 #include <atomic>
 #include <chrono>
 #include <cstdio>
+#include <cstdlib>
 #include <filesystem>
 #include <fstream>
 #include <functional>
@@ -244,7 +245,13 @@ int main()
         settle(*r.x);
         const std::string log = r.log();
         EXPECT(contains(log, "touch 3 true") && contains(log, "touch 3 false"));
-        EXPECT(contains(log, "vpot 5 2"));   // two turns, folded or not, add up to 2
+        {
+            // two turns (+3, -1), folded or one after the other, add up to 2
+            int vsteps = 0;
+            for (std::size_t p = log.find("vpot 5 "); p != std::string::npos; p = log.find("vpot 5 ", p + 1))
+                vsteps += std::atoi(log.c_str() + p + 7);
+            EXPECT(vsteps == 2);
+        }
         EXPECT(contains(log, "soft 8 true"));
         EXPECT(contains(log, "key 2 cut") && contains(log, "key 6 push"));
         std::size_t left = 0;
@@ -282,7 +289,12 @@ int main()
         EXPECT(face->key(static_cast<std::uint8_t>(uf8key::kStripKeys + 2), false));  // its release: nothing
         settle(*r.x);
         const std::string log = r.log();
-        EXPECT(contains(log, "channel 2"));
+        // +3 and -1: folded into "channel 2" while the script is busy, or one after the
+        // other when it got in between (a slow runner). What counts is the sum.
+        int steps = 0;
+        for (std::size_t p = log.find("channel "); p != std::string::npos; p = log.find("channel ", p + 1))
+            steps += std::atoi(log.c_str() + p + 8);   // "channelPush" has no space: not counted
+        EXPECT(steps == 2);
         EXPECT(contains(log, "button flip true") && contains(log, "button flip false"));
         EXPECT(contains(log, "button channelPush true"));
         std::size_t sel = 0;
