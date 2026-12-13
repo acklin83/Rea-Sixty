@@ -1434,6 +1434,9 @@ if(APPLE OR WIN32)
     # What ties them to ORC (stage 2): the face on the UF8 and the builtins. These
     # need ORC's surfaces and the bindings, the host above does not.
     set(ORC_EXT_ORC_SOURCES orc/ExtUf8Face.cpp orc/ExtUf1Face.cpp orc/ExtUc1Face.cpp orc/ExtActions.cpp)
+    # Rea-Sixty's C++ version of what moved (stage 4), for the format comparison in
+    # test_ext_moved: the same text in the modes files from either side.
+    set(ORC_EXT_MOVED_CPP src/ObsManager.cpp src/ObsProto.cpp)
 endif()
 
 # ⇨ THE EXTENSIONS ORC BRINGS ALONG (.local-docs/orc-extensions-plan.md section 15):
@@ -1704,6 +1707,16 @@ if(APPLE)
     target_link_options(test_ext_host PRIVATE -mmacosx-version-min=13.0)
     target_link_libraries(test_ext_host PRIVATE orc_luau Threads::Threads "-framework Foundation")
     add_test(NAME ext_host COMMAND test_ext_host)
+    # Stage 4: the extensions ORC brings along (OBS, DynaMount, Hue), installed from
+    # the source's orc/extensions and run against servers on 127.0.0.1; and their
+    # pure modules in Luau (tests/ext/*.luau, through ext_sim --test, below).
+    add_executable(test_ext_moved tests/test_ext_moved.cpp ${ORC_EXT_SOURCES} ${ORC_EXT_NET_DEPS} ${ORC_EXT_MOVED_CPP})
+    target_include_directories(test_ext_moved PRIVATE src orc vendor/WDL "${WDL_DIR}" tests)
+    target_compile_options(test_ext_moved PRIVATE -mmacosx-version-min=13.0)
+    target_link_options(test_ext_moved PRIVATE -mmacosx-version-min=13.0)
+    target_compile_definitions(test_ext_moved PRIVATE ORC_BUNDLED_EXT_DIR="${CMAKE_CURRENT_SOURCE_DIR}/orc/extensions")
+    target_link_libraries(test_ext_moved PRIVATE orc_luau Threads::Threads "-framework Foundation")
+    add_test(NAME ext_moved COMMAND test_ext_moved)
     # Stage 3: the network under orc.http/tcp/udp/ws, against servers on 127.0.0.1.
     add_executable(test_ext_net tests/test_ext_net.cpp orc/ExtNet.cpp orc/ExtOsc.cpp orc/ExtPermit.cpp src/Sha256.cpp ${ORC_EXT_NET_DEPS})
     target_include_directories(test_ext_net PRIVATE src orc vendor/WDL "${WDL_DIR}" tests)
@@ -1741,6 +1754,15 @@ if(APPLE)
     add_test(NAME ext_example COMMAND ext_sim
         "${CMAKE_CURRENT_SOURCE_DIR}/orc/examples/ch.stoersender.example"
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/ext_example.sim")
+    # The pure modules of the extensions ORC brings along, in Luau (stage 4).
+    foreach(pair "obs_proto:ch.stoersender.obs")
+        string(REPLACE ":" ";" pv "${pair}")
+        list(GET pv 0 tname)
+        list(GET pv 1 tdir)
+        add_test(NAME ext_luau_${tname} COMMAND ext_sim --test
+            "${CMAKE_CURRENT_SOURCE_DIR}/orc/extensions/${tdir}"
+            "${CMAKE_CURRENT_SOURCE_DIR}/tests/ext/${tname}.luau")
+    endforeach()
     # Stage 2b: an extension's UF1 face, into recorded frames. It paints with
     # TotalMix' own pieces (RmeFace), so it links what test_uf8_faces links.
     add_executable(test_ext_surfaces tests/test_ext_surfaces.cpp orc/ExtUf1Face.cpp orc/ExtUc1Face.cpp ${ORC_EXT_SOURCES} ${ORC_SHARED_SOURCES} ${ORC_DAW_SOURCES})
@@ -1848,6 +1870,12 @@ if(WIN32 AND ORC_WINDOWS)
     target_include_directories(test_ext_host PRIVATE src orc vendor/WDL "${WDL_DIR}" tests)
     target_link_libraries(test_ext_host PRIVATE orc_luau Threads::Threads winhttp)
     add_test(NAME ext_host COMMAND test_ext_host)
+    add_executable(test_ext_moved tests/test_ext_moved.cpp ${ORC_EXT_SOURCES} ${ORC_EXT_NET_DEPS} ${ORC_EXT_MOVED_CPP})
+    orc_windows_settings(test_ext_moved)
+    target_include_directories(test_ext_moved PRIVATE src orc vendor/WDL "${WDL_DIR}" tests)
+    target_compile_definitions(test_ext_moved PRIVATE ORC_BUNDLED_EXT_DIR="${CMAKE_CURRENT_SOURCE_DIR}/orc/extensions")
+    target_link_libraries(test_ext_moved PRIVATE orc_luau Threads::Threads winhttp ws2_32)
+    add_test(NAME ext_moved COMMAND test_ext_moved)
     add_executable(test_ext_permissions tests/test_ext_permissions.cpp orc/ExtPermit.cpp orc/ExtManifest.cpp src/Sha256.cpp)
     orc_windows_settings(test_ext_permissions)
     target_include_directories(test_ext_permissions PRIVATE src orc vendor/WDL "${WDL_DIR}" tests)
@@ -1877,6 +1905,15 @@ if(WIN32 AND ORC_WINDOWS)
     add_test(NAME ext_example COMMAND ext_sim
         "${CMAKE_CURRENT_SOURCE_DIR}/orc/examples/ch.stoersender.example"
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/ext_example.sim")
+    # The pure modules of the extensions ORC brings along, in Luau (stage 4).
+    foreach(pair "obs_proto:ch.stoersender.obs")
+        string(REPLACE ":" ";" pv "${pair}")
+        list(GET pv 0 tname)
+        list(GET pv 1 tdir)
+        add_test(NAME ext_luau_${tname} COMMAND ext_sim --test
+            "${CMAKE_CURRENT_SOURCE_DIR}/orc/extensions/${tdir}"
+            "${CMAKE_CURRENT_SOURCE_DIR}/tests/ext/${tname}.luau")
+    endforeach()
     add_executable(test_ext_surfaces tests/test_ext_surfaces.cpp orc/ExtUf1Face.cpp orc/ExtUc1Face.cpp ${ORC_EXT_SOURCES} ${ORC_SHARED_SOURCES} ${ORC_DAW_SOURCES})
     orc_windows_program(test_ext_surfaces)
     target_include_directories(test_ext_surfaces PRIVATE tests)
@@ -1967,7 +2004,7 @@ if(WIN32 AND ORC_WINDOWS)
             "${CMAKE_CURRENT_SOURCE_DIR}/orc/settings" "$<TARGET_FILE_DIR:orc>/settings"
         ${ORC_EXT_BUNDLE_WIN})
 
-    add_custom_target(orc_windows_all DEPENDS orc test_orc_settings test_uf8_faces test_ext_host test_ext_permissions test_ext_net ext_sim test_ext_face test_ext_surfaces test_daw_bridge daw_sim test_mcu_layer test_uc1_rme test_orc_keys test_orc_handover
+    add_custom_target(orc_windows_all DEPENDS orc test_orc_settings test_uf8_faces test_ext_host test_ext_moved test_ext_permissions test_ext_net ext_sim test_ext_face test_ext_surfaces test_daw_bridge daw_sim test_mcu_layer test_uc1_rme test_orc_keys test_orc_handover
         test_orc_phones test_orc_websocket test_orc_phones_server
         test_rme_osc test_rme_input test_rme_softkeys test_rme_face)
 endif()

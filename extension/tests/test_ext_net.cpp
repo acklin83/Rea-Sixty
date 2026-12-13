@@ -5,6 +5,7 @@
 #include "OrcSock.h"   // ⛔ first (winsock2)
 
 #include "ExtNet.h"
+#include "TestNetServer.h"
 
 #include <atomic>
 #include <chrono>
@@ -22,6 +23,7 @@ using namespace orc::ext;
 using namespace orc::ext::net;
 using orc::sock::sock_t;
 using orc::sock::kNone;
+using namespace testnet;
 
 static int g_fail = 0;
 #define EXPECT(cond) do { if (!(cond)) { \
@@ -38,76 +40,6 @@ template <class F> static bool waitFor(F pred, int ms = 5000)
         std::this_thread::sleep_for(std::chrono::milliseconds(5));
     }
     return pred();
-}
-
-// ── a tiny TCP server on 127.0.0.1 ───────────────────────────────────────────
-
-struct Server {
-    sock_t           fd = kNone;
-    int              port = 0;
-    std::thread      th;
-    std::atomic<bool> stop{false};
-    std::mutex       mu;
-    std::string      seen;   // everything the last client sent
-
-    // `serve(clientFd, server)` runs once per connection on the server thread.
-    void start(std::function<void(sock_t, Server&)> serve)
-    {
-        orc::sock::startup();
-        fd = ::socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
-        sockaddr_in me{};
-        me.sin_family = AF_INET;
-        me.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
-        me.sin_port = 0;
-        ::bind(fd, reinterpret_cast<sockaddr*>(&me), sizeof(me));
-        ::listen(fd, 8);
-        socklen_t len = sizeof(me);
-        ::getsockname(fd, reinterpret_cast<sockaddr*>(&me), &len);
-        port = ntohs(me.sin_port);
-        orc::sock::setNonBlocking(fd);
-        th = std::thread([this, serve] {
-            while (!stop.load()) {
-                std::vector<pollfd> fds{ pollfd{ fd, POLLIN, 0 } };
-                if (orc::sock::pollAll(fds, 20) <= 0) continue;
-                const sock_t c = ::accept(fd, nullptr, nullptr);
-                if (c == kNone) continue;
-                serve(c, *this);
-                orc::sock::closeSock(c);
-            }
-        });
-    }
-    ~Server()
-    {
-        stop.store(true);
-        if (th.joinable()) th.join();
-        if (fd != kNone) orc::sock::closeSock(fd);
-    }
-};
-
-// Blocking-ish read on a server socket until `done(buffer)` or 3 s.
-static std::string readUntil(sock_t c, const std::function<bool(const std::string&)>& done)
-{
-    std::string in;
-    char buf[4096];
-    const auto until = std::chrono::steady_clock::now() + std::chrono::seconds(3);
-    while (!done(in) && std::chrono::steady_clock::now() < until) {
-        std::vector<pollfd> fds{ pollfd{ c, POLLIN, 0 } };
-        if (orc::sock::pollAll(fds, 20) <= 0) continue;
-        const long n = orc::sock::recvSome(c, buf, sizeof(buf));
-        if (n <= 0) break;
-        in.append(buf, static_cast<std::size_t>(n));
-    }
-    return in;
-}
-
-static void writeAll(sock_t c, const std::string& s)
-{
-    std::size_t off = 0;
-    while (off < s.size()) {
-        const long n = orc::sock::sendSome(c, s.data() + off, s.size() - off);
-        if (n > 0) { off += static_cast<std::size_t>(n); continue; }
-        std::this_thread::sleep_for(std::chrono::milliseconds(1));
-    }
 }
 
 static std::shared_ptr<Owner> owner(const std::string& rule, std::vector<int> ports, const std::string& fieldValue = "127.0.0.1")
@@ -419,26 +351,37 @@ static void testUdp()
 
 // ── WebSocket ────────────────────────────────────────────────────────────────
 
-static std::string wsFrame(const std::string& text)
+// The server's close code survives a close that comes straight behind a message
+// (OBS: Hello, then 4009), while the client answers that message.
+static void testWsCloseBehindMessage()
 {
-    std::string f;
-    f += static_cast<char>(0x81);
-    f += static_cast<char>(text.size());   // short messages only
-    f += text;
-    return f;
-}
-
-// Reads one masked client text frame (short), unmasked.
-static std::string wsRead(sock_t c)
-{
-    const std::string head = readUntil(c, [](const std::string& b) {
-        return b.size() >= 2 && b.size() >= 6u + (static_cast<unsigned char>(b[1]) & 0x7f);
+    Server srv;
+    srv.start([](sock_t c, Server&) {
+        readUntil(c, [](const std::string& b) { return b.find("\r\n\r\n") != std::string::npos; });
+        writeAll(c, "HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n"
+                    "Sec-WebSocket-Accept: x\r\n\r\n" + wsFrame("hello") + wsClose(4009, "Authentication failed."));
+        bool gone = false;
+        readUntil(c, [](const std::string&) { return false; }, &gone);
     });
-    if (head.size() < 6) return {};
-    const std::size_t n = static_cast<unsigned char>(head[1]) & 0x7f;
-    std::string out;
-    for (std::size_t i = 0; i < n && 6 + i < head.size(); ++i) out += static_cast<char>(head[6 + i] ^ head[2 + (i % 4)]);
-    return out;
+    auto o = owner("user:host", { srv.port });
+    std::mutex mu;
+    int code = -1;
+    std::string why;
+    std::atomic<bool> closed{false};
+    std::shared_ptr<Stream> st;
+    StreamEvents ev;
+    ev.onData = [&](std::string) { std::lock_guard<std::mutex> lk(mu); if (st) st->send("identify"); };
+    ev.onClose = [&](int c, std::string w) { std::lock_guard<std::mutex> lk(mu); code = c; why = w; closed.store(true); };
+    std::string err;
+    {
+        std::lock_guard<std::mutex> lk(mu);
+        st = wsConnect(o, "ws://127.0.0.1:" + std::to_string(srv.port) + "/", 2000, ev, err);
+    }
+    EXPECT(st != nullptr);
+    EXPECT(waitFor([&] { return closed.load(); }));
+    std::lock_guard<std::mutex> lk(mu);
+    EXPECT(code == 4009);
+    if (code != 4009) std::printf("  code %d: %s\n", code, why.c_str());
 }
 
 static void testWs()
@@ -543,6 +486,7 @@ int main()
     testTcp();
     testUdp();
     testWs();
+    testWsCloseBehindMessage();
     testHttpsOptional();
     if (g_fail) { std::printf("%d failure(s)\n", g_fail); return 1; }
     std::printf("ext net: all passed\n");

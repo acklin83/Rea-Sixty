@@ -44,6 +44,13 @@
 //
 // The data folder (store, settings, log) is a fresh one in the system's temp
 // folder each run, so a run never sees the last one's store.
+//
+//   ext_sim --test <extension folder> <test file>
+//
+// ⇨ A LUAU TEST OF AN EXTENSION'S PURE MODULES (stage 4: OBS, DynaMount, Hue). The
+// test file runs as the main chunk of a copy of the extension (its files, no
+// permissions), so require() finds the modules. It fails with error() / assert();
+// exit code 1 then, with the message. CI runs tests/ext/*.luau this way.
 
 #include "ExtFace.h"
 #include "ExtJson.h"
@@ -118,8 +125,61 @@ void fail(int line, const std::string& what)
 
 } // namespace
 
+// --test: a copy of the extension whose main is the test file.
+int runTest(const std::string& folder, const std::string& testFile)
+{
+    std::error_code ec;
+    std::ifstream tf(testFile, std::ios::binary);
+    if (!tf) { std::fprintf(stderr, "cannot read %s\n", testFile.c_str()); return 2; }
+    std::ostringstream test;
+    test << tf.rdbuf();
+    const fs::path dir = fs::temp_directory_path(ec) / ("ext_sim-test-" + fs::path(folder).filename().string());
+    fs::remove_all(dir, ec);
+    fs::create_directories(dir, ec);
+    for (fs::recursive_directory_iterator it(folder, ec), end; !ec && it != end; it.increment(ec)) {
+        const fs::path rel = it->path().lexically_relative(folder);
+        if (rel.begin() != rel.end() && rel.begin()->string() == "data") { it.disable_recursion_pending(); continue; }
+        if (!it->is_regular_file(ec)) continue;
+        fs::create_directories((dir / rel).parent_path(), ec);
+        fs::copy_file(it->path(), dir / rel, fs::copy_options::overwrite_existing, ec);
+    }
+    {
+        std::ofstream t(dir / "__test.luau", std::ios::binary | std::ios::trunc);
+        t << test.str();
+    }
+    std::string text;
+    {
+        std::ifstream f(dir / "extension.json", std::ios::binary);
+        std::ostringstream ss;
+        ss << f.rdbuf();
+        text = ss.str();
+    }
+    ext::Manifest m;
+    std::string err;
+    if (!ext::parseManifest(text, ORC_VERSION, m, err)) {
+        std::fprintf(stderr, "extension.json: %s\n", err.c_str());
+        return 2;
+    }
+    m.main = "__test.luau";
+    m.permissions = ext::Permissions{};   // pure modules: no network, no files
+    ext::Limits lim;
+    lim.loadMs = 10000;   // a whole test in the main chunk, on a slow CI runner
+    lim.callMs = 3000;
+    ext::Extension x(m, dir.string(), (dir / "data").string(), ORC_VERSION, lim,
+                     [](const std::string&, const std::string& line) { std::printf("  log: %s\n", line.c_str()); });
+    x.start();
+    const bool loaded = x.waitLoaded(20000);
+    const bool ok = loaded && x.state() == ext::RunState::Running;
+    if (!ok) std::printf("FAIL %s: %s\n", testFile.c_str(), loaded ? x.reason().c_str() : "did not finish");
+    else     std::printf("%s: passed\n", testFile.c_str());
+    x.stop();
+    fs::remove_all(dir, ec);
+    return ok ? 0 : 1;
+}
+
 int main(int argc, char** argv)
 {
+    if (argc == 4 && std::string(argv[1]) == "--test") return runTest(argv[2], argv[3]);
     if (argc < 2) {
         std::fprintf(stderr, "usage: ext_sim <extension folder> [commands file]\n");
         return 2;

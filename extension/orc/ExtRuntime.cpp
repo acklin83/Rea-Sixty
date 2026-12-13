@@ -1119,15 +1119,16 @@ struct Api {
     }
 
     // orc.settings.set(key, value): the script writes a value itself (a preset's
-    // name stored from the surface, a list it read). ⛔ Not a secret, and not an
-    // address (LP3: the user names the devices) except for the extensions ORC
-    // brings along (plan section 15). nil: back to the default.
+    // name stored from the surface, a list it read). ⛔ Not a secret and not an
+    // address (LP3: the user names the devices and types the passwords), except for
+    // the extensions ORC brings along: their values also come back from REAPER at
+    // the handover (plan section 15). nil: back to the default.
     static int settingsSet(lua_State* L)
     {
         Extension& x = ext(L);
         const std::string key = luaL_checkstring(L, 1);
         const Field& f = valueField(L, "orc.settings.set", key);
-        if (f.type == FieldType::Secret) luaL_error(L, "orc.settings.set: not for a secret");
+        if (f.type == FieldType::Secret && !x.privileged()) luaL_error(L, "orc.settings.set: not for a secret");
         if (f.type == FieldType::Address && !x.privileged())
             luaL_error(L, "orc.settings.set: an address is the user's to enter; use orc.settings.propose");
         std::string json;
