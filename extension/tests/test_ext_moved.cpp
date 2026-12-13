@@ -11,6 +11,7 @@
 
 #include "DynaMountManager.h"
 #include "ExtFace.h"
+#include "HueManager.h"
 #include "ObsManager.h"
 #include "ExtHost.h"
 #include "ExtRuntime.h"
@@ -497,6 +498,86 @@ static void testDyna(const std::string& base)
     setModesStore({});
 }
 
+// ── Hue ──────────────────────────────────────────────────────────────────────
+
+// What the C++ manager writes, the extension shows on its page and its face and
+// writes back unchanged. No bridge here (HTTPS on 443): it says so.
+static void testHue(const std::string& base)
+{
+    const std::string root = base + "/extensions", id = "ch.stoersender.hue";
+    Modes modes;
+    modes.install();
+    uf8::hue::HueManager cpp;
+    cpp.setBridgeIp("127.0.0.1");
+    uf8::hue::SlotConfig a;
+    a.enabled = true; a.label = "DRUMS"; a.kind = uf8::hue::TargetKind::Light; a.rid = "l-1";
+    a.bridgeName = "Spot links"; a.colour = 3; a.recLight = true;
+    cpp.setSlot(0, a);
+    uf8::hue::SlotConfig z;
+    z.enabled = true; z.kind = uf8::hue::TargetKind::Group; z.rid = "gl-9"; z.groupId = "room-1"; z.bridgeName = "Studio";
+    cpp.setSlot(2, z);
+    uf8::hue::SceneSlot sc;
+    sc.id = "s-1"; sc.label = "Track"; sc.bridgeName = "Tracking"; sc.rgb = 0xFF0000;
+    cpp.setSceneSlot(1, sc);
+    uf8::hue::Controls ctl;
+    ctl.pot = uf8::hue::PotRole::Warmth; ctl.transitionMs = 250;
+    cpp.setControls(ctl);
+    uf8::hue::RecLightConfig rec;
+    rec.enabled = true; rec.sceneId = "s-9";
+    cpp.setRecLight(rec);
+    cpp.deserializeCredentials("APPKEY\tCLIENT");
+    modes.set("hue_config", cpp.serialize());
+    modes.set("hue_key", cpp.serializeCredentials());
+    const std::string wrote = modes.get("hue_config");
+
+    Lines lines;
+    Host host(root, "9.9.9", relaxed(), lines.fn());
+    host.setBundled(ORC_BUNDLED_EXT_DIR);
+    host.startAll();
+    Extension* x = host.find(id);
+    EXPECT(x && x->privileged());
+    if (!x) return;
+    // No bridge on 127.0.0.1:443: the verify says so (and ORC keeps trying).
+    EXPECT(waitFor([&] { return statusOf(x) == "The bridge did not answer at 127.0.0.1"; }, 15000));
+    auto v = x->settingsView();
+    EXPECT(v.values["ip"] == "\"127.0.0.1\"" && v.values["pot"] == "\"2\"");
+    EXPECT(v.values["slots.1.on"] == "true" && v.values["slots.1.label"] == "\"DRUMS\"" && v.values["slots.1.target"] == "\"Ll-1\"");
+    EXPECT(v.values["slots.3.target"] == "\"Ggl-9\"" && v.values["scenes.2.scene"] == "\"s-1\"");
+    EXPECT(v.options.count("slots.target") && v.options["slots.target"].size() == 3);   // none + the two configured
+    EXPECT(modes.get("hue_config") == wrote && modes.get("hue_key") == "APPKEY\tCLIENT");
+
+    // The face: the two slots on strips 1 and 2, offline; the scene on soft key 2.
+    auto link = x->uf8();
+    EXPECT(link != nullptr);
+    if (!link) return;
+    std::shared_ptr<const Uf8Show> sh;
+    EXPECT(waitFor([&] { sh = link->show(); return sh && sh->strips[1].present; }));
+    if (sh) {
+        EXPECT(sh->strips[0].name == "DRUMS" && sh->strips[0].type == "LAMP" && sh->strips[0].number == "1");
+        EXPECT(sh->strips[0].value == "OFFLINE" && sh->strips[0].readout == "OFF");
+        EXPECT(sh->strips[1].name == "Studio" && sh->strips[1].type == "ZONE" && sh->strips[1].number == "3");
+        EXPECT(!sh->strips[2].present);
+        EXPECT(sh->soft[1].label == "Track" && sh->soft[1].lamp == 1 && sh->soft[1].rgb == 0xFF0000 && sh->soft[0].label.empty());
+    }
+    // A fader: the lamp is on at that level on the face (nothing to send it to).
+    link->fader(0, 0.5);
+    EXPECT(waitFor([&] { sh = link->show(); return sh && sh->strips[0].readout == "50"; }));
+
+    // The page changes a label; the manager reads the extension's text.
+    std::string err;
+    EXPECT(x->setSetting("slots.1.label", "KIT", err));
+    EXPECT(waitFor([&] { return contains(modes.get("hue_config"), "\tKIT\t"); }));
+    uf8::hue::HueManager back;
+    EXPECT(back.deserialize(modes.get("hue_config")));
+    EXPECT(back.slot(0).label == "KIT" && back.slot(0).rid == "l-1" && back.recLight().sceneId == "s-9");
+    EXPECT(back.controls().pot == uf8::hue::PotRole::Warmth && back.controls().transitionMs == 250);
+    EXPECT(back.serialize() == modes.get("hue_config"));
+
+    if (g_fail) std::printf("%s", lines.all().c_str());
+    host.stopAll();
+    setModesStore({});
+}
+
 int main()
 {
     orc::sock::startup();
@@ -506,6 +587,7 @@ int main()
     testObsFormat(scratch + "/obsformat");
     testObs(scratch + "/obs");
     testDyna(scratch + "/dyna");
+    testHue(scratch + "/hue");
 
     std::error_code ec;
     fs::remove_all(scratch, ec);

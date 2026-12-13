@@ -1436,7 +1436,7 @@ if(APPLE OR WIN32)
     set(ORC_EXT_ORC_SOURCES orc/ExtUf8Face.cpp orc/ExtUf1Face.cpp orc/ExtUc1Face.cpp orc/ExtActions.cpp)
     # Rea-Sixty's C++ version of what moved (stage 4), for the format comparison in
     # test_ext_moved: the same text in the modes files from either side.
-    set(ORC_EXT_MOVED_CPP src/ObsManager.cpp src/ObsProto.cpp src/DynaMountManager.cpp src/DynaMountClient.cpp)
+    set(ORC_EXT_MOVED_CPP src/ObsManager.cpp src/ObsProto.cpp src/DynaMountManager.cpp src/DynaMountClient.cpp src/HueManager.cpp src/HueClient.cpp src/HueColor.cpp)
 endif()
 
 # ⇨ THE EXTENSIONS ORC BRINGS ALONG (.local-docs/orc-extensions-plan.md section 15):
@@ -1755,7 +1755,7 @@ if(APPLE)
         "${CMAKE_CURRENT_SOURCE_DIR}/orc/examples/ch.stoersender.example"
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/ext_example.sim")
     # The pure modules of the extensions ORC brings along, in Luau (stage 4).
-    foreach(pair "obs_proto:ch.stoersender.obs" "dyna:ch.stoersender.dynamount")
+    foreach(pair "obs_proto:ch.stoersender.obs" "dyna:ch.stoersender.dynamount" "hue:ch.stoersender.hue")
         string(REPLACE ":" ";" pv "${pair}")
         list(GET pv 0 tname)
         list(GET pv 1 tdir)
@@ -1906,7 +1906,7 @@ if(WIN32 AND ORC_WINDOWS)
         "${CMAKE_CURRENT_SOURCE_DIR}/orc/examples/ch.stoersender.example"
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/ext_example.sim")
     # The pure modules of the extensions ORC brings along, in Luau (stage 4).
-    foreach(pair "obs_proto:ch.stoersender.obs" "dyna:ch.stoersender.dynamount")
+    foreach(pair "obs_proto:ch.stoersender.obs" "dyna:ch.stoersender.dynamount" "hue:ch.stoersender.hue")
         string(REPLACE ":" ";" pv "${pair}")
         list(GET pv 0 tname)
         list(GET pv 1 tdir)
