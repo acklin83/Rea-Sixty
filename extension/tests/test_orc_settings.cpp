@@ -809,10 +809,18 @@ static void testServer(const std::string& res)
     EXPECT(has(first, "\"t\":\"state\""));
     b.sendText(R"({"t":"rme","f":"host","v":"10.9.9.9"})");
     std::string next;
-    const auto end = clk::now() + std::chrono::seconds(3);
-    while (clk::now() < end && !has(next, "10.9.9.9")) next = b.message(200);
+    int got = 0;
+    // 10 s: a slow Windows runner once missed 3 s (13.12.2026); passing costs no wait.
+    const auto end = clk::now() + std::chrono::seconds(10);
+    while (clk::now() < end && !has(next, "10.9.9.9")) {
+        next = b.message(200);
+        if (!next.empty()) ++got;
+    }
     EXPECT(has(next, "10.9.9.9"));
     EXPECT(has(file(orc::rmeConfigPath()), "10.9.9.9"));
+    if (!has(next, "10.9.9.9"))
+        std::printf("  %d message(s) came, the last %zu bytes, the file: %s\n", got, next.size(),
+                    file(orc::rmeConfigPath()).substr(0, 200).c_str());
 
     // The file dialog goes to the host, on the server's thread here.
     b.sendText(R"({"t":"chooseLogo"})");
