@@ -9,6 +9,7 @@
 
 #include "OrcSock.h"   // ⛔ first (winsock2)
 
+#include "DynaMountManager.h"
 #include "ExtFace.h"
 #include "ObsManager.h"
 #include "ExtHost.h"
@@ -19,6 +20,8 @@
 #include <atomic>
 #include <chrono>
 #include <cstdio>
+#include <fstream>
+#include <sstream>
 #include <filesystem>
 #include <functional>
 #include <map>
@@ -320,6 +323,180 @@ static void testObsFormat(const std::string& base)
     setModesStore({});
 }
 
+// ── DynaMount ────────────────────────────────────────────────────────────────
+
+static std::string readAll(const std::string& path)
+{
+    std::ifstream f(path, std::ios::binary);
+    std::ostringstream ss;
+    ss << f.rdbuf();
+    return ss.str();
+}
+
+static void writeAllFile(const std::string& path, const std::string& text)
+{
+    std::ofstream f(path, std::ios::binary | std::ios::trunc);
+    f << text;
+}
+
+static void replaceIn(std::string& s, const std::string& a, const std::string& b)
+{
+    const std::size_t at = s.find(a);
+    if (at != std::string::npos) s.replace(at, a.size(), b);
+}
+
+// A free TCP port on 127.0.0.1 that nobody listens on.
+static int closedPort()
+{
+    Server s;
+    s.start([](sock_t, Server&) {});
+    return s.port;   // the server closes with s
+}
+
+// ⛔ The Gen1 port is 80 (Webduino), which a test cannot listen on. The extension
+// runs here from a copy whose dyna.luau and manifest name test ports instead,
+// otherwise unchanged, privileged by hand as the host makes the packaged one.
+static void testDyna(const std::string& base)
+{
+    const int gen2Port = closedPort();
+    std::mutex mu;
+    std::vector<std::string> requests;
+    std::atomic<int> probes{0};
+    Server gen1;
+    gen1.start([&](sock_t c, Server&) {
+        bool eof = false;
+        const std::string req = readUntil(c, [](const std::string& b) { return b.find("\r\n\r\n") != std::string::npos; }, &eof);
+        if (req.empty()) { ++probes; return; }   // a detect: connect, close
+        { std::lock_guard<std::mutex> lk(mu); requests.push_back(req); }
+        writeAll(c, "HTTP/1.0 200 OK\r\nContent-Type: application/json\r\n\r\n{\"result\": \"success\"}");
+    });
+    auto sawRequest = [&](const std::string& part) {
+        std::lock_guard<std::mutex> lk(mu);
+        for (const auto& r : requests) if (contains(r, part)) return true;
+        return false;
+    };
+
+    const std::string dir = base + "/ch.stoersender.dynamount";
+    fs::create_directories(dir);
+    for (const char* f : { "extension.json", "main.luau", "dyna.luau" })
+        fs::copy_file(std::string(ORC_BUNDLED_EXT_DIR) + "/ch.stoersender.dynamount/" + f, dir + "/" + f);
+    {
+        std::string d = readAll(dir + "/dyna.luau");
+        replaceIn(d, "M.GEN1_PORT = 80", "M.GEN1_PORT = " + std::to_string(gen1.port));
+        replaceIn(d, "M.GEN2_PORT = 5000", "M.GEN2_PORT = " + std::to_string(gen2Port));
+        writeAllFile(dir + "/dyna.luau", d);
+        std::string m = readAll(dir + "/extension.json");
+        replaceIn(m, "\"ports\": [ 80, 5000 ]", "\"ports\": [ " + std::to_string(gen1.port) + ", " + std::to_string(gen2Port) + " ]");
+        writeAllFile(dir + "/extension.json", m);
+    }
+
+    // Rea-Sixty's values, written by the C++ manager: the extension must read them
+    // and write the same text back.
+    Modes modes;
+    modes.install();
+    uf8::dynamount::DynaMountManager cpp;
+    cpp.setMount(0, true, "Snare", "127.0.0.1", 3);
+    cpp.setMount(2, true, "OH;L", "127.0.0.2", 5);
+    uf8::dynamount::Calibration cal;
+    cal.hMin = 10; cal.hMax = 90; cal.valid = true;
+    cpp.setCalibration(2, cal);
+    cpp.setTargets(0, 70, 120, 80, false);
+    cpp.storePreset(0);
+    cpp.setPresetName(0, "Drums");
+    modes.set("dynamount_devices", cpp.serialize());
+    modes.set("dynamount_presets", cpp.serializePresets());
+    modes.set("dynamount_fill", "L");
+    modes.set("dynamount_state", "0,10,45,30;");
+    const std::string devices = modes.get("dynamount_devices"), presetsText = modes.get("dynamount_presets");
+
+    Manifest m;
+    std::string err;
+    EXPECT(parseManifest(readAll(dir + "/extension.json"), "9.9.9", m, err));
+    Lines lines;
+    Extension x(m, dir, dir + "/data", "9.9.9", relaxed(), lines.fn());
+    x.setPrivileged(true);
+    x.allow();
+    x.start();
+    EXPECT(x.waitLoaded(10000) && x.state() == RunState::Running);
+
+    // The page shows what the files hold.
+    // start has run to its end once the presets' stand counts are on the page
+    // (the C++ preset holds both enabled stands).
+    EXPECT(waitFor([&] { return statusOf(&x, "presets.1.stands") == "2"; }));
+    {
+        auto v = x.settingsView();
+        EXPECT(v.values["mounts.1.ip"] == "\"127.0.0.1\"" && v.values["mounts.1.on"] == "true" && v.values["mounts.1.colour"] == "3");
+        EXPECT(v.values["mounts.3.name"] == "\"OH L\"");          // the C++ scrub
+        EXPECT(v.values.count("mounts.2.on") && v.values["mounts.2.on"] == "false");
+        EXPECT(v.values["presets.1.name"] == "\"Drums\"");
+    }
+    EXPECT(modes.get("dynamount_devices") == devices);           // the same text back
+    EXPECT(modes.get("dynamount_presets") == presetsText);
+    // Detected: the stand on 127.0.0.1 answers on the Gen1 port, the other nowhere.
+    EXPECT(waitFor([&] { return statusOf(&x, "mounts.1.status") == "Gen1"; }));
+    EXPECT(waitFor([&] { return statusOf(&x, "mounts.3.status") == "offline"; }, 12000));
+    EXPECT(probes.load() >= 1);
+
+    // The face: stand 1 on strip 1, stand 3 on strip 2 (fill from left), the last
+    // positions as they were stored (not driven: no request).
+    auto link = x.uf8();
+    EXPECT(link != nullptr);
+    if (!link) return;
+    std::shared_ptr<const Uf8Show> sh;
+    EXPECT(waitFor([&] { sh = link->show(); return sh && sh->strips[0].present && sh->strips[0].value.rfind("X30", 0) == 0; }));
+    if (sh) {
+        EXPECT(sh->strips[0].name == "Snare" && sh->strips[0].type == "DYNA" && sh->strips[0].number == "1");
+        EXPECT(sh->strips[0].value == "X30  Y10  R45 " && sh->strips[0].readout == "X30");
+        EXPECT(sh->strips[1].present && sh->strips[1].number == "3" && sh->strips[1].name == "OH L");
+        EXPECT(!sh->strips[2].present);
+        EXPECT(sh->soft[0].label == "Drums" && sh->soft[0].lamp == 1 && sh->soft[1].label.empty());
+    }
+    EXPECT(!sawRequest("GET /move"));
+
+    // A fader: the screen follows the hand, the stand moves once on release. No
+    // FLIP: the fader is X (left / right); the query's h is the stand's horizontal.
+    link->touch(0, true);
+    link->fader(0, 0.25);
+    EXPECT(waitFor([&] { sh = link->show(); return sh && sh->strips[0].readout == "X25"; }));
+    EXPECT(!sawRequest("GET /move"));
+    link->touch(0, false);
+    EXPECT(waitFor([&] { return sawRequest("GET /move?h=25&r=45&v=10&s=9 HTTP/1.0\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n"); }));
+    EXPECT(waitFor([&] { return modes.get("dynamount_state") == "0,10,45,25;2,0,90,50;"; }));
+    EXPECT(modes.get("dynamount_positions") == "127.0.0.1,10,45,25;127.0.0.2,0,90,50;");
+
+    // A long press on an empty soft key stores the stands there.
+    link->softKey(1, true);
+    std::this_thread::sleep_for(std::chrono::milliseconds(600));
+    link->softKey(1, false);
+    EXPECT(waitFor([&] { return contains(modes.get("dynamount_presets"), "1\tPreset 2\t127.0.0.1,10,45,25|127.0.0.2,0,90,50;"); }));
+    uf8::dynamount::DynaMountManager back;
+    back.deserializePresets(modes.get("dynamount_presets"));
+    EXPECT(back.preset(1).name == "Preset 2" && back.preset(1).pos.size() == 2 && back.preset(0).name == "Drums");
+    // A push recalls preset 1 (Drums: stand 1 at 70/120/80).
+    link->softKey(0, true);
+    link->softKey(0, false);
+    EXPECT(waitFor([&] { return sawRequest("GET /move?h=80&r=120&v=70&s=9"); }));
+    EXPECT(waitFor([&] { sh = link->show(); return sh && sh->soft[0].lamp == 2 && sh->soft[1].lamp == 1; }));
+
+    // The handover: the positions by IP for REAPER, then REAPER's back, not driven.
+    x.postEvent("surfacesLost");
+    EXPECT(waitFor([&] { return modes.get("dynamount_positions") == "127.0.0.1,70,120,80;127.0.0.2,0,90,50;"; }));
+    std::size_t before;
+    { std::lock_guard<std::mutex> lk(mu); before = requests.size(); }
+    modes.set("dynamount_positions_in", "127.0.0.1,0,90,50;10.9.9.9,1,2,3;");
+    x.postEvent("modes");
+    x.postEvent("surfacesBack");
+    EXPECT(waitFor([&] { sh = link->show(); return sh && sh->strips[0].readout == "X50"; }));
+    EXPECT(modes.get("dynamount_positions_in").empty());
+    std::this_thread::sleep_for(std::chrono::milliseconds(300));
+    { std::lock_guard<std::mutex> lk(mu); EXPECT(requests.size() == before); }
+    EXPECT(contains(lines.all(), "took the positions of 1 stand(s) back from REAPER"));
+
+    if (g_fail) std::printf("%s", lines.all().c_str());
+    x.stop();
+    setModesStore({});
+}
+
 int main()
 {
     orc::sock::startup();
@@ -328,6 +505,7 @@ int main()
 
     testObsFormat(scratch + "/obsformat");
     testObs(scratch + "/obs");
+    testDyna(scratch + "/dyna");
 
     std::error_code ec;
     fs::remove_all(scratch, ec);

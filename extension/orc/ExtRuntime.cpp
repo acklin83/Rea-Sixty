@@ -2018,7 +2018,7 @@ void Extension::allow()
 std::vector<std::string> Extension::permissionWords() const
 {
     return describePermissions(manifest_.permissions, [this](const std::string& key) {
-        const Field* f = field_(key);
+        const Field* f = ruleField_(key);
         return f ? f->label : std::string();
     });
 }
@@ -2134,6 +2134,14 @@ void Extension::dropNetOp_(int op, lua_State* L)
 }
 
 // ── the settings page ────────────────────────────────────────────────────────
+
+const Field* Extension::ruleField_(const std::string& name) const
+{
+    // "<list>.<column>" is the column (looked up through its first row).
+    if (const std::size_t d = name.find('.'); d != std::string::npos)
+        return field_(name.substr(0, d) + ".1" + name.substr(d));
+    return field_(name);
+}
 
 const Field* Extension::field_(const std::string& key) const
 {
@@ -2540,8 +2548,13 @@ void Extension::threadMain_()
     markLoaded_();
     if (ok) {
         for (const NetRule& r : manifest_.permissions.net) {
+            if (!r.portField.empty()) {
+                const Field* pf = ruleField_(r.portField);
+                if (!pf || pf->type != FieldType::Number)
+                    log_("the port user:" + r.portField + " names no number field of the settings page: it allows nothing");
+            }
             if (r.host.rfind("user:", 0) != 0) continue;
-            const Field* f = field_(r.host.substr(5));
+            const Field* f = ruleField_(r.host.substr(5));
             if (!f || f->type != FieldType::Address)
                 log_("the permission " + r.host + " names no address field of the settings page: it allows nothing");
         }

@@ -198,6 +198,8 @@ class Extension {
                       std::string& err) const;
     // The field, or for "<list>.<row>.<column>" the column (row checked).
     const Field* field_(const std::string& key) const;
+    // The field a permission names: "<field>" or a list's "<list>.<column>".
+    const Field* ruleField_(const std::string& name) const;
     // A value the script set (orc.settings.set): stored, net fields synced, no
     // "settings" event back to it. Empty json: back to the default.
     void storeSetting_(const Field& f, const std::string& key, const std::string& json);
