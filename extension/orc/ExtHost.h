@@ -52,6 +52,16 @@ class Host {
     Host(const Host&)            = delete;
     Host& operator=(const Host&) = delete;
 
+    // ⇨ WHAT ORC BRINGS ALONG (plan section 15, LP9/LP10): the extensions folder in
+    // ORC's package (ORC.app/Contents/Resources/extensions, next to ORC.exe on
+    // Windows). startAll copies each one into `root` that is missing there and not
+    // in <root>/removed.json, and replaces an older version (its data stays). One
+    // of kBundledIds whose files are exactly the package's runs privileged
+    // (Extension::setPrivileged). Empty: none (a test without a package).
+    void setBundled(std::string dir) { bundled_ = std::move(dir); }
+    static constexpr const char* kBundledIds[] = { "ch.stoersender.obs", "ch.stoersender.dynamount",
+                                                   "ch.stoersender.hue" };
+
     // Reads every folder and starts what is valid. Calling it again stops all first.
     void startAll();
     void stopAll();
@@ -66,8 +76,15 @@ class Host {
     std::vector<std::shared_ptr<Uf8Link>> uf8Faces() const;
     std::vector<std::shared_ptr<Uf1Link>> uf1Faces() const;
     std::vector<std::shared_ptr<Uc1Link>> uc1Faces() const;
-    // An event for every running extension ("surfacesLost", "surfacesBack").
+    // An event for every running extension ("surfacesLost", "surfacesBack", "modes").
     void postEventAll(const std::string& event);
+    // ⇨ THE HANDOVER WAITS FOR THEM (plan section 15): returns once every running
+    // privileged extension has worked through what was posted to it before (its
+    // "surfacesLost": links closed, last values in orc.modes), or after `ms`.
+    // False on the timeout.
+    bool settlePrivileged(int ms);
+    // The extension that fills the "OBS Scenes" bank kind, nullptr if none does.
+    std::shared_ptr<BankLink> obsBank() const;
 
     // ⇨ CONSENT (plan section 14, decision E1). The user allowed the permissions
     // of `id` on its page: kept in <root>/consent.json against the permissions'
@@ -87,6 +104,10 @@ class Host {
     static void  setCurrent(Host* h);
 
   private:
+    void installBundled_();
+    bool matchesBundled_(const std::string& id) const;
+
+    std::string            bundled_;
     const std::string      root_;
     const std::string      orcVersion_;
     const Limits           limits_;

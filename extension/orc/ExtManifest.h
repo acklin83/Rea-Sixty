@@ -24,9 +24,13 @@ namespace orc::ext {
 constexpr int kApiVersion = 1;
 
 struct NetRule {
-    // "lan", "user:<field>", or a host name in lower case.
+    // "lan", "user:<field>", or a host name in lower case. ⇨ The field may be a
+    // list's column, "user:<list>.<column>": any row's value (stage 4, DynaMount).
     std::string      host;
     std::vector<int> ports;
+    // A port the user enters: "ports": [ "user:<field>" ] names a number field
+    // (stage 4, OBS). Empty: only `ports`.
+    std::string      portField;
 };
 
 struct Permissions {

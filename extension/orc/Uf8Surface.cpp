@@ -74,6 +74,10 @@ Uf8Surface::Uf8Surface(rmei::State& in, std::atomic<int>& scBank,
             extIds_.push_back(link->id());
             extAlive_.push_back([link] { return link->alive(); });
             extFaces_.push_back(makeExtensionFace(link));
+            // ⇨ LAYER 2 AND 3 (F1, plan section 15): with the extensions, the Hue
+            // and the DynaMount extension's faces.
+            if (link->id() == "ch.stoersender.hue")       layerExt_[0] = static_cast<int>(extFaces_.size() - 1);
+            if (link->id() == "ch.stoersender.dynamount") layerExt_[1] = static_cast<int>(extFaces_.size() - 1);
         }
     }
     resetCache_();
@@ -124,6 +128,15 @@ void Uf8Surface::send_(const u8s::Writes& w)
 {
     auto& mgr = rme::manager();
     for (const auto& [addr, val] : w) mgr.send(addr, val);
+}
+
+int Uf8Surface::layerMode_(int which) const
+{
+    // Without extensions the C++ side-cars; with them the extension's face, or none
+    // (the key stays dark, F1).
+    if (!ext::kShipped) return static_cast<int>(which == 0 ? Mode::Hue : Mode::Dyna);
+    const int i = layerExt_[which];
+    return i >= 0 && extAlive_[static_cast<size_t>(i)]() ? kExtBase + i : -1;
 }
 
 int Uf8Surface::modeNow_() const
@@ -276,8 +289,8 @@ void Uf8Surface::paintLeds_()
     const Lamp nav = fl.navOffered ? Lamp{ 1, 0xFFFFFF } : Lamp{};
     const struct { G led; Lamp lamp; } want[] = {
         { G::Layer1,   { mode == 0 ? 2 : 1 } },
-        { G::Layer2,   { mode == 1 ? 2 : 1 } },
-        { G::Layer3,   { mode == 2 ? 2 : 1 } },
+        { G::Layer2,   { layerMode_(0) < 0 ? 0 : mode == layerMode_(0) ? 2 : 1 } },
+        { G::Layer3,   { layerMode_(1) < 0 ? 0 : mode == layerMode_(1) ? 2 : 1 } },
         { G::Flip,     own(kFlip,   { flip_.load() ? 2 : 1 }) },
         { G::Plugin,   own(kPlugin, { side_.chanView.load() ? 2 : 1 }) },
         { G::Fine,     own(kFine,   { fineHeld_.load() ? 2 : 1 }) },
@@ -628,8 +641,8 @@ void Uf8Surface::onButton_(std::uint8_t id, bool pressed)
             }
             setMode_(static_cast<int>(Mode::TotalMix));
             return;
-        case kLayer2: setMode_(static_cast<int>(Mode::Hue));  return;
-        case kLayer3: setMode_(static_cast<int>(Mode::Dyna)); return;
+        case kLayer2: if (const int m = layerMode_(0); m >= 0) setMode_(m); return;
+        case kLayer3: if (const int m = layerMode_(1); m >= 0) setMode_(m); return;
         case kFlip:   flip_.store(!flip_.load()); return;
         case kBtn360: settings_.store(true);    return;
         default: break;

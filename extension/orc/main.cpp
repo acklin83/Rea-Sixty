@@ -41,6 +41,7 @@
 #include <filesystem>
 #include <string>
 #include <system_error>
+#include <vector>
 
 #if !defined(_WIN32)
 #  include <unistd.h>
@@ -59,7 +60,9 @@
 #include "ModeBuiltins.h"
 #include "OrcUi.h"
 #include "PhonesServer.h"
+#include "Protocol.h"
 #include "RmeManager.h"
+#include "RmeSoftKeys.h"
 #include "SettingsServer.h"
 #include "ExtActions.h"
 #include "Surface.h"
@@ -184,7 +187,9 @@ int main()
     // and the actions the extension registers, from the same file. No
     // recording light: it follows REAPER's record state (Frank 29.10.2026).
     orc::modes::load();
-    reasixty::modes::registerBuiltins(reasixty::modes::BuiltinHost{});
+    // ⛔ Not with extensions: Hue, DynaMount and OBS are extensions then and bring
+    // their own actions (plan section 15; the old names were never offered in ORC).
+    if (!orc::ext::kShipped) reasixty::modes::registerBuiltins(reasixty::modes::BuiltinHost{});
 
     // ⇨ EXTENSIONS (plan .local-docs/orc-extensions-plan.md, stages 1 and 2): every
     // valid one in <supportDir>/extensions runs. startAll returns once each has
@@ -192,12 +197,47 @@ int main()
     // surfaces start (the builtin table has no lock), and the UF8 makes a face for
     // each that has one (Uf8Surface).
     if (orc::ext::kShipped) {
+        // What the extensions ORC brings along stand on (plan section 15): the
+        // palette of the colour fields, the files Rea-Sixty reads at the handover,
+        // the package they are installed from.
+        {
+            int n = 0;
+            const uf8::PaletteRgb* pal = uf8::selPaletteRgb(&n);
+            std::vector<std::uint32_t> rgb;
+            for (int i = 0; i < n; ++i)
+                rgb.push_back((std::uint32_t(pal[i].r) << 16) | (std::uint32_t(pal[i].g) << 8) | pal[i].b);
+            orc::ext::setPalette(std::move(rgb));
+        }
+        orc::ext::setModesStore({
+            [](const std::string& k) { return orc::modes::read(k.c_str()); },
+            [](const std::string& k, const std::string& v) { orc::modes::write(k.c_str(), v); },
+        });
         g_extensions = std::make_unique<orc::ext::Host>(
             orc::supportDir() + "/extensions", orc::version(), orc::ext::Limits{},
             [](const std::string& id, const std::string& line) {
                 orc::logLine("ORC ext %s: %s\n", id.c_str(), line.c_str());
             });
+        g_extensions->setBundled(orc::resourcesDir() + "/extensions");
         g_extensions->startAll();
+        // The TotalMix banks' "OBS Scenes" kind, from the OBS extension.
+        reasixty::rme::softkeys::setObsBank({
+            [](int slot) {
+                reasixty::rme::softkeys::DynSlot d;
+                auto* h = orc::ext::Host::current();
+                auto b = h ? h->obsBank() : nullptr;
+                if (!b) return d;
+                const orc::ext::BankKey k = b->keys()[static_cast<size_t>(slot)];
+                if (!k.present) return d;
+                d.label = k.label;
+                d.led   = k.lamp;
+                return d;
+            },
+            [](int slot) {
+                auto* h = orc::ext::Host::current();
+                auto b = h ? h->obsBank() : nullptr;
+                return b && b->press(slot);
+            },
+        });
         orc::ext::registerBuiltins(*g_extensions);
         orc::ext::Host::setCurrent(g_extensions.get());
         // Their app parts come in through the bridge's socket (stage 3.8, DawPeer.h).

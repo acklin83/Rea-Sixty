@@ -841,21 +841,53 @@ const char* runStateName(orc::ext::RunState s)
     }
 }
 
-std::string extFieldJson(const orc::ext::Field& f, const orc::ext::Extension::SettingsView& v)
+// A choice's entries: the script's (orc.settings.options) where it set them.
+std::string extOptionsJson(const orc::ext::Field& f, const std::string& key, const orc::ext::Extension::SettingsView& v)
+{
+    const auto dyn = v.options.find(orc::ext::optionsKey(key));
+    const auto& opts = dyn != v.options.end() ? dyn->second : f.options;
+    return arr(opts, [](const orc::ext::Option& o) { return "{\"v\":" + jstr(o.value) + ",\"l\":" + jstr(o.label) + "}"; });
+}
+
+// One value field or one cell: "value", "has", and what hangs on its key.
+std::string extValueJson(const orc::ext::Field& f, const std::string& key, const orc::ext::Extension::SettingsView& v)
 {
     namespace ex = orc::ext;
     std::string value;
-    const auto set = v.values.find(f.key);
+    const auto set = v.values.find(key);
     const std::string json = set != v.values.end() ? set->second : f.def;
     if (!json.empty()) (void)ex::jsonScalarText(json, value);
     const bool secret = f.type == ex::FieldType::Secret;
+    std::string o = "\"value\":" + jstr(secret ? std::string() : value) + ",\"has\":" + jbool(set != v.values.end());
+    if (const auto st = v.status.find(key); st != v.status.end()) o += ",\"status\":" + jstr(st->second);
+    if (const auto pr = v.proposed.find(key); pr != v.proposed.end()) o += ",\"proposed\":" + jstr(pr->second);
+    return o;
+}
+
+std::string extFieldJson(const orc::ext::Field& f, const orc::ext::Extension::SettingsView& v)
+{
+    namespace ex = orc::ext;
     std::string o = "{\"type\":" + jstr(ex::fieldTypeName(f.type)) + ",\"key\":" + jstr(f.key)
-                  + ",\"label\":" + jstr(f.label) + ",\"hint\":" + jstr(f.hint)
-                  + ",\"value\":" + jstr(secret ? std::string() : value)
-                  + ",\"has\":" + jbool(set != v.values.end());
-    if (f.type == ex::FieldType::Choice) o += ",\"options\":" + arr(f.options, [](const std::string& x) { return jstr(x); });
-    if (const auto st = v.status.find(f.key); st != v.status.end()) o += ",\"status\":" + jstr(st->second);
-    if (const auto pr = v.proposed.find(f.key); pr != v.proposed.end()) o += ",\"proposed\":" + jstr(pr->second);
+                  + ",\"label\":" + jstr(f.label) + ",\"hint\":" + jstr(f.hint);
+    if (f.type == ex::FieldType::List) {
+        // ⇨ A LIST: its columns once, then one array per row, a cell per column.
+        o += ",\"columns\":" + arr(f.columns, [&](const ex::Field& c) {
+            std::string col = "{\"type\":" + jstr(ex::fieldTypeName(c.type)) + ",\"key\":" + jstr(c.key)
+                            + ",\"label\":" + jstr(c.label) + ",\"hint\":" + jstr(c.hint);
+            if (c.type == ex::FieldType::Choice) col += ",\"options\":" + extOptionsJson(c, f.key + ".1." + c.key, v);
+            return col + "}";
+        });
+        std::vector<int> rows;
+        for (int r = 1; r <= f.rows; ++r) rows.push_back(r);
+        o += ",\"rows\":" + arr(rows, [&](int r) {
+            return arr(f.columns, [&](const ex::Field& c) {
+                return "{" + extValueJson(c, f.key + "." + std::to_string(r) + "." + c.key, v) + "}";
+            });
+        });
+        return o + "}";
+    }
+    o += "," + extValueJson(f, f.key, v);
+    if (f.type == ex::FieldType::Choice) o += ",\"options\":" + extOptionsJson(f, f.key, v);
     return o + "}";
 }
 
@@ -890,6 +922,7 @@ std::string extJson()
                         + ",\"state\":" + jstr(runStateName(e.state)) + ",\"reason\":" + jstr(e.reason)
                         + ",\"face\":" + jbool(loaded && x->faceSurfaces() != 0)
                         + ",\"consent\":" + jstr(consent) + ",\"perms\":" + perms
+                        + ",\"bundled\":" + jbool(x->privileged())
                         + ",\"log\":" + arr(log, [](const std::string& l) { return jstr(l); })
                         + ",\"fields\":" + fields + "}");
     }
@@ -908,6 +941,13 @@ void applyExt(const std::string& t, const wdl_json_element* m, Context& c)
     else if (t == "extAccept") { if (!x->acceptProposal(k, err)) c.error = err; }
     else if (t == "extButton") x->pressButton(k);
     else if (t == "extAllow")  { if (!h->allow(x->manifest().id, err)) c.error = err; }
+    else if (t == "extImport" && x->privileged()) {
+        // ⇨ "IMPORT FROM REAPER" on the pages of the extensions ORC brings along
+        // (plan section 15): Rea-Sixty's values into ORC's files, then each of them
+        // reads them again.
+        c.importResult = std::to_string(orc::modes::importFromReaper()) + " values imported";
+        h->postEventAll("modes");
+    }
 }
 
 } // namespace
@@ -1208,6 +1248,10 @@ std::string stateJson(const Context& c)
     // ⇨ THE EXTENSIONS: not sent before ORC ships them (ExtHost.h, kShipped).
     if (orc::ext::kShipped && orc::ext::Host::current())
         o += ",\"ext\":" + extJson() + ",\"extDir\":" + jstr(orc::supportDir() + "/extensions");
+        // The colours a colour field offers (orc.palette()), as Settings' swatches.
+        o += ",\"extPalette\":" + arr(orc::ext::palette(), [](std::uint32_t c) {
+            return jstr(hexColour(static_cast<uint8_t>(c >> 16), static_cast<uint8_t>(c >> 8), static_cast<uint8_t>(c)));
+        });
 
     // Who wears a TotalMix colour: mixer channels only. The effects carry a
     // colour we set ourselves (RmeState, State::fx), not one from TotalMix.

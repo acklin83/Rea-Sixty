@@ -129,6 +129,9 @@ class Extension {
         std::map<std::string, std::string> values;     // key -> JSON text, set ones only
         std::map<std::string, std::string> status;     // status lines
         std::map<std::string, std::string> proposed;   // key -> the page's text
+        // A choice's options as the script set them (orc.settings.options), keyed
+        // like optionsKey(): they replace the schema's.
+        std::map<std::string, std::vector<Option>> options;
     };
     SettingsView settingsView() const;
     // The page's text for a field: "1"/"0" for a toggle, the text otherwise.
@@ -146,6 +149,14 @@ class Extension {
     void allow();
     // The permissions in words, field ids as their labels (after loading).
     std::vector<std::string> permissionWords() const;
+
+    // ⇨ ORC BROUGHT IT ALONG (plan section 15, LP10): one of the fixed ids, every
+    // file as ORC ships it. Then orc.modes, orc.bank and orc.settings.set on an
+    // address exist, and it needs no "Allow". Set by the host before start().
+    void setPrivileged(bool p) { privileged_.store(p); }
+    bool privileged() const { return privileged_.load(); }
+    // The OBS scenes bank kind, filled by orc.bank.show; nullptr if never shown.
+    std::shared_ptr<BankLink> bank() const;
 
     // ⇨ THE APP PART (stage 3.8, DawPeer.h; the bridge socket's thread calls these).
     // peerWanted: running, loaded, "peer" asked for and allowed.
@@ -182,8 +193,14 @@ class Extension {
     void syncNetFields_();
     void dropNetOp_(int op, lua_State* L);
     // Checks the page's text against the field and turns it into JSON.
-    bool settingJson_(const Field& f, const std::string& text, std::string& json, std::string& err) const;
+    // `key` is the field's or the cell's (a choice's options hang on it).
+    bool settingJson_(const Field& f, const std::string& key, const std::string& text, std::string& json,
+                      std::string& err) const;
+    // The field, or for "<list>.<row>.<column>" the column (row checked).
     const Field* field_(const std::string& key) const;
+    // A value the script set (orc.settings.set): stored, net fields synced, no
+    // "settings" event back to it. Empty json: back to the default.
+    void storeSetting_(const Field& f, const std::string& key, const std::string& json);
     void saveSettings_();
     void fail_(const std::string& why);
     void log_(const std::string& line);
@@ -231,6 +248,9 @@ class Extension {
     // Stage 3. net_ is shared with the network threads (never `this`).
     std::shared_ptr<net::Owner> net_;
     std::atomic<bool>           allowed_{false};
+    std::atomic<bool>           privileged_{false};
+    std::shared_ptr<BankLink>   bank_;        // created with the API for a privileged one
+    std::atomic<bool>           bankShown_{false};
     bool                        startDeferred_ = false;   // the thread's own
     struct NetOp {
         int cb = 0, onOpen = 0, onData = 0, onClose = 0, onError = 0;
@@ -258,6 +278,7 @@ class Extension {
     // The settings page's values (settingsMu_, any thread).
     mutable std::mutex                 settingsMu_;
     std::map<std::string, std::string> settings_, status_, proposed_;
+    std::map<std::string, std::vector<Option>> options_;
 
     struct ThreadHandle;
     std::unique_ptr<ThreadHandle> thread_;

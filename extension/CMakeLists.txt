@@ -1436,6 +1436,21 @@ if(APPLE OR WIN32)
     set(ORC_EXT_ORC_SOURCES orc/ExtUf8Face.cpp orc/ExtUf1Face.cpp orc/ExtUc1Face.cpp orc/ExtActions.cpp)
 endif()
 
+# ⇨ THE EXTENSIONS ORC BRINGS ALONG (.local-docs/orc-extensions-plan.md section 15):
+# orc/extensions/<id> into the package, where ExtHost::setBundled finds them (Mac
+# Resources/extensions, Windows next to ORC.exe). Only in a build with extensions.
+set(ORC_EXT_BUNDLE_MAC "")
+set(ORC_EXT_BUNDLE_WIN "")
+if(ORC_EXTENSIONS AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/orc/extensions")
+    set(ORC_EXT_BUNDLE_MAC COMMAND ${CMAKE_COMMAND} -E copy_directory
+        "${CMAKE_CURRENT_SOURCE_DIR}/orc/extensions" "$<TARGET_BUNDLE_CONTENT_DIR:orc>/Resources/extensions")
+    set(ORC_EXT_BUNDLE_WIN COMMAND ${CMAKE_COMMAND} -E copy_directory
+        "${CMAKE_CURRENT_SOURCE_DIR}/orc/extensions" "$<TARGET_FILE_DIR:orc>/extensions")
+    # The copy runs when ORC links: an edited script relinks it (configure again
+    # for a new file).
+    file(GLOB_RECURSE ORC_EXT_BUNDLE_FILES CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/orc/extensions/*")
+endif()
+
 if(APPLE)
     add_executable(orc
         orc/main.cpp
@@ -1605,6 +1620,8 @@ if(APPLE)
         COMMAND ${CMAKE_COMMAND} -E copy_directory
             "${CMAKE_CURRENT_SOURCE_DIR}/orc/settings"
             "$<TARGET_BUNDLE_CONTENT_DIR:orc>/Resources/settings"
+        # The extensions ORC brings along (Hue, DynaMount, OBS), only with them.
+        ${ORC_EXT_BUNDLE_MAC}
         COMMAND codesign --force --sign -
             "$<TARGET_BUNDLE_CONTENT_DIR:orc>/Frameworks/libusb-1.0.0.dylib"
         COMMAND codesign --force --sign - "$<TARGET_BUNDLE_DIR:orc>"
@@ -1616,7 +1633,8 @@ if(APPLE)
         "${CMAKE_CURRENT_SOURCE_DIR}/orc/moreme/moreme.html"
         "${CMAKE_CURRENT_SOURCE_DIR}/orc/moreme/desk.html"
         "${CMAKE_CURRENT_SOURCE_DIR}/orc/moreme/moreme-logo.svg"
-        "${CMAKE_CURRENT_SOURCE_DIR}/orc/settings/settings.html")
+        "${CMAKE_CURRENT_SOURCE_DIR}/orc/settings/settings.html"
+        ${ORC_EXT_BUNDLE_FILES})
 
     add_executable(orc_icon tools/orc_icon.cpp orc/OrcLogo.cpp)
     target_include_directories(orc_icon PRIVATE orc)
@@ -1699,7 +1717,7 @@ if(APPLE)
             $<TARGET_FILE:test_ext_net> "${CMAKE_CURRENT_BINARY_DIR}/ext_https_scratch")
         set_tests_properties(ext_net_https PROPERTIES SKIP_RETURN_CODE 77)
     endif()
-    add_executable(test_ext_permissions tests/test_ext_permissions.cpp orc/ExtPermit.cpp src/Sha256.cpp)
+    add_executable(test_ext_permissions tests/test_ext_permissions.cpp orc/ExtPermit.cpp orc/ExtManifest.cpp src/Sha256.cpp)
     target_include_directories(test_ext_permissions PRIVATE src orc vendor/WDL "${WDL_DIR}" tests)
     target_compile_options(test_ext_permissions PRIVATE -mmacosx-version-min=13.0)
     target_link_options(test_ext_permissions PRIVATE -mmacosx-version-min=13.0)
@@ -1830,7 +1848,7 @@ if(WIN32 AND ORC_WINDOWS)
     target_include_directories(test_ext_host PRIVATE src orc vendor/WDL "${WDL_DIR}" tests)
     target_link_libraries(test_ext_host PRIVATE orc_luau Threads::Threads winhttp)
     add_test(NAME ext_host COMMAND test_ext_host)
-    add_executable(test_ext_permissions tests/test_ext_permissions.cpp orc/ExtPermit.cpp src/Sha256.cpp)
+    add_executable(test_ext_permissions tests/test_ext_permissions.cpp orc/ExtPermit.cpp orc/ExtManifest.cpp src/Sha256.cpp)
     orc_windows_settings(test_ext_permissions)
     target_include_directories(test_ext_permissions PRIVATE src orc vendor/WDL "${WDL_DIR}" tests)
     add_test(NAME ext_permissions COMMAND test_ext_permissions)
@@ -1946,7 +1964,8 @@ if(WIN32 AND ORC_WINDOWS)
         COMMAND ${CMAKE_COMMAND} -E copy_directory
             "${CMAKE_CURRENT_SOURCE_DIR}/orc/moreme" "$<TARGET_FILE_DIR:orc>/moreme"
         COMMAND ${CMAKE_COMMAND} -E copy_directory
-            "${CMAKE_CURRENT_SOURCE_DIR}/orc/settings" "$<TARGET_FILE_DIR:orc>/settings")
+            "${CMAKE_CURRENT_SOURCE_DIR}/orc/settings" "$<TARGET_FILE_DIR:orc>/settings"
+        ${ORC_EXT_BUNDLE_WIN})
 
     add_custom_target(orc_windows_all DEPENDS orc test_orc_settings test_uf8_faces test_ext_host test_ext_permissions test_ext_net ext_sim test_ext_face test_ext_surfaces test_daw_bridge daw_sim test_mcu_layer test_uc1_rme test_orc_keys test_orc_handover
         test_orc_phones test_orc_websocket test_orc_phones_server

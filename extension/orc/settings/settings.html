@@ -135,7 +135,9 @@ const GROUPS=[
   {h:'ORC',p:[['general','General'],['surfaces','Surfaces'],['keys','Keys']]},
   {h:'RME TotalMix',rme:true,p:[['connection','Connection'],['uf1','UF1'],['uf8','UF8'],['soft','Soft Keys'],['colours','Colours'],['moreme','MoreMe']]},
   {h:'DAW',daw:true,p:[['daw','Bridge'],['dawkeys','Keys']]},
-  {h:'Studio',p:[['hue','Hue'],['dyna','DynaMount'],['obs','OBS']]},
+  // ⛔ Gone once the extensions are there (S.ext): Hue, DynaMount and OBS are
+  // extensions then, with pages of their own (plan section 15).
+  {h:'Studio',studio:true,p:[['hue','Hue'],['dyna','DynaMount'],['obs','OBS']]},
   // ⇨ EXTENSIONS (plan .local-docs/orc-extensions-plan.md, block E): the list, then one page
   // per extension, built from the fields its script describes. Only with S.ext (ORC 2.0).
   {h:'Extensions',ext:true,p:[['extensions','Installed']]}];
@@ -331,22 +333,29 @@ const DRAW={
 // extension: esc() on all of it (the helpers above do).
 function drawExt(id){
   const E=(S.ext||[]).find(e=>e.id===id);if(!E)return '<p class="note">This extension is not loaded.</p>';
-  const m=(f,o)=>Object.assign({t:'extSet',id:E.id,k:f.key},o||{});
-  const off=E.state!=='running';
-  const ctl=f=>{
+  const off=E.state!=='running',pal=S.extPalette||[];
+  // f: the field (a list's column), c: its value (the field itself, or a cell), k: the key.
+  const ctl=(f,c,k)=>{
+    const m={t:'extSet',id:E.id,k};
     switch(f.type){
-      case 'toggle': return onoff(m(f),f.value==='1');
-      case 'choice': return sel(m(f),f.options.map(o=>opt(o,o,f.value)).join(''),f.options.includes(f.value)?f.value:null);
-      case 'number': return field(m(f),f.value,'class="num" placeholder="'+esc(f.hint)+'"');
-      case 'secret': return '<input type="password" class="wid" data-pw="1" value="'+(f.has?'xxxxxxxx':'')+'"'+M(m(f))+'>';
-      case 'button': return '<button type="button" class="b sm"'+(off?' disabled':'')+M({t:'extButton',id:E.id,k:f.key})+'>'+esc(f.label)+'</button>';
-      case 'status': return status(f.status||'--',!!f.status);
-      default:       return field(m(f),f.value,'class="wid" placeholder="'+esc(f.hint)+'"');
+      case 'toggle': return onoff(m,c.value==='1');
+      case 'choice': {const o=f.options||[],known=o.some(x=>x.v===c.value);
+        // A value the list does not hold (yet: Hue's lamps come once the bridge answers) stays visible.
+        return sel(m,(known||!c.value?'':opt(c.value,c.value,c.value))+o.map(x=>opt(x.v,x.l,c.value)).join(''),c.value||null)}
+      case 'colour': return '<button type="button" class="pick only" data-only="1" data-ext="1" data-col="'+esc(c.value)+'"'+M(m)+' aria-label="Colour">'+swatch(pal[+c.value])+'</button>';
+      case 'number': return field(m,c.value,'class="num" placeholder="'+esc(f.hint)+'"');
+      case 'secret': return '<input type="password" class="wid" data-pw="1" value="'+(c.has?'xxxxxxxx':'')+'"'+M(m)+'>';
+      case 'button': return '<button type="button" class="b sm"'+(off?' disabled':'')+M({t:'extButton',id:E.id,k})+'>'+esc(f.label)+'</button>';
+      case 'status': return status(c.status||'--',!!c.status);
+      default:       return field(m,c.value,'class="wid" placeholder="'+esc(f.hint)+'"');
     }
   };
-  const fieldRows=E.fields.map(f=>{
+  // ⇨ A LIST: a card of its own, a row per row, a column per field.
+  const lists=E.fields.filter(f=>f.type==='list').map(f=>card(f.label||f.key,table(f.columns.map(c=>c.type==='button'?'':c.label),
+    f.rows.map((cells,r)=>f.columns.map((c,i)=>'<td'+(c.type==='toggle'||c.type==='colour'||c.type==='button'?' class="w"':'')+'>'+ctl(c,cells[i],f.key+'.'+(r+1)+'.'+c.key)+'</td>').join(''))))).join('');
+  const fieldRows=E.fields.filter(f=>f.type!=='list').map(f=>{
     if(f.type==='note')return row('','<span class="note">'+esc(f.label||f.hint)+'</span>');
-    let v=ctl(f);
+    let v=ctl(f,f,f.key);
     if(f.proposed!==undefined)v+='<span class="note" data-live>Found: '+esc(f.proposed)+'</span><button type="button" class="b sm"'+M({t:'extAccept',id:E.id,k:f.key})+'>Use</button>';
     if(f.hint&&f.type!=='text'&&f.type!=='address'&&f.type!=='number')v+='<span class="note">'+esc(f.hint)+'</span>';
     return row(f.type==='button'?'':f.label,v);
@@ -357,7 +366,8 @@ function drawExt(id){
       .concat(E.face?[row('On the UF8','<span class="note">Put "Show '+esc(E.name)+'" on a key (Keys or Soft Keys).</span>')]:[])))
     +(E.consent==='waiting'?card('Permissions','<p class="note">This extension starts once you allow it to:</p><ul class="perms">'+E.perms.map(w=>'<li>'+esc(w)+'</li>').join('')+'</ul><div class="acts"><button type="button" class="b"'+M({t:'extAllow',id:E.id})+'>Allow</button></div>',true)
       :E.consent==='allowed'?card('Permissions','<ul class="perms">'+E.perms.map(w=>'<li>'+esc(w)+'</li>').join('')+'</ul>'):'')
-    +(fieldRows.length?card('Settings',rows(fieldRows)):'')
+    +(E.bundled?card('Import','<div class="acts"><button type="button" class="b"'+M({t:'extImport',id:E.id})+'>Import from REAPER</button><span data-live class="note">'+esc(S.importResult)+'</span></div>',true):'')
+    +(fieldRows.length?card('Settings',rows(fieldRows)):'')+lists
     +card('Log','<pre class="log" data-live>'+esc(E.log.join('\n'))+'</pre>',true)
     +'</div>';
 }
@@ -395,7 +405,7 @@ function draw(){
   // Which pages show: the DAW group only when ORC sends one (DawBridge.h, kShipped),
   // the TotalMix group only with TotalMix on, but its Connection always.
   const shown=p=>{const g=GROUPS.find(x=>x.p.some(y=>y[0]===p));
-    return !!g&&!(g.daw&&!S.daw)&&!(g.ext&&!S.ext)&&!(g.rme&&!S.general.enabled&&p!=='connection')};
+    return !!g&&!(g.daw&&!S.daw)&&!(g.ext&&!S.ext)&&!(g.studio&&S.ext)&&!(g.rme&&!S.general.enabled&&p!=='connection')};
   document.querySelectorAll('#nav button').forEach(b=>b.hidden=!shown(b.dataset.p));
   document.querySelectorAll('#nav .navh').forEach(h=>h.hidden=!GROUPS[+h.dataset.g].p.some(p=>shown(p[0])));
   if(!shown(page))page='general';
@@ -490,7 +500,7 @@ function openPop(p){
   if(popFor===p){closePop();return}
   popFor=p;
   const only=p.dataset.only==='1',cur=p.dataset.col;
-  const list=only?S.dyna.swatches.map((c,i)=>({i,c,n:''})):S.palette;
+  const list=only?(p.dataset.ext==='1'?S.extPalette||[]:S.dyna.swatches).map((c,i)=>({i,c,n:''})):S.palette;
   pop.innerHTML=list.map(x=>'<button type="button" class="'+(String(x.i)===cur?'cur':'')+'" data-v="'+x.i+'">'+swatch(x.c)+esc(x.n)+'</button>').join('');
   pop.style.display='block';
   const r=p.getBoundingClientRect(),h=pop.offsetHeight;

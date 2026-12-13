@@ -134,18 +134,26 @@ bool safeRelativePath(const std::string& p)
     return true;
 }
 
+// A field a rule names: [A-Za-z0-9_]{1,64}, or (listOk) "<list>.<column>".
+static bool validUserField(const std::string& field, bool listOk)
+{
+    const std::size_t dot = field.find('.');
+    if (dot != std::string::npos) {
+        if (!listOk || field.find('.', dot + 1) != std::string::npos) return false;
+        return validUserField(field.substr(0, dot), false) && validUserField(field.substr(dot + 1), false);
+    }
+    if (field.empty() || field.size() > 64) return false;
+    for (char c : field) {
+        const bool ok = (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_';
+        if (!ok) return false;
+    }
+    return true;
+}
+
 bool validNetHost(const std::string& h)
 {
     if (h == "lan") return true;
-    if (h.rfind("user:", 0) == 0) {
-        const std::string field = h.substr(5);
-        if (field.empty() || field.size() > 64) return false;
-        for (char c : field) {
-            const bool ok = (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_';
-            if (!ok) return false;
-        }
-        return true;
-    }
+    if (h.rfind("user:", 0) == 0) return validUserField(h.substr(5), true);
     // a host name: labels of [a-z0-9-], at least one dot, no wildcard
     if (h.empty() || h.size() > 253 || h.find('.') == std::string::npos) return false;
     std::size_t start = 0;
@@ -240,9 +248,19 @@ bool parseManifest(const std::string& json, const std::string& orcVersion, Manif
                     return false;
                 }
                 for (int k = 0; const wdl_json_element* pe = ports->enum_item(k); ++k) {
+                    // "user:<field>": the port the user enters in that number field.
+                    if (!pe->m_array && pe->m_value_string && pe->m_value
+                        && std::strncmp(pe->m_value, "user:", 5) == 0) {
+                        if (!rule.portField.empty() || !validUserField(pe->m_value + 5, false)) {
+                            err = "net rule " + std::to_string(i + 1) + ": one \"user:<field>\" port at most, a field name";
+                            return false;
+                        }
+                        rule.portField = pe->m_value + 5;
+                        continue;
+                    }
                     long port = 0;
                     if (pe->m_array || pe->m_value_string || !wholeNumber(pe->m_value, port) || port < 1 || port > 65535) {
-                        err = "net rule " + std::to_string(i + 1) + ": a port is not 1-65535";
+                        err = "net rule " + std::to_string(i + 1) + ": a port is not 1-65535 or user:<field>";
                         return false;
                     }
                     rule.ports.push_back(static_cast<int>(port));

@@ -203,9 +203,60 @@ static void testKey()
     EXPECT(permissionsKey(a) != permissionsKey(d));
 }
 
+// ⇨ STAGE 4: a list's column of addresses (DynaMount), a port the user enters (OBS).
+static void testListsAndPorts()
+{
+    std::map<std::string, std::string> fields = { { "mounts.ip", "192.168.1.50\n192.168.1.51" },
+                                                  { "host", "127.0.0.1" }, { "port", "4455" } };
+    const FieldValue fv = [&](const std::string& f) { auto it = fields.find(f); return it == fields.end() ? std::string() : it->second; };
+    Permissions p;
+    p.net.push_back({ "user:mounts.ip", { 80, 5000 } });
+    NetRule obs{ "user:host", {}, "port" };
+    p.net.push_back(obs);
+    EXPECT(allowNet(p, fv, "192.168.1.50", 80, ips({ "192.168.1.50" })).ok);
+    EXPECT(allowNet(p, fv, "192.168.1.51", 5000, ips({ "192.168.1.51" })).ok);
+    EXPECT(!allowNet(p, fv, "192.168.1.52", 80, ips({ "192.168.1.52" })).ok);
+    EXPECT(!allowNet(p, fv, "192.168.1.5", 80, ips({ "192.168.1.5" })).ok);       // a prefix is not a row
+    EXPECT(allowNet(p, fv, "127.0.0.1", 4455, ips({ "127.0.0.1" })).ok);
+    EXPECT(!allowNet(p, fv, "127.0.0.1", 4456, ips({ "127.0.0.1" })).ok);
+    fields["port"] = "4456";
+    EXPECT(allowNet(p, fv, "127.0.0.1", 4456, ips({ "127.0.0.1" })).ok);
+    fields["port"] = "";
+    EXPECT(!allowNet(p, fv, "127.0.0.1", 4455, ips({ "127.0.0.1" })).ok);
+    fields["mounts.ip"] = "";
+    EXPECT(!mayAsk(p, fv, "192.168.1.50", 80).ok);
+
+    const auto lines = describePermissions(p, [](const std::string& f) {
+        return f == "mounts.ip" ? std::string("IP address") : f == "host" ? std::string("Host") : f == "port" ? std::string("Port") : std::string();
+    });
+    EXPECT(lines.size() == 2 && contains(lines[0], "addresses you enter in") && contains(lines[0], "IP address"));
+    EXPECT(lines.size() == 2 && contains(lines[1], "the port you enter in \xE2\x80\x9C" "Port"));
+    Permissions q = p;
+    q.net[1].portField = "other";
+    EXPECT(permissionsKey(p) != permissionsKey(q));
+
+    // The manifest: "user:<list>.<column>" and a "user:<field>" port.
+    const std::string json = R"({"id":"ch.test.lists","name":"L","version":"1.0.0","api":1,"minOrc":"1.0.0","main":"main.luau",
+        "permissions":{"net":[{"host":"user:mounts.ip","ports":[80,5000]},{"host":"user:host","ports":["user:port"]}]}})";
+    Manifest m;
+    std::string err;
+    EXPECT(parseManifest(json, "9.9.9", m, err));
+    EXPECT(m.permissions.net.size() == 2 && m.permissions.net[0].host == "user:mounts.ip");
+    EXPECT(m.permissions.net.size() == 2 && m.permissions.net[1].portField == "port" && m.permissions.net[1].ports.empty());
+    for (const char* bad : { R"("user:a.b.c")", R"("user:.ip")" }) {
+        const std::string j = std::string(R"({"id":"ch.test.lists","name":"L","version":"1.0.0","api":1,"minOrc":"1.0.0","main":"main.luau","permissions":{"net":[{"host":)")
+                            + bad + R"(,"ports":[80]}]}})";
+        EXPECT(!parseManifest(j, "9.9.9", m, err));
+    }
+    const std::string twoPorts = R"({"id":"ch.test.lists","name":"L","version":"1.0.0","api":1,"minOrc":"1.0.0","main":"main.luau",
+        "permissions":{"net":[{"host":"user:host","ports":["user:a","user:b"]}]}})";
+    EXPECT(!parseManifest(twoPorts, "9.9.9", m, err));
+}
+
 int main()
 {
     testParse();
+    testListsAndPorts();
     testClassify();
     testAllow();
     testWords();

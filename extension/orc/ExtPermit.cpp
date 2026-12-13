@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 
 namespace orc::ext {
@@ -117,9 +118,15 @@ AddrClass classifyV4(const uint8_t a[4])
     return AddrClass::Public;
 }
 
-bool ruleHasPort(const NetRule& r, int port)
+// A fixed port of the rule, or the one the user entered in its port field.
+bool ruleHasPort(const NetRule& r, int port, const FieldValue& field)
 {
-    return std::find(r.ports.begin(), r.ports.end(), port) != r.ports.end();
+    if (std::find(r.ports.begin(), r.ports.end(), port) != r.ports.end()) return true;
+    if (r.portField.empty() || !field) return false;
+    const std::string v = field(r.portField);
+    char* end = nullptr;
+    const double d = std::strtod(v.c_str(), &end);
+    return !v.empty() && end && *end == '\0' && d == static_cast<double>(port);
 }
 
 std::string portsText(const std::vector<int>& ports)
@@ -135,6 +142,21 @@ std::string portsText(const std::vector<int>& ports)
 std::string userField(const std::string& host)
 {
     return host.rfind("user:", 0) == 0 ? host.substr(5) : std::string();
+}
+
+// Is `host` what the user entered? A list's column holds one value per line
+// (Extension::syncNetFields_), any of them counts.
+bool fieldNames(const std::string& value, const std::string& host)
+{
+    std::size_t at = 0;
+    while (at <= value.size()) {
+        std::size_t nl = value.find('\n', at);
+        if (nl == std::string::npos) nl = value.size();
+        const std::string v = normalHost(value.substr(at, nl - at));
+        if (!v.empty() && v == host) return true;
+        at = nl + 1;
+    }
+    return false;
 }
 
 } // namespace
@@ -221,14 +243,13 @@ Verdict mayAsk(const Permissions& p, const FieldValue& field, const std::string&
         bool hostFits = false;
         if (r.host == "lan") hostFits = true;
         else if (const std::string f = userField(r.host); !f.empty()) {
-            const std::string v = field ? normalHost(field(f)) : std::string();
-            hostFits = !v.empty() && v == host;
+            hostFits = field && fieldNames(field(f), host);
         } else {
             hostFits = r.host == host;
         }
         if (!hostFits) continue;
         if (r.host != "lan") hostKnown = true;
-        if (ruleHasPort(r, port)) return { true, {} };
+        if (ruleHasPort(r, port, field)) return { true, {} };
     }
     if (p.net.empty()) return { false, "the extension has no net permission" };
     if (hostKnown) return { false, "port " + std::to_string(port) + " is not in the net permission for " + host };
@@ -248,10 +269,9 @@ Verdict allowNet(const Permissions& p, const FieldValue& field,
 
     std::string why;
     for (const NetRule& r : p.net) {
-        if (!ruleHasPort(r, port)) continue;
+        if (!ruleHasPort(r, port, field)) continue;
         if (const std::string f = userField(r.host); !f.empty()) {
-            const std::string v = field ? normalHost(field(f)) : std::string();
-            if (!v.empty() && v == host) return { true, {} };   // the user named it
+            if (field && fieldNames(field(f), host)) return { true, {} };   // the user named it
             continue;
         }
         if (r.host == "lan") {
@@ -282,13 +302,20 @@ std::vector<std::string> describePermissions(const Permissions& p,
 {
     std::vector<std::string> out;
     for (const NetRule& r : p.net) {
-        const std::string ports = portsText(r.ports);
+        std::string ports = r.ports.empty() ? std::string() : portsText(r.ports);
+        if (!r.portField.empty()) {
+            std::string label = fieldLabel ? fieldLabel(r.portField) : std::string();
+            if (label.empty()) label = r.portField;
+            ports += (ports.empty() ? "" : " or ") + std::string("the port you enter in \xE2\x80\x9C") + label + "\xE2\x80\x9D";
+        }
         if (r.host == "lan") {
             out.push_back("Talks to any device in your local network, on " + ports + ".");
         } else if (const std::string f = userField(r.host); !f.empty()) {
             std::string label = fieldLabel ? fieldLabel(f) : std::string();
             if (label.empty()) label = f;
-            out.push_back("Talks to the address you enter in \xE2\x80\x9C" + label + "\xE2\x80\x9D, on " + ports + ".");
+            const bool many = f.find('.') != std::string::npos;   // a list's column
+            out.push_back(std::string(many ? "Talks to the addresses you enter in \xE2\x80\x9C" : "Talks to the address you enter in \xE2\x80\x9C")
+                          + label + "\xE2\x80\x9D, on " + ports + ".");
         } else {
             out.push_back("Talks to " + r.host + " on the internet, on " + ports + ".");
         }
@@ -312,6 +339,7 @@ std::string permissionsKey(const Permissions& p)
         ports.erase(std::unique(ports.begin(), ports.end()), ports.end());
         std::string s = r.host + "=";
         for (std::size_t i = 0; i < ports.size(); ++i) s += (i ? "," : "") + std::to_string(ports[i]);
+        if (!r.portField.empty()) s += (ports.empty() ? "user:" : ",user:") + r.portField;
         rules.push_back(s);
     }
     std::sort(rules.begin(), rules.end());

@@ -366,6 +366,79 @@ int main()
         if (g_fail) std::printf("%s", r.log().c_str());
     }
 
+    // ── 4b. lists, options from the script, set, colour (stage 4) ─────────────
+    {
+        setPalette({ 0xFF0000, 0x00FF00, 0x0000FF });
+        Run r("lists",
+              "orc.settings.schema {\n"
+              "  { type = 'choice', key = 'pot', label = 'Pot', options = { { value = '0', label = 'Hue' }, '1' }, default = '0' },\n"
+              "  { type = 'text', key = 'title', label = 'Title' },\n"
+              "  { type = 'address', key = 'host', label = 'Host' },\n"
+              "  { type = 'list', key = 'mounts', label = 'Stands', rows = 3, fields = {\n"
+              "      { type = 'toggle', key = 'on', label = 'On' },\n"
+              "      { type = 'address', key = 'ip', label = 'IP address' },\n"
+              "      { type = 'colour', key = 'colour', label = 'Colour', default = 1 },\n"
+              "      { type = 'choice', key = 'target', label = 'Target', options = {} },\n"
+              "      { type = 'status', key = 'status', label = 'Status' },\n"
+              "      { type = 'button', key = 'detect', label = 'Detect', run = function(row) orc.log('detect ' .. row) end },\n"
+              "  } },\n"
+              "}\n"
+              "orc.on('start', function()\n"
+              "  orc.settings.options('mounts.target', { { value = 'L1', label = 'Desk' }, { value = 'L2', label = 'Wall' } })\n"
+              "  orc.settings.status('mounts.2.status', 'online')\n"
+              "  orc.settings.set('title', 'Room')\n"
+              "  local ok, e = pcall(orc.settings.set, 'host', '10.0.0.9')\n"
+              "  orc.log(ok and 'address set' or ('address refused: ' .. e))\n"
+              "  orc.log('palette ' .. #orc.palette() .. ' ' .. string.format('%06X', orc.palette()[2]))\n"
+              "  orc.log('modes ' .. tostring(orc.modes) .. ' bank ' .. tostring(orc.bank))\n"
+              "end)\n"
+              "orc.on('settings', function(k, v) orc.log('changed ' .. k .. ' = ' .. tostring(v)) end)\n"
+              "orc.actions.add { id = 'dump', name = 'Dump', run = function()\n"
+              "  local m = orc.settings.get('mounts')\n"
+              "  orc.log('rows ' .. #m .. ' ip2 ' .. tostring(m[2].ip) .. ' on1 ' .. tostring(m[1].on) .. ' colour3 ' .. tostring(m[3].colour) .. ' target2 ' .. tostring(m[2].target))\n"
+              "  orc.log('cell ' .. tostring(orc.settings.get('mounts.2.ip')) .. ' title ' .. orc.settings.get('title'))\n"
+              "end }\n");
+        EXPECT(r.x->state() == RunState::Running);
+        settle(*r.x);
+        EXPECT(contains(r.log(), "address refused") && contains(r.log(), "use orc.settings.propose"));
+        EXPECT(contains(r.log(), "palette 3 00FF00"));
+        EXPECT(contains(r.log(), "modes nil bank nil"));   // not one ORC brings along
+        std::string err;
+        EXPECT(r.x->setSetting("mounts.2.ip", "192.168.1.50", err));
+        EXPECT(r.x->setSetting("mounts.1.on", "1", err));
+        EXPECT(!r.x->setSetting("mounts.4.ip", "192.168.1.51", err));   // no row 4
+        EXPECT(!r.x->setSetting("mounts.2.nope", "x", err));
+        EXPECT(!r.x->setSetting("mounts.2.target", "L9", err) && contains(err, "none of the options"));
+        EXPECT(r.x->setSetting("mounts.2.target", "L2", err));
+        EXPECT(r.x->setSetting("mounts.3.colour", "2", err));
+        EXPECT(!r.x->setSetting("mounts.3.colour", "3", err));            // past the palette
+        EXPECT(!r.x->setSetting("pot", "2", err));
+        EXPECT(r.x->setSetting("pot", "1", err));
+        EXPECT(r.x->pressButton("mounts.3.detect"));
+        settle(*r.x);
+        EXPECT(contains(r.log(), "detect 3"));
+        EXPECT(contains(r.log(), "changed mounts.2.ip = 192.168.1.50"));
+        fireAction(r.x->actions()[0]);
+        settle(*r.x);
+        EXPECT(contains(r.log(), "rows 3 ip2 192.168.1.50 on1 true colour3 2 target2 L2"));
+        EXPECT(contains(r.log(), "cell 192.168.1.50 title Room"));
+        const auto v = r.x->settingsView();
+        EXPECT(v.status.count("mounts.2.status") && v.status.at("mounts.2.status") == "online");
+        EXPECT(v.options.count("mounts.target") && v.options.at("mounts.target").size() == 2
+               && v.options.at("mounts.target")[0].label == "Desk");
+        EXPECT(v.values.count("title") && v.values.at("title") == "\"Room\"");
+        setPalette({});
+        if (g_fail) std::printf("%s", r.log().c_str());
+    }
+    {
+        Run r("badlist", "orc.settings.schema { { type = 'list', key = 'l', label = 'L', rows = 2, fields = { { type = 'secret', key = 's', label = 'S' } } } }\n");
+        EXPECT(r.x->state() == RunState::Failed && contains(r.x->reason(), "a list row has no secret"));
+    }
+    {
+        Run r("badrows", "orc.settings.schema { { type = 'list', key = 'l', label = 'L', rows = 0, fields = { { type = 'text', key = 't', label = 'T' } } } }\n");
+        EXPECT(r.x->state() == RunState::Failed && contains(r.x->reason(), "1 to 32 rows"));
+    }
+
     // ── 5. actions and the port ───────────────────────────────────────────────
     {
         Run r("actions",

@@ -6,6 +6,8 @@
 
 #include <algorithm>
 #include <atomic>
+#include <chrono>
+#include <condition_variable>
 #include <filesystem>
 #include <fstream>
 #include <map>
@@ -34,6 +36,35 @@ std::map<std::string, std::string> readConsent(const std::string& root)
     return out;
 }
 
+std::string readText(const std::string& path)
+{
+    std::ifstream f(path, std::ios::binary);
+    if (!f) return {};
+    std::ostringstream ss;
+    ss << f.rdbuf();
+    return ss.str();
+}
+
+// The files of an extension folder, relative, '/'-separated, without data/ (what
+// it writes itself) and without dot files (.DS_Store).
+std::vector<std::string> codeFiles(const std::string& dir)
+{
+    std::vector<std::string> out;
+    std::error_code ec;
+    const fs::path base(dir);
+    for (fs::recursive_directory_iterator it(base, ec), end; !ec && it != end; it.increment(ec)) {
+        const fs::path rel = it->path().lexically_relative(base);
+        const std::string first = rel.begin() != rel.end() ? rel.begin()->string() : std::string();
+        if (first == "data" || (!first.empty() && first[0] == '.')) {
+            if (it->is_directory(ec)) it.disable_recursion_pending();
+            continue;
+        }
+        if (it->is_regular_file(ec)) out.push_back(rel.generic_string());
+    }
+    std::sort(out.begin(), out.end());
+    return out;
+}
+
 } // namespace
 
 Host::Host(std::string root, std::string orcVersion, Limits limits, Extension::LogFn log)
@@ -50,11 +81,64 @@ void Host::stopAll()
     problems_.clear();
 }
 
+void Host::installBundled_()
+{
+    if (bundled_.empty()) return;
+    std::error_code ec;
+    std::map<std::string, std::string> removed;
+    {
+        std::string err;
+        const std::string text = readText(root_ + "/removed.json");
+        if (!text.empty()) (void)parseStore(text, removed, err);
+    }
+    for (fs::directory_iterator it(bundled_, ec), end; !ec && it != end; it.increment(ec)) {
+        if (!it->is_directory(ec)) continue;
+        const std::string id = it->path().filename().string();
+        if (removed.count(id)) continue;   // the user took it away (LP9)
+        Manifest ship, have;
+        std::string err;
+        if (!parseManifest(readText(it->path().string() + "/extension.json"), orcVersion_, ship, err) || ship.id != id)
+            continue;
+        const std::string dest = root_ + "/" + id;
+        const bool there = fs::exists(dest + "/extension.json", ec);
+        if (there && parseManifest(readText(dest + "/extension.json"), orcVersion_, have, err)
+            && compareVersions(ship.version, have.version) <= 0)
+            continue;   // as new or newer already
+        // Missing, unreadable or older: the package's code, the data stays.
+        for (const std::string& f : codeFiles(dest)) fs::remove(fs::path(dest) / f, ec);
+        fs::create_directories(dest, ec);
+        for (const std::string& f : codeFiles(it->path().string())) {
+            const fs::path to = fs::path(dest) / f;
+            fs::create_directories(to.parent_path(), ec);
+            fs::copy_file(it->path() / f, to, fs::copy_options::overwrite_existing, ec);
+        }
+        if (log_) log_(id, there ? "updated to " + ship.version + " from ORC's package" : "installed from ORC's package");
+    }
+}
+
+bool Host::matchesBundled_(const std::string& id) const
+{
+    if (bundled_.empty()) return false;
+    bool known = false;
+    for (const char* k : kBundledIds) known = known || id == k;
+    if (!known) return false;
+    // ⛔ Every file as ORC ships it, and no file more: a changed or added one runs
+    // as an ordinary extension. Compared byte for byte (the plan said SHA-256; the
+    // package is on this disk, so the bytes themselves are the cheaper proof).
+    const std::string ship = bundled_ + "/" + id, have = root_ + "/" + id;
+    const std::vector<std::string> a = codeFiles(ship), b = codeFiles(have);
+    if (a.empty() || a != b) return false;
+    for (const std::string& f : a)
+        if (readText(ship + "/" + f) != readText(have + "/" + f)) return false;
+    return true;
+}
+
 void Host::startAll()
 {
     stopAll();
     std::error_code ec;
     fs::create_directories(root_, ec);
+    installBundled_();
 
     std::map<std::string, std::string> consent = readConsent(root_);
     std::vector<std::string> folders;
@@ -96,7 +180,14 @@ void Host::startAll()
         }
         const std::string key = permissionsKey(m.permissions);
         auto x = std::make_unique<Extension>(std::move(m), dir, dir + "/data", orcVersion_, limits_, log_);
-        if (x->needsConsent() && consent[name] == key) x->allow();
+        if (matchesBundled_(name)) {
+            // ORC brought it: its permissions came with ORC, for existing users
+            // nothing changes (LP9). No "Allow".
+            x->setPrivileged(true);
+            x->allow();
+        } else if (x->needsConsent() && consent[name] == key) {
+            x->allow();
+        }
         x->start();
         running_.push_back(std::move(x));
     }
@@ -148,6 +239,39 @@ std::vector<std::shared_ptr<Uc1Link>> Host::uc1Faces() const
 void Host::postEventAll(const std::string& event)
 {
     for (const auto& x : running_) x->postEvent(event);
+}
+
+bool Host::settlePrivileged(int ms)
+{
+    struct Gate {
+        std::mutex              mu;
+        std::condition_variable cv;
+        int                     left = 0;
+    };
+    auto g = std::make_shared<Gate>();
+    std::vector<Extension*> wait;
+    for (const auto& x : running_)
+        if (x->privileged() && x->state() == RunState::Running) wait.push_back(x.get());
+    g->left = static_cast<int>(wait.size());
+    for (Extension* x : wait)
+        x->post([g](lua_State*) {
+            {
+                std::lock_guard<std::mutex> lk(g->mu);
+                --g->left;
+            }
+            g->cv.notify_all();
+            return -1;
+        });
+    std::unique_lock<std::mutex> lk(g->mu);
+    return g->cv.wait_for(lk, std::chrono::milliseconds(ms), [&] { return g->left <= 0; });
+}
+
+std::shared_ptr<BankLink> Host::obsBank() const
+{
+    for (const auto& x : running_)
+        if (x->privileged() && x->manifest().id == "ch.stoersender.obs")
+            if (auto b = x->bank()) return b;
+    return nullptr;
 }
 
 namespace {

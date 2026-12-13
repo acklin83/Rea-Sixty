@@ -914,7 +914,7 @@ static void testExtensions()
     std::string st = set::stateJson(c);
     EXPECT(has(st, R"("ext":[{"id":"ch.stoersender.example","name":"Example","version":"1.0.0")"));
     EXPECT(has(st, R"("state":"running")") && has(st, R"("face":true)"));
-    EXPECT(has(st, R"({"type":"choice","key":"colour","label":"Colour","hint":"","value":"Blue","has":false,"options":["Blue","Green","Orange"]})"));
+    EXPECT(has(st, R"({"type":"choice","key":"colour","label":"Colour","hint":"","value":"Blue","has":false,"options":[{"v":"Blue","l":"Blue"},{"v":"Green","l":"Green"},{"v":"Orange","l":"Orange"}]})"));
     EXPECT(has(st, R"("extDir":")"));
     set::apply(R"({"t":"extSet","id":"ch.stoersender.example","k":"colour","v":"Purple"})", c);
     EXPECT(has(c.error, "none of the options"));

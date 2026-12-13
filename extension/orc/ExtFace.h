@@ -72,12 +72,15 @@ class Port {
 constexpr int kUf8Strips = 8;
 
 // One strip as the script described it. Text is UTF-8 here; the face makes it
-// Latin-1 and cuts it to the field (8 characters).
+// Latin-1 and cuts it to the field (8 characters; the value line 19, as
+// Rea-Sixty's own room strips, Uf8ModeViews.h).
 struct Uf8Strip {
     bool          present = false;   // false: the strip is dark
     std::string   name;              // the scribble strip's top line
     std::string   value;             // the value line under it
     std::string   readout;           // the fader's readout
+    std::string   type;              // the strip's kind over the name ("LAMP"); empty: the extension's name
+    std::string   number;            // the strip's number ("3"); empty: none
     bool          hasRgb = false;
     std::uint32_t rgb = 0;           // colour bar and SEL's colour
     double        fader = -1;        // 0..1, -1: the motor stays where it is
@@ -360,6 +363,64 @@ struct ActionLink {
 // toggle without a `state` function switches its own lamp.
 void fireAction(const std::shared_ptr<ActionLink>& a);
 
+// ── what only the extensions ORC brings along get (plan section 15, LP10) ────
+
+// ⇨ THE BANK KIND "OBS SCENES" ON THE TOTALMIX SOFT-KEY BANKS (Frank 29.10.2026:
+// OBS is no mode, its scenes are a bank kind). The OBS extension fills eight keys
+// (orc.bank.show) and gets the presses (orc.bank.on("press")); RmeSoftKeys asks
+// through a hook ORC sets (main.cpp). Any thread.
+constexpr int kBankKeys = 8;
+struct BankKey {
+    bool        present = false;   // false: the key is dark and does nothing
+    std::string label;
+    int         lamp = 0;          // 0 dark, 1 dim, 2 bright
+};
+class BankLink {
+  public:
+    explicit BankLink(std::shared_ptr<Port> port) : port_(std::move(port)) {}
+    std::array<BankKey, kBankKeys> keys() const
+    {
+        std::lock_guard<std::mutex> lk(mu_);
+        return keys_;
+    }
+    void setKeys(const std::array<BankKey, kBankKeys>& k)
+    {
+        std::lock_guard<std::mutex> lk(mu_);
+        keys_ = k;
+    }
+    // A press of key `k` (0-based): the handlers get it from 1. False when the key
+    // is dark or the extension is gone.
+    bool press(int k) const;
+    // The extension's side (its thread): handler refs of orc.bank.on("press").
+    void addHandler(int ref)
+    {
+        std::lock_guard<std::mutex> lk(mu_);
+        handlers_.push_back(ref);
+    }
+
+  private:
+    std::shared_ptr<Port>          port_;
+    mutable std::mutex             mu_;
+    std::array<BankKey, kBankKeys> keys_{};
+    std::vector<int>               handlers_;
+};
+
+// ⇨ THE VALUES REA-SIXTY READS AT THE HANDOVER (orc/OrcModes.h): one file per key
+// in <supportDir>/modes, in Rea-Sixty's own format. orc.modes reaches them through
+// here; ORC sets the store at start (main.cpp), a test its own map.
+struct ModesStore {
+    std::function<std::string(const std::string& key)>                     get;
+    std::function<void(const std::string& key, const std::string& value)>  set;
+};
+void       setModesStore(ModesStore m);
+ModesStore modesStore();
+// The keys orc.modes may touch: Rea-Sixty's (modesettings::kImportKeys), the
+// stands' positions by row (dynamount_state), and the positions by IP that ride
+// beside them at the handover, out to REAPER and back from it.
+bool modesKeyAllowed(const std::string& key);
+constexpr const char* kPositionsOut = "dynamount_positions";
+constexpr const char* kPositionsIn  = "dynamount_positions_in";
+
 // What calls up an extension's face: ext_show:<id> switches the surface the key is
 // on (every surface the extension has a face on, if it has none there),
 // ext_show_all:<id> every surface the extension has a face on (LP11).
@@ -388,25 +449,47 @@ void setInputSurface(int surface);
 
 // ── the settings page (plan E, F2: only ORC's building blocks) ───────────────
 
-enum class FieldType { Text, Number, Toggle, Choice, Address, Secret, Button, Status, Note };
+enum class FieldType { Text, Number, Toggle, Choice, Address, Secret, Button, Status, Note, List, Colour };
 
+// A choice's entry: what is stored and what the page shows.
+struct Option {
+    std::string value, label;
+};
+
+// ⇨ A LIST (stage 4, Hue and DynaMount): a fixed number of rows, each with the same
+// columns. A cell is addressed as "<list>.<row>.<column>", rows from 1, and stored
+// under that key like any other field; the column's Field says what it holds.
+// Choice options set by the script (orc.settings.options) hold for a whole column,
+// keyed "<list>.<column>".
 struct Field {
-    FieldType                type = FieldType::Text;
-    std::string              key;
-    std::string              label;
-    std::string              hint;
-    std::string              def;       // the default as JSON text, "" for none
-    std::vector<std::string> options;   // Choice
-    double                   min = 0, max = 0;   // Number, max > min to check
-    int                      runRef = 0;          // Button
+    FieldType           type = FieldType::Text;
+    std::string         key;
+    std::string         label;
+    std::string         hint;
+    std::string         def;       // the default as JSON text, "" for none
+    std::vector<Option> options;   // Choice (empty: the script fills them in)
+    double              min = 0, max = 0;   // Number, max > min to check
+    int                 runRef = 0;          // Button
+    int                 rows = 0;            // List
+    std::vector<Field>  columns;             // List
 };
 
 const char* fieldTypeName(FieldType t);
 bool        fieldTypeFrom(const std::string& s, FieldType& out);
-// A field the page writes and the script reads (not a button, status or note).
+// A field the page writes and the script reads (not a button, status, note or a
+// list, whose cells hold the values).
 inline bool fieldHoldsValue(FieldType t)
 {
-    return t != FieldType::Button && t != FieldType::Status && t != FieldType::Note;
+    return t != FieldType::Button && t != FieldType::Status && t != FieldType::Note && t != FieldType::List;
 }
+// "slots.3.target" -> "slots", 3, "target". False for anything else.
+bool splitCell(const std::string& key, std::string& list, int& row, std::string& column);
+// The key a choice's options are kept under: "slots.3.target" -> "slots.target".
+std::string optionsKey(const std::string& key);
+
+// ⇨ THE PALETTE ORC'S PAGES PICK COLOURS FROM (Settings' swatches, 0xRRGGBB), for a
+// colour field and orc.palette(). Set by ORC once at start; empty in a test.
+void setPalette(std::vector<std::uint32_t> rgb);
+std::vector<std::uint32_t> palette();
 
 } // namespace orc::ext

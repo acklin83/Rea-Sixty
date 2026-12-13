@@ -550,6 +550,112 @@ orc.on("start", function() orc.log("peer ext up " .. tostring(orc.peer.send({ ev
     host.stopAll();
 }
 
+// ⇨ STAGE 4 (plan section 15): what ORC brings along is installed from its package,
+// runs privileged while its files are the package's, reaches Rea-Sixty's values and
+// fills the OBS bank; the handover waits for it.
+static void testBundled(const std::string& base)
+{
+    const std::string pkg = base + "/package", root = base + "/extensions";
+    const std::string id = "ch.stoersender.obs";
+    const std::string main = R"(
+orc.on("start", function()
+  orc.log("modes " .. tostring(orc.modes ~= nil) .. " bank " .. tostring(orc.bank ~= nil))
+  orc.modes.set("obs_config", "127.0.0.1\t4455\t1")
+  orc.log("read " .. orc.modes.get("obs_config"))
+  local ok = pcall(orc.modes.set, "rme_secret", "x")
+  orc.log(ok and "any key" or "only its keys")
+  ok = pcall(orc.modes.set, "obs_key", "a\nb")
+  orc.log(ok and "newline taken" or "no newline")
+  orc.settings.set("host", "192.168.1.9")
+  orc.bank.show({ { label = "Live", lamp = "bright" }, { label = "Break", lamp = "dim" } })
+end)
+orc.bank.on("press", function(k) orc.log("bank press " .. k) end)
+orc.on("surfacesLost", function() orc.modes.set("obs_key", "pw-at-handover") end)
+orc.on("modes", function() orc.log("modes again " .. orc.modes.get("obs_key")) end)
+orc.settings.schema({ { type = "address", key = "host", label = "Host" } })
+)";
+    writeFile(pkg + "/" + id + "/extension.json", manifestJson(id, ",\"permissions\":{\"net\":[{\"host\":\"user:host\",\"ports\":[4455]}]}"));
+    writeFile(pkg + "/" + id + "/main.luau", main);
+    writeFile(pkg + "/ch.stoersender.hue/extension.json", manifestJson("ch.stoersender.hue"));
+    writeFile(pkg + "/ch.stoersender.hue/main.luau", "orc.log('hue here')\n");
+    writeFile(root + "/removed.json", "{\"ch.stoersender.hue\":true}");
+
+    std::map<std::string, std::string> modes;
+    std::mutex modesMu;
+    setModesStore({
+        [&](const std::string& k) { std::lock_guard<std::mutex> lk(modesMu); return modes[k]; },
+        [&](const std::string& k, const std::string& v) { std::lock_guard<std::mutex> lk(modesMu); modes[k] = v; },
+    });
+
+    Lines lines;
+    {
+        Host host(root, "9.9.9", relaxed(), lines.fn());
+        host.setBundled(pkg);
+        host.startAll();
+        EXPECT(fs::exists(root + "/" + id + "/main.luau"));
+        EXPECT(!fs::exists(root + "/ch.stoersender.hue"));        // the user removed it (LP9)
+        EXPECT(lines.has("installed from ORC's package"));
+        Extension* x = host.find(id);
+        EXPECT(x && x->privileged() && x->allowed());              // no "Allow" for it
+        EXPECT(waitFor([&] { return lines.has("read 127.0.0.1"); }));
+        EXPECT(lines.has("modes true bank true") && lines.has("only its keys") && lines.has("no newline"));
+        {
+            std::lock_guard<std::mutex> lk(modesMu);
+            EXPECT(modes["obs_config"] == "127.0.0.1\t4455\t1" && modes.count("rme_secret") == 0);
+        }
+        // A privileged one may set an address (a value from REAPER).
+        EXPECT(x && x->settingsView().values.count("host") && x->settingsView().values.at("host") == "\"192.168.1.9\"");
+        auto bank = host.obsBank();
+        EXPECT(waitFor([&] { bank = host.obsBank(); return bank && bank->keys()[0].present; }));
+        if (bank) {
+            const auto k = bank->keys();
+            EXPECT(k[0].label == "Live" && k[0].lamp == 2 && k[1].lamp == 1 && !k[2].present);
+            EXPECT(bank->press(1));
+            EXPECT(!bank->press(2));                                // a dark key
+            EXPECT(waitFor([&] { return lines.has("bank press 2"); }));
+        }
+        // The handover: the event, then the wait until it is worked through.
+        host.postEventAll("surfacesLost");
+        EXPECT(host.settlePrivileged(3000));
+        {
+            std::lock_guard<std::mutex> lk(modesMu);
+            EXPECT(modes["obs_key"] == "pw-at-handover");
+        }
+        host.postEventAll("modes");
+        EXPECT(waitFor([&] { return lines.has("modes again pw-at-handover"); }));
+        host.stopAll();
+    }
+    // A changed file: an ordinary extension, without orc.modes.
+    writeFile(root + "/" + id + "/main.luau", main + "-- changed\n");
+    {
+        Host host(root, "9.9.9", relaxed(), lines.fn());
+        host.setBundled(pkg);
+        host.startAll();
+        Extension* x = host.find(id);
+        EXPECT(x && !x->privileged() && !x->allowed());
+        EXPECT(!host.obsBank());
+        host.stopAll();
+    }
+    // A newer version in the package replaces it; its data stays.
+    writeFile(root + "/" + id + "/data/settings.json", "{\"host\":\"10.0.0.2\"}");
+    std::string newer = manifestJson(id, ",\"permissions\":{\"net\":[{\"host\":\"user:host\",\"ports\":[4455]}]}");
+    newer.replace(newer.find("1.0.0"), 5, "1.1.0");
+    writeFile(pkg + "/" + id + "/extension.json", newer);
+    writeFile(root + "/" + id + "/stray.luau", "return 1\n");
+    {
+        Host host(root, "9.9.9", relaxed(), lines.fn());
+        host.setBundled(pkg);
+        host.startAll();
+        Extension* x = host.find(id);
+        EXPECT(lines.has("updated to 1.1.0"));
+        EXPECT(x && x->privileged() && x->manifest().version == "1.1.0");
+        EXPECT(!fs::exists(root + "/" + id + "/stray.luau"));
+        EXPECT(fs::exists(root + "/" + id + "/data/settings.json"));
+        host.stopAll();
+    }
+    setModesStore({});
+}
+
 int main()
 {
     const std::string scratch = testscratch::makeDir("orc_ext_");
@@ -563,6 +669,7 @@ int main()
     testHost(scratch + "/host");
     testNetwork(scratch + "/net");
     testPeer(scratch + "/peer");
+    testBundled(scratch + "/bundled");
 
     std::error_code ec;
     fs::remove_all(scratch, ec);

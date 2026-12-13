@@ -99,6 +99,9 @@ class Uf8Surface {
     // The mode the surface is in: the one picked, or the ground state. A Mode, or
     // kExtBase + an extension face.
     int modeNow_() const;
+    // LAYER 2 / 3 (which 0 / 1): the mode it picks, -1 none (plan section 15).
+    int layerMode_(int which) const;
+    int layerExt_[2] = { -1, -1 };   // extFaces_ index of the Hue / DynaMount extension
     // The face of a mode. Exactly one per pass.
     Uf8Face& faceAt_(int m) const
     {

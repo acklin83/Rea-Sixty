@@ -1,5 +1,7 @@
 #include "ExtFace.h"
 
+#include "ModeSettings.h"
+
 #include "lua.h"
 
 #include <algorithm>
@@ -365,6 +367,49 @@ void fireAction(const std::shared_ptr<ActionLink>& a)
     });
 }
 
+bool BankLink::press(int k) const
+{
+    if (k < 0 || k >= kBankKeys || !port_) return false;
+    std::vector<int> hs;
+    {
+        std::lock_guard<std::mutex> lk(mu_);
+        if (!keys_[static_cast<size_t>(k)].present) return false;
+        hs = handlers_;
+    }
+    if (hs.empty() || !port_->alive()) return false;
+    for (int ref : hs)
+        port_->post([ref, k](lua_State* T) {
+            lua_getref(T, ref);
+            lua_pushinteger(T, k + 1);
+            return 1;
+        });
+    return true;
+}
+
+namespace {
+std::mutex g_modesMu;
+ModesStore g_modes;
+} // namespace
+
+void setModesStore(ModesStore m)
+{
+    std::lock_guard<std::mutex> lk(g_modesMu);
+    g_modes = std::move(m);
+}
+
+ModesStore modesStore()
+{
+    std::lock_guard<std::mutex> lk(g_modesMu);
+    return g_modes;
+}
+
+bool modesKeyAllowed(const std::string& key)
+{
+    for (const char* k : modesettings::kImportKeys)
+        if (key == k) return true;
+    return key == "dynamount_state" || key == kPositionsOut || key == kPositionsIn;
+}
+
 // ── the settings page's field types ─────────────────────────────────────────
 
 namespace {
@@ -372,8 +417,50 @@ const std::pair<FieldType, const char*> kFieldTypes[] = {
     { FieldType::Text, "text" },     { FieldType::Number, "number" }, { FieldType::Toggle, "toggle" },
     { FieldType::Choice, "choice" }, { FieldType::Address, "address" }, { FieldType::Secret, "secret" },
     { FieldType::Button, "button" }, { FieldType::Status, "status" }, { FieldType::Note, "note" },
+    { FieldType::List, "list" },     { FieldType::Colour, "colour" },
 };
+
+std::mutex                 g_paletteMu;
+std::vector<std::uint32_t> g_palette;
 } // namespace
+
+void setPalette(std::vector<std::uint32_t> rgb)
+{
+    std::lock_guard<std::mutex> lk(g_paletteMu);
+    g_palette = std::move(rgb);
+}
+
+std::vector<std::uint32_t> palette()
+{
+    std::lock_guard<std::mutex> lk(g_paletteMu);
+    return g_palette;
+}
+
+bool splitCell(const std::string& key, std::string& list, int& row, std::string& column)
+{
+    const std::size_t a = key.find('.');
+    if (a == std::string::npos || a == 0) return false;
+    const std::size_t b = key.find('.', a + 1);
+    if (b == std::string::npos || b == a + 1 || b + 1 >= key.size()) return false;
+    if (key.find('.', b + 1) != std::string::npos) return false;
+    int r = 0;
+    for (std::size_t i = a + 1; i < b; ++i) {
+        if (key[i] < '0' || key[i] > '9' || r > 1000) return false;
+        r = r * 10 + (key[i] - '0');
+    }
+    if (r < 1) return false;
+    list   = key.substr(0, a);
+    row    = r;
+    column = key.substr(b + 1);
+    return true;
+}
+
+std::string optionsKey(const std::string& key)
+{
+    std::string list, column;
+    int row = 0;
+    return splitCell(key, list, row, column) ? list + "." + column : key;
+}
 
 const char* fieldTypeName(FieldType t)
 {

@@ -590,14 +590,22 @@ void Surface::loop_()
                     // that is newer (ModeSync.h).
                     if (const std::string back = orc::takeReturned(); !back.empty()) {
                         const std::string pos = orc_handover::returnedPositions(back);
-                        if (!pos.empty()) {
+                        if (!pos.empty() && orc::ext::kShipped) {
+                            // The DynaMount extension takes them (plan section 15).
+                            orc::modes::write(orc::ext::kPositionsIn, pos);
+                        } else if (!pos.empty()) {
                             const int n = uf8::dynamount::manager().applyPositionsByIp(pos);
                             orc::logLine("ORC: took the positions of %d stand(s) back from REAPER\n", n);
                         }
                         orc::modes::syncIn(back);
                     }
                     orc::modes::startWorkers();
-                    if (auto* h = orc::ext::Host::current()) h->postEventAll("surfacesBack");
+                    if (auto* h = orc::ext::Host::current()) {
+                        // What came back is in the files: the extensions read it
+                        // before they connect again.
+                        h->postEventAll("modes");
+                        h->postEventAll("surfacesBack");
+                    }
                 }
                 yielding = want;
             }
@@ -621,8 +629,17 @@ void Surface::loop_()
                 if (!released) {
                     const int pid = orc::reaperMarkerPid();
                     if (pid > 0) {
-                        orc::markReleased(pid, uf8::dynamount::manager().positionsByIp(),
-                                          orc::modes::syncOut());
+                        // ⇨ The extensions ORC brings along close their links and
+                        // write their last values first (plan section 15).
+                        std::string positions;
+                        if (auto* h = orc::ext::Host::current(); h && orc::ext::kShipped) {
+                            if (!h->settlePrivileged(1000))
+                                orc::logLine("ORC: an extension did not settle for the handover in 1 s\n");
+                            positions = orc::modes::read(orc::ext::kPositionsOut);
+                        } else {
+                            positions = uf8::dynamount::manager().positionsByIp();
+                        }
+                        orc::markReleased(pid, positions, orc::modes::syncOut());
                         released = true;
                         orc::logLine("ORC: released the surfaces to REAPER pid %d\n", pid);
                         std::fflush(stdout);

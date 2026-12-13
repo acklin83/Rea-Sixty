@@ -77,10 +77,17 @@ DK rmeKind(int bank)
 // keys are present and layout keys 7 and 8 are empty; the name comes from its
 // state file (RmeNames.h). Without a link the names stay and the lamp goes dark,
 // and the press does nothing (Frank 22.09.).
+namespace {
+ObsBank g_obsBank;   // set once before the surfaces start (ORC main)
+}
+
+void setObsBank(ObsBank b) { g_obsBank = std::move(b); }
+
 DynSlot dynSlot(DK kind, int slot)
 {
     DynSlot d;
     if (slot < 0 || slot >= 8) return d;
+    if (kind == DK::ObsScenes && g_obsBank.slot) return g_obsBank.slot(slot);
     // ⇨ OBS SCENES ON A TOTALMIX BANK (Frank 29.10.2026: OBS is no mode of its
     // own, its scenes are a bank kind). The first eight OBS reports, in its
     // order; the one on air lit, a key past the last dark.
@@ -115,6 +122,7 @@ DynSlot dynSlot(DK kind, int slot)
 bool loadDyn(DK kind, int slot)
 {
     if (slot < 0 || slot >= 8) return false;
+    if (kind == DK::ObsScenes && g_obsBank.press) return g_obsBank.press(slot);
     if (kind == DK::ObsScenes) {
         auto& om = reasixty::obs::manager();
         const std::string nm = om.sceneAt(slot);

@@ -64,6 +64,16 @@ struct DynSlot {
 };
 DynSlot dynSlot(uf8::bindings::DynamicBankKind kind, int slot);
 
+// ⇨ WHO FILLS THE "OBS SCENES" KIND: Rea-Sixty and ORC without extensions the
+// ObsManager (roomcells::obsScene); ORC with extensions the OBS extension
+// (.local-docs/orc-extensions-plan.md section 15), set once in ORC's main before
+// the surfaces start. Unset or empty functions: the ObsManager.
+struct ObsBank {
+    std::function<DynSlot(int slot)> slot;
+    std::function<bool(int slot)>    press;
+};
+void setObsBank(ObsBank b);
+
 // ⇨ A SNAPSHOT OR LAYOUT KEY'S LAMP (Frank 02.10.2026: colours per key, as on
 // every other soft key). The colours live where a static key keeps them, on the
 // bank slot's set for that half (ActionSlot::led, Active / Inactive), so ORC's

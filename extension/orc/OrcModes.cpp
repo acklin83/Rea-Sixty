@@ -1,6 +1,7 @@
 #include "OrcModes.h"
 
 #include "DynaMountManager.h"
+#include "ExtHost.h"
 #include "HueManager.h"
 #include "ModeSettings.h"
 #include "ModeSync.h"
@@ -13,6 +14,19 @@
 #include <cstdlib>
 
 namespace orc::modes {
+
+namespace {
+// ⛔ IN A BUILD WITH EXTENSIONS THE C++ MANAGERS STAY OFF (plan section 15): Hue,
+// DynaMount and OBS are extensions then and write these files themselves through
+// orc.modes. A manager that loaded would write its own copy over theirs in every
+// pass (saveIfDirty), a second writer. The files and the handover stay as they are.
+constexpr bool kManagers = !orc::ext::kShipped;
+
+void applyToManagers()
+{
+    if (kManagers) modesettings::apply([](const char* key) { return read(key); });
+}
+} // namespace
 
 std::string dir()
 {
@@ -49,12 +63,14 @@ void write(const char* key, const std::string& value)
 
 void load()
 {
+    if (!kManagers) return;
     modesettings::apply([](const char* key) { return read(key); });
     reasixty::obs::manager().start();
 }
 
 void saveIfDirty()
 {
+    if (!kManagers) return;
     auto& hm = uf8::hue::manager();
     if (hm.takeConfigDirty()) write("hue_config", hm.serialize());
     auto& om = reasixty::obs::manager();
@@ -102,7 +118,7 @@ int importFromReaper()
         write(key, it->second);
         ++n;
     }
-    if (n > 0) modesettings::apply([](const char* key) { return read(key); });
+    if (n > 0) applyToManagers();
     orc::logLine("ORC: imported %d mode setting(s) from REAPER\n", n);
     return n;
 }
@@ -129,13 +145,14 @@ int syncIn(const std::string& returned)
         write(v.key.c_str(), v.value, v.stamp);
         ++n;
     }
-    if (n > 0) modesettings::apply([](const char* key) { return read(key); });
+    if (n > 0) applyToManagers();
     orc::logLine("ORC: took %d Hue/DynaMount/OBS value(s) from REAPER\n", n);
     return n;
 }
 
 void stopWorkers()
 {
+    if (!kManagers) return;
     uf8::hue::manager().stop();
     reasixty::obs::manager().stop();
     uf8::dynamount::manager().stop();
@@ -143,6 +160,7 @@ void stopWorkers()
 
 void startWorkers()
 {
+    if (!kManagers) return;
     uf8::hue::manager().start();
     reasixty::obs::manager().start();
     uf8::dynamount::manager().start();

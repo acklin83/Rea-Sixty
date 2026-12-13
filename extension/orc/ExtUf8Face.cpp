@@ -19,6 +19,10 @@ namespace {
 
 using namespace uf8key;
 
+// The value line under the name: as long as Rea-Sixty's room strips use it
+// (Uf8ModeViews.h, "X50  Y0   R90  OFF").
+constexpr std::size_t kValueChars = 19;
+
 std::string cell(const std::string& utf8, std::size_t width)
 {
     std::string s = utf8ToLatin1(utf8);
@@ -45,10 +49,11 @@ class ExtensionFace final : public Uf8Face {
             const ext::Uf8Strip& st = show->strips[static_cast<size_t>(s)];
             if (!st.present) { v.ringMode = 0x03; continue; }
             v.upper     = cell(st.name, uf8::kUf8ScribbleChars);
-            v.csType    = title;
+            v.csType    = st.type.empty() ? title : cell(st.type, 12);
+            v.chanNum   = cell(st.number, 3);
             v.faderText = cell(st.readout, uf8::kUf8ScribbleChars);
             v.faderUnit = "";
-            v.valueLine = cell(st.value, uf8::kUf8ScribbleChars);
+            v.valueLine = cell(st.value, kValueChars);
             v.sel       = st.sel;
             v.selRgb    = st.hasRgb ? st.rgb : 0xFFFFFFu;
             v.cut       = st.cut;
