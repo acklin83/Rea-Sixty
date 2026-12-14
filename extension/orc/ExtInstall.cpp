@@ -1,5 +1,7 @@
 #include "ExtInstall.h"
 
+#include "ExtCompanion.h"
+
 #include "ExtJson.h"
 #include "ExtPackage.h"
 #include "ExtPermit.h"
@@ -59,6 +61,14 @@ std::string scalar(const std::map<std::string, std::string>& m, const char* key)
 }
 
 fs::path pendingDir(const std::string& root) { return fs::path(root) / ".pending"; }
+
+// ⛔ S2: a part for a program ORC does not know is refused (ExtCompanion.h).
+bool companionKnown(const Manifest& m, std::string& err)
+{
+    if (m.permissions.companionApp.empty() || !companionFolder(m.permissions.companionApp).empty()) return true;
+    err = "it brings a part for " + m.permissions.companionApp + ", and ORC does not copy files into that program";
+    return false;
+}
 
 // Every file of an extension folder (without data/ and dot files) with its hash.
 std::map<std::string, std::string> hashFiles(const fs::path& dir)
@@ -213,6 +223,7 @@ bool inspectPackage(const std::string& bytes, const std::string& root, const std
 {
     std::vector<PackFile> files;
     if (!checkPackage(bytes, orcVersion, info.manifest, files, err)) return false;
+    if (!companionKnown(info.manifest, err)) return false;
     info.words = describePermissions(info.manifest.permissions, [](const std::string&) { return std::string(); });
     info.sha256 = sha256Hex(bytes);
     Manifest have;
@@ -229,6 +240,7 @@ bool stageInstall(const std::string& root, const std::string& bytes, const std::
     Manifest m;
     std::vector<PackFile> files;
     if (!checkPackage(bytes, orcVersion, m, files, err)) return false;
+    if (!companionKnown(m, err)) return false;
     id = m.id;
     std::error_code ec;
     const fs::path dir = pendingDir(root) / id;

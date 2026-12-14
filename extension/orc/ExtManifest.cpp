@@ -229,6 +229,24 @@ bool parseManifest(const std::string& json, const std::string& orcVersion, Manif
     if (const wdl_json_element* perm = root->get_item_by_name("permissions")) {
         if (!perm->is_object()) { err = "\"permissions\" is not an object"; return false; }
         bool ok = true;
+        if (const wdl_json_element* comp = perm->get_item_by_name("companion")) {
+            if (comp->is_object()) {
+                const char* app = strMember(comp, "app");
+                std::vector<std::string> files;
+                if (!app || !*app || std::strlen(app) > 40 || !stringList(comp, "files", files) || files.empty()
+                    || files.size() > 32) {
+                    err = "\"companion\" needs \"app\" and a list of \"files\"";
+                    return false;
+                }
+                for (const std::string& f : files)
+                    if (!safeRelativePath(f)) { err = "a companion file that is not inside the extension: " + f; return false; }
+                out.permissions.companionApp = app;
+                out.permissions.companionFiles = std::move(files);
+            } else if (comp->m_array || comp->m_value_string || !comp->m_value || std::strcmp(comp->m_value, "null") != 0) {
+                err = "\"companion\" is an object or null";
+                return false;
+            }
+        }
         out.permissions.files = boolMember(perm, "files", false, ok);
         out.permissions.peer  = boolMember(perm, "peer", false, ok);
         if (!ok) { err = "\"files\" and \"peer\" are true or false"; return false; }

@@ -4,8 +4,11 @@
 // ones, a broken package, and the host skipping ORC's dot folders.
 
 #include "ExtHost.h"
+#include "ExtCompanion.h"
 #include "ExtInstall.h"
 #include "ExtPackage.h"
+#include "ExtPermit.h"
+#include "Sha256.h"
 
 #include <cstdio>
 #include <filesystem>
@@ -203,6 +206,50 @@ static void testRightsAfterAnUpdate(const fs::path& root)
     host.stopAll();
 }
 
+// ⇨ M6: the app part. Refused while ORC does not know the program (S2: the list
+// starts empty); with a program on the list, copied on request and removed again.
+static void testCompanion(const fs::path& root)
+{
+    const std::string id = "org.example.withpart";
+    const std::string manifest = "{\"id\":\"" + id + "\",\"name\":\"Part\",\"version\":\"1.0.0\",\"api\":1,"
+        "\"minOrc\":\"1.0.0\",\"main\":\"main.luau\",\"permissions\":{\"peer\":true,"
+        "\"companion\":{\"app\":\"Test App\",\"files\":[\"part/hello.py\"]}}}";
+    const std::string pkg = writePackage({ { "extension.json", manifest }, { "main.luau", "print(1)\n" },
+                                           { "part/hello.py", "print('hello')\n" } });
+    PackageInfo info;
+    std::string err, got;
+    EXPECT(!inspectPackage(pkg, root.string(), "?", info, err) && contains(err, "part for Test App, and ORC does not copy files"));
+    EXPECT(!stageInstall(root.string(), pkg, "file", "?", got, err));
+    // Its file must be in the package.
+    Manifest m;
+    std::vector<PackFile> files;
+    EXPECT(!checkPackage(writePackage({ { "extension.json", manifest }, { "main.luau", "x" } }), "?", m, files, err)
+           && contains(err, "part/hello.py"));
+
+    const fs::path app = root / "TestApp" / "Scripts";
+    setCompanionAppsForTests({ { "Test App", app.string() } });
+    EXPECT(inspectPackage(pkg, root.string(), "?", info, err));
+    EXPECT(!info.words.empty() && contains(info.words.back(), "Comes with a part for Test App"));
+    EXPECT(needsConsent(info.manifest.permissions));
+    EXPECT(stageInstall(root.string(), pkg, "file", "?", got, err));
+    apply(root);
+    std::vector<std::string> copied;
+    EXPECT(!copyCompanion(root.string(), id, false, copied, err) && contains(err, "Is Test App installed?"));
+    std::error_code ec;
+    fs::create_directories(app, ec);
+    EXPECT(copyCompanion(root.string(), id, false, copied, err) && copied.size() == 1);
+    EXPECT(readText(app / "hello.py") == "print('hello')\n");
+    EXPECT(!copyCompanion(root.string(), id, false, copied, err) && contains(err, "already"));
+    EXPECT(copyCompanion(root.string(), id, true, copied, err));
+    removeCompanion(copied);
+    EXPECT(!fs::exists(app / "hello.py"));
+    setCompanionAppsForTests({});
+
+    // A key without a companion is what it always was (consent.json keeps them).
+    Permissions none;
+    EXPECT(permissionsKey(none) == reasixty::sha256Base64("net:files:0;peer:0;"));
+}
+
 int main(int argc, char** argv)
 {
     const fs::path root = fs::absolute(argc > 1 ? argv[1] : "ext_install_scratch");
@@ -213,6 +260,7 @@ int main(int argc, char** argv)
     testBundledAndBroken(root);
     testHostSkipsDotFolders(root);
     testRightsAfterAnUpdate(root);
+    testCompanion(root);
     fs::remove_all(root, ec);
     if (g_fail) { std::printf("%d failed\n", g_fail); return 1; }
     std::printf("ext_install ok\n");

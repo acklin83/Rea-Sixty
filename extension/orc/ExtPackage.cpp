@@ -222,6 +222,11 @@ bool checkPackage(const std::string& zip, const std::string& orcVersion, Manifes
         err = "the package has no " + m.main;
         return false;
     }
+    for (const std::string& c : m.permissions.companionFiles)
+        if (std::none_of(files.begin(), files.end(), [&](const PackFile& f) { return f.path == c; })) {
+            err = "the package has no " + c + " (its companion)";
+            return false;
+        }
     return true;
 }
 

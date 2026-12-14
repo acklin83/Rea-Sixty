@@ -322,12 +322,15 @@ std::vector<std::string> describePermissions(const Permissions& p,
     }
     if (p.files) out.push_back("Reads and writes files in its own folder.");
     if (p.peer) out.push_back("Lets a part of it inside another program connect to ORC.");
+    if (!p.companionApp.empty())
+        out.push_back("Comes with a part for " + p.companionApp
+                      + ". ORC copies it into that program's folder when you say so and cannot limit what it does there.");
     return out;
 }
 
 bool needsConsent(const Permissions& p)
 {
-    return !p.net.empty() || p.files || p.peer;
+    return !p.net.empty() || p.files || p.peer || !p.companionApp.empty();
 }
 
 std::string permissionsKey(const Permissions& p)
@@ -348,6 +351,15 @@ std::string permissionsKey(const Permissions& p)
     for (const std::string& s : rules) text += s + ";";
     text += p.files ? "files:1;" : "files:0;";
     text += p.peer ? "peer:1;" : "peer:0;";
+    // ⛔ Only when there is one: every key without a companion stays what it was
+    // (consent.json keeps them).
+    if (!p.companionApp.empty()) {
+        std::vector<std::string> files = p.companionFiles;
+        std::sort(files.begin(), files.end());
+        text += "companion:" + p.companionApp + "=";
+        for (std::size_t i = 0; i < files.size(); ++i) text += (i ? "," : "") + files[i];
+        text += ";";
+    }
     return reasixty::sha256Base64(text);
 }
 

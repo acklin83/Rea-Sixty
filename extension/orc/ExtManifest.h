@@ -37,6 +37,12 @@ struct Permissions {
     std::vector<NetRule> net;
     bool                 files = false;
     bool                 peer  = false;
+    // ⇨ THE APP PART (plan block G, section 16 M6): files ORC copies into another
+    // program's folder when the user says so. `companionApp` names the program as
+    // ORC's list of known programs has it (ExtCompanion.h; Frank 14.12.2026, S2:
+    // empty until he agrees to one, never REAPER). Empty: none.
+    std::string              companionApp;
+    std::vector<std::string> companionFiles;   // paths inside the package
 };
 
 struct Manifest {
