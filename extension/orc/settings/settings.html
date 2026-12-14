@@ -149,6 +149,8 @@ let extSig='';
 // The DAW Keys page: the profile and soft-key bank showing, and a delete asked once.
 let dawProf=null,dawBank=0,dawDelAsk=false;
 let curBank=0,menuOpen=false,menuAt=0,pending=false,deskSrc='',setupOpen=false;
+// The extension whose "Remove" card shows, and its "Keep its settings".
+let extRm=null,extKeep=true;
 const halves={},last={};
 
 // ---- the link to ORC ----
@@ -308,11 +310,16 @@ const DRAW={
     +card('OBS, soft-key banks',rows([row('Talk to OBS',onoff({t:'obs',f:'enabled'},o.enabled)),row('Host',field({t:'obs',f:'host'},o.host,'class="wid"')),row('Port',field({t:'obs',f:'port'},o.port,'class="num"')),
        row('Password','<input type="password" class="wid" data-pw="1" value="'+(o.hasPassword?'xxxxxxxx':'')+'"'+M({t:'obsPassword'})+'>'),row('Status',status(o.status,o.status!=='off'))]))
     +'</div>'},
-  extensions(){const L=S.ext||[];
+  extensions(){const L=S.ext||[],F=S.extFile,P=S.extPending||{};
     const st=e=>status(e.state==='problem'?'Not loaded':e.state==='failed'?'Stopped':e.consent==='waiting'?'Waiting for you':e.state==='running'?'Running':e.state==='stopped'?'Off':'Starting',e.state==='running'&&e.consent!=='waiting');
+    const waits=Object.keys(P);
     return '<div class="cards">'
-    +card('Extensions',(L.length?table(['Name','Version','State',''],L.map(e=>'<td class="k">'+(e.state==='problem'?esc(e.name):'<a href="#ext:'+esc(e.id)+'" style="color:inherit">'+esc(e.name)+'</a>')+'</td><td class="w">'+esc(e.version)+'</td><td class="w" data-live>'+st(e)+'</td><td class="dimtext" data-live>'+esc(e.reason)+'</td>')):'<p class="note">No extensions installed.</p>')
+    +(F?extFileCard(F):'')
+    +(extRm&&L.some(e=>e.id===extRm&&e.state==='problem')?extRemoveCard(L.find(e=>e.id===extRm)):'')
+    +card('Extensions',(L.length?table(['Name','Version','State','',''],L.map(e=>'<td class="k">'+(e.state==='problem'?esc(e.name):'<a href="#ext:'+esc(e.id)+'" style="color:inherit">'+esc(e.name)+'</a>')+'</td><td class="w">'+esc(e.version)+'</td><td class="w" data-live>'+st(e)+'</td><td class="dimtext" data-live>'+esc(e.reason)+'</td><td class="w">'+(e.state==='problem'?'<button type="button" class="b sm danger" data-extrm="'+esc(e.id)+'">Remove</button>':'')+'</td>')):'<p class="note">No extensions installed.</p>')
+      +(waits.length?'<p class="note mt" data-live>Waiting for ORC to restart: '+waits.map(id=>esc(id)+' ('+esc(P[id])+')').join(', ')+'</p>':'')
       +'<p class="note mt">ORC loads the extensions in <span class="sel-text">'+esc(S.extDir)+'</span> when it starts, one folder per extension.</p>',true)
+    +card('Install from a file',rows([row('.orcext file','<button type="button" class="b"'+M({t:'extChoose'})+'>Choose…</button>')]),true)
     +'</div>'},
   moreme(){const m=S.moreme,open=setupOpen||!m.desk;
     return '<div class="mmline">'
@@ -328,6 +335,24 @@ const DRAW={
       +card('On the page',rows([row('Studio name',field({t:'mmStudio'},m.studio,'class="wid"')),row('Logo','<img class="logo" alt="" src="logo?'+m.logoStamp+'"><button type="button" class="b"'+M({t:'chooseLogo'})+'>Choose…</button><button type="button" class="b"'+M({t:'mmLogoDefault'})+'>Default Logo</button>')]))
       +'</div>':'')},
 };
+
+// ⇨ AN .orcext FROM A FILE (plan section 16, M4; Frank 14.12.2026, S4: with a
+// restart). The card with the permissions is the consent: "Install and restart".
+function extFileCard(F){
+  const again=F.installed?(F.installed===F.version?'Installs '+F.version+' again.':'Replaces '+F.installed+'.'):'';
+  return card(F.name+' '+F.version,rows([row('By',esc(F.author||'--')),row('Licence',esc(F.licence||'--')),
+      row('From','<span class="sel-text">'+esc(F.file)+'</span>'),
+      row('Works on',F.surfaces.length?esc(F.surfaces.map(s=>s.toUpperCase()).join(', ')):'Keys only')]
+      .concat(again?[row('Installed',esc(F.installed))]:[]))
+    +'<p class="note mt">If you install it, it is allowed to:</p><ul class="perms">'+(F.perms.length?F.perms.map(w=>'<li>'+esc(w)+'</li>').join(''):'<li>Show on its surfaces and keep its settings</li>')+'</ul>'
+    +'<p class="note">This file is not from an index. ORC lets it do only what is listed here. '+esc(again)+' ORC restarts to install it.</p>'
+    +'<div class="acts mt"><button type="button" class="b"'+M({t:'extFileInstall'})+'>Install and restart</button><button type="button" class="b"'+M({t:'extFileCancel'})+'>Cancel</button></div>',true);
+}
+function extRemoveCard(E){
+  return card('Remove '+E.name+'?',(E.bundled?'<p class="note">It came with ORC. ORC will not put it back when it starts.</p>':'')
+    +'<label class="acts"><input type="checkbox" data-extkeep="1"'+(extKeep?' checked':'')+'> Keep its settings, in case you install it again</label>'
+    +'<div class="acts mt"><button type="button" class="b danger"'+M({t:'extRemove',id:E.id,keep:extKeep?'1':'0'})+'>Remove and restart</button><button type="button" class="b" data-extrm="">Cancel</button></div>',true);
+}
 
 // One extension's page: what it is, its fields, its log. ⛔ Every text comes from the
 // extension: esc() on all of it (the helpers above do).
@@ -363,7 +388,9 @@ function drawExt(id){
   return '<div class="cards">'
     +card(E.name,rows([row('Version',esc(E.version)),row('By',esc(E.author||'--')),row('State',status(E.state==='running'?'Running':E.state==='failed'?'Stopped':E.state,E.state==='running'))]
       .concat(E.reason?[row('Why','<span data-live class="note">'+esc(E.reason)+'</span>')]:[])
-      .concat(E.face?[row('On the UF8','<span class="note">Put "Show '+esc(E.name)+'" on a key (Keys or Soft Keys).</span>')]:[])))
+      .concat(E.face?[row('On the UF8','<span class="note">Put "Show '+esc(E.name)+'" on a key (Keys or Soft Keys).</span>')]:[])
+      .concat([row('','<button type="button" class="b sm danger" data-extrm="'+esc(E.id)+'">Remove…</button>')])))
+    +(extRm===E.id?extRemoveCard(E):'')
     +(E.consent==='waiting'?card('Permissions','<p class="note">This extension starts once you allow it to:</p><ul class="perms">'+E.perms.map(w=>'<li>'+esc(w)+'</li>').join('')+'</ul><div class="acts"><button type="button" class="b"'+M({t:'extAllow',id:E.id})+'>Allow</button></div>',true)
       :E.consent==='allowed'?card('Permissions','<ul class="perms">'+E.perms.map(w=>'<li>'+esc(w)+'</li>').join('')+'</ul>'):'')
     +(E.bundled?card('Import','<div class="acts"><button type="button" class="b"'+M({t:'extImport',id:E.id})+'>Import from REAPER</button><span data-live class="note">'+esc(S.importResult)+'</span></div>',true):'')
@@ -485,6 +512,10 @@ document.addEventListener('click',e=>{
     edited(seg.parentElement,seg.dataset.v);
     return;
   }
+  const rm=e.target.closest('[data-extrm]');
+  if(rm){extRm=rm.dataset.extrm||null;extKeep=true;delete last[page];draw();return}
+  const kp=e.target.closest('[data-extkeep]');
+  if(kp){extKeep=kp.checked;delete last[page];draw();return}
   const ua=e.target.closest('[data-usbask]');
   if(ua){usbAsk=ua.dataset.usbask;delete last.general;draw();return}
   if(e.target.closest('[data-usbno]')){usbAsk=null;delete last.general;draw();return}

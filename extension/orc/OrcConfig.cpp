@@ -57,6 +57,23 @@ namespace { std::atomic<bool> g_restart{false}; }
 void requestRestart() { g_restart.store(true); }
 bool restartRequested() { return g_restart.load(); }
 
+namespace {
+std::mutex  g_startPageMx;
+std::string g_startPage;
+}
+void openSettingsAtStart(const std::string& page)
+{
+    std::lock_guard<std::mutex> lk(g_startPageMx);
+    g_startPage = page;
+}
+std::string takeStartPage()
+{
+    std::lock_guard<std::mutex> lk(g_startPageMx);
+    std::string p;
+    p.swap(g_startPage);
+    return p;
+}
+
 std::string version()
 {
 #ifdef ORC_VERSION

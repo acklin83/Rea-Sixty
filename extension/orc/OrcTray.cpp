@@ -1,6 +1,7 @@
 #include "OrcUi.h"
 
 #include "OrcFiles.h"
+#include "OrcConfig.h"
 #include "OrcMenu.h"
 #include "OrcWinUi.h"
 #include "OrcWebWindow.h"
@@ -258,6 +259,9 @@ LRESULT CALLBACK trayProc(HWND w, UINT msg, WPARAM wp, LPARAM lp)
                 if (g_interrupted && g_interrupted()) ::PostQuitMessage(0);
                 // 360 on the UF1: opens the settings window and closes it again.
                 if (g_surface && g_surface->takeSettingsRequest()) webwindow::toggle();
+                // Back from a restart for an extension: its page (ExtInstall.h).
+                const std::string startPage = orc::takeStartPage();
+                if (!startPage.empty()) webwindow::present(startPage);
                 if (g_surface) g_surface->setSettingsShown(webwindow::isShowing());
             }
             return 0;

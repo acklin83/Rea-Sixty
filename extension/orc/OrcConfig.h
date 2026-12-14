@@ -40,6 +40,12 @@ std::string version();
 void requestRestart();
 bool restartRequested();
 
+// ⇨ A SETTINGS PAGE ONCE THE APP RUNS: after a restart for an extension
+// (ExtInstall.h), its page ("ext:<id>"). Set before runApp, taken by the app's
+// timer on the main thread; "" when there is none.
+void openSettingsAtStart(const std::string& page);
+std::string takeStartPage();
+
 // From the system's own generator.
 void randomBytes(void* out, std::size_t n);
 unsigned randomBelow(unsigned n);

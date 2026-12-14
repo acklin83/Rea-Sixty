@@ -1,5 +1,7 @@
 #include "ExtHost.h"
 
+#include "ExtInstall.h"
+
 #include "ExtJson.h"
 #include "ExtPermit.h"
 #include "OrcFiles.h"
@@ -112,6 +114,7 @@ void Host::installBundled_()
             fs::create_directories(to.parent_path(), ec);
             fs::copy_file(it->path() / f, to, fs::copy_options::overwrite_existing, ec);
         }
+        forgetInstalled(root_, id);   // ORC's own copy now, not what installed.json says
         if (log_) log_(id, there ? "updated to " + ship.version + " from ORC's package" : "installed from ORC's package");
     }
 }
@@ -143,7 +146,9 @@ void Host::startAll()
     std::map<std::string, std::string> consent = readConsent(root_);
     std::vector<std::string> folders;
     for (fs::directory_iterator it(root_, ec), end; !ec && it != end; it.increment(ec))
-        if (it->is_directory(ec)) folders.push_back(it->path().filename().string());
+        // ⛔ A dot folder is ORC's own (.pending, .kept, .trash: ExtInstall.h).
+        if (it->is_directory(ec) && it->path().filename().string()[0] != '.')
+            folders.push_back(it->path().filename().string());
     std::sort(folders.begin(), folders.end());
 
     for (const auto& name : folders) {
@@ -281,17 +286,7 @@ bool Host::allow(const std::string& id, std::string& err)
 {
     Extension* x = find(id);
     if (!x) { err = "no extension " + id; return false; }
-    std::map<std::string, std::string> consent = readConsent(root_);
-    consent[id] = permissionsKey(x->manifest().permissions);
-    std::map<std::string, std::string> json;
-    for (const auto& [k, v] : consent) json[k] = jsonQuote(v);
-    const std::string path = root_ + "/consent.json", tmp = path + ".tmp";
-    {
-        std::ofstream f(tmp, std::ios::binary | std::ios::trunc);
-        f << storeToJson(json);
-        if (!f) { err = "cannot write consent.json"; return false; }
-    }
-    if (!orc_files::replaceFile(tmp, path)) { err = "cannot write consent.json"; return false; }
+    if (!writeConsent(root_, id, permissionsKey(x->manifest().permissions), err)) return false;
     x->allow();
     return true;
 }

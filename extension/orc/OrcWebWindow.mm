@@ -88,6 +88,17 @@ void chooseProfileImportOnMain()
     set::server().post([path](set::Context& c) { set::profileImportChosen(path, c); });
 }
 
+// An extension's package (ExtPackage.h, plan section 16): ORC's own extension.
+void chooseExtPackageOnMain()
+{
+    NSOpenPanel* p = [NSOpenPanel openPanel];
+    p.allowedContentTypes = @[ [UTType typeWithFilenameExtension:@"orcext"] ?: UTTypeData ];
+    p.allowsMultipleSelection = NO;
+    if ([p runModal] != NSModalResponseOK || !p.URL) return;
+    const std::string path = p.URL.path.UTF8String ?: "";
+    set::server().post([path](set::Context& c) { set::extPackageChosen(path, c); });
+}
+
 // Cmd-C, V, X, A, Z in the page's fields. Without an Edit menu AppKit has nowhere
 // to send those keys. ORC is an accessory program, so no menu bar ever shows it.
 void installEditMenu()
@@ -172,6 +183,7 @@ void installEditMenu()
         host.chooseLogo = [] { dispatch_async(dispatch_get_main_queue(), ^{ chooseLogoOnMain(); }); };
         host.chooseProfileExport = [] { dispatch_async(dispatch_get_main_queue(), ^{ chooseProfileExportOnMain(); }); };
         host.chooseProfileImport = [] { dispatch_async(dispatch_get_main_queue(), ^{ chooseProfileImportOnMain(); }); };
+        host.chooseExtPackage = [] { dispatch_async(dispatch_get_main_queue(), ^{ chooseExtPackageOnMain(); }); };
         NSString* res = [NSBundle.mainBundle.resourcePath stringByAppendingPathComponent:@"settings"];
         const std::string address = set::server().start(res.UTF8String ?: "", host);
         [self pushLogin];

@@ -7,6 +7,7 @@
 #import <Cocoa/Cocoa.h>
 #import <CoreImage/CoreImage.h>
 
+#include "OrcConfig.h"
 #include "OrcMenu.h"
 #include "Surface.h"
 
@@ -307,6 +308,9 @@ void runApp(Surface& surface, const std::function<bool()>& interrupted, const st
             // AppKit wants it.
             if (g_surface && g_surface->takeSettingsRequest())
                 [[OrcWebSettings shared] toggle];
+            // Back from a restart for an extension: its page (ExtInstall.h).
+            const std::string startPage = orc::takeStartPage();
+            if (!startPage.empty()) [[OrcWebSettings shared] presentPage:@(startPage.c_str())];
             if (g_surface) g_surface->setSettingsShown([[OrcWebSettings shared] isShowing]);
         }];
         [NSApp run];

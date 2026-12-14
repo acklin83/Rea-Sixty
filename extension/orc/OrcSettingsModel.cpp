@@ -7,6 +7,8 @@
 #include "DawServer.h"
 #include "DynaMountManager.h"
 #include "ExtHost.h"
+#include "ExtInstall.h"
+#include "ExtPackage.h"
 #include "ExtJson.h"
 #include "HueManager.h"
 #include "JsonTree.h"
@@ -32,6 +34,8 @@
 #include <cstdlib>
 #include <cstring>
 #include <filesystem>
+#include <fstream>
+#include <sstream>
 #include <iterator>
 #include <vector>
 
@@ -929,14 +933,57 @@ std::string extJson()
     return arr(items, [](const std::string& i) { return i; });
 }
 
+// ⇨ AN .orcext, READ WHOLE (plan section 16, M2/M4): the package's own limit on
+// bytes, so a wrong file of gigabytes is refused before it is read.
+std::string readPackageFile(const std::string& path, std::string& err)
+{
+    std::error_code ec;
+    const auto size = std::filesystem::file_size(path, ec);
+    if (ec) { err = "Cannot read " + path; return {}; }
+    if (size > orc::ext::PackLimits{}.totalBytes) { err = "This file is too large for an extension."; return {}; }
+    std::ifstream f(path, std::ios::binary);
+    std::ostringstream ss;
+    ss << f.rdbuf();
+    if (!f && !f.eof()) { err = "Cannot read " + path; return {}; }
+    return ss.str();
+}
+
+std::string extRoot() { return orc::supportDir() + "/extensions"; }
+
 void applyExt(const std::string& t, const wdl_json_element* m, Context& c)
 {
     namespace ex = orc::ext;
     ex::Host* h = ex::Host::current();
+    std::string err;
+    // ⇨ INSTALL, UPDATE, REMOVE WITH A RESTART (Frank 14.12.2026, S4; ExtInstall.h):
+    // the work goes to .pending, ORC starts again and opens the extension's page.
+    if (t == "extChoose") { if (c.host.chooseExtPackage) c.host.chooseExtPackage(); return; }
+    if (t == "extFileCancel") { c.extFilePath.clear(); c.extFileSha.clear(); c.extFileJson.clear(); return; }
+    if (t == "extFileInstall") {
+        if (c.extFilePath.empty()) return;
+        const std::string bytes = readPackageFile(c.extFilePath, err);
+        // ⛔ The file the page showed, not one put in its place since.
+        if (err.empty() && ex::sha256Hex(bytes) != c.extFileSha) err = "The file changed since it was checked. Choose it again.";
+        std::string id;
+        if (err.empty() && ex::stageInstall(extRoot(), bytes, "file", orc::version(), id, err)) {
+            ex::setOpenPage(extRoot(), "ext:" + id);
+            c.extFilePath.clear(); c.extFileSha.clear(); c.extFileJson.clear();
+            orc::requestRestart();
+            return;
+        }
+        c.error = err;
+        return;
+    }
+    if (t == "extRemove") {
+        const std::string id = text(m, "id");
+        if (!ex::stageRemove(extRoot(), id, text(m, "keep") == "1", err)) { c.error = err; return; }
+        ex::setOpenPage(extRoot(), "extensions");
+        orc::requestRestart();
+        return;
+    }
     ex::Extension* x = h ? h->find(text(m, "id")) : nullptr;
     if (!x) return;
     const std::string k = text(m, "k");
-    std::string err;
     if (t == "extSet")         { if (!x->setSetting(k, text(m, "v"), err)) c.error = err; }
     else if (t == "extAccept") { if (!x->acceptProposal(k, err)) c.error = err; }
     else if (t == "extButton") x->pressButton(k);
@@ -981,6 +1028,29 @@ void profileImportChosen(const std::string& path, Context& c)
     if (!orc::profile::check(path, info, err)) { c.error = err; return; }
     c.profilePending = path;
     c.profileResult = "From ORC " + info.orc + (info.created.empty() ? std::string() : ", " + info.created) + ".";
+}
+
+void extPackageChosen(const std::string& path, Context& c)
+{
+    namespace ex = orc::ext;
+    c.extFilePath.clear(); c.extFileSha.clear(); c.extFileJson.clear();
+    std::string err;
+    const std::string bytes = readPackageFile(path, err);
+    if (!err.empty()) { c.error = err; return; }
+    ex::PackageInfo info;
+    if (!ex::inspectPackage(bytes, extRoot(), orc::version(), info, err)) {
+        c.error = "ORC cannot install this file: " + err;
+        return;
+    }
+    const ex::Manifest& mf = info.manifest;
+    c.extFilePath = path;
+    c.extFileSha  = info.sha256;
+    c.extFileJson = "{\"file\":" + jstr(std::filesystem::path(path).filename().string()) + ",\"id\":" + jstr(mf.id)
+                  + ",\"name\":" + jstr(mf.name) + ",\"version\":" + jstr(mf.version)
+                  + ",\"author\":" + jstr(mf.author) + ",\"licence\":" + jstr(mf.license)
+                  + ",\"repo\":" + jstr(mf.repo) + ",\"installed\":" + jstr(info.installed)
+                  + ",\"surfaces\":" + arr(mf.surfaces, [](const std::string& s) { return jstr(s); })
+                  + ",\"perms\":" + arr(info.words, [](const std::string& w) { return jstr(w); }) + "}";
 }
 
 void logoChosen(const std::string& path, Context& c)
@@ -1246,12 +1316,19 @@ std::string stateJson(const Context& c)
     }
 
     // ⇨ THE EXTENSIONS: not sent before ORC ships them (ExtHost.h, kShipped).
-    if (orc::ext::kShipped && orc::ext::Host::current())
+    if (orc::ext::kShipped && orc::ext::Host::current()) {
         o += ",\"ext\":" + extJson() + ",\"extDir\":" + jstr(orc::supportDir() + "/extensions");
         // The colours a colour field offers (orc.palette()), as Settings' swatches.
         o += ",\"extPalette\":" + arr(orc::ext::palette(), [](std::uint32_t c) {
             return jstr(hexColour(static_cast<uint8_t>(c >> 16), static_cast<uint8_t>(c >> 8), static_cast<uint8_t>(c)));
         });
+        // An .orcext waiting for "Install and restart", and what waits for the next start.
+        o += ",\"extFile\":" + (c.extFileJson.empty() ? std::string("null") : c.extFileJson);
+        std::string pend;
+        for (const auto& [id, action] : orc::ext::pending(extRoot()))
+            pend += std::string(pend.empty() ? "" : ",") + jstr(id) + ":" + jstr(action);
+        o += ",\"extPending\":{" + pend + "}";
+    }
 
     // Who wears a TotalMix colour: mixer channels only. The effects carry a
     // colour we set ourselves (RmeState, State::fx), not one from TotalMix.

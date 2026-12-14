@@ -27,6 +27,7 @@ constexpr wchar_t kWindowClass[] = L"ORC.Settings";
 constexpr UINT     kChooseLogo   = WM_APP + 10;
 constexpr UINT     kProfileOut   = WM_APP + 11;
 constexpr UINT     kProfileIn    = WM_APP + 12;
+constexpr UINT     kExtPackage   = WM_APP + 13;
 constexpr UINT_PTR kLoginTimer   = 1;
 constexpr UINT_PTR kCloseTimer   = 2;
 constexpr int      kWantW = 1280, kWantH = 820, kMinW = 620, kMinH = 420;
@@ -119,6 +120,23 @@ void chooseProfile(bool save)
     ::CoTaskMemFree(wide);
     if (save) set::server().post([path](set::Context& c) { set::profileExportChosen(path, c); });
     else      set::server().post([path](set::Context& c) { set::profileImportChosen(path, c); });
+}
+
+// An extension's package (ExtPackage.h, plan section 16).
+void chooseExtPackage()
+{
+    ComPtr<IFileOpenDialog> dlg;
+    if (FAILED(::CoCreateInstance(CLSID_FileOpenDialog, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&dlg)))) return;
+    const COMDLG_FILTERSPEC types[] = { { L"ORC extension", L"*.orcext" } };
+    dlg->SetFileTypes(1, types);
+    if (FAILED(dlg->Show(g_wnd))) return;   // also: the user cancelled
+    ComPtr<IShellItem> item;
+    if (FAILED(dlg->GetResult(&item))) return;
+    PWSTR wide = nullptr;
+    if (FAILED(item->GetDisplayName(SIGDN_FILESYSPATH, &wide))) return;
+    const std::string path = orc_files::narrow_(wide);
+    ::CoTaskMemFree(wide);
+    set::server().post([path](set::Context& c) { set::extPackageChosen(path, c); });
 }
 
 // ── the web view ─────────────────────────────────────────────────────────────
@@ -349,6 +367,9 @@ LRESULT CALLBACK windowProc(HWND w, UINT msg, WPARAM wp, LPARAM lp)
         case kProfileIn:
             chooseProfile(false);
             return 0;
+        case kExtPackage:
+            chooseExtPackage();
+            return 0;
         case WM_CLOSE:
             beginClosing();
             return 0;
@@ -402,6 +423,7 @@ void present(const std::string& page)
         host.chooseLogo = [] { ::PostMessageW(g_wnd, kChooseLogo, 0, 0); };
         host.chooseProfileExport = [] { ::PostMessageW(g_wnd, kProfileOut, 0, 0); };
         host.chooseProfileImport = [] { ::PostMessageW(g_wnd, kProfileIn, 0, 0); };
+        host.chooseExtPackage    = [] { ::PostMessageW(g_wnd, kExtPackage, 0, 0); };
         const std::string address = set::server().start(resourcesDir() + "/settings", host);
         pushLogin();
         if (address.empty()) return;

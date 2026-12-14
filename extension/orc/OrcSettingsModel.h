@@ -23,6 +23,8 @@ struct Host {
     // The profile's dialogs (OrcProfile.h): profileExportChosen, profileImportChosen.
     std::function<void()>        chooseProfileExport;
     std::function<void()>        chooseProfileImport;
+    // An extension's package (ExtPackage.h): extPackageChosen.
+    std::function<void()>        chooseExtPackage;
 };
 
 struct Context {
@@ -37,6 +39,12 @@ struct Context {
     // and restart" (its path, "" for none).
     std::string profileResult;
     std::string profilePending;
+    // ⇨ AN .orcext FROM A FILE (plan section 16, M4): the checked file waiting for
+    // "Install and restart" (its path and its sha256, "" for none), and what the
+    // page shows about it (JSON).
+    std::string extFilePath;
+    std::string extFileSha;
+    std::string extFileJson;
     // Windows: the USB driver's card. A walk over the USB tree, so kept and refreshed
     // only now and then (stateJson).
     mutable std::string usbState;              // JSON
@@ -53,6 +61,7 @@ void apply(const std::string& json, Context& c);
 void logoChosen(const std::string& path, Context& c);
 void profileExportChosen(const std::string& path, Context& c);
 void profileImportChosen(const std::string& path, Context& c);
+void extPackageChosen(const std::string& path, Context& c);
 
 // What a soft key or a transport key can run in ORC: the builtins in the RME and
 // Brightness categories, sorted by what the menu shows.

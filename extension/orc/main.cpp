@@ -55,6 +55,7 @@
 #include "OrcFiles.h"
 #include "DawPeer.h"
 #include "ExtHost.h"
+#include "ExtInstall.h"
 #include "OrcModes.h"
 #include "OrcProfile.h"
 #include "ModeBuiltins.h"
@@ -218,6 +219,18 @@ int main()
                 orc::logLine("ORC ext %s: %s\n", id.c_str(), line.c_str());
             });
         g_extensions->setBundled(orc::resourcesDir() + "/extensions");
+        // ⇨ WHAT THE LAST RUN PUT ASIDE (Frank 14.12.2026, S4: install, update and
+        // remove with a restart, ExtInstall.h): carried out before anything of
+        // the extensions runs, then their page.
+        {
+            std::vector<std::string> done;
+            std::vector<std::string> bundled(std::begin(orc::ext::Host::kBundledIds),
+                                             std::end(orc::ext::Host::kBundledIds));
+            const std::string page = orc::ext::applyPending(orc::supportDir() + "/extensions", orc::version(),
+                                                            bundled, done);
+            for (const auto& line : done) orc::logLine("ORC ext %s\n", line.c_str());
+            if (!page.empty()) orc::openSettingsAtStart(page);
+        }
         g_extensions->startAll();
         // The TotalMix banks' "OBS Scenes" kind, from the OBS extension.
         reasixty::rme::softkeys::setObsBank({

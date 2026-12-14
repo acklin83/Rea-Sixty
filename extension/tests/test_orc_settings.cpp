@@ -16,6 +16,8 @@
 #include "DynaMountManager.h"
 #include "ExtActions.h"
 #include "ExtHost.h"
+#include "ExtInstall.h"
+#include "ExtPackage.h"
 #include "HueManager.h"
 #include "ObsManager.h"
 #include "OrcConfig.h"
@@ -947,6 +949,49 @@ static void testExtensions()
     st = set::stateJson(c);
     EXPECT(has(st, R"("consent":"allowed")"));
 
+    // ⇨ STAGE 5 M4: an .orcext from a file, shown, then put aside for the restart
+    // (Frank 14.12.2026, S4). ⛔ Last in this test: requestRestart cannot be undone.
+    {
+        const std::string pkg = root + "/../netpage.orcext";
+        const auto writePkg = [&](const std::string& version) {
+            std::ofstream(pkg, std::ios::binary) << ex::writePackage({
+                { "extension.json", R"({"id":"ch.test.netpage","name":"Net Page","version":")" + version
+                                    + R"(","api":1,"minOrc":"1.0.0","license":"MIT","main":"main.luau","surfaces":["uf8"],)"
+                                      R"("permissions":{"net":[{"host":"lan","ports":[80]}]}})" },
+                { "main.luau", "print('hi')\n" } });
+        };
+        writePkg("1.1.0");
+        EXPECT(has(set::stateJson(c), R"("extFile":null)"));
+        set::extPackageChosen(pkg, c);
+        EXPECT(c.error.empty());
+        st = set::stateJson(c);
+        EXPECT(has(st, R"("extFile":{"file":"netpage.orcext","id":"ch.test.netpage","name":"Net Page","version":"1.1.0")"));
+        EXPECT(has(st, R"("installed":"1.0.0","surfaces":["uf8"],"perms":["Talks to any device in your local network, on port 80."])"));
+        // A file swapped after it was checked is not installed.
+        writePkg("6.6.6");
+        set::apply(R"({"t":"extFileInstall"})", c);
+        EXPECT(has(c.error, "changed since it was checked") && !orc::restartRequested());
+        EXPECT(ex::pending(root).empty());
+        set::extPackageChosen(pkg, c);
+        set::apply(R"({"t":"extFileCancel"})", c);
+        EXPECT(has(set::stateJson(c), R"("extFile":null)"));
+        set::extPackageChosen("/no/such/file.orcext", c);
+        EXPECT(!c.error.empty() && has(set::stateJson(c), R"("extFile":null)"));
+
+        set::apply(R"({"t":"extRemove","id":"ch.stoersender.example","keep":"1"})", c);
+        EXPECT(c.error.empty() && ex::pending(root)["ch.stoersender.example"] == "remove");
+        ex::unstage(root, "ch.stoersender.example");
+        set::extPackageChosen(pkg, c);
+        set::apply(R"({"t":"extFileInstall"})", c);
+        EXPECT(c.error.empty() && orc::restartRequested());
+        EXPECT(ex::pending(root)["ch.test.netpage"] == "install");
+        EXPECT(has(set::stateJson(c), R"("extPending":{"ch.test.netpage":"install"})"));
+        EXPECT(has(set::stateJson(c), R"("extFile":null)"));
+        std::vector<std::string> log;
+        EXPECT(ex::applyPending(root, "2.0.0", {}, log) == "ext:ch.test.netpage");
+        fs::remove(pkg, ec);
+    }
+
     ex::Host::setCurrent(nullptr);
     host.stopAll();
     EXPECT(!has(set::stateJson(c), R"("ext":)"));
@@ -985,7 +1030,10 @@ static void testPageHasEverything(const std::string& res)
         // The extensions (stage 2).
         "Extensions", "Installed", "No extensions installed.", "Found: ", "Use", "Log", "Show ",
         // Stage 3: the user's yes.
-        "Permissions", "This extension starts once you allow it to:", "Allow", "Waiting for you" }) {
+        "Permissions", "This extension starts once you allow it to:", "Allow", "Waiting for you",
+        // Stage 5 M4: from a file, with a restart.
+        "Install from a file", "Install and restart", "Remove and restart", "Keep its settings",
+        "This file is not from an index." }) {
         if (!has(page, word)) { std::printf("FAIL the page has no \"%s\"\n", word); ++g_fail; }
     }
     // ⛔ It is MoreMe (Frank 04.11.2026).
