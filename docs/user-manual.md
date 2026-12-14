@@ -795,10 +795,10 @@ REAPER's own send list shows them. A receive is named after the track it comes
 | V1-V4 | The level of each send in the group. An empty slot is blank and inert. |
 | **Shift +** V1-V4 | **Pan** that send instead. The readout and the bar follow the key, so what you see is what the knob is moving. Centre has the same virtual notch as every other pan. |
 | V-Pot **push** | Reset that send to unity. **Shift + push** centres its pan instead. Both record like a move, so they land in the envelope rather than beside it. |
-| SK1-SK4 | The **send mode** of the send above it. Each press steps through REAPER's three settings in the order its send window lists them: `POST` (post-fader, post-pan) → `PRE FADER` (post-FX) → `PRE FX`. |
+| SK1-SK4 | The **send mode** of the send above it. Each press steps to the next: `POST` (post-fader, post-pan), `PRE FADER` (post-FX), `PRE FX`, and from REAPER 7.78 on `PRE RECV` (pre-receive), then back to `POST`. Hardware outputs have no pre-receive, so they skip it. The key has a colour per mode: `POST` dim white, `PRE FADER` yellow, `PRE FX` orange, `PRE RECV` blue, a muted send red. |
 | **Shift +** SK1-SK4 | **Mute** that send. The key then reads `MUTED` until you unmute it, because a silenced send you cannot see is worse than one you have to look for. |
 
-The names are REAPER's own, so the key and the send window always agree. `PRE FX`
+The first three names are REAPER's own, so the key and the send window agree. `PRE FX`
 is the tap ahead of the track's insert chain — the one headphone feeds and
 sidechains usually want.
 

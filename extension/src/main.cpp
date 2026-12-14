@@ -8001,6 +8001,24 @@ int sendIndexForVisualSlot_(MediaTrack* tr, int category, int slot)
 // empty gap (blank strip). category is 0 (track send) or 1 (hardware output).
 struct CombinedSlot { int category; int apiIndex; };
 
+// I_SENDMODE 8 = pre-receive, new in REAPER 7.78 ("Sends: add new pre-receive
+// send mode", whatsnew 7.78; reascripthelp v7.86). The SDK in vendor/ predates
+// it, so the value is spelled out here.
+constexpr int kSendModePreReceive = 8;
+static bool reaperHasPreReceiveSend_()
+{
+    static int sHas = -1;
+    if (sHas < 0) {
+        int major = 0, minor = 0;
+        const char* v = GetAppVersion();
+        if (v && std::sscanf(v, "%d.%d", &major, &minor) >= 1)
+            sHas = (major > 7 || (major == 7 && minor >= 78)) ? 1 : 0;
+        else
+            sHas = 0;
+    }
+    return sHas == 1;
+}
+
 // Build the focused-track SEND view exactly as REAPER's mixer send list shows
 // it: track sends (cat 0, including empty slots) AND hardware outputs (cat 1)
 // share ONE visual slot space. Hinted entries (I_SLOT_HINT >= 0, i.e. the user
@@ -34825,10 +34843,10 @@ void applyUf1ChannelSoftKey_(int idx, bool shiftAtPress)
 
     // Sends mode: the 4 soft-keys toggle each shown send's PRE/POST-fader mode. Key
     // i addresses the SAME 7.75 mixer slot as V-Pot i (combinedSendSlot_). Per the
-    // REAPER SDK I_SENDMODE = 0 post-fader / 1 pre-fx / 3 post-fx (= "Pre-Fader" in
-    // the send UI) — so the standard pre/post-fader toggle is 0 (POST) ↔ 3 (PRE);
-    // any pre state (1 or 3) flips back to POST. Gap slot → no-op. Main-thread
-    // (drained) so the send API is safe.
+    // REAPER I_SENDMODE = 0 post-fader / 1 pre-fx / 3 post-fx (= "Pre-Fader" in
+    // the send UI) / 8 pre-receive (REAPER 7.78, not on hardware outputs). The
+    // key cycles them, see below. Gap slot → no-op. Main-thread (drained) so the
+    // send API is safe.
     if (g_uf1ChannelSubMode.load() == 2) {
         MediaTrack* sTr = uf1FocusedTrack_();
         if (!sTr) return;
@@ -34854,9 +34872,17 @@ void applyUf1ChannelSoftKey_(int idx, bool shiftAtPress)
         // be reached from the UF1 (item 3.18). Worse, the readout folded 1 and 3
         // into one "PRE", so a send set to Pre-FX with the mouse showed PRE and the
         // first press threw it to Post-Fader, losing the setting silently.
+        // ⇨ AND PRE-RECEIVE, the fourth (forum list 2026-12-14, #3, Frank's
+        // order): POST, PRE FADER, PRE FX, PRE RECV, back to POST. Only where
+        // REAPER has it (7.78 on) and never on a hardware output, which REAPER
+        // does not support it on (reascripthelp v7.86, I_SENDMODE).
         const int mode = static_cast<int>(GetTrackSendInfo_Value(
             sTr, cs.category, cs.apiIndex, "I_SENDMODE"));
-        const double next = (mode == 0) ? 3.0 : (mode == 3) ? 1.0 : 0.0;
+        const bool recvMode = reaperHasPreReceiveSend_() && cs.category != 1;
+        const double next = (mode == 0) ? 3.0
+                          : (mode == 3) ? 1.0
+                          : (mode == 1 && recvMode) ? double(kSendModePreReceive)
+                          : 0.0;
         SetTrackSendInfo_Value(sTr, cs.category, cs.apiIndex, "I_SENDMODE", next);
         g_pageDirty.store(true);
         return;
@@ -39289,12 +39315,10 @@ void uf1PaintChannel_()
             bool     keyColBright = false;
             uint32_t keyColRgb    = 0;
             if (sendsSk) {
-                // Sends mode: soft-key i toggles the PRE/POST-fader mode of the send
-                // at the SAME 7.75 mixer slot as V-Pot i (combinedSendSlot_). Label =
-                // "PRE"/"POST" (blank for a gap); LED bright = PRE (I_SENDMODE != 0),
-                // dim = POST. STATE only — the display soft-key COLOUR protocol is
-                // undecoded, so NO buildColourRgb here (the LED block below sends the
-                // HW-verified buildLedPrimary/buildLedLevel state bytes off `on`).
+                // Sends mode: soft-key i cycles the send mode of the send at the
+                // SAME 7.75 mixer slot as V-Pot i (combinedSendSlot_). Label = the
+                // mode (blank for a gap), and since 2026-12-14 a colour per mode
+                // through the same colour path the DAW banks use.
                 haveLabel = true;
                 const CombinedSlot cs =
                     uf1RouteSlot_(tr, g_uf1SendGroup.load() * 4 + i);
@@ -39309,8 +39333,19 @@ void uf1PaintChannel_()
                         tr, cs.category, cs.apiIndex, "I_SENDMODE"));
                     label = muted ? "MUTED"
                           : (mode == 1) ? "PRE FX"
-                          : (mode == 3) ? "PRE FADER" : "POST";
+                          : (mode == 3) ? "PRE FADER"
+                          : (mode == kSendModePreReceive) ? "PRE RECV" : "POST";
                     on = muted || (mode != 0);
+                    // A colour per mode (forum list 2026-12-14, #3, Frank's
+                    // colours): the three pre modes used to light the same, so
+                    // the key told POST from "some pre" and nothing more.
+                    keyHasColour = true;
+                    keyColBright = muted || (mode != 0);
+                    keyColRgb = muted ? 0xFF0000u                     // red
+                              : (mode == 3) ? 0xFFD000u               // yellow
+                              : (mode == 1) ? 0xFF7000u               // orange
+                              : (mode == kSendModePreReceive) ? 0x0060FFu   // blue
+                              : 0xFFFFFFu;                            // POST, dimmed
                 }
                 // gap slot → blank label + LED off
             } else if (dawDyn) {
