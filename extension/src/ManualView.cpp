@@ -727,6 +727,13 @@ void ManualView::draw(ImGui_Context* ctx)
         const Chapter& c = m.chapters[selectedChapter];
         for (int bi = c.blockStart; bi < c.blockEnd; ++bi) {
             const Block& b = m.blocks[bi];
+            // Anchor-scroll: remember where the target block STARTS. Scrolling
+            // after it is drawn (SetScrollHereY) aimed at its last item, the
+            // separator under a heading, and left the title just above the
+            // visible area. GetCursorPosY is content-relative, so it is the
+            // scroll position that puts the block's top at the top.
+            const bool scrollHere = (bi == pendingScrollBlock);
+            const double blockTopY = scrollHere ? ImGui_GetCursorPosY(ctx) : 0.0;
             switch (b.type) {
                 case B_H1: case B_H2: case B_H3:
                     renderHeading(ctx, b, basePx); break;
@@ -741,11 +748,8 @@ void ManualView::draw(ImGui_Context* ctx)
                 case B_SPACER:
                     ImGui_Dummy(ctx, 0.0, basePx * 0.4); break;
             }
-            // Anchor-scroll: when a nav target was just clicked, snap the
-            // viewport to that block once it's drawn.
-            if (bi == pendingScrollBlock) {
-                double ratio = 0.0;
-                ImGui_SetScrollHereY(ctx, &ratio);
+            if (scrollHere) {
+                ImGui_SetScrollY(ctx, blockTopY);
                 pendingScrollBlock = -1;
             }
         }
