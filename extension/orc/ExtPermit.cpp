@@ -300,31 +300,45 @@ Verdict allowNet(const Permissions& p, const FieldValue& field,
 std::vector<std::string> describePermissions(const Permissions& p,
                                              const std::function<std::string(const std::string&)>& fieldLabel)
 {
+    // ⇨ A FIELD BY ITS LABEL, OR NOT AT ALL (Frank 14.12.2026). Labels come from
+    // the script's schema, so only a loaded extension has them (its own page).
+    // Before that (Discover, a file, an update, orcext for the index) the words
+    // say where the address comes from, never a field's key ("mounts.ip").
+    auto labelOf = [&](const std::string& field) { return fieldLabel ? fieldLabel(field) : std::string(); };
     std::vector<std::string> out;
+    auto add = [&out](std::string line) {
+        if (std::find(out.begin(), out.end(), line) == out.end()) out.push_back(std::move(line));
+    };
     for (const NetRule& r : p.net) {
+        const std::string hostField = userField(r.host);
         std::string ports = r.ports.empty() ? std::string() : portsText(r.ports);
         if (!r.portField.empty()) {
-            std::string label = fieldLabel ? fieldLabel(r.portField) : std::string();
-            if (label.empty()) label = r.portField;
-            ports += (ports.empty() ? "" : " or ") + std::string("the port you enter in \xE2\x80\x9C") + label + "\xE2\x80\x9D";
+            const std::string label = labelOf(r.portField);
+            ports += (ports.empty() ? "" : " or ");
+            if (!label.empty())          ports += "the port you enter in \xE2\x80\x9C" + label + "\xE2\x80\x9D";
+            else if (!hostField.empty()) ports += "the port you enter there";
+            else                         ports += "the port you enter on its page";
         }
         if (r.host == "lan") {
-            out.push_back("Talks to any device in your local network, on " + ports + ".");
-        } else if (const std::string f = userField(r.host); !f.empty()) {
-            std::string label = fieldLabel ? fieldLabel(f) : std::string();
-            if (label.empty()) label = f;
-            const bool many = f.find('.') != std::string::npos;   // a list's column
-            out.push_back(std::string(many ? "Talks to the addresses you enter in \xE2\x80\x9C" : "Talks to the address you enter in \xE2\x80\x9C")
-                          + label + "\xE2\x80\x9D, on " + ports + ".");
+            add("Talks to any device in your local network, on " + ports + ".");
+        } else if (!hostField.empty()) {
+            const std::string label = labelOf(hostField);
+            const bool many = hostField.find('.') != std::string::npos;   // a list's column
+            if (!label.empty())
+                add(std::string(many ? "Talks to the addresses you enter in \xE2\x80\x9C" : "Talks to the address you enter in \xE2\x80\x9C")
+                    + label + "\xE2\x80\x9D, on " + ports + ".");
+            else
+                add(std::string(many ? "Talks to the addresses you enter in a list on its page, on "
+                                     : "Talks to the address you enter on its page, on ") + ports + ".");
         } else {
-            out.push_back("Talks to " + r.host + " on the internet, on " + ports + ".");
+            add("Talks to " + r.host + " on the internet, on " + ports + ".");
         }
     }
-    if (p.files) out.push_back("Reads and writes files in its own folder.");
-    if (p.peer) out.push_back("Lets a part of it inside another program connect to ORC.");
+    if (p.files) add("Reads and writes files in its own folder.");
+    if (p.peer) add("Lets a part of it inside another program connect to ORC.");
     if (!p.companionApp.empty())
-        out.push_back("Comes with a part for " + p.companionApp
-                      + ". ORC copies it into that program's folder when you say so and cannot limit what it does there.");
+        add("Comes with a part for " + p.companionApp
+            + ". ORC copies it into that program's folder when you say so and cannot limit what it does there.");
     return out;
 }
 

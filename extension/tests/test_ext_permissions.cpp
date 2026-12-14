@@ -231,6 +231,17 @@ static void testListsAndPorts()
     });
     EXPECT(lines.size() == 2 && contains(lines[0], "addresses you enter in") && contains(lines[0], "IP address"));
     EXPECT(lines.size() == 2 && contains(lines[1], "the port you enter in \xE2\x80\x9C" "Port"));
+    // Before the script ran there are no labels: no key either ("mounts.ip"), where
+    // the address comes from instead (Frank 14.12.2026).
+    const auto plain = describePermissions(p, {});
+    EXPECT(plain.size() == 2 && plain[0] == "Talks to the addresses you enter in a list on its page, on ports 80 and 5000.");
+    EXPECT(plain.size() == 2 && plain[1] == "Talks to the address you enter on its page, on the port you enter there.");
+    for (const auto& l : plain) EXPECT(!contains(l, "mounts") && !contains(l, "\xE2\x80\x9C"));
+    Permissions two = p;
+    NetRule other = p.net[1];
+    other.host = "user:backup";
+    two.net.push_back(other);   // a second address field, same ports: one line
+    EXPECT(describePermissions(two, {}).size() == 2);
     Permissions q = p;
     q.net[1].portField = "other";
     EXPECT(permissionsKey(p) != permissionsKey(q));
