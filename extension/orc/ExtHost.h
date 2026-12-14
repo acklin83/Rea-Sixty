@@ -24,6 +24,7 @@
 
 #include <map>
 #include <memory>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -64,6 +65,12 @@ class Host {
     // of kBundledIds whose files are exactly the package's runs privileged
     // (Extension::setPrivileged). Empty: none (a test without a package).
     void setBundled(std::string dir) { bundled_ = std::move(dir); }
+    // ⇨ M5 (plan section 16, LP10): an update of one of kBundledIds from Störsender's
+    // index keeps its rights. "<id> <version> <sha256>" of every package Störsender's
+    // index lists (ExtMarket's last answer). Privileged then: installed.json says it
+    // came from there with a listed package, and every file is still the one
+    // installed (installed.json's hashes).
+    void setTrusted(std::set<std::string> packages) { trusted_ = std::move(packages); }
     static constexpr const char* kBundledIds[] = { "ch.stoersender.obs", "ch.stoersender.dynamount",
                                                    "ch.stoersender.hue" };
 
@@ -118,6 +125,7 @@ class Host {
 
     std::string            bundled_;
     std::map<std::string, std::string> held_;
+    std::set<std::string>              trusted_;
     const std::string      root_;
     const std::string      orcVersion_;
     const Limits           limits_;

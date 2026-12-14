@@ -77,6 +77,12 @@ std::map<std::string, std::string> hashFiles(const fs::path& dir)
     return out;
 }
 
+} // namespace
+
+std::map<std::string, std::string> codeHashes(const std::string& dir) { return hashFiles(dir); }
+
+namespace {
+
 bool writeInstalled(const std::string& root, const std::map<std::string, Installed>& all)
 {
     std::map<std::string, std::string> top;

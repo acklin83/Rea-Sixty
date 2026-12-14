@@ -241,6 +241,8 @@ int main()
         g_market = std::make_unique<orc::ext::Market>(orc::supportDir() + "/extensions", orc::version(),
                                                       [] { orc::requestRestart(); });
         g_extensions->setHeld(orc::ext::heldAtStart(orc::supportDir() + "/extensions", g_market->sources()));
+        // M5: Hue, DynaMount and OBS updated from Störsender's index keep their rights.
+        g_extensions->setTrusted(orc::ext::trustedPackages(g_market->sources()));
         g_extensions->startAll();
         // The TotalMix banks' "OBS Scenes" kind, from the OBS extension.
         reasixty::rme::softkeys::setObsBank({

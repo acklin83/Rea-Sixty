@@ -121,10 +121,19 @@ void Host::installBundled_()
 
 bool Host::matchesBundled_(const std::string& id) const
 {
-    if (bundled_.empty()) return false;
     bool known = false;
     for (const char* k : kBundledIds) known = known || id == k;
     if (!known) return false;
+    // ⇨ M5: from Störsender's index, as installed.
+    {
+        const auto all = readInstalled(root_);
+        const auto in = all.find(id);
+        if (in != all.end() && in->second.origin == "stoersender"
+            && trusted_.count(id + " " + in->second.version + " " + in->second.sha256)
+            && !in->second.files.empty() && codeHashes(root_ + "/" + id) == in->second.files)
+            return true;
+    }
+    if (bundled_.empty()) return false;
     // ⛔ Every file as ORC ships it, and no file more: a changed or added one runs
     // as an ordinary extension. Compared byte for byte (the plan said SHA-256; the
     // package is on this disk, so the bytes themselves are the cheaper proof).

@@ -145,6 +145,16 @@ std::map<std::string, std::string> heldAtStart(const std::string& root, const st
     return held;
 }
 
+std::set<std::string> trustedPackages(const std::vector<SourceState>& sources)
+{
+    std::set<std::string> out;
+    for (const SourceState& st : sources)
+        if (st.source.key == "stoersender")
+            for (const IndexEntry& e : st.entries)
+                for (const IndexVersion& v : e.versions) out.insert(e.id + " " + v.version + " " + v.sha256);
+    return out;
+}
+
 bool setSwitchedOff(const std::string& root, const std::string& id, bool off, std::string& err)
 {
     if (!validId(id)) { err = "no extension " + id; return false; }

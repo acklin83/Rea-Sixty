@@ -70,6 +70,9 @@ void setOpenPage(const std::string& root, const std::string& page);
 std::string applyPending(const std::string& root, const std::string& orcVersion,
                          const std::vector<std::string>& bundledIds, std::vector<std::string>& log);
 
+// Every file of an extension folder (without data/ and dot files) -> its sha256.
+std::map<std::string, std::string> codeHashes(const std::string& dir);
+
 // installed.json.
 struct Installed {
     std::string                        origin;

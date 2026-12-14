@@ -26,6 +26,7 @@
 #include <map>
 #include <memory>
 #include <mutex>
+#include <set>
 #include <string>
 #include <thread>
 #include <vector>
@@ -77,6 +78,9 @@ std::vector<Offer> offers(const std::vector<SourceState>& sources, const std::st
 // ⇨ HELD AT START (Host::setHeld): id -> why, for what the user switched off
 // (<root>/state.json, reason "") and what the source it came from took out.
 std::map<std::string, std::string> heldAtStart(const std::string& root, const std::vector<SourceState>& sources);
+// ⇨ M5: "<id> <version> <sha256>" of every package Störsender's source lists (Host::setTrusted).
+std::set<std::string> trustedPackages(const std::vector<SourceState>& sources);
+
 // <root>/state.json: the ids the user switched off.
 bool setSwitchedOff(const std::string& root, const std::string& id, bool off, std::string& err);
 

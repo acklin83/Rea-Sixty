@@ -10,6 +10,7 @@
 #include <cstdio>
 #include <filesystem>
 #include <fstream>
+#include <set>
 #include <sstream>
 #include <string>
 #include <system_error>
@@ -161,6 +162,47 @@ static void testHostSkipsDotFolders(const fs::path& root)
     host.stopAll();
 }
 
+// ⇨ M5: ORC's own (kBundledIds) updated from Störsender's index keep their rights;
+// from a file, from elsewhere, or changed after the install they do not.
+static void testRightsAfterAnUpdate(const fs::path& root)
+{
+    const std::string id = "ch.stoersender.dynamount";
+    const std::string pkg = package(id, "7.0.0", false);
+    std::string got, err;
+    const auto run = [&](std::set<std::string> trusted) {
+        Host host(root.string(), "?");
+        host.setTrusted(std::move(trusted));
+        host.startAll();
+        Extension* x = host.find(id);
+        const bool p = x && x->privileged();
+        host.stopAll();
+        return p;
+    };
+    const std::string mark = id + " 7.0.0 " + sha256Hex(pkg);
+    EXPECT(stageInstall(root.string(), pkg, "stoersender", "?", got, err));
+    apply(root);
+    EXPECT(run({ mark }));
+    EXPECT(!run({}));                                     // not in the index (any more)
+    EXPECT(!run({ id + " 7.0.0 " + std::string(64, '0') }));
+    writeText(root / id / "lib.luau", "return { changed = true }\n");
+    EXPECT(!run({ mark }));                                // a file changed since
+    EXPECT(stageInstall(root.string(), pkg, "file", "?", got, err));
+    apply(root);
+    EXPECT(!run({ mark }));                                // from a file
+    EXPECT(stageInstall(root.string(), pkg, "github.com/someone/index", "?", got, err));
+    apply(root);
+    EXPECT(!run({ mark }));                                // from another source
+    // Not one of ORC's own: never, whatever the index says.
+    const std::string other = package("org.example.other", "1.0.0", false);
+    EXPECT(stageInstall(root.string(), other, "stoersender", "?", got, err));
+    apply(root);
+    Host host(root.string(), "?");
+    host.setTrusted({ "org.example.other 1.0.0 " + sha256Hex(other) });
+    host.startAll();
+    EXPECT(host.find("org.example.other") && !host.find("org.example.other")->privileged());
+    host.stopAll();
+}
+
 int main(int argc, char** argv)
 {
     const fs::path root = fs::absolute(argc > 1 ? argv[1] : "ext_install_scratch");
@@ -170,6 +212,7 @@ int main(int argc, char** argv)
     testInstallUpdateRemove(root);
     testBundledAndBroken(root);
     testHostSkipsDotFolders(root);
+    testRightsAfterAnUpdate(root);
     fs::remove_all(root, ec);
     if (g_fail) { std::printf("%d failed\n", g_fail); return 1; }
     std::printf("ext_install ok\n");
