@@ -39133,26 +39133,13 @@ void uf1PaintChannel_()
             sendZoneText(uf1::scr::kCsType, want);
         }
 
-        // …and the four soft-key labels go with it. The layout burst writes SSL's
-        // captured "PRE / SOLO SAFE / PLUG-IN" + the 0xd8 phase glyph to establish
-        // the plane, and the p188 block below only overrides them for a recognised
-        // strip — so a track with nothing on it advertised four functions it does
-        // not have (forum report 2026-08-17, item 4.3). Same shape as the CS-TYPE
-        // blank above: the latch string still goes out, the CELL is cleared one
-        // frame later. Channel sub-mode only; in DAW and Sends the keys belong to
-        // the user's bank and to the send block, both of which write their own.
-        static bool sBareSk = false;
-        if (bare && g_uf1ChannelSubMode.load() == 0 && (changed || !sBareSk)) {
-            sBareSk = true;
-            for (uint8_t k = 0; k < 4; ++k) {
-                std::vector<uint8_t> p;
-                p.push_back(k);
-                p.insert(p.end(), kUf1SoftKeyChars, ' ');
-                g_uf1_dev->send(uf1::buildScreen(uf1::scr::kSoftKeyLabel, p));
-            }
-        } else if (!bare) {
-            sBareSk = false;
-        }
+        // The four soft-key labels of a track with no plug-in are blanked in the
+        // soft-key block below, which owns that row. They were blanked HERE once
+        // (forum report 2026-08-17, item 4.3), by a direct send, and the
+        // placeholder fill in that block wrote "PRE / SOLO SAFE / PLUG-IN" back
+        // over it on the next `changed` (forum list 2026-12-14, #28): two
+        // writers for one row. The keys are the right half, so the test is the
+        // focused track there, not this cell's fader side.
     }
 
     // ---- Channel-strip SOFT-KEY labels + LEDs (p188 tables) ----------------
@@ -39357,9 +39344,15 @@ void uf1PaintChannel_()
                 // what lets the burst stay on `layoutChanged`: the labels are change-
                 // detected, so the MODE-menu overlay is still undone on release (same
                 // as every other sub-mode) without re-running the layout writes.
+                // ⇨ A TRACK WITH NO PLUG-IN AT ALL gets spaces instead: the
+                // placeholders name four functions it does not have. Spaces, not
+                // an empty label, for the same reason as the CS-TYPE cell: they
+                // keep the slot counting as occupied while drawing nothing.
                 static const char* const kFakeCsSk[4] =
                     { "\xd8", "PRE", "SOLO SAFE", "PLUG-IN" };
-                label = kFakeCsSk[i];
+                const bool noFx = !tr || TrackFX_GetCount(tr) <= 0;
+                label = noFx ? std::string(kUf1SoftKeyChars, ' ')
+                             : std::string(kFakeCsSk[i]);
                 haveLabel = true;
             }
             // ⇨ THE ROW IS EMITTED IN ONE PLACE. Fill the cell, do not write —
