@@ -172,7 +172,10 @@ jobs:
       # user's e-mail. orc_manual_dump is built on macOS only.
       - name: Verify the ORC manual
         if: matrix.name == 'macos-arm64'
-        run: python3 extension/tools/orc_manual.py --dump extension/build/orc_manual_dump --check
+        run: |
+          python3 extension/tools/orc_manual.py --dump extension/build/orc_manual_dump --check
+          # And the manual of ORC 2.0, with its extension blocks (orc-extensions-plan section 17).
+          python3 extension/tools/orc_manual.py --dump extension/build/orc_manual_dump --check --extensions
 
       # Fail here rather than in a user's REAPER. Checks the symbol versions
       # the .so and the two bundled libs demand of the system, against the

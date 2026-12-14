@@ -110,6 +110,9 @@ svg a:hover .knob, svg a:focus .knob { fill: var(--accent); }
     <li><a href="#uf8">The UF8, control by control</a></li>
     <li><a href="#uf8-chanview">The UF8's channel view</a></li>
     <li><a href="#uf8-modes">Hue, DynaMount and OBS on the UF8</a></li>
+<!-- ext -->
+    <li><a href="#extensions">Extensions</a></li>
+<!-- /ext -->
     <li><a href="#moreme">MoreMe: headphone mixes on phones</a></li>
     <li><a href="#softkeys">Soft-key banks</a></li>
     <li class="sub"><a href="#actions">Actions</a></li>
@@ -131,6 +134,10 @@ notification area on Windows, and needs no DAW.</p>
 <p>The UF8, next to the UF1 or on its own, shows eight TotalMix channels on its faders, or drives
 Philips Hue lamps and DynaMount mic stands, and its soft keys switch OBS scenes
 (<a href="#uf8">the UF8</a>). The UF8 works on its own too.</p>
+<!-- ext -->
+<p>Extensions add more: a face for the UF8, the UF1 or the UC1, actions for keys, a settings page
+(<a href="#extensions">Extensions</a>). Hue, DynaMount and OBS are extensions that come with ORC.</p>
+<!-- /ext -->
 <p>ORC is free.</p>
 </section>
 
@@ -258,6 +265,13 @@ Tried again every two seconds like the UF1.</td></tr>
 phones are connected. While it is on, the address for the musicians and the PIN follow, and the
 address as a QR code to scan. A click on the address copies it. <em>MoreMe…</em> opens the
 <a href="#moreme">performers</a> on the settings page MoreMe.</td></tr>
+<!-- ext -->
+<tr><th>Show on UF8, UF1, UC1</th><td>One submenu per surface that an extension has a face on: TotalMix
+and the extensions, the one on the surface ticked. Picking one shows it there
+(<a href="#ext-page">Extensions</a>).</td></tr>
+<tr><th>2 extension updates…</th><td>Only when there are updates (<a href="#ext-updates">Updates</a>):
+how many, as in <em>1 extension update…</em>. Opens Extensions, Installed.</td></tr>
+<!-- /ext -->
 <tr><th>Settings…</th><td>Opens <a href="#settings">the settings window</a>.</td></tr>
 <tr><th>Manual</th><td>Opens this page.</td></tr>
 <tr><th>Quit ORC</th><td>Lets go of the UF1 and TotalMix and quits.</td></tr>
@@ -1106,6 +1120,94 @@ bank on the page <a href="#set-softkeys">Soft Keys</a>, and in TotalMix its key 
 them up, on the UF8 and on the UF1.</p>
 </section>
 
+<!-- ext -->
+<section id="extensions">
+<h2>Extensions</h2>
+<p>An extension teaches ORC something it does not know by itself: what a UF8, a UF1 or a UC1 shows and
+what its controls do, actions for any key, a page in the settings. Hue, DynaMount and OBS are
+extensions; ORC installs them on its first start. Others come from a source on the internet or as a
+file. Every install, update, removal and every switch on or off restarts ORC; the settings open again
+afterwards, on the extension's page or on Installed.</p>
+
+<h3 id="ext-installed">Installed</h3>
+<p>Settings, Extensions, Installed lists RME TotalMix and MoreMe, which are part of ORC and only switch
+on and off, and every extension with its version, where it came from and its state:</p>
+<figure class="shot"><img src="shot:orc-settings-extensions" width="1600" height="700" loading="lazy"
+alt="The page Installed: RME TotalMix and MoreMe, then DynaMount, Example and Hue, each running, with Turn off and Remove; below, Updates and Install from a file"></figure>
+<table class="data"><tbody>
+<tr><th>Running</th><td>It works.</td></tr>
+<tr><th>Waiting for you</th><td>It asks for permissions you have not allowed yet. Its page lists them, with
+<em>Allow</em> (<a href="#ext-perms">What an extension may do</a>).</td></tr>
+<tr><th>Stopped</th><td>An error or one of ORC's limits stopped it. The reason is next to it and on its
+page. ORC does not restart it by itself.</td></tr>
+<tr><th>Off</th><td>You switched it off.</td></tr>
+<tr><th>Taken out</th><td>Its source withdrew it. ORC does not start it.</td></tr>
+<tr><th>Not loaded</th><td>ORC cannot read it. The reason is next to it.</td></tr>
+</tbody></table>
+<p><em>Update to</em>, <em>Turn off…</em>, <em>Turn on…</em> and <em>Remove…</em> each ask in a card
+first. <em>Remove</em> can keep the extension's settings, in case you install it again. One that came
+with ORC stays removed: ORC does not put it back. <em>Update all and restart</em> installs every update
+that asks for no new permissions, with one restart.</p>
+
+<h3 id="ext-updates">Updates</h3>
+<p>With <em>Check for updates</em> on, ORC looks when it starts and once a day. When it finds some, the
+menu bar shows a line such as <em>1 extension update…</em>, which opens Installed. <em>Check now</em>
+looks at once. Nothing is installed without your click. An update that asks for more permissions
+shows them first, the new ones marked, and its button says <em>Allow, update and restart</em>. Until
+you click, the installed version keeps running.</p>
+
+<h3 id="ext-discover">Discover</h3>
+<figure class="shot"><img src="shot:orc-settings-discover" width="1600" height="420" loading="lazy"
+alt="The page Discover: search, the filters All, UF8, UF1, UC1 and Keys only, and three tiles, DynaMount and Hue installed, OBS not"></figure>
+<p>What your sources offer for this ORC, as tiles. Search, or show only those for the UF8, the UF1, the
+UC1, or <em>Keys only</em> (extensions with actions and no face). A tile opens its page: who made it,
+the licence, the surfaces, where its source code is, and its permissions in words. <em>Install and
+restart</em> installs it; ORC restarts and opens the extension's page. <em>Not reviewed</em> marks an
+extension from a source other than Störsender Studio's.</p>
+<figure class="shot"><img src="shot:orc-settings-discover-detail" width="1600" height="640" loading="lazy"
+alt="OBS opened from Discover: author, version, licence, source code, and its one permission in words, with Install and restart"></figure>
+
+<h3 id="ext-sources">Sources</h3>
+<p>Störsender Studio's list is always there: every extension in it, and every update that asks for more,
+is read before it goes in. <em>Add…</em> takes the address of a GitHub repository that has a list of its
+own. ORC asks first and marks what comes from it as not reviewed. ORC takes an extension only from the
+repository its entry names, only with the checksum the list gives, and only with the permissions the
+list shows. Removing a source keeps what you installed from it, without updates.</p>
+
+<h3 id="ext-file">From a file</h3>
+<p>An extension also comes as a file ending in <code>.orcext</code>. Double-click it, drop it on the
+settings window, or use <em>Choose…</em> on Installed. ORC shows who made it and what it is allowed to
+do; <em>Install and restart</em> installs it. A file comes from no list, so nobody has checked it for
+you: install files from people you trust.</p>
+
+<h3 id="ext-perms">What an extension may do</h3>
+<p>Every extension may show on its surfaces, offer actions and keep its settings. Anything more it has
+to name, and ORC shows it in words before you install it: the devices it talks to (only the address you
+type on its page, any device in your own network, or named servers on the internet), a folder of its own
+for files, a connection for a part that runs in another program. ORC lets it do nothing else. There is no
+way for an extension to read other files, type into other programs, start programs or use a microphone
+or camera.</p>
+<p>An extension that asks for any of it starts once you allow it. Installing or updating it in ORC is
+that yes. One copied into ORC's folder by hand waits on its page with <em>Allow</em>.</p>
+
+<h3 id="ext-page">An extension's page</h3>
+<p>Each extension has a page in the group Extensions: version, author, state and why it stopped, its
+permissions, its settings, and its log. Addresses and passwords are yours to fill in: an extension can
+only suggest an address it found, shown with <em>Use</em> next to it. For an extension with a face, put
+<em>Show</em> and its name on a key (pages Keys or Soft Keys), or pick it in the menu bar under
+<em>Show on UF8</em>, <em>Show on UF1</em> or <em>Show on UC1</em>. The same key again goes back to
+TotalMix, and on the UF8 the LAYER keys switch as always.</p>
+
+<h3 id="ext-profile">Extensions in a profile</h3>
+<p>An exported profile (<a href="#set-general">Profiles</a>) lists your extensions and their settings,
+without addresses and passwords. Imported on another computer, the extensions missing there are listed
+on Installed under <em>From the profile, not installed here</em>, with <em>Show in Discover</em> where a
+source has them. Their settings from the profile come with the install.</p>
+
+<p>To write an extension of your own: the guide for authors is with ORC's source code, in
+<a href="https://github.com/acklin83/Rea-Sixty/tree/main/extension/orc/docs">extension/orc/docs</a>.</p>
+</section>
+<!-- /ext -->
 <section id="moreme">
 <h2>MoreMe: headphone mixes on phones</h2>
 <p>With MoreMe on, every musician opens a web page on a phone or tablet, picks a headphone mix
@@ -1267,10 +1369,19 @@ on and off and its key is lit while on; a <em>press</em> does one thing each tim
 
 <section id="settings">
 <h2>The settings window</h2>
+<!-- noext -->
 <p>Settings… in the menu bar opens ORC's window. Its pages are in four groups on the left: ORC (General,
 Surfaces, Keys), RME TotalMix (Connection, UF1, UF8, Soft Keys, Colours, MoreMe) and Studio (Hue,
 DynaMount, OBS). With <em>Talk to TotalMix</em> off, the TotalMix group shows only Connection. Every
 change is saved at once.</p>
+<!-- /noext -->
+<!-- ext -->
+<p>Settings… in the menu bar opens ORC's window. Its pages are in groups on the left: ORC (General,
+Surfaces, Keys), RME TotalMix (Connection, UF1, UF8, Soft Keys, Colours, MoreMe) and Extensions
+(Installed, Discover, Sources, and a page for each extension, <a href="#extensions">Extensions</a>).
+With <em>Talk to TotalMix</em> off, the TotalMix group shows only Connection. Every change is saved at
+once.</p>
+<!-- /ext -->
 <figure class="shot"><img src="shot:orc-settings-general" width="1600" height="700" loading="lazy"
 alt="ORC's settings window on the page General: the pages in their groups on the left, Startup and Profiles on the right"></figure>
 <h3 id="set-general">General</h3>
@@ -1278,6 +1389,7 @@ alt="ORC's settings window on the page General: the pages in their groups on the
 <tr><th>Open at login</th><td>Starts ORC when you log in. macOS may ask you to allow it once; ORC
 then opens the right place in System Settings. Only for ORC in Applications, or in Program Files under
 Windows: the system starts the copy that ticked it.</td></tr>
+<!-- noext -->
 <tr><th>Profiles</th><td><em>Export…</em> saves the setup in one <code>.orcprofile</code> file: the
 pages UF1, UF8, Keys, Soft Keys and Colours, Sleep, MoreMe's studio name, logo and performers, and
 DynaMount's presets. <em>Import…</em> opens one and says which ORC made it and when.
@@ -1286,6 +1398,18 @@ before it are saved first, in the folder <code>profiles</code> next to ORC's fil
 What belongs to this computer stays as it is: the TotalMix link (on or off, host, ports), MoreMe's
 switch, ports and PIN, Hue, OBS and the DynaMount stands. So there is no password in a profile, and
 one made on another computer works here too.</td></tr>
+<!-- /noext -->
+<!-- ext -->
+<tr><th>Profiles</th><td><em>Export…</em> saves the setup in one <code>.orcprofile</code> file: the
+pages UF1, UF8, Keys, Soft Keys and Colours, Sleep, MoreMe's studio name, logo and performers, and
+which extensions you have, with their settings (<a href="#ext-profile">Extensions in a profile</a>).
+<em>Import…</em> opens one and says which ORC made it and when.
+<em>Import and restart</em> replaces the current settings with it and starts ORC again; the settings
+before it are saved first, in the folder <code>profiles</code> next to ORC's files (<a href="#files">Files</a>).
+What belongs to this computer stays as it is: the TotalMix link (on or off, host, ports), MoreMe's
+switch, ports and PIN, and every address and password on the extensions' pages. So there is no
+password in a profile, and one made on another computer works here too.</td></tr>
+<!-- /ext -->
 </tbody></table>
 <h3 id="set-surfaces">Surfaces</h3>
 <table class="data"><tbody>
@@ -1380,6 +1504,7 @@ alt="The page Soft Keys: the ten banks in a list, and bank 1 with the colours of
 <h3 id="set-colours">Colours</h3>
 <p>TotalMix has nine channel colours, the UF1 and the UF8 their own palette. This page says which
 colour each TotalMix colour shows as on both, and lists the channels that wear it.</p>
+<!-- noext -->
 <h3 id="set-modes">Hue, DynaMount and OBS</h3>
 <p>Three pages in the group Studio: Hue (LAYER 2) and DynaMount (LAYER 3) for the UF8, and OBS for
 the OBS scenes banks, which the UF1 shows too. They follow Rea-Sixty's at every handover
@@ -1396,6 +1521,27 @@ seconds. Then up to eight lamps, rooms or zones, and eight scenes, each scene li
 and with the label its key shows; the label follows the scene you pick until you type one. Last, the
 V-Pot's two roles.</td></tr>
 </tbody></table>
+<!-- /noext -->
+<!-- ext -->
+<h3 id="set-modes">Hue, DynaMount and OBS</h3>
+<p>Three extensions that come with ORC, each with a page in the group Extensions
+(<a href="#ext-page">an extension's page</a>): Hue (LAYER 2) and DynaMount (LAYER 3) for the UF8, and
+OBS for the OBS scenes banks, which the UF1 shows too. They follow Rea-Sixty's at every handover
+(<a href="#reasixty">ORC and Rea-Sixty</a>). <em>Import from REAPER</em> copies all of Rea-Sixty's
+Hue, DynaMount and OBS settings into ORC at once; it is on all three pages.</p>
+<table class="data"><tbody>
+<tr><th>OBS</th><td><em>Talk to OBS</em>, host, port and password of OBS's WebSocket server (in OBS
+under Tools, WebSocket Server Settings), and the status of the link.</td></tr>
+<tr><th>DynaMount</th><td><em>Strips</em>: fill from the left or from the right. Up to eight stands: on,
+name, IP address, colour; <em>Detect</em> checks that the address answers, <em>Home</em> drives the stand
+to X50 Y0 R90. Below, the eight presets with <em>Go</em>, <em>Store</em> and <em>Clear</em>.</td></tr>
+<tr><th>Hue</th><td><em>Find bridge</em>, then <em>Pair</em> and the bridge's link button within 30
+seconds; <em>Cancel</em> stops waiting, <em>Forget</em> drops the pairing, <em>Refresh lights + scenes</em>
+reads them from the bridge again. <em>Fill</em> from the left or from the right, and the V-Pot's two roles,
+alone and with FLIP. Then up to eight lamps, rooms or zones, each with the label its strip shows, and
+eight scenes with the label their key shows.</td></tr>
+</tbody></table>
+<!-- /ext -->
 <h3 id="set-moreme">MoreMe</h3>
 <table class="data"><tbody>
 <tr><th>Headphone mixes in the browser</th><td>Off out of the box. On, ORC serves the page and talks
@@ -1518,6 +1664,11 @@ next to it the logo, if you picked one.</td></tr>
 by your user only.</td></tr>
 <tr><th><code>~/Library/Application Support/ORC/moreme-performers.json</code></th><td>The performers and the
 snapshots of the performers.</td></tr>
+<!-- ext -->
+<tr><th><code>~/Library/Application Support/ORC/extensions</code></th><td>The extensions, one folder each,
+named like the extension. In each, <code>data</code> has its settings, what it stores and its log
+(<code>log.txt</code>).</td></tr>
+<!-- /ext -->
 <tr><th><code>~/Library/Application Support/ORC/profiles</code></th><td>The settings as they were
 before each profile import, one <code>.orcprofile</code> file each (<a href="#set-connection">Profiles</a>).</td></tr>
 <tr><th><code>/tmp/rme_pan.log</code></th><td>Every change the UF1 and the UF8 make to an output's pan,

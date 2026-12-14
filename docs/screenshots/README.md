@@ -116,3 +116,10 @@ None. Every rail entry and every section that needed one has a capture.
 `orc-settings-*.png` show ORC's settings window with made-up data, rendered offscreen by
 `extension/tools/orc_settings_demo.cpp` on a scratch HOME: no ORC, no TotalMix, no surface. ORC's
 manual embeds them (`extension/tools/orc_manual.py`), `/orc` on the website imports two.
+
+The three of the Extensions chapter (`orc-settings-extensions.png`, `orc-settings-discover.png`,
+`orc-settings-discover-detail.png`, ORC 2.0) come from the same demo built with `-DORC_EXTENSIONS=ON`:
+`extension/tools/orc_settings_demo_ext.py` fills the scratch HOME (Hue and DynaMount as ORC brings
+them, OBS removed, the example copied in, Störsender Studio's index from the cache, nothing fetched),
+`extension/tools/orc_settings_shot.swift` takes each picture offscreen at 1600 px. The page prints the
+scratch HOME as `~`.

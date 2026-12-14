@@ -5,7 +5,14 @@
 //
 // Put it in a folder laid out like a bundle (x.app/Contents/MacOS/demo, with
 // Contents/Resources/moreme and settings), so MoreMe finds its page.
-// Usage: HOME=<scratch> demo <resources/settings> <seconds>. Writes url.txt to HOME.
+// Usage: HOME=<scratch> demo <resources/settings> <seconds> [<bundled extensions>].
+// Writes url.txt to HOME.
+//
+// Built with ORC_EXTENSIONS, it runs the extensions in HOME's ORC folder as ORC
+// does (main.cpp), with <bundled extensions> as the ones ORC brings along, and the
+// marketplace from what HOME's .cache holds. Every address the marketplace would
+// fetch goes to a closed port on this computer: the demo never reaches GitHub.
+// tools/orc_settings_demo_ext.py fills HOME for the manual's pictures.
 
 #include "../orc/OrcLight.h"
 #include "../orc/OrcMedia.h"
@@ -18,6 +25,16 @@
 #include "RmeManager.h"
 #include "RmeOsc.h"
 #include "SettingsServer.h"
+#ifdef ORC_EXTENSIONS
+#include "ExtActions.h"
+#include "ExtFace.h"
+#include "ExtHost.h"
+#include "ExtMarket.h"
+#include "OrcModes.h"
+#include "Protocol.h"
+#include <memory>
+#include <vector>
+#endif
 
 #include <arpa/inet.h>
 #include <atomic>
@@ -146,6 +163,35 @@ int main(int argc, char** argv)
     ph::saveSettings(ms);
     ph::server().apply(ms, "4821");
 
+#ifdef ORC_EXTENSIONS
+    // ⇨ AS ORC STARTS THEM (orc/main.cpp), minus the TotalMix bank hook.
+    std::unique_ptr<orc::ext::Host>   exts;
+    std::unique_ptr<orc::ext::Market> market;
+    {
+        int n = 0;
+        const uf8::PaletteRgb* pal = uf8::selPaletteRgb(&n);
+        std::vector<std::uint32_t> rgb;
+        for (int i = 0; i < n; ++i)
+            rgb.push_back((std::uint32_t(pal[i].r) << 16) | (std::uint32_t(pal[i].g) << 8) | pal[i].b);
+        orc::ext::setPalette(std::move(rgb));
+        orc::ext::setModesStore({
+            [](const std::string& k) { return orc::modes::read(k.c_str()); },
+            [](const std::string& k, const std::string& v) { orc::modes::write(k.c_str(), v); },
+        });
+        const std::string root = orc::supportDir() + "/extensions";
+        exts = std::make_unique<orc::ext::Host>(root, orc::version(), orc::ext::Limits{});
+        if (argc > 3) exts->setBundled(argv[3]);
+        market = std::make_unique<orc::ext::Market>(root, orc::version());
+        market->setUrlMap([](const std::string&) { return std::string("http://127.0.0.1:9/"); });
+        exts->setHeld(orc::ext::heldAtStart(root, market->sources()));
+        exts->setTrusted(orc::ext::trustedPackages(market->sources()));
+        exts->startAll();
+        orc::ext::registerBuiltins(*exts);
+        orc::ext::Host::setCurrent(exts.get());
+        orc::ext::Market::setCurrent(market.get());
+    }
+#endif
+
     orc::settings::Host sh;
     const std::string url = orc::settings::server().start(argv[1], sh);
     if (FILE* f = std::fopen((std::string(home) + "/url.txt").c_str(), "w")) {
@@ -159,5 +205,11 @@ int main(int argc, char** argv)
     orc::settings::server().stop();
     ph::server().stop();
     rme::manager().stop();
+#ifdef ORC_EXTENSIONS
+    orc::ext::Market::setCurrent(nullptr);
+    orc::ext::Host::setCurrent(nullptr);
+    market.reset();
+    exts.reset();
+#endif
     return 0;
 }

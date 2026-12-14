@@ -18,7 +18,13 @@ e-mail.
 Run:
   python3 extension/tools/orc_manual.py --dump extension/build/orc_manual_dump
   python3 extension/tools/orc_manual.py --dump ... --check     # checks only
+  ... --extensions / --no-extensions    # which ORC to describe (default: as built)
 Output: extension/build/orc-manual/index.html
+
+The template has two kinds of blocks for ORC with and without extensions (ORC
+2.0, plan .local-docs/orc-extensions-plan.md section 17): <!-- ext --> ...
+<!-- /ext --> only with them, <!-- noext --> ... <!-- /noext --> only without. The
+dump says how ORC was built; CI checks both.
 """
 import argparse
 import base64
@@ -256,10 +262,39 @@ def gen_pots(d):
 
 # ── build ────────────────────────────────────────────────────────────────────
 
-def build(dump_json, check_only):
+def pick_blocks(t, with_ext):
+    """Keep the blocks for this ORC, drop the others, leave no marker behind."""
+    keep, drop = ("ext", "noext") if with_ext else ("noext", "ext")
+    t = re.sub(rf"<!-- {drop} -->.*?<!-- /{drop} -->\n?", "", t, flags=re.S)
+    t = re.sub(rf"<!-- /?{keep} -->\n?", "", t)
+    return t
+
+
+def ext_texts():
+    """With extensions: the menu-bar line and the page names the manual must explain."""
+    out = []
+    menu = src("orc/OrcMenu.cpp")
+    m = re.search(r'" extension update…"', menu)
+    if not m:
+        sys.exit("orc_manual: the extension-updates menu text moved, update ext_texts()")
+    out.append("extension update")
+    out += re.findall(r'"(Show on U[FC][18])"', menu)
+    page = src("orc/settings/settings.html")
+    grp = re.search(r"\{h:'Extensions',ext:true,p:\[(.*?)\]\}", page).group(1)
+    out += re.findall(r"\['\w+','([^']+)'\]", grp)
+    return out
+
+
+def build(dump_json, check_only, with_ext=None):
     d = json.loads(dump_json)
     f = facts()
-    t = TEMPLATE.read_text(encoding="utf-8")
+    if with_ext is None:
+        with_ext = bool(d.get("extensions", False))
+    raw = TEMPLATE.read_text(encoding="utf-8")
+    for kind in ("ext", "noext"):
+        if raw.count(f"<!-- {kind} -->") != raw.count(f"<!-- /{kind} -->"):
+            sys.exit(f"orc_manual: a <!-- {kind} --> block is not closed")
+    t = pick_blocks(raw, with_ext)
 
     tokens = {
         "version": f["version"], "minMacos": f["minMacos"], "libusbVersion": f["libusbVersion"],
@@ -310,13 +345,18 @@ def build(dump_json, check_only):
     for s in statuses():
         if s not in text:
             problems.append(f"menu-bar text not in the manual: \"{s}\"")
+    if with_ext:
+        for s in ext_texts():
+            if s not in text:
+                problems.append(f"extensions: \"{s}\" is not in the manual")
     if problems:
         print("orc_manual: the manual no longer matches the code:")
         for p in problems:
             print("  -", p)
         return 1
     if check_only:
-        print("orc_manual: every key, encoder and menu-bar text has its place (UF1 and UF8)")
+        print("orc_manual: every key, encoder and menu-bar text has its place (UF1 and UF8"
+              + (", with extensions)" if with_ext else ")"))
         return 0
     # Every data table in a scroll wrapper, so a narrow screen scrolls the
     # table and never the page.
@@ -331,11 +371,15 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--dump", required=True, help="path to the orc_manual_dump binary")
     ap.add_argument("--check", action="store_true", help="check only, write nothing")
+    ap.add_argument("--extensions", dest="ext", action="store_true", default=None,
+                    help="describe ORC with extensions, whatever the dump says")
+    ap.add_argument("--no-extensions", dest="ext", action="store_false",
+                    help="describe ORC without extensions")
     a = ap.parse_args()
     r = subprocess.run([str(Path(a.dump).resolve())], capture_output=True, text=True)
     if r.returncode != 0:
         sys.exit(f"orc_manual: {a.dump} failed: {r.stderr}")
-    sys.exit(build(r.stdout, a.check))
+    sys.exit(build(r.stdout, a.check, a.ext))
 
 
 if __name__ == "__main__":

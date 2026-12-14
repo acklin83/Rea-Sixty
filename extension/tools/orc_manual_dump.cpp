@@ -292,6 +292,13 @@ int main()
     j += "  \"colours\": [";
     for (int i = 0; i < 9; ++i) j += std::string(i ? ", " : "") + esc(rmeu::colourName(i));
     j += "],\n";
+    // Built with extensions (ORC 2.0): the manual shows its <!-- ext --> blocks
+    // and drops the <!-- noext --> ones (tools/orc_manual.py).
+#ifdef ORC_EXTENSIONS
+    j += "  \"extensions\": true,\n";
+#else
+    j += "  \"extensions\": false,\n";
+#endif
     j += "  \"pushQuietMs\": " + std::to_string(reasixty::kPushQuietMs) + "\n";
     j += "}\n";
 
