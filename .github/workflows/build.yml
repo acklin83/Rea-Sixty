@@ -159,6 +159,13 @@ jobs:
         if: matrix.container == '' && runner.os == 'macOS'
         run: python3 extension/tools/check_no_std_snprintf.py
 
+      # Source-only: the public docs for extension authors and the DAW bridge
+      # name every orc.* call, event, manifest field and bridge "ev" the code
+      # has, and none it does not (orc-extensions-plan section 17, stage 6).
+      - name: Verify the docs for extension authors
+        if: matrix.container == '' && runner.os == 'macOS'
+        run: python3 extension/tools/check_ext_docs.py
+
       # The ORC manual against the code ORC runs: every UF1 key and encoder has
       # a section, every menu-bar text is explained, every generated list fills
       # (docs/orc-manual-plan.md). A new key or status fails here, not in a

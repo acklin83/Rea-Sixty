@@ -1,0 +1,194 @@
+#!/usr/bin/env python3
+"""Check ORC's public docs for extension authors against the code.
+
+  python3 extension/tools/check_ext_docs.py
+
+extension/orc/docs/extensions-api.md must name every orc.* call, object method,
+event and manifest field the code has, and none it does not have.
+extension/orc/docs/extensions.md may only name orc.* calls that exist.
+extension/orc/docs/daw-bridge-protocol.md must name every "ev" the bridge reads
+or writes and every field a client can own, and none other.
+
+Plan .local-docs/orc-extensions-plan.md section 17 (stage 6, D2/D3). Exit code 1
+with a list when something is off.
+"""
+import re
+import sys
+from pathlib import Path
+
+EXT = Path(__file__).resolve().parent.parent
+ORC = EXT / "orc"
+DOCS = ORC / "docs"
+
+problems = []
+
+
+def read(p):
+    return p.read_text(encoding="utf-8")
+
+
+# ── what the code has ───────────────────────────────────────────────────────
+
+def api_from_code():
+    """orc.* names, from the fn/sub/close calls that build the orc table."""
+    src = read(ORC / "ExtRuntime.cpp")
+    start = src.index('lua_createtable(L_, 0, 24);   // orc')
+    end = src.index('lua_setglobal(L_, "orc");', start)
+    tail = src[start:end]
+    names, stack = set(), []
+    for kind, name in re.findall(r'\b(fn|sub|close)\("([A-Za-z0-9_]+)"', tail):
+        if kind == "sub":
+            stack.append(name)
+        elif kind == "close":
+            if stack and stack[-1] == name:
+                stack.pop()
+        else:
+            names.add("orc." + ".".join(stack + [name]))
+    # orc.extension.* and orc.version: plain values, set with lua_setfield.
+    ext = tail[tail.index('// orc.extension'):]
+    for f in re.findall(r'lua_setfield\(L_, -2, "([a-z]+)"\);', ext[:ext.index('close("extension")')]):
+        names.add("orc.extension." + f)
+    after = ext[ext.index('close("extension")'):]
+    if re.search(r'lua_setfield\(L_, -2, "version"\)', after):
+        names.add("orc.version")
+    names.discard("orc.")
+    return names
+
+
+def methods_from_code():
+    """Object methods, from the comments over their C functions."""
+    src = read(ORC / "ExtRuntime.cpp")
+    out = set()
+    for line in src.splitlines():
+        if not line.strip().startswith("//"):
+            continue
+        for obj, meth in re.findall(r'\b(face|conn|ws|sock):([a-z]+)[({]', line):
+            out.add(f"{obj}:{meth}")
+    return out
+
+
+def events_from_code():
+    src = read(ORC / "ExtRuntime.cpp")
+    ev = re.search(r'kEvents\[\] = \{([^}]*)\}', src).group(1)
+    peer = re.search(r'kPeerEvents\[\] = \{([^}]*)\}', src).group(1)
+    return set(re.findall(r'"([A-Za-z]+)"', ev)), set(re.findall(r'"([A-Za-z]+)"', peer))
+
+
+def manifest_from_code():
+    src = read(ORC / "ExtManifest.cpp")
+    words = set(re.findall(r'"([A-Za-z]+)"', src))
+    return words - {"true", "false", "null", "lan", "uf8", "uf1", "uc1"}
+
+
+def bridge_from_code():
+    src = read(ORC / "DawBridge.cpp")
+    evs = set(re.findall(r'\bev == "([a-z]+)"', src))
+    evs |= set(re.findall(r'\\"ev\\":\\"([a-z]+)\\"', src))
+    fields = re.search(r'kFieldNames\[\] = \{([^}]*)\}', src).group(1)
+    return evs, set(re.findall(r'"([a-z]+)"', fields))
+
+
+# ── the checks ──────────────────────────────────────────────────────────────
+
+def known_prefixes(names):
+    out = set(names)
+    for n in names:
+        parts = n.split(".")
+        for i in range(2, len(parts)):
+            out.add(".".join(parts[:i]))
+    return out
+
+
+def check_reference(api, methods, events, peer_events, manifest):
+    path = DOCS / "extensions-api.md"
+    if not path.is_file():
+        problems.append(f"missing: {path.relative_to(EXT.parent)}")
+        return
+    text = read(path)
+    named = set(re.findall(r'`(orc(?:\.[A-Za-z0-9_]+)+)', text))
+    for n in sorted(api - named):
+        problems.append(f"extensions-api.md: no entry for {n}")
+    for n in sorted(named - known_prefixes(api)):
+        problems.append(f"extensions-api.md: {n} is not in the code")
+    named_m = set(re.findall(r'`(face|conn|ws|sock):([a-z]+)', text))
+    named_m = {f"{o}:{m}" for o, m in named_m}
+    for n in sorted(methods - named_m):
+        problems.append(f"extensions-api.md: no entry for {n}")
+    for n in sorted(named_m - methods):
+        problems.append(f"extensions-api.md: {n} is not in the code")
+    ev_named = set(re.findall(r'orc\.on\("([A-Za-z]+)"', text))
+    for n in sorted(events - ev_named):
+        problems.append(f'extensions-api.md: no entry for orc.on("{n}")')
+    for n in sorted(ev_named - events):
+        problems.append(f'extensions-api.md: orc.on("{n}") is not in the code')
+    peer_named = set(re.findall(r'orc\.peer\.on\("([A-Za-z]+)"', text))
+    for n in sorted(peer_events - peer_named):
+        problems.append(f'extensions-api.md: no entry for orc.peer.on("{n}")')
+    for n in sorted(peer_named - peer_events):
+        problems.append(f'extensions-api.md: orc.peer.on("{n}") is not in the code')
+    # The manifest table: rows "| `key` |" in the section "## Manifest".
+    sec = text.split("## Manifest", 1)
+    if len(sec) < 2:
+        problems.append("extensions-api.md: no section ## Manifest")
+    else:
+        body = sec[1].split("\n## ", 1)[0]
+        rows = set(re.findall(r'^\| `([A-Za-z]+)`', body, re.M))
+        for k in sorted(manifest - rows):
+            problems.append(f"extensions-api.md: manifest field {k} missing")
+        for k in sorted(rows - manifest):
+            problems.append(f"extensions-api.md: manifest field {k} is not in the code")
+
+
+def check_guide(api):
+    path = DOCS / "extensions.md"
+    if not path.is_file():
+        problems.append(f"missing: {path.relative_to(EXT.parent)}")
+        return
+    text = read(path)
+    ok = known_prefixes(api)
+    for n in sorted(set(re.findall(r'\b(orc(?:\.[A-Za-z0-9_]+)+)', text))):
+        if n not in ok:
+            problems.append(f"extensions.md: {n} is not in the code")
+
+
+def check_bridge(evs, fields):
+    path = DOCS / "daw-bridge-protocol.md"
+    if not path.is_file():
+        problems.append(f"missing: {path.relative_to(EXT.parent)}")
+        return
+    text = read(path)
+    named = set(re.findall(r'"ev":"([a-z]+)"', text))
+    for n in sorted(evs - named):
+        problems.append(f'daw-bridge-protocol.md: no "ev":"{n}"')
+    for n in sorted(named - evs):
+        problems.append(f'daw-bridge-protocol.md: "ev":"{n}" is not in the code')
+    sec = text.split("## 3. Owning fields", 1)
+    if len(sec) < 2:
+        problems.append("daw-bridge-protocol.md: no section 3. Owning fields")
+        return
+    body = sec[1].split("\n## ", 1)[0]
+    rows = set(re.findall(r'^\| `([a-z]+)`', body, re.M))
+    for n in sorted(fields - rows):
+        problems.append(f"daw-bridge-protocol.md: field {n} missing in section 3")
+    for n in sorted(rows - fields):
+        problems.append(f"daw-bridge-protocol.md: field {n} is not in the code")
+
+
+def main():
+    api = api_from_code()
+    if len(api) < 40:
+        problems.append(f"check_ext_docs: read only {len(api)} orc.* names, the parser lost its way")
+    events, peer_events = events_from_code()
+    check_reference(api, methods_from_code(), events, peer_events, manifest_from_code())
+    check_guide(api)
+    check_bridge(*bridge_from_code())
+    if problems:
+        print("check_ext_docs: the docs for extension authors do not match the code:")
+        for p in problems:
+            print("  " + p)
+        sys.exit(1)
+    print(f"check_ext_docs: ok ({len(api)} orc.* names, bridge and manifest)")
+
+
+if __name__ == "__main__":
+    main()
