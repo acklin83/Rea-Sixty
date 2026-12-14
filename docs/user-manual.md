@@ -142,7 +142,7 @@ The default — `SEL` selects the track in REAPER, and Shift + `SEL` adds it to 
 
 Each strip's `SEL` toggles arm. V-Pots stay on Pan unless `REC + RME` integration is on and its V-Pot gain toggle is ticked (next mode).
 
-On the UF1, `SEL` toggles arm for the channel on the fader, and the `SEL` LED turns red: bright when the channel is armed, dim when it is not. Track selection is invisible while the mode runs, which is the point: what you need to see when you are arming is what is armed. Anything you have bound to `SEL` yourself (a double press, a long press) still fires.
+On the UF1, `SEL` toggles arm for the channel on the fader, and the `SEL` LED turns red: bright when the channel is armed, dim when it is not. Track selection is invisible while the mode runs, which is the point: what you need to see when you are arming is what is armed. A double press you have bound to `SEL` still fires. A long press does nothing in this mode, the same as on the UF8.
 
 ## REC + MON
 
@@ -669,7 +669,7 @@ agree.
 | `SOLO` / `CUT` | Solo / mute the channel. Fixed, not rebindable. In REC + RME they fire their assigned TotalReaper actions instead, and their lamps show those states. |
 | `SEL` | Select the channel exclusively; **Shift +** `SEL` extends the selection. Double-press opens the FX chain by default, long-press fires *Spill (folder / VCA)* on the selected track. Both are yours to rebind. In REC / REC + MON it arms the channel instead, and its lamp turns red to show the arm state. |
 | `SOFT` (above the fader display) | **Focus Chan**: one press puts the channel the UF1 is showing into the Focus Set *and* engages the pin; press again to take the channel back out of the set. While the channel is in the set, the **background behind the key's label lights up** on the channel display. Factory default since v0.5; it shipped unbound before that. Rebindable like every other key, and an assignment you had already made is kept — the backlight follows whatever you bind, as long as that action has an on/off state. |
-| `FLIP` | Swap the fader and V-Pot assignments. Factory default, rebindable. In **Plugin view** the fader takes the parameter of the V-Pot you last turned or pushed, so you can reach for a control on the encoder and then move it on 100 mm of travel; the V-Pot above the fader rides Volume meanwhile. A Sticky-Pot pin, SSL Strip Mode and the send faders all keep their claim on the fader, and with the Extender running FLIP stays on Pan (the fader and the screen would otherwise be looking at two different tracks). |
+| `FLIP` | Swap the fader and the V-Pot above it: the fader rides Pan, the V-Pot rides Volume. Factory default, rebindable. In SSL Strip Mode it does the same, so the Fader Level is one FLIP away. A Sticky-Pot pin keeps its claim on the fader. In **Sends** view the fader takes the first of the four sends shown. As the Extender the fader takes the focused plug-in parameter, the one the knob and the value line already follow; a switch-type parameter stays off the fader, and FLIP is then the plain Pan swap. |
 | `MASTER` | Put the Master bus on the channel. Factory default, rebindable. |
 | `CHANNEL` encoder | Step the UF1's channel through the track list. The ROTATION carries its own modifier slots, like the UF8's: **Plain** dispatches by the UF1's encoder mode, **Shift** is Instance Cycle whatever mode is selected. Both are factory defaults and rebindable in *Settings → Bindings → UF1* (the `ROTATE` tile beside the dial). **Push** opens the focused plug-in's GUI, and is its own binding. |
 
