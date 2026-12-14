@@ -15876,7 +15876,11 @@ void drawUc1Control_(ImGui_Context* ctx, ImGui_DrawList* dl,
                   static_cast<int>(ctrl.cy));
     ImGui_SetCursorScreenPos(ctx, ox + bx, oy + by);
     int ibFlags = 0;
-    ImGui_InvisibleButton(ctx, btnId, bw, bh, &ibFlags);
+    // Arms on RELEASE (the button's own click), not on the press: a press that
+    // armed straight away turned the control "listening" before a drag could
+    // start, and a listening control is no drag source, so a drag worked only
+    // on the second press (Frank 14.12.2026).
+    const bool padClicked = ImGui_InvisibleButton(ctx, btnId, bw, bh, &ibFlags);
     // A bound control drags onto another of its kind, on this layer or,
     // through the layer buttons, another one (#22, 2026-12-14). Knob = 0,
     // button = 1 in the payload, so the drop can refuse the other kind.
@@ -15888,8 +15892,7 @@ void drawUc1Control_(ImGui_Context* ctx, ImGui_DrawList* dl,
                            slot && slot->name ? slot->name : "control");
     }
 
-    int lbtn = 0;
-    if (exists && ImGui_IsItemClicked(ctx, &lbtn) && lbtn == 0) {
+    if (exists && padClicked) {
         g_listeningLinkIdx = isListen ? -1 : ctrl.linkIdx;
         g_listeningUf1.clear();          // all three listens are exclusive (v11)
         g_listeningExt = -1;
@@ -18741,7 +18744,8 @@ void drawUf8Control_(ImGui_Context* ctx, ImGui_DrawList* dl,
                   int(ctrl.kind), ctrl.strip);
     ImGui_SetCursorScreenPos(ctx, ox + bx, oy + by);
     int ibFlags = 0;
-    ImGui_InvisibleButton(ctx, btnId, bw, bh, &ibFlags);
+    // Arms on release, like the UC1 pad (see there).
+    const bool padClicked = ImGui_InvisibleButton(ctx, btnId, bw, bh, &ibFlags);
     // A bound V-Pot drags onto another V-Pot, also in another bank (#22).
     if (ctrl.kind == Uf8Control::VPot && isMapped && !isListen) {
         char pl[40];
@@ -18751,8 +18755,7 @@ void drawUf8Control_(ImGui_Context* ctx, ImGui_DrawList* dl,
         softKeyDragSource_(ctx, "FXL_U8CELL", pl, nm);
     }
 
-    int lbtn = 0;
-    if (ImGui_IsItemClicked(ctx, &lbtn) && lbtn == 0) {
+    if (padClicked) {
         if (isListen) {
             g_listeningUf8.clear();
         } else {
@@ -23602,6 +23605,27 @@ void drawFxLearnEditor_(ImGui_Context* ctx)
                         int one = 1;
                         ImGui_PopStyleColor(ctx, &one);
                     }
+                    // Drag source — payload is the vst3 param index encoded
+                    // as ASCII. Schematic pads accept it via "FXL_PARAM" type.
+                    // Bound rows drag too (see above). ⛔ Directly after the
+                    // Selectable: it attaches to the LAST item, and on a bound
+                    // row the "-> binding" text drawn below has no ID, where a
+                    // mouse-down asserts and ReaImGui closes the window
+                    // (Frank 14.12.2026, click on a mapped row).
+                    {
+                        int dndFlags = 0;
+                        if (ImGui_BeginDragDropSource(ctx, &dndFlags)) {
+                            char payload[16];
+                            snprintf(payload, sizeof(payload), "%d", p);
+                            ImGui_SetDragDropPayload(ctx, "FXL_PARAM", payload,
+                                                     nullptr);
+                            char preview[160];
+                            snprintf(preview, sizeof(preview),
+                                "param %d  %s", p, pname);
+                            ImGui_Text(ctx, preview);
+                            ImGui_EndDragDropSource(ctx);
+                        }
+                    }
                     if (rowClicked && !isBound) {
                         if (g_listeningLinkIdx >= 0 && topo) {
                             bindSlot_(g_listeningLinkIdx, p);
@@ -23625,23 +23649,6 @@ void drawFxLearnEditor_(ImGui_Context* ctx)
                         ImGui_TextDisabled(ctx, bindBuf);
                     }
 
-                    // Drag source — payload is the vst3 param index encoded
-                    // as ASCII. Schematic pads accept it via "FXL_PARAM" type.
-                    // Bound rows drag too (see above).
-                    {
-                        int dndFlags = 0;
-                        if (ImGui_BeginDragDropSource(ctx, &dndFlags)) {
-                            char payload[16];
-                            snprintf(payload, sizeof(payload), "%d", p);
-                            ImGui_SetDragDropPayload(ctx, "FXL_PARAM", payload,
-                                                     nullptr);
-                            char preview[160];
-                            snprintf(preview, sizeof(preview),
-                                "param %d  %s", p, pname);
-                            ImGui_Text(ctx, preview);
-                            ImGui_EndDragDropSource(ctx);
-                        }
-                    }
                 }
 
                 if (matchingRows > shownRows) {
