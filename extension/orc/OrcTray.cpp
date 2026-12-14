@@ -1,6 +1,7 @@
 #include "OrcUi.h"
 
 #include "OrcFiles.h"
+#include "ExtHost.h"
 #include "OrcConfig.h"
 #include "OrcMenu.h"
 #include "OrcWinUi.h"
@@ -52,6 +53,7 @@ constexpr UINT    kOpenSettings = WM_APP + 2;   // from a second start of ORC
 constexpr UINT_PTR kWatchTimer  = 1;
 constexpr wchar_t kWindowClass[] = L"ORC.Tray";
 constexpr wchar_t kMutexName[]   = L"Local\\ch.stoersender.orc";   // the installer asks for it too
+constexpr ULONG_PTR kPackageData = 0x4f524345;   // "ORCE": WM_COPYDATA with an .orcext's path
 
 enum Item : UINT {
     kNoCommand = 1, kCopyAddress, kStudioControl, kSettings, kManual, kQuit, kQrImage,
@@ -254,6 +256,14 @@ LRESULT CALLBACK trayProc(HWND w, UINT msg, WPARAM wp, LPARAM lp)
         case kOpenSettings:
             webwindow::present("");
             return 0;
+        case WM_COPYDATA: {
+            // ⇨ A SECOND START WITH AN .orcext (handedToRunningCopy): its path, UTF-16.
+            const auto* cd = reinterpret_cast<const COPYDATASTRUCT*>(lp);
+            if (!cd || cd->dwData != kPackageData || !cd->lpData || cd->cbData < sizeof(wchar_t)) return FALSE;
+            const std::wstring wide(static_cast<const wchar_t*>(cd->lpData), cd->cbData / sizeof(wchar_t));
+            orc::openPackage(orc_files::narrow_(wide.c_str()));
+            return TRUE;
+        }
         case WM_TIMER:
             if (wp == kWatchTimer) {
                 if (g_interrupted && g_interrupted()) ::PostQuitMessage(0);
@@ -262,6 +272,8 @@ LRESULT CALLBACK trayProc(HWND w, UINT msg, WPARAM wp, LPARAM lp)
                 // Back from a restart for an extension: its page (ExtInstall.h).
                 const std::string startPage = orc::takeStartPage();
                 if (!startPage.empty()) webwindow::present(startPage);
+                const std::string package = orc::takePackage();
+                if (!package.empty()) webwindow::presentPackage(package);
                 if (g_surface) g_surface->setSettingsShown(webwindow::isShowing());
             }
             return 0;
@@ -317,17 +329,46 @@ void relaunch()
     }
 }
 
+// ⇨ AN .orcext ON THE COMMAND LINE (orc.nsi's file type, only with extensions):
+// the first argument that ends in .orcext.
+std::wstring packageArgument()
+{
+    int n = 0;
+    LPWSTR* args = ::CommandLineToArgvW(::GetCommandLineW(), &n);
+    std::wstring out;
+    for (int i = 1; args && i < n && out.empty(); ++i) {
+        const std::wstring a = args[i];
+        if (a.size() > 7 && _wcsicmp(a.c_str() + a.size() - 7, L".orcext") == 0) out = a;
+    }
+    if (args) ::LocalFree(args);
+    return out;
+}
+
 bool handedToRunningCopy()
 {
+    const std::wstring package = orc::ext::kShipped ? packageArgument() : std::wstring();
     // ⇨ ONE ORC. Two would fight over the USB devices, the page port and orc.pid. A
-    // second start opens the first one's settings and leaves.
+    // second start opens the first one's settings and leaves; with an .orcext, the
+    // first one shows that.
     g_oneOrc = ::CreateMutexW(nullptr, FALSE, kMutexName);
-    if (!g_oneOrc || ::GetLastError() != ERROR_ALREADY_EXISTS) return false;
+    if (!g_oneOrc || ::GetLastError() != ERROR_ALREADY_EXISTS) {
+        if (!package.empty()) orc::openPackage(orc_files::narrow_(package.c_str()));
+        return false;
+    }
     if (HWND first = ::FindWindowW(kWindowClass, nullptr)) {
         DWORD pid = 0;
         ::GetWindowThreadProcessId(first, &pid);
         ::AllowSetForegroundWindow(pid);
-        ::PostMessageW(first, kOpenSettings, 0, 0);
+        if (!package.empty()) {
+            COPYDATASTRUCT cd{};
+            cd.dwData = kPackageData;
+            cd.cbData = static_cast<DWORD>((package.size() + 1) * sizeof(wchar_t));
+            cd.lpData = const_cast<wchar_t*>(package.c_str());
+            DWORD_PTR result = 0;
+            ::SendMessageTimeoutW(first, WM_COPYDATA, 0, reinterpret_cast<LPARAM>(&cd), SMTO_ABORTIFHUNG, 5000, &result);
+        } else {
+            ::PostMessageW(first, kOpenSettings, 0, 0);
+        }
     }
     return true;
 }

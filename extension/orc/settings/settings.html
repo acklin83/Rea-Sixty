@@ -319,7 +319,7 @@ const DRAW={
     +card('Extensions',(L.length?table(['Name','Version','State','',''],L.map(e=>'<td class="k">'+(e.state==='problem'?esc(e.name):'<a href="#ext:'+esc(e.id)+'" style="color:inherit">'+esc(e.name)+'</a>')+'</td><td class="w">'+esc(e.version)+'</td><td class="w" data-live>'+st(e)+'</td><td class="dimtext" data-live>'+esc(e.reason)+'</td><td class="w">'+(e.state==='problem'?'<button type="button" class="b sm danger" data-extrm="'+esc(e.id)+'">Remove</button>':'')+'</td>')):'<p class="note">No extensions installed.</p>')
       +(waits.length?'<p class="note mt" data-live>Waiting for ORC to restart: '+waits.map(id=>esc(id)+' ('+esc(P[id])+')').join(', ')+'</p>':'')
       +'<p class="note mt">ORC loads the extensions in <span class="sel-text">'+esc(S.extDir)+'</span> when it starts, one folder per extension.</p>',true)
-    +card('Install from a file',rows([row('.orcext file','<button type="button" class="b"'+M({t:'extChoose'})+'>Choose…</button>')]),true)
+    +card('Install from a file',rows([row('.orcext file','<button type="button" class="b"'+M({t:'extChoose'})+'>Choose…</button><span class="note">or drop it on this window</span>')]),true)
     +'</div>'},
   moreme(){const m=S.moreme,open=setupOpen||!m.desk;
     return '<div class="mmline">'
@@ -521,6 +521,27 @@ document.addEventListener('click',e=>{
   if(e.target.closest('[data-usbno]')){usbAsk=null;delete last.general;draw();return}
   const btn=e.target.closest('button[data-m]');
   if(btn){if(usbAsk){usbAsk=null;delete last.general}edited(btn)}
+});
+
+// ⇨ AN .orcext DROPPED ON THE WINDOW (plan section 16, M8). ⛔ Without these the
+// web view opens a dropped file in place of the page. The socket takes 64 KB a
+// message (WebSocket.h), so the file goes in pieces; ORC checks it whole and shows
+// it like one chosen with Choose….
+document.addEventListener('dragover',e=>e.preventDefault());
+document.addEventListener('drop',e=>{
+  e.preventDefault();
+  if(!S||!S.ext)return;
+  const f=[...(e.dataTransfer&&e.dataTransfer.files||[])].find(x=>/\.orcext$/i.test(x.name));
+  if(!f)return;
+  f.arrayBuffer().then(buf=>{
+    const b=new Uint8Array(buf),N=40000,n=Math.max(1,Math.ceil(b.length/N)),id=String(Date.now());
+    for(let i=0;i<n;i++){
+      const part=b.subarray(i*N,(i+1)*N);let s='';
+      for(let j=0;j<part.length;j++)s+=String.fromCharCode(part[j]);
+      send({t:'extDrop',id,i:String(i),n:String(n),name:f.name,d:btoa(s)});
+    }
+    go('extensions');
+  });
 });
 
 // The colour menu: the word beside its swatch, which a select cannot show. For the

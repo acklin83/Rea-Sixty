@@ -24,5 +24,7 @@
     <!-- Studio Control's window loads ORC's own page over the loopback. -->
     <key>NSAppTransportSecurity</key>
     <dict><key>NSAllowsLocalNetworking</key><true/></dict>
+    <!-- .orcext, only in a build with extensions (CMakeLists.txt, ORC_DOCUMENT_TYPES). -->
+    @ORC_DOCUMENT_TYPES@
 </dict>
 </plist>

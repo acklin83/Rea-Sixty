@@ -990,6 +990,31 @@ static void testExtensions()
         std::vector<std::string> log;
         EXPECT(ex::applyPending(root, "2.0.0", {}, log) == "ext:ch.test.netpage");
         fs::remove(pkg, ec);
+
+        // M8: dropped on the window, in pieces of 40000 bytes as the page sends them.
+        std::string noise;
+        unsigned x = 12345;
+        for (int i = 0; i < 90000; ++i) { x = x * 1103515245u + 12345u; noise.push_back(static_cast<char>(x >> 16)); }
+        const std::string dropped = ex::writePackage({
+            { "extension.json", R"({"id":"ch.test.dropped","name":"Dropped","version":"1.0.0","api":1,"minOrc":"1.0.0","main":"main.luau"})" },
+            { "main.luau", "print('hi')\n" }, { "noise.bin", noise } });
+        const auto piece = [&](const std::string& id, int i, int n, const std::string& name) {
+            const std::string part = dropped.substr(static_cast<std::size_t>(i) * 40000, 40000);
+            set::apply("{\"t\":\"extDrop\",\"id\":\"" + id + "\",\"i\":\"" + std::to_string(i) + "\",\"n\":\""
+                       + std::to_string(n) + "\",\"name\":\"" + name + "\",\"d\":\""
+                       + reasixty::base64Encode(part.data(), part.size()) + "\"}", c);
+        };
+        const int n = static_cast<int>((dropped.size() + 39999) / 40000);
+        EXPECT(n >= 3);
+        // Out of order: dropped, nothing shown.
+        piece("7", 0, n, "drop.orcext");
+        piece("7", 2, n, "drop.orcext");
+        piece("7", 1, n, "drop.orcext");
+        EXPECT(has(set::stateJson(c), R"("extFile":null)"));
+        for (int i = 0; i < n; ++i) piece("8", i, n, "my-drop.orcext");
+        EXPECT(c.error.empty());
+        EXPECT(has(set::stateJson(c), R"("extFile":{"file":"my-drop.orcext","id":"ch.test.dropped")"));
+        set::apply(R"({"t":"extFileCancel"})", c);
     }
 
     ex::Host::setCurrent(nullptr);

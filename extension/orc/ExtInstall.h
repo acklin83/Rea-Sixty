@@ -56,6 +56,10 @@ void unstage(const std::string& root, const std::string& id);
 // What waits for the next start: id -> "install" or "remove".
 std::map<std::string, std::string> pending(const std::string& root);
 
+// An .orcext dropped on the settings window, kept in .pending until installed or
+// the next start (OrcSettingsModel.cpp, "extDrop").
+constexpr const char* kDroppedPackage = "dropped.orcext";
+
 // The settings page to show after the restart ("ext:<id>", "extensions").
 void setOpenPage(const std::string& root, const std::string& page);
 

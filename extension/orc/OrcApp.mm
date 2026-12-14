@@ -7,6 +7,7 @@
 #import <Cocoa/Cocoa.h>
 #import <CoreImage/CoreImage.h>
 
+#include "ExtHost.h"
 #include "OrcConfig.h"
 #include "OrcMenu.h"
 #include "Surface.h"
@@ -233,6 +234,17 @@ static NSImage* qrImage(NSString* text, CGFloat side)
 
 - (void)openSettings:(id)sender { [[OrcWebSettings shared] present]; }
 
+// ⇨ A DOUBLE-CLICKED .orcext (Info.plist's document type, only with extensions):
+// shown on the Extensions page by the timer, installed only on the user's click.
+- (void)application:(NSApplication*)app openURLs:(NSArray<NSURL*>*)urls
+{
+    for (NSURL* u in urls) {
+        if (!u.isFileURL || ![u.pathExtension.lowercaseString isEqualToString:@"orcext"]) continue;
+        orc::openPackage(u.path.UTF8String ?: "");
+        break;
+    }
+}
+
 // ⇨ THE MANUAL'S ADDRESS: GitHub Pages of the releases-only repo acklin83/ORC
 // (docs/orc-mac-release-plan.md, step 9), built by tools/orc_manual.py. It goes
 // live with that repo; until then the link leads nowhere.
@@ -311,6 +323,8 @@ void runApp(Surface& surface, const std::function<bool()>& interrupted, const st
             // Back from a restart for an extension: its page (ExtInstall.h).
             const std::string startPage = orc::takeStartPage();
             if (!startPage.empty()) [[OrcWebSettings shared] presentPage:@(startPage.c_str())];
+            const std::string package = orc::takePackage();
+            if (!package.empty() && orc::ext::kShipped) [[OrcWebSettings shared] presentPackage:@(package.c_str())];
             if (g_surface) g_surface->setSettingsShown([[OrcWebSettings shared] isShowing]);
         }];
         [NSApp run];

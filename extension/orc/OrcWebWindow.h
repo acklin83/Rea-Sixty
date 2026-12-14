@@ -14,6 +14,8 @@
 - (void)present;
 // On a page of the settings: "general", "moreme" ...
 - (void)presentPage:(NSString*)page;
+// The Extensions page with this .orcext checked and waiting (OrcConfig.h, openPackage).
+- (void)presentPackage:(NSString*)path;
 // 360 on the UF1: open the window, or close it when it is showing.
 - (void)toggle;
 // For the 360 lamps.
@@ -26,6 +28,8 @@ namespace orc::webwindow {
 
 // On a page of the settings ("general", "moreme" ...); "" for where it was last.
 void present(const std::string& page);
+// The Extensions page with this .orcext checked and waiting (OrcConfig.h, openPackage).
+void presentPackage(const std::string& path);
 // 360 on the UF1: open the window, or close it when it is showing.
 void toggle();
 // For the 360 lamps.

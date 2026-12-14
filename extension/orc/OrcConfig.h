@@ -46,6 +46,12 @@ bool restartRequested();
 void openSettingsAtStart(const std::string& page);
 std::string takeStartPage();
 
+// ⇨ AN .orcext OPENED FROM OUTSIDE (plan section 16, M8): a double-click, a second
+// start with the file (Windows). Kept here, taken by the app's timer, which shows
+// it on the Extensions page. Only with extensions (ExtHost.h, kShipped).
+void openPackage(const std::string& path);
+std::string takePackage();
+
 // From the system's own generator.
 void randomBytes(void* out, std::size_t n);
 unsigned randomBelow(unsigned n);

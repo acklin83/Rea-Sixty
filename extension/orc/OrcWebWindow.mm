@@ -199,6 +199,13 @@ void installEditMenu()
     [self.window makeKeyAndOrderFront:nil];
 }
 
+- (void)presentPackage:(NSString*)path
+{
+    [self presentPage:@"extensions"];
+    const std::string p = path.UTF8String ?: "";
+    set::server().post([p](set::Context& c) { set::extPackageChosen(p, c); });
+}
+
 - (void)toggle
 {
     if (self.window.isVisible) [self.window performClose:nil];

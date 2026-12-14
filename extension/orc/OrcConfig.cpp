@@ -74,6 +74,20 @@ std::string takeStartPage()
     return p;
 }
 
+namespace { std::string g_package; }
+void openPackage(const std::string& path)
+{
+    std::lock_guard<std::mutex> lk(g_startPageMx);
+    g_package = path;
+}
+std::string takePackage()
+{
+    std::lock_guard<std::mutex> lk(g_startPageMx);
+    std::string p;
+    p.swap(g_package);
+    return p;
+}
+
 std::string version()
 {
 #ifdef ORC_VERSION

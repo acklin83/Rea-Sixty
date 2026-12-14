@@ -439,6 +439,12 @@ void present(const std::string& page)
     ::SetForegroundWindow(g_wnd);
 }
 
+void presentPackage(const std::string& path)
+{
+    present("extensions");
+    set::server().post([path](set::Context& c) { set::extPackageChosen(path, c); });
+}
+
 void toggle()
 {
     if (g_wnd && ::IsWindowVisible(g_wnd)) ::PostMessageW(g_wnd, WM_CLOSE, 0, 0);

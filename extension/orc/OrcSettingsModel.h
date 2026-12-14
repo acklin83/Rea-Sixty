@@ -45,6 +45,11 @@ struct Context {
     std::string extFilePath;
     std::string extFileSha;
     std::string extFileJson;
+    // An .orcext dropped on the window, arriving in pieces (the socket takes 64 KB
+    // a message, WebSocket.h): which drop, the next piece, the bytes so far.
+    std::string extDropId;
+    int         extDropNext = 0;
+    std::string extDropBytes;
     // Windows: the USB driver's card. A walk over the USB tree, so kept and refreshed
     // only now and then (stateJson).
     mutable std::string usbState;              // JSON
@@ -61,7 +66,8 @@ void apply(const std::string& json, Context& c);
 void logoChosen(const std::string& path, Context& c);
 void profileExportChosen(const std::string& path, Context& c);
 void profileImportChosen(const std::string& path, Context& c);
-void extPackageChosen(const std::string& path, Context& c);
+// `shownName`: the name the page shows, when the file is a copy (a dropped one).
+void extPackageChosen(const std::string& path, Context& c, const std::string& shownName = {});
 
 // What a soft key or a transport key can run in ORC: the builtins in the RME and
 // Brightness categories, sorted by what the menu shows.

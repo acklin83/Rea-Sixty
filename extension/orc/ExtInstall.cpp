@@ -291,6 +291,7 @@ std::string applyPending(const std::string& root, const std::string& orcVersion,
         unstage(root, id);
     }
     fs::remove_all(fs::path(root) / ".trash", ec);
+    fs::remove(pendingDir(root) / kDroppedPackage, ec);
     const fs::path openFile = pendingDir(root) / "open";
     std::string page = readText(openFile);
     fs::remove(openFile, ec);

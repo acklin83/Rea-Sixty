@@ -1605,6 +1605,26 @@ if(APPLE)
     # ORC starts at 1.0 (Frank 29.09.2026). The build number goes up with every
     # release, whatever the version string does.
     set(MACOSX_BUNDLE_BUNDLE_VERSION 19)
+    # ⇨ .orcext OPENS IN ORC (plan section 16, M8): a double-click shows the
+    # package on the Extensions page. Only in a build with extensions.
+    set(ORC_DOCUMENT_TYPES "")
+    if(ORC_EXTENSIONS)
+        set(ORC_DOCUMENT_TYPES "<key>CFBundleDocumentTypes</key>
+    <array><dict>
+        <key>CFBundleTypeName</key>     <string>ORC Extension</string>
+        <key>CFBundleTypeRole</key>     <string>Viewer</string>
+        <key>LSHandlerRank</key>        <string>Owner</string>
+        <key>LSItemContentTypes</key>   <array><string>ch.stoersender.orc.extension</string></array>
+    </dict></array>
+    <key>UTExportedTypeDeclarations</key>
+    <array><dict>
+        <key>UTTypeIdentifier</key>     <string>ch.stoersender.orc.extension</string>
+        <key>UTTypeDescription</key>    <string>ORC Extension</string>
+        <key>UTTypeConformsTo</key>     <array><string>public.data</string></array>
+        <key>UTTypeTagSpecification</key>
+        <dict><key>public.filename-extension</key><array><string>orcext</string></array></dict>
+    </dict></array>")
+    endif()
     configure_file(orc/Info.plist.in "${CMAKE_BINARY_DIR}/OrcInfo.plist" @ONLY)
     set_target_properties(orc PROPERTIES
         OUTPUT_NAME ORC

@@ -958,6 +958,32 @@ void applyExt(const std::string& t, const wdl_json_element* m, Context& c)
     // ⇨ INSTALL, UPDATE, REMOVE WITH A RESTART (Frank 14.12.2026, S4; ExtInstall.h):
     // the work goes to .pending, ORC starts again and opens the extension's page.
     if (t == "extChoose") { if (c.host.chooseExtPackage) c.host.chooseExtPackage(); return; }
+    if (t == "extDrop") {
+        // ⇨ DROPPED ON THE WINDOW (M8): the page sends the file in pieces, in order.
+        // Kept as a file in .pending, then shown like one chosen in the dialog.
+        const std::string id = text(m, "id");
+        const int i = std::atoi(text(m, "i").c_str()), n = std::atoi(text(m, "n").c_str());
+        if (i == 0) { c.extDropId = id; c.extDropNext = 0; c.extDropBytes.clear(); }
+        if (id != c.extDropId || i != c.extDropNext || n < 1) { c.extDropId.clear(); c.extDropBytes.clear(); return; }
+        bool ok = false;
+        c.extDropBytes += orc::profile::base64Decode(text(m, "d"), ok);
+        if (!ok || c.extDropBytes.size() > ex::PackLimits{}.totalBytes) {
+            c.extDropId.clear(); c.extDropBytes.clear();
+            c.error = "This file is too large for an extension.";
+            return;
+        }
+        if (++c.extDropNext < n) return;
+        const std::string path = extRoot() + "/.pending/" + ex::kDroppedPackage;
+        std::error_code ec;
+        std::filesystem::create_directories(extRoot() + "/.pending", ec);
+        {
+            std::ofstream f(path, std::ios::binary | std::ios::trunc);
+            f.write(c.extDropBytes.data(), static_cast<std::streamsize>(c.extDropBytes.size()));
+        }
+        c.extDropId.clear(); c.extDropBytes.clear();
+        extPackageChosen(path, c, text(m, "name"));
+        return;
+    }
     if (t == "extFileCancel") { c.extFilePath.clear(); c.extFileSha.clear(); c.extFileJson.clear(); return; }
     if (t == "extFileInstall") {
         if (c.extFilePath.empty()) return;
@@ -1030,7 +1056,7 @@ void profileImportChosen(const std::string& path, Context& c)
     c.profileResult = "From ORC " + info.orc + (info.created.empty() ? std::string() : ", " + info.created) + ".";
 }
 
-void extPackageChosen(const std::string& path, Context& c)
+void extPackageChosen(const std::string& path, Context& c, const std::string& shownName)
 {
     namespace ex = orc::ext;
     c.extFilePath.clear(); c.extFileSha.clear(); c.extFileJson.clear();
@@ -1045,7 +1071,8 @@ void extPackageChosen(const std::string& path, Context& c)
     const ex::Manifest& mf = info.manifest;
     c.extFilePath = path;
     c.extFileSha  = info.sha256;
-    c.extFileJson = "{\"file\":" + jstr(std::filesystem::path(path).filename().string()) + ",\"id\":" + jstr(mf.id)
+    const std::string shown = shownName.empty() ? std::filesystem::path(path).filename().string() : shownName;
+    c.extFileJson = "{\"file\":" + jstr(shown) + ",\"id\":" + jstr(mf.id)
                   + ",\"name\":" + jstr(mf.name) + ",\"version\":" + jstr(mf.version)
                   + ",\"author\":" + jstr(mf.author) + ",\"licence\":" + jstr(mf.license)
                   + ",\"repo\":" + jstr(mf.repo) + ",\"installed\":" + jstr(info.installed)
