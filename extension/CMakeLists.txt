@@ -1429,8 +1429,24 @@ if(APPLE OR WIN32)
         target_compile_options(orc_luau PRIVATE /utf-8)
         set_target_properties(orc_luau PROPERTIES MSVC_RUNTIME_LIBRARY "MultiThreaded")
     endif()
+    # ⇨ THE .orcext PACKAGE (orc/ExtPackage.h, plan section 16 M2): a zip, read with
+    # the zlib WDL brings along (no new download). Only inflate, deflate and the
+    # checksums. Linked through orc_luau: every target with ORC_EXT_SOURCES links that.
+    enable_language(C)
+    add_library(orc_zlib STATIC
+        "${WDL_DIR}/WDL/zlib/adler32.c" "${WDL_DIR}/WDL/zlib/crc32.c" "${WDL_DIR}/WDL/zlib/deflate.c"
+        "${WDL_DIR}/WDL/zlib/inffast.c" "${WDL_DIR}/WDL/zlib/inflate.c" "${WDL_DIR}/WDL/zlib/inftrees.c"
+        "${WDL_DIR}/WDL/zlib/trees.c" "${WDL_DIR}/WDL/zlib/zutil.c")
+    if(APPLE)
+        set_target_properties(orc_zlib PROPERTIES OSX_ARCHITECTURES "arm64;x86_64")
+        target_compile_options(orc_zlib PRIVATE -mmacosx-version-min=13.0 -w)
+    else()
+        target_compile_definitions(orc_zlib PRIVATE _CRT_SECURE_NO_WARNINGS)
+        set_target_properties(orc_zlib PROPERTIES MSVC_RUNTIME_LIBRARY "MultiThreaded")
+    endif()
+    target_link_libraries(orc_luau PUBLIC orc_zlib)
     # The host: manifest, JSON between Luau and text, one extension, the folder.
-    set(ORC_EXT_SOURCES orc/ExtManifest.cpp orc/ExtJson.cpp orc/ExtRuntime.cpp orc/ExtFace.cpp orc/ExtHost.cpp orc/ExtPermit.cpp orc/ExtNet.cpp orc/ExtOsc.cpp src/Sha256.cpp)
+    set(ORC_EXT_SOURCES orc/ExtManifest.cpp orc/ExtJson.cpp orc/ExtRuntime.cpp orc/ExtFace.cpp orc/ExtHost.cpp orc/ExtPermit.cpp orc/ExtNet.cpp orc/ExtOsc.cpp orc/ExtPackage.cpp src/Sha256.cpp)
     # What ExtNet stands on (stage 3): the system's HTTPS client and the WebSocket.
     # ORC has both in ORC_SHARED_SOURCES; a target without those adds these.
     set(ORC_EXT_NET_DEPS src/WsClient.cpp ${ORC_HTTP_SOURCE})
@@ -1738,6 +1754,18 @@ if(APPLE)
     target_compile_options(test_ext_permissions PRIVATE -mmacosx-version-min=13.0)
     target_link_options(test_ext_permissions PRIVATE -mmacosx-version-min=13.0)
     add_test(NAME ext_permissions COMMAND test_ext_permissions)
+    # Stage 5 M2: the .orcext package (orc/ExtPackage.h), and orcext, the authors'
+    # tool that packs and checks one (also what the index's check runs).
+    set(ORC_EXT_PACKAGE_SOURCES orc/ExtPackage.cpp orc/ExtManifest.cpp orc/ExtPermit.cpp src/Sha256.cpp)
+    add_executable(test_ext_package tests/test_ext_package.cpp ${ORC_EXT_PACKAGE_SOURCES})
+    add_executable(orcext tools/orcext.cpp ${ORC_EXT_PACKAGE_SOURCES})
+    foreach(t test_ext_package orcext)
+        target_include_directories(${t} PRIVATE src orc vendor/WDL "${WDL_DIR}" tests)
+        target_compile_options(${t} PRIVATE -mmacosx-version-min=13.0)
+        target_link_options(${t} PRIVATE -mmacosx-version-min=13.0)
+        target_link_libraries(${t} PRIVATE orc_zlib)
+    endforeach()
+    add_test(NAME ext_package COMMAND test_ext_package "${CMAKE_CURRENT_BINARY_DIR}/ext_package_scratch")
 
     # Stage 2: an extension on a UF8 in software. ext_sim is the authors' tool
     # (tools/ext_sim.cpp); its run of the example extension is a test, and
@@ -1883,6 +1911,15 @@ if(WIN32 AND ORC_WINDOWS)
     orc_windows_settings(test_ext_permissions)
     target_include_directories(test_ext_permissions PRIVATE src orc vendor/WDL "${WDL_DIR}" tests)
     add_test(NAME ext_permissions COMMAND test_ext_permissions)
+    set(ORC_EXT_PACKAGE_SOURCES orc/ExtPackage.cpp orc/ExtManifest.cpp orc/ExtPermit.cpp src/Sha256.cpp)
+    add_executable(test_ext_package tests/test_ext_package.cpp ${ORC_EXT_PACKAGE_SOURCES})
+    add_executable(orcext tools/orcext.cpp ${ORC_EXT_PACKAGE_SOURCES})
+    foreach(t test_ext_package orcext)
+        orc_windows_settings(${t})
+        target_include_directories(${t} PRIVATE src orc vendor/WDL "${WDL_DIR}" tests)
+        target_link_libraries(${t} PRIVATE orc_zlib)
+    endforeach()
+    add_test(NAME ext_package COMMAND test_ext_package "${CMAKE_CURRENT_BINARY_DIR}/ext_package_scratch")
     add_executable(test_ext_net tests/test_ext_net.cpp orc/ExtNet.cpp orc/ExtOsc.cpp orc/ExtPermit.cpp src/Sha256.cpp ${ORC_EXT_NET_DEPS})
     orc_windows_settings(test_ext_net)
     target_include_directories(test_ext_net PRIVATE src orc vendor/WDL "${WDL_DIR}" tests)
@@ -2007,7 +2044,7 @@ if(WIN32 AND ORC_WINDOWS)
             "${CMAKE_CURRENT_SOURCE_DIR}/orc/settings" "$<TARGET_FILE_DIR:orc>/settings"
         ${ORC_EXT_BUNDLE_WIN})
 
-    add_custom_target(orc_windows_all DEPENDS orc test_orc_settings test_uf8_faces test_ext_host test_ext_moved test_ext_permissions test_ext_net ext_sim test_ext_face test_ext_surfaces test_daw_bridge daw_sim test_mcu_layer test_uc1_rme test_orc_keys test_orc_handover
+    add_custom_target(orc_windows_all DEPENDS orc test_orc_settings test_uf8_faces test_ext_host test_ext_moved test_ext_permissions test_ext_package orcext test_ext_net ext_sim test_ext_face test_ext_surfaces test_daw_bridge daw_sim test_mcu_layer test_uc1_rme test_orc_keys test_orc_handover
         test_orc_phones test_orc_websocket test_orc_phones_server
         test_rme_osc test_rme_input test_rme_softkeys test_rme_face)
 endif()
