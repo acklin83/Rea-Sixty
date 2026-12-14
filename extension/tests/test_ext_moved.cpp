@@ -446,7 +446,9 @@ static void testDyna(const std::string& base)
     // Detected: the stand on 127.0.0.1 answers on the Gen1 port, the other nowhere.
     EXPECT(waitFor([&] { return statusOf(&x, "mounts.1.status") == "Gen1"; }));
     EXPECT(waitFor([&] { return statusOf(&x, "mounts.3.status") == "offline"; }, 12000));
-    EXPECT(probes.load() >= 1);
+    // The extension sees the stand open once the kernel has the connection; the
+    // server thread counts the probe only after its own accept and read.
+    EXPECT(waitFor([&] { return probes.load() >= 1; }));
 
     // The face: stand 1 on strip 1, stand 3 on strip 2 (fill from left), the last
     // positions as they were stored (not driven: no request).
