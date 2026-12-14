@@ -3217,6 +3217,9 @@ std::atomic<int>  g_bcCycleReq{0};
 // lives far below — same shape as applyDynBankReq_'s forward declaration.
 static void drainPluginOpsReq_();
 std::atomic<bool> g_pluginBypassReq{false};
+// track_polarity_toggle (forum list 2026-12-14, #15): posted by the builtin,
+// done on the main thread in drainPluginOpsReq_, like the bypass above.
+std::atomic<bool> g_trackPolarityReq{false};
 std::atomic<bool> g_pluginOfflineReq{false};
 std::atomic<int>  g_pluginPresetStepReq{0};
 // FX move-in-chain req: accumulated signed detents (0 = none). Posted by the
@@ -11834,6 +11837,22 @@ ActiveFxTarget resolveActiveFx_()
 // keeps the whole operation on it.
 static void drainPluginOpsReq_()
 {
+    // Polarity: every selected track flips its own, as REAPER's action does;
+    // with nothing selected the focused track. One undo point per press.
+    if (g_trackPolarityReq.exchange(false)) {
+        std::vector<MediaTrack*> trs;
+        for (int i = 0, n = CountSelectedTracks(nullptr); i < n; ++i)
+            if (MediaTrack* t = GetSelectedTrack(nullptr, i)) trs.push_back(t);
+        if (trs.empty())
+            if (MediaTrack* t = activeFocusTrack_()) trs.push_back(t);
+        if (!trs.empty()) {
+            Undo_BeginBlock2(nullptr);
+            for (MediaTrack* t : trs)
+                SetMediaTrackInfo_Value(t, "B_PHASE",
+                    GetMediaTrackInfo_Value(t, "B_PHASE") > 0.5 ? 0.0 : 1.0);
+            Undo_EndBlock2(nullptr, "Toggle polarity", UNDO_STATE_TRACKCFG);
+        }
+    }
     if (g_pluginBypassReq.exchange(false)) {
         if (auto t = resolveActiveFx_(); t.tr)
             TrackFX_SetEnabled(t.tr, t.fxIdx, !TrackFX_GetEnabled(t.tr, t.fxIdx));
@@ -60511,6 +60530,21 @@ void registerBindingHandlers()
         "Plug-in: toggle bypass (active FX)", false
     });
 
+    // Track polarity with a state (forum list 2026-12-14, #15): REAPER's own
+    // action reports no on/off, so a key bound to it could never light. Posts
+    // only, like plugin_bypass; the LED reads the focused track.
+    registerBuiltin("track_polarity_toggle", DescBuilder{
+        [](bool firing, bool /*pressed*/, int /*param*/) {
+            if (!firing) return;
+            g_trackPolarityReq.store(true);
+        },
+        [](int) {
+            MediaTrack* t = activeFocusTrack_();
+            return t && GetMediaTrackInfo_Value(t, "B_PHASE") > 0.5;
+        },
+        "Track: toggle polarity (selected tracks)", false
+    });
+
     registerBuiltin("plugin_offline", DescBuilder{
         [](bool firing, bool /*pressed*/, int /*param*/) {
             if (!firing) return;
@@ -61423,6 +61457,7 @@ void registerBindingHandlers()
             "master_pin_strip1", "master_pin_strip8", "uc1_outgain_fader_toggle",
             "fav_copy_own_toggle", "cs_copy_own_toggle", "bc_copy_own_toggle",
             "plugin_bypass", "plugin_offline", "show_fx_chain", "show_focused_plugin_gui",
+            "track_polarity_toggle",
             "jog_env_target_toggle", "jog_fade_nav_toggle", "jog_fade_follow_toggle",
             "jog_fade_xfade_editor_toggle",
             "multi_select_as_temp_group_toggle", "focus_set_toggle_uf1_channel",

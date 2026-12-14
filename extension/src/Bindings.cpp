@@ -9147,6 +9147,7 @@ const char* builtinCategory(const std::string& n)
 
     if (n == "selection_clear_all"
      || n == "tracks_arm_all"
+     || n == "track_polarity_toggle"
      || n == "automation_zero_all")
         return "Tracks";
 
@@ -9615,6 +9616,10 @@ static const BuiltinDoc kBuiltinDocs[] = {
     { "tracks_arm_all",
       "Arms every track for recording, or unarms them all if they already "
       "are. REAPER's own action only arms." },
+    { "track_polarity_toggle",
+      "Flips the polarity of the selected tracks, or of the focused track "
+      "when none is selected. The key lights while the focused track's "
+      "polarity is inverted." },
     { "automation_zero_all",
       "Puts every track's automation mode back to Trim/Read." },
     { "folder_mode",
@@ -10426,6 +10431,7 @@ static const BuiltinLabel kBuiltinLabels[] = {
     { "focus_set_toggle", "Focus Toggle" },
     { "touch_to_learn_toggle", "Touch Learn" },
     { "track_scroll", "Track Scrl" },
+    { "track_polarity_toggle", "Polarity" },
     { "track_select_range", "Extend Sel" },
     { "tracks_arm_all", "Arm All Trks" },
     { "uc1_outgain_fader_toggle", "Out Gain" },
