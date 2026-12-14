@@ -23125,9 +23125,11 @@ void drawFxLearnEditor_(ImGui_Context* ctx)
                     auto it = usedBy.find(p);
                     const bool isBound = (it != usedBy.end());
 
-                    // Already-mapped rows: render disabled so the user can't
-                    // accidentally re-bind (clear the existing binding via
-                    // the schematic's right-click menu first). The Selectable
+                    // Already-mapped rows: drawn dim, and a CLICK does not bind
+                    // them, so listening mode cannot re-bind one by accident.
+                    // DRAGGING one onto a cell does: a parameter may sit on
+                    // several controls, e.g. Dry/Wet on every UF1 page (forum
+                    // list 2026-12-14, #1, on every surface). The Selectable
                     // carries only the index + param name; the "-> binding"
                     // label is rendered via SameLine at a fixed x-offset so
                     // arrows line up vertically across rows regardless of
@@ -23142,9 +23144,18 @@ void drawFxLearnEditor_(ImGui_Context* ctx)
                     // that throws, without the volume that made the pane unusable.
                     bool selected = false;
                     int  selFlags = ImGui_SelectableFlags_AllowDoubleClick;
-                    if (isBound) selFlags |= ImGui_SelectableFlags_Disabled;
-                    if (ImGui_Selectable(ctx, rowLbl, &selected, &selFlags,
-                                         nullptr, nullptr)) {
+                    // Dim, not Disabled: a disabled item can never become a
+                    // drag source.
+                    if (isBound)
+                        ImGui_PushStyleColor(ctx, ImGui_Col_Text,
+                            ImGui_GetStyleColor(ctx, ImGui_Col_TextDisabled));
+                    const bool rowClicked = ImGui_Selectable(
+                        ctx, rowLbl, &selected, &selFlags, nullptr, nullptr);
+                    if (isBound) {
+                        int one = 1;
+                        ImGui_PopStyleColor(ctx, &one);
+                    }
+                    if (rowClicked && !isBound) {
                         if (g_listeningLinkIdx >= 0 && topo) {
                             bindSlot_(g_listeningLinkIdx, p);
                             autoAdvanceListening_(*topo);
@@ -23169,9 +23180,8 @@ void drawFxLearnEditor_(ImGui_Context* ctx)
 
                     // Drag source — payload is the vst3 param index encoded
                     // as ASCII. Schematic pads accept it via "FXL_PARAM" type.
-                    // Disabled rows are still draggable would surprise the
-                    // user (the row looks dim), so gate this on isBound too.
-                    if (!isBound) {
+                    // Bound rows drag too (see above).
+                    {
                         int dndFlags = 0;
                         if (ImGui_BeginDragDropSource(ctx, &dndFlags)) {
                             char payload[16];
