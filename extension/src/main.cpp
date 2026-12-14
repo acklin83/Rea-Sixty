@@ -34007,6 +34007,19 @@ static std::string userParamLabel_(MediaTrack* tr, int fx, int p)
 //   3. the canonical LinkSlot name                 (built-in SSL strips)
 //   4. the plug-in's own param name                (last resort)
 // Callers pass whatever they have for (1); everything below it is shared.
+// The identity of the plug-in at (tr, fx) for the per-tick label caches below:
+// its GUID. Keyed on the index alone, a cache handed the deleted plug-in's names
+// to the one that moved up into its place, because nothing on that path bumps
+// the catalog generation (forum list 2026-12-14, #19). All zero when REAPER has
+// no GUID for the slot, which still keys apart from any real plug-in.
+static std::array<unsigned char, 16> fxGuidKey_(MediaTrack* tr, int fx)
+{
+    std::array<unsigned char, 16> k{};
+    if (const GUID* g = TrackFX_GetFXGUID(tr, fx))
+        std::memcpy(k.data(), g, sizeof(GUID) < k.size() ? sizeof(GUID) : k.size());
+    return k;
+}
+
 static std::string uf1ParamDisplayName_(MediaTrack* tr, int fx, int p,
                                         const std::string& slotLabel)
 {
@@ -34019,18 +34032,19 @@ static std::string uf1ParamDisplayName_(MediaTrack* tr, int fx, int p,
     // flicker, which follows directly with no decay (Frank 2026-08-09).
     // Invalidated whenever the catalog changes (a rename, a bind, a load).
     struct Key {
-        MediaTrack* tr; int fx; int p;
+        MediaTrack* tr; int fx; int p; std::array<unsigned char, 16> guid;
         bool operator<(const Key& o) const {
             if (tr != o.tr) return tr < o.tr;
             if (fx != o.fx) return fx < o.fx;
-            return p < o.p;
+            if (p != o.p) return p < o.p;
+            return guid < o.guid;
         }
     };
     static std::map<Key, std::string> sCache;
     static int sGen = -1;
     const int gen = uf8::user_plugins::generation();
     if (gen != sGen) { sGen = gen; sCache.clear(); }
-    const Key k{tr, fx, p};
+    const Key k{tr, fx, p, fxGuidKey_(tr, fx)};
     if (auto it = sCache.find(k); it != sCache.end()) return it->second;
 
     std::string out;
@@ -34062,18 +34076,19 @@ static std::string sharedSlotLabel_(MediaTrack* tr, int fx, int linkIdx,
 {
     if (!tr || fx < 0 || linkIdx < 0 || vst3Param < 0) return {};
     struct Key {
-        MediaTrack* tr; int fx; int li;
+        MediaTrack* tr; int fx; int li; std::array<unsigned char, 16> guid;
         bool operator<(const Key& o) const {
             if (tr != o.tr) return tr < o.tr;
             if (fx != o.fx) return fx < o.fx;
-            return li < o.li;
+            if (li != o.li) return li < o.li;
+            return guid < o.guid;
         }
     };
     static std::map<Key, std::string> sCache;
     static int sGen = -1;
     const int gen = uf8::user_plugins::generation();
     if (gen != sGen) { sGen = gen; sCache.clear(); }
-    const Key k{tr, fx, linkIdx};
+    const Key k{tr, fx, linkIdx, fxGuidKey_(tr, fx)};
     if (auto it = sCache.find(k); it != sCache.end()) return it->second;
 
     std::string out;
@@ -37987,10 +38002,28 @@ void uf1PaintChannel_()
         }
     }
     const bool planeLost = g_uf1PlaneLost.exchange(false, std::memory_order_relaxed);
+    // ⇨ THE STRIP TYPE ON THE LATCH TRACK IS A LAYOUT EVENT. The firmware latches
+    // its channel-strip layout on the CS-TYPE string the burst below sends, and
+    // that burst only runs on layoutChanged. Deleting the first plug-in of a
+    // chain can change the resolved type on the SAME track, with no track,
+    // view or identity edge, so the old layout stayed under the new strip
+    // (forum list 2026-12-14, #19). The TYPE, not the plug-in: two strips of one
+    // type share a layout, and a re-latch is a visible burst. Same latch track
+    // and fallback as the burst.
+    static int sLatchType = INT_MIN;
+    int latchTypeNow = -1;
+    {
+        MediaTrack* const latchTr = uf1FaderTrack_() ? uf1FaderTrack_() : tr;
+        MediaTrack* lt = nullptr; int lf = -1;
+        if (latchTr) latchTypeNow = uf1ResolveCsFx_(latchTr, lt, lf);
+    }
+    const bool csTypeChanged = (latchTypeNow != sLatchType);
+    sLatchType = latchTypeNow;
     const bool changed = (tr != sTr) || viewChanged || subModeChanged
                        || screenChanged || menuEdge
                        || modeFieldChanged || identChanged || shiftChanged
-                       || modChanged || presetClosed || instanceChanged || planeLost;
+                       || modChanged || presetClosed || instanceChanged || planeLost
+                       || csTypeChanged;
     // Bus-Comp GR meter on the four display soft-key LEDs (Settings → Devices →
     // Metering). Read ONCE per tick, here, because two places need it: the p188
     // soft-key block must know whether to leave those LEDs alone, and the meter
@@ -38010,7 +38043,8 @@ void uf1PaintChannel_()
     // meters to their idle 0xff state, which the pacer then undoes a frame later.
     // Layout-establishing sends use THIS gate; text/label repaints keep `changed`.
     const bool layoutChanged = (tr != sTr) || viewChanged || screenChanged
-                             || identChanged || presetClosed || planeLost;
+                             || identChanged || presetClosed || planeLost
+                             || csTypeChanged;
     sTr = tr;
     // The meter INSTANCE the view reads can change with NO UF1 action: the
     // auto-follow tracks the SELECTED REAPER track (Frank 2026-07-29). When it
