@@ -26,6 +26,7 @@
 // the time it was made, and "files": { name: base64 }. Base64 because the files
 // are not all UTF-8 (TotalMix names come in as Latin-1) and a logo is binary.
 
+#include <functional>
 #include <string>
 #include <vector>
 
@@ -71,5 +72,17 @@ bool stage(const std::string& path, std::string& err);
 // the settings page ("" when nothing was staged); lastApplied() keeps it.
 std::string applyStaged();
 const std::string& lastApplied();
+
+// ⇨ THE EXTENSIONS (plan .local-docs/orc-extensions-plan.md section 16, M10; F10, LP8):
+// their list and their settings travel with a profile, without address and secret
+// fields (answer A above: the computer's links stay; F10: secrets stay). Set by ORC
+// before applyStaged; unset, a profile carries no extensions.
+struct ExtensionsHook {
+    // "extensions.json" and "extensions/<id>/settings.json".
+    std::function<std::vector<File>()>                    exportFiles;
+    // At start, with all files of the profile; a sentence for the result line.
+    std::function<std::string(const std::vector<File>&)>  importFiles;
+};
+void setExtensionsHook(ExtensionsHook hook);
 
 } // namespace orc::profile

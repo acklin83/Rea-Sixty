@@ -8,6 +8,7 @@
 #include "ExtInstall.h"
 #include "ExtPackage.h"
 #include "ExtPermit.h"
+#include "ExtProfile.h"
 #include "Sha256.h"
 
 #include <cstdio>
@@ -250,6 +251,60 @@ static void testCompanion(const fs::path& root)
     EXPECT(permissionsKey(none) == reasixty::sha256Base64("net:files:0;peer:0;"));
 }
 
+// ⇨ M10: a profile carries the list and the settings, without addresses and secrets.
+static void testProfile(const fs::path& base)
+{
+    const fs::path a = base / "profile-a", b = base / "profile-b";
+    const std::string id = "org.example.prof";
+    const std::string manifest = "{\"id\":\"" + id + "\",\"name\":\"Prof\",\"version\":\"1.4.0\",\"api\":1,"
+                                 "\"minOrc\":\"1.0.0\",\"main\":\"main.luau\"}";
+    const std::string main =
+        "orc.settings.schema({\n"
+        "  { type = 'text', key = 'label', label = 'Label' },\n"
+        "  { type = 'address', key = 'ip', label = 'IP' },\n"
+        "  { type = 'secret', key = 'key', label = 'Key' },\n"
+        "  { type = 'list', key = 'rows', label = 'Rows', rows = 2, fields = {\n"
+        "      { type = 'text', key = 'name', label = 'Name' }, { type = 'address', key = 'ip', label = 'IP' } } },\n"
+        "})\n";
+    for (const fs::path& r : { a, b }) {
+        writeText(r / id / "extension.json", manifest);
+        writeText(r / id / "main.luau", main);
+    }
+    writeText(a / id / "data" / "settings.json",
+              R"({"label":"Studio A","ip":"10.0.0.5","key":"s3cret","rows.1.name":"Kick","rows.1.ip":"10.0.0.6","gone":"x"})");
+    std::vector<orc::profile::File> files;
+    {
+        Host host(a.string(), "?");
+        host.startAll();
+        files = exportExtensions(&host, a.string());
+        host.stopAll();
+    }
+    std::string list, settings;
+    for (const auto& f : files) {
+        if (f.name == "extensions.json") list = f.data;
+        if (f.name == "extensions/" + id + "/settings.json") settings = f.data;
+    }
+    EXPECT(contains(list, "\"id\":\"" + id + "\",\"version\":\"1.4.0\""));
+    EXPECT(contains(settings, "Studio A") && contains(settings, "Kick"));
+    EXPECT(!contains(settings, "10.0.0") && !contains(settings, "s3cret") && !contains(settings, "gone"));
+
+    // Here: its own address and key stay, the label comes from the profile.
+    writeText(b / id / "data" / "settings.json", R"({"label":"Studio B","ip":"192.168.1.9","key":"mine"})");
+    files.push_back({ "extensions.json", "[{\"id\":\"" + id + "\",\"version\":\"1.4.0\",\"origin\":\"stoersender\"},"
+                                         "{\"id\":\"org.example.missing\",\"version\":\"2.0.0\",\"origin\":\"file\"}]" });
+    files.push_back({ "extensions/org.example.missing/settings.json", R"({"label":"Later"})" });
+    const std::string line = importExtensions(files, b.string());
+    const std::string mine = readText(b / id / "data" / "settings.json");
+    EXPECT(contains(mine, "Studio A") && contains(mine, "192.168.1.9") && contains(mine, "mine") && contains(mine, "Kick"));
+    EXPECT(contains(line, "not installed here"));
+    // Not installed: its settings wait for the install, and it is listed.
+    EXPECT(contains(readText(b / ".kept" / "org.example.missing" / "data" / "settings.json"), "Later"));
+    auto w = profileWanted(b.string());
+    EXPECT(w.size() == 1 && w[0].id == "org.example.missing" && w[0].origin == "file");
+    dropProfileWanted(b.string());
+    EXPECT(profileWanted(b.string()).empty());
+}
+
 int main(int argc, char** argv)
 {
     const fs::path root = fs::absolute(argc > 1 ? argv[1] : "ext_install_scratch");
@@ -261,6 +316,7 @@ int main(int argc, char** argv)
     testHostSkipsDotFolders(root);
     testRightsAfterAnUpdate(root);
     testCompanion(root);
+    testProfile(root);
     fs::remove_all(root, ec);
     if (g_fail) { std::printf("%d failed\n", g_fail); return 1; }
     std::printf("ext_install ok\n");

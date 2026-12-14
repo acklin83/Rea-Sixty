@@ -1446,7 +1446,7 @@ if(APPLE OR WIN32)
     endif()
     target_link_libraries(orc_luau PUBLIC orc_zlib)
     # The host: manifest, JSON between Luau and text, one extension, the folder.
-    set(ORC_EXT_SOURCES orc/ExtManifest.cpp orc/ExtJson.cpp orc/ExtRuntime.cpp orc/ExtFace.cpp orc/ExtHost.cpp orc/ExtPermit.cpp orc/ExtNet.cpp orc/ExtOsc.cpp orc/ExtPackage.cpp orc/ExtInstall.cpp orc/ExtCompanion.cpp orc/ExtIndex.cpp orc/ExtMarket.cpp src/Sha256.cpp)
+    set(ORC_EXT_SOURCES orc/ExtManifest.cpp orc/ExtJson.cpp orc/ExtRuntime.cpp orc/ExtFace.cpp orc/ExtHost.cpp orc/ExtPermit.cpp orc/ExtNet.cpp orc/ExtOsc.cpp orc/ExtPackage.cpp orc/ExtInstall.cpp orc/ExtCompanion.cpp orc/ExtIndex.cpp orc/ExtMarket.cpp orc/ExtProfile.cpp src/Sha256.cpp)
     # What ExtNet stands on (stage 3): the system's HTTPS client and the WebSocket.
     # ORC has both in ORC_SHARED_SOURCES; a target without those adds these.
     set(ORC_EXT_NET_DEPS src/WsClient.cpp ${ORC_HTTP_SOURCE})

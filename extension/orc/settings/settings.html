@@ -341,7 +341,7 @@ const DRAW={
         const sw=e.state==='problem'?'':'<button type="button" class="b sm" data-extsw="'+esc(e.id)+'" data-on="'+(e.state==='off'?1:0)+'">'+(e.state==='off'?'Turn on…':'Turn off…')+'</button> ';
         return '<td class="k">'+link+'</td><td class="w">'+esc(e.version)+'</td><td class="w"><span class="note">'+esc(fromText(e))+'</span></td><td class="w" data-live>'+st(e)+'</td><td class="dimtext" data-live>'+esc(e.reason)+'</td><td class="w">'+up+sw+'<button type="button" class="b sm danger" data-extrm="'+esc(e.id)+'">Remove…</button></td>'}));
     return '<div class="cards">'
-    +(F?extFileCard(F):'')+jobCard(K)
+    +(F?extFileCard(F):'')+jobCard(K)+wantedCard(S.extWanted||[],K)
     +(extUpd?extUpdateCard(K.entries.find(x=>x.id===extUpd)):'')
     +(extSw?extSwitchCard(L.find(e=>e.id===extSw.id),extSw.on):'')
     +(extRm&&L.some(e=>e.id===extRm)?extRemoveCard(L.find(e=>e.id===extRm)):'')
@@ -405,6 +405,14 @@ function extFileCard(F){
     +'<p class="note mt">If you install it, it is allowed to:</p><ul class="perms">'+(F.perms.length?F.perms.map(w=>'<li>'+esc(w)+'</li>').join(''):'<li>Show on its surfaces and keep its settings</li>')+'</ul>'
     +'<p class="note">This file is not from an index. ORC lets it do only what is listed here. '+esc(again)+' ORC restarts to install it.</p>'
     +'<div class="acts mt"><button type="button" class="b"'+M({t:'extFileInstall'})+'>Install and restart</button><button type="button" class="b"'+M({t:'extFileCancel'})+'>Cancel</button></div>',true);
+}
+// ⇨ FROM AN IMPORTED PROFILE (M10, LP8): what it has and this computer has not. From
+// a source when one lists it, else by hand.
+function wantedCard(W,K){
+  if(!W.length)return '';
+  return card('From the profile, not installed here',table(['Extension','Version',''],W.map(w=>{const o=K.entries.find(x=>x.id===w.id);
+      return '<td class="k">'+esc(o?o.name:w.id)+'</td><td class="w">'+esc(w.version)+'</td><td class="w">'+(o?'<button type="button" class="b sm" data-mkgo="'+esc(w.id)+'">Show in Discover</button>':'<span class="note">'+(w.origin==='file'?'From a file: install it by hand':'Not found in your sources')+'</span>')+'</td>'}))
+    +'<p class="note mt">Their settings from the profile are kept and come with the install.</p><div class="acts mt"><button type="button" class="b"'+M({t:'extWantedClear'})+'>Done</button></div>',true);
 }
 // Where an installed one came from (ExtInstall.h, installed.json).
 function fromText(e){
@@ -624,6 +632,8 @@ document.addEventListener('click',e=>{
   if(up){extUpd=up.dataset.extupd||null;delete last[page];draw();$('#main').scrollTop=0;return}
   const sw=e.target.closest('[data-extsw]');
   if(sw){extSw=sw.dataset.extsw?{id:sw.dataset.extsw,on:sw.dataset.on==='1'}:null;delete last[page];draw();$('#main').scrollTop=0;return}
+  const mg=e.target.closest('[data-mkgo]');
+  if(mg){mkOpen=mg.dataset.mkgo;go('discover');$('#main').scrollTop=0;return}
   const mo=e.target.closest('[data-mkopen]');
   if(mo){mkOpen=mo.dataset.mkopen||null;delete last[page];draw();$('#main').scrollTop=0;return}
   const mf=e.target.closest('[data-mkfilt]');

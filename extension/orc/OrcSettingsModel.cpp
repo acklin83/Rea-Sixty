@@ -10,6 +10,7 @@
 #include "ExtInstall.h"
 #include "ExtMarket.h"
 #include "ExtPackage.h"
+#include "ExtProfile.h"
 #include "ExtJson.h"
 #include "HueManager.h"
 #include "JsonTree.h"
@@ -1007,6 +1008,7 @@ void applyExt(const std::string& t, const wdl_json_element* m, Context& c)
     // ⇨ INSTALL, UPDATE, REMOVE WITH A RESTART (Frank 14.12.2026, S4; ExtInstall.h):
     // the work goes to .pending, ORC starts again and opens the extension's page.
     if (t == "extChoose") { if (c.host.chooseExtPackage) c.host.chooseExtPackage(); return; }
+    if (t == "extWantedClear") { orc::ext::dropProfileWanted(extRoot()); return; }
     // ⇨ THE MARKETPLACE (ExtMarket.h). Installs stage and restart (S4) when done.
     if (ex::Market* mk = ex::Market::current()) {
         if (t == "extCheck")     { mk->refresh(); return; }
@@ -1434,6 +1436,10 @@ std::string stateJson(const Context& c)
             pend += std::string(pend.empty() ? "" : ",") + jstr(id) + ":" + jstr(action);
         o += ",\"extPending\":{" + pend + "}";
         o += ",\"market\":" + marketJson();
+        // M10: what an imported profile has and this computer has not.
+        o += ",\"extWanted\":" + arr(orc::ext::profileWanted(extRoot()), [](const orc::ext::Wanted& w) {
+            return "{\"id\":" + jstr(w.id) + ",\"version\":" + jstr(w.version) + ",\"origin\":" + jstr(w.origin) + "}";
+        });
     }
 
     // Who wears a TotalMix colour: mixer channels only. The effects carry a

@@ -57,6 +57,7 @@
 #include "ExtHost.h"
 #include "ExtInstall.h"
 #include "ExtMarket.h"
+#include "ExtProfile.h"
 #include "OrcModes.h"
 #include "OrcProfile.h"
 #include "ModeBuiltins.h"
@@ -171,7 +172,15 @@ int main()
     struct TimerEnd { ~TimerEnd() { ::timeEndPeriod(1); } } timerEnd;
 #endif
 
-    // ⇨ AN IMPORTED PROFILE (OrcProfile.h), before any file is read.
+    // ⇨ AN IMPORTED PROFILE (OrcProfile.h), before any file is read. With extensions,
+    // their list and settings travel with it (ExtProfile.h, plan section 16 M10).
+    if (orc::ext::kShipped)
+        orc::profile::setExtensionsHook({
+            [] { return orc::ext::exportExtensions(orc::ext::Host::current(), orc::supportDir() + "/extensions"); },
+            [](const std::vector<orc::profile::File>& f) {
+                return orc::ext::importExtensions(f, orc::supportDir() + "/extensions");
+            },
+        });
     if (const std::string r = orc::profile::applyStaged(); !r.empty())
         orc::logLine("ORC: %s\n", r.c_str());
 

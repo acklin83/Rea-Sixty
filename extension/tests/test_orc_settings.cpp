@@ -1092,7 +1092,9 @@ static void testPageHasEverything(const std::string& res)
         // M3/M7/M9: the marketplace.
         "Discover", "Sources", "Check for updates", "Check now", "Update all", "Publish an extension",
         "Turn off and restart", "Turn on and restart", "Update and restart", "Allow, update and restart",
-        "Not reviewed by Störsender Studio", "Add this source?", "Always on" }) {
+        "Not reviewed by Störsender Studio", "Add this source?", "Always on",
+        // M10: from an imported profile.
+        "From the profile, not installed here", "Show in Discover" }) {
         if (!has(page, word)) { std::printf("FAIL the page has no \"%s\"\n", word); ++g_fail; }
     }
     // ⛔ It is MoreMe (Frank 04.11.2026).

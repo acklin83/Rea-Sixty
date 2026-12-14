@@ -72,6 +72,7 @@ bool writeOver(const std::string& path, const std::string& data)
 }
 
 std::string g_lastApplied;
+ExtensionsHook g_extHook;
 
 } // namespace
 
@@ -206,8 +207,12 @@ std::string current()
         std::string data = orc_handover::readFile(d + "/" + s.logo);
         if (!data.empty()) files.push_back({ "logo/" + s.logo, std::move(data) });
     }
+    if (g_extHook.exportFiles)
+        for (File& f : g_extHook.exportFiles()) files.push_back(std::move(f));
     return pack(files, Info{ kVersion, orc::version(), timeText("%Y-%m-%d %H:%M") });
 }
+
+void setExtensionsHook(ExtensionsHook hook) { g_extHook = std::move(hook); }
 
 bool exportTo(const std::string& path, std::string& err)
 {
@@ -300,9 +305,11 @@ std::string applyStaged()
             if (n != old) orc_files::removeFile(d + "/" + old);
         ok &= writeOver(d + "/" + n, f.data);
     }
+    const std::string ext = g_extHook.importFiles ? g_extHook.importFiles(files) : std::string();
     orc_files::removeFile(staged);
     g_lastApplied = ok ? "Profile imported. The settings before it: profiles/" + backup
                        : "Profile imported in part. The settings before it: profiles/" + backup;
+    if (!ext.empty()) g_lastApplied += " " + ext;
     return g_lastApplied;
 }
 
