@@ -9,6 +9,14 @@ on:
 # the installer. Its own workflow, so a red ORC does not hold up the extension's DLL
 # and a run here does not wait for the Mac runners.
 
+# ⇨ ONLY THE NEWEST COMMIT ON MAIN (Frank 14.12.2026): a push to main cancels the
+# run of the commit before it, which the newer one contains anyway. Several
+# sessions push at once, and the few Mac runners worked through every commit in
+# turn (arm64 queued over an hour). A tag has a ref of its own and is never cancelled.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref == 'refs/heads/main' }}
+
 jobs:
   orc:
     runs-on: windows-latest
