@@ -1221,6 +1221,30 @@ static bool softKeyDropTarget_(ImGui_Context* ctx, const char* type,
     ImGui_EndDragDropTarget(ctx);
     return got;
 }
+// A drag of `type` resting on the item just submitted (a page, layer or bank
+// switch) for a moment: true once, so the caller switches there and the drop
+// lands on the page it opened (FX Learn, forum list 2026-12-14, #22). `key`
+// names the switch; leaving it re-arms.
+static bool dragDwellSwitch_(ImGui_Context* ctx, const char* type, const char* key)
+{
+    static std::string sKey;
+    static double sSince = 0.0;
+    static bool   sFired = false;
+    static int    sFrame = -10;
+    if (!ImGui_BeginDragDropTarget(ctx)) return false;
+    int af = ImGui_DragDropFlags_AcceptBeforeDelivery
+           | ImGui_DragDropFlags_AcceptNoDrawDefaultRect;
+    char buf[64] = {0};
+    const bool over = ImGui_AcceptDragDropPayload(ctx, type, buf, int(sizeof(buf)), &af);
+    ImGui_EndDragDropTarget(ctx);
+    if (!over) return false;
+    const int frame = ImGui_GetFrameCount(ctx);
+    const double now = ImGui_GetTime(ctx);
+    if (sKey != key || frame > sFrame + 2) { sKey = key; sSince = now; sFired = false; }
+    sFrame = frame;
+    if (!sFired && now - sSince > 0.45) { sFired = true; return true; }
+    return false;
+}
 
 // NOT called "layer" anywhere the user can see it — that word already means
 // the surface layers 1-3 (Frank 2026-08-18). These are modifiers.
@@ -9945,6 +9969,36 @@ int   g_fxlAddParam   = -1;
 float g_fxlAddNorm    = 0.5f;
 char  g_fxlAddFilter[64] = {};
 
+// Drag one UC1 control's layer onto another (forum list 2026-12-14, #22),
+// across the modifier layers too: the two layers swap whole (param, invert,
+// label, travel, push cycle), an empty target is a move, `copy` keeps the
+// source. The caller only offers knob onto knob and button onto button.
+void dropUc1Layer_(int linkFrom, int layerFrom, int linkTo, int layerTo, bool copy)
+{
+    if (g_editingMatch.empty() || linkFrom < 0 || linkTo < 0) return;
+    if (linkFrom == linkTo && layerFrom == layerTo) return;
+    auto cat = uf8::user_plugins::get();   // copy
+    for (auto& m : cat.maps) {
+        if (m.match != g_editingMatch) continue;
+        auto slotFor = [&](int li) -> uf8::UserLinkSlot& {
+            for (auto& s : m.slots) if (s.linkIdx == li) return s;
+            uf8::UserLinkSlot ns{};
+            ns.linkIdx = li;
+            m.slots.push_back(ns);
+            return m.slots.back();
+        };
+        slotFor(linkFrom);                 // create both first: push_back moves
+        slotFor(linkTo);
+        uf8::SlotLayer& a = uf8::fxLayerOf(slotFor(linkFrom), layerFrom);
+        uf8::SlotLayer& b = uf8::fxLayerOf(slotFor(linkTo), layerTo);
+        if (copy) b = a;
+        else      std::swap(a, b);
+        uf8::user_plugins::upsert(m);
+        persistAndReport_();
+        break;
+    }
+}
+
 void bindSlot_(int linkIdx, int vst3Param)
 {
     // ⇨ THE FIRST ASSIGNMENT MAKES THE MAP, like the first touch does in the
@@ -11694,6 +11748,35 @@ void setUf1LedRgb_(int pos, uint32_t rgb)
         uf1SlotRef_(u, /*softKeys*/true, pos).ledRgb = rgb;
     });
 }
+// Drag one UF1 slot onto another (forum list 2026-12-14, #22): the two swap,
+// so an empty target is a move; `copy` leaves the source where it was. The
+// whole slot goes, parameter, label, colours, travel and push cycle; only the
+// position stays with the place.
+void dropUf1Slot_(bool softKeys, int from, int to, bool copy)
+{
+    if (from == to || from < 0 || to < 0) return;
+    mutateUf1_([&](uf8::UserUf1Map& u) {
+        auto& v = softKeys ? u.softKeys : u.vpots;
+        auto find = [&](int pos) -> int {
+            for (size_t i = 0; i < v.size(); ++i)
+                if (v[i].pos == pos) return static_cast<int>(i);
+            return -1;
+        };
+        const int a = find(from), b = find(to);
+        uf8::UserUf1Slot sa = (a >= 0) ? v[static_cast<size_t>(a)] : uf8::UserUf1Slot{};
+        uf8::UserUf1Slot sb = (b >= 0) ? v[static_cast<size_t>(b)] : uf8::UserUf1Slot{};
+        sa.pos = to;
+        sb.pos = from;
+        std::vector<uf8::UserUf1Slot> keep;
+        for (size_t i = 0; i < v.size(); ++i)
+            if (static_cast<int>(i) != b && (copy || static_cast<int>(i) != a))
+                keep.push_back(v[i]);
+        keep.push_back(sa);
+        if (!copy && b >= 0) keep.push_back(sb);
+        v = std::move(keep);
+    });
+}
+
 // One step's colour (2026-12-14, #13). 0 clears it; trailing empty steps are
 // dropped so a key with no step colours stores nothing.
 void setUf1StepRgb_(int pos, int step, uint32_t rgb)
@@ -11848,6 +11931,27 @@ void bindUf8_(int kind, int strip, int bank, int vst3Param, bool asToggle = fals
         if (asToggle && p.param && (kind == 1 || kind == 2))
             u.banks.banks[g_uf8EditingFaderBank][bank][strip].vpotMode
                 = uf8::VPotMode::Toggle;
+    });
+}
+
+// Drag one UF8 V-Pot slot onto another (forum list 2026-12-14, #22), across
+// V-Pot banks and fader banks: the two whole slots swap (param, label, mode,
+// colour, travel, step cycle), an empty target is a move, `copy` keeps the
+// source. Faders and the Solo/Cut/Sel keys are not part of it.
+void dropUf8VpotSlot_(int fbFrom, int bankFrom, int stripFrom,
+                      int fbTo, int bankTo, int stripTo, bool copy)
+{
+    auto ok = [](int fb, int bk, int st) {
+        return fb >= 0 && fb < uf8::kUserUf8FaderBankCount
+            && bk >= 0 && bk < uf8::kUserUf8VpotBankCount && st >= 0 && st < 8;
+    };
+    if (!ok(fbFrom, bankFrom, stripFrom) || !ok(fbTo, bankTo, stripTo)) return;
+    if (fbFrom == fbTo && bankFrom == bankTo && stripFrom == stripTo) return;
+    mutateUf8_([&](uf8::UserUf8Map& u) {
+        auto& a = u.banks.banks[fbFrom][bankFrom][stripFrom];
+        auto& b = u.banks.banks[fbTo][bankTo][stripTo];
+        if (copy) b = a;
+        else      std::swap(a, b);
     });
 }
 
@@ -15670,6 +15774,16 @@ void drawUc1Control_(ImGui_Context* ctx, ImGui_DrawList* dl,
     ImGui_SetCursorScreenPos(ctx, ox + bx, oy + by);
     int ibFlags = 0;
     ImGui_InvisibleButton(ctx, btnId, bw, bh, &ibFlags);
+    // A bound control drags onto another of its kind, on this layer or,
+    // through the layer buttons, another one (#22, 2026-12-14). Knob = 0,
+    // button = 1 in the payload, so the drop can refuse the other kind.
+    const int uc1Class = (ctrl.kind == Uc1Control::Knob) ? 0 : 1;
+    if (exists && isMapped && !isListen) {
+        char pl[40];
+        snprintf(pl, sizeof(pl), "%d %d %d", ctrl.linkIdx, g_fxLearnEditLayer, uc1Class);
+        softKeyDragSource_(ctx, "FXL_UCCELL", pl,
+                           slot && slot->name ? slot->name : "control");
+    }
 
     int lbtn = 0;
     if (exists && ImGui_IsItemClicked(ctx, &lbtn) && lbtn == 0) {
@@ -15726,6 +15840,16 @@ void drawUc1Control_(ImGui_Context* ctx, ImGui_DrawList* dl,
                 if (g_listeningLinkIdx == ctrl.linkIdx)
                     autoAdvanceListening_(topo);
             }
+        }
+        char cellPl[40] = {};
+        int cellFlags = 0;
+        if (ImGui_AcceptDragDropPayload(ctx, "FXL_UCCELL", cellPl,
+                                        int(sizeof(cellPl)), &cellFlags)) {
+            int li = -1, ly = 0, cls = -1;
+            if (std::sscanf(cellPl, "%d %d %d", &li, &ly, &cls) == 3
+                && cls == uc1Class)
+                dropUc1Layer_(li, ly, ctrl.linkIdx, g_fxLearnEditLayer,
+                    softKeyDropNow_(ctx) == uf8::bindings::SoftKeyDrop::Copy);
         }
         ImGui_EndDragDropTarget(ctx);
     }
@@ -18325,6 +18449,12 @@ void drawUf8Control_(ImGui_Context* ctx, ImGui_DrawList* dl,
             // editor's view. Strips are 0-indexed → bank index.
             reasixty_setSoftKeyBank(ctrl.strip);
         }
+        {
+            // A V-Pot dragged over a bank key opens that bank (#22).
+            char dk[24]; snprintf(dk, sizeof(dk), "u8b%d", ctrl.strip);
+            if (dragDwellSwitch_(ctx, "FXL_U8CELL", dk))
+                reasixty_setSoftKeyBank(ctrl.strip);
+        }
 
         // Right-click menu — Frank 2026-05-13. TopSoftKey N in the
         // mockup represents the hardware bank-N selector. Menu edits
@@ -18509,6 +18639,14 @@ void drawUf8Control_(ImGui_Context* ctx, ImGui_DrawList* dl,
     ImGui_SetCursorScreenPos(ctx, ox + bx, oy + by);
     int ibFlags = 0;
     ImGui_InvisibleButton(ctx, btnId, bw, bh, &ibFlags);
+    // A bound V-Pot drags onto another V-Pot, also in another bank (#22).
+    if (ctrl.kind == Uf8Control::VPot && isMapped && !isListen) {
+        char pl[40];
+        snprintf(pl, sizeof(pl), "%d %d %d", g_uf8EditingFaderBank, bank, ctrl.strip);
+        char nm[48];
+        snprintf(nm, sizeof(nm), "V-Pot %d", ctrl.strip + 1);
+        softKeyDragSource_(ctx, "FXL_U8CELL", pl, nm);
+    }
 
     int lbtn = 0;
     if (ImGui_IsItemClicked(ctx, &lbtn) && lbtn == 0) {
@@ -18611,6 +18749,18 @@ void drawUf8Control_(ImGui_Context* ctx, ImGui_DrawList* dl,
             if (p >= 0) {
                 bindUf8_(ctrl.kind, ctrl.strip, bank, p);
                 if (isListen) g_listeningUf8.clear();
+            }
+        }
+        if (ctrl.kind == Uf8Control::VPot) {
+            char cellPl[40] = {};
+            int cellFlags = 0;
+            if (ImGui_AcceptDragDropPayload(ctx, "FXL_U8CELL", cellPl,
+                                            int(sizeof(cellPl)), &cellFlags)) {
+                int fb = -1, bk = -1, st = -1;
+                if (std::sscanf(cellPl, "%d %d %d", &fb, &bk, &st) == 3)
+                    dropUf8VpotSlot_(fb, bk, st, g_uf8EditingFaderBank, bank,
+                        ctrl.strip,
+                        softKeyDropNow_(ctx) == uf8::bindings::SoftKeyDrop::Copy);
             }
         }
         ImGui_EndDragDropTarget(ctx);
@@ -19480,6 +19630,12 @@ void drawFxLearnUf1Cell_(ImGui_Context* ctx, const EditingFx& fx,
             g_listeningUf8.clear();
         }
     }
+    // A bound cell drags onto another of its kind (#22, 2026-12-14).
+    if (isMapped && !isListen) {
+        char pl[32];
+        snprintf(pl, sizeof(pl), "%d %d", softKeys ? 1 : 0, pos);
+        softKeyDragSource_(ctx, "FXL_U1CELL", pl, shown);
+    }
     if (tinted) { int popN = 3; ImGui_PopStyleColor(ctx, &popN); }
     if (tintText) { int popT = 1; ImGui_PopStyleColor(ctx, &popT); }
 
@@ -19527,6 +19683,17 @@ void drawFxLearnUf1Cell_(ImGui_Context* ctx, const EditingFx& fx,
                 bindUf1_(softKeys, pos, p);
                 if (isListen) g_listeningUf1.clear();
             }
+        }
+        // Another cell: same kind only, a V-Pot never lands on a soft-key.
+        char cellPl[32] = {};
+        int cellFlags = 0;
+        if (ImGui_AcceptDragDropPayload(ctx, "FXL_U1CELL", cellPl,
+                                        int(sizeof(cellPl)), &cellFlags)) {
+            int sk = -1, from = -1;
+            if (std::sscanf(cellPl, "%d %d", &sk, &from) == 2
+                && (sk == 1) == softKeys)
+                dropUf1Slot_(softKeys, from, pos,
+                    softKeyDropNow_(ctx) == uf8::bindings::SoftKeyDrop::Copy);
         }
         ImGui_EndDragDropTarget(ctx);
     }
@@ -20007,6 +20174,17 @@ void drawFxLearnUf1Schematic_(ImGui_Context* ctx, const EditingFx& fx)
                 s_hwPageSeen = p;
             }
         }
+        {
+            // A cell dragged over a page button opens that page (#22).
+            char dk[24]; snprintf(dk, sizeof(dk), "u1p%d", p);
+            if (dragDwellSwitch_(ctx, "FXL_U1CELL", dk)) {
+                g_uf1EditingPage = p;
+                if (pageLinked && !isSpare) {
+                    reasixty_setUf1CsPage(p);
+                    s_hwPageSeen = p;
+                }
+            }
+        }
         if (isSpare && ImGui_IsItemHovered(ctx, nullptr))
             ImGui_SetTooltip(ctx, "New page — exists once you bind something here");
         if (active) { int popN = 3; ImGui_PopStyleColor(ctx, &popN); }
@@ -20155,6 +20333,13 @@ void drawFxLearnUf8Schematic_(ImGui_Context* ctx, const EditingFx& fx)
             if (ImGui_Button(ctx, lbl, &bw, &bh)) {
                 ::reasixty_setUf8FaderBank(fb);
                 g_uf8EditingFaderBank = fb;
+            }
+            {
+                char dk[24]; snprintf(dk, sizeof(dk), "u8f%d", fb);
+                if (dragDwellSwitch_(ctx, "FXL_U8CELL", dk)) {
+                    ::reasixty_setUf8FaderBank(fb);
+                    g_uf8EditingFaderBank = fb;
+                }
             }
             if (active) {
                 int popN = 3;
@@ -22522,21 +22707,30 @@ void drawFxLearnEditor_(ImGui_Context* ctx)
         s_prevLiveLayer = liveLayer;
         ImGui_TextDisabled(ctx, "Layer:");
         ImGui_SameLine(ctx, nullptr, nullptr);
+        // A UC1 control dragged over a layer button opens that layer (#22).
+        auto layerDwell = [&](int L) {
+            char dk[16]; snprintf(dk, sizeof(dk), "ucl%d", L);
+            if (dragDwellSwitch_(ctx, "FXL_UCCELL", dk)) g_fxLearnEditLayer = L;
+        };
         if (ImGui_RadioButton(ctx, "Normal##fxl_layer_norm",
                               g_fxLearnEditLayer == uf8::FxLayer::Normal))
             g_fxLearnEditLayer = uf8::FxLayer::Normal;
+        layerDwell(uf8::FxLayer::Normal);
         ImGui_SameLine(ctx, nullptr, nullptr);
         if (ImGui_RadioButton(ctx, "Option##fxl_layer_opt",
                               g_fxLearnEditLayer == uf8::FxLayer::Option))
             g_fxLearnEditLayer = uf8::FxLayer::Option;
+        layerDwell(uf8::FxLayer::Option);
         ImGui_SameLine(ctx, nullptr, nullptr);
         if (ImGui_RadioButton(ctx, "Control##fxl_layer_ctrl",
                               g_fxLearnEditLayer == uf8::FxLayer::Control))
             g_fxLearnEditLayer = uf8::FxLayer::Control;
+        layerDwell(uf8::FxLayer::Control);
         ImGui_SameLine(ctx, nullptr, nullptr);
         if (ImGui_RadioButton(ctx, "Ctrl+Opt##fxl_layer_ctrlopt",
                               g_fxLearnEditLayer == uf8::FxLayer::ControlOption))
             g_fxLearnEditLayer = uf8::FxLayer::ControlOption;
+        layerDwell(uf8::FxLayer::ControlOption);
         if (g_fxLearnEditLayer != uf8::FxLayer::Normal) {
             ImGui_SameLine(ctx, nullptr, nullptr);
             if (ImGui_Button(ctx, "Copy from Normal##fxl_layer_copy",

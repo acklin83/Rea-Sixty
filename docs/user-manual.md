@@ -1861,6 +1861,8 @@ Editor body — depends on the domain:
 - **CS / BC domain:** the UC1 / strip schematic. Click a control to learn it to a plug-in parameter; the active row's combo lists every plug-in parameter (with current value if a live instance is on the focused track).
 - **UF8 only:** the UF8 strip-bar schematic. Drag a parameter onto a strip slot (V-Pot, top soft-key, etc.) — the slot is the drop target, and an empty one says so: *unmapped — drag a param here or click to listen*.
 
+**Moving a binding.** A mapped control drags onto another control of its kind: knob onto knob and button onto button on the UC1, V-Pot onto V-Pot on the UF8, V-Pot onto V-Pot and soft-key onto soft-key on the UF1. The two swap, everything included (parameter, label, colours, knob travel, push cycle), so dropping on an empty control is a move. Hold Cmd (Alt on Windows and Linux) as you let go to copy instead. To reach another page, bank or layer, rest the dragged control on its button for a moment (UF1 page, UF8 top soft-key or fader bank, UC1 layer) and it opens there. A parameter the list shows as already mapped still drags onto a second control.
+
 ### UC1 EXT FUNCS list (CS mode)
 
 Below the UC1 mockup, **Channel Strip domain only**, a 4-column grid lets you fill the UC1's hidden **EXT FUNCS** menu (opened with the UC1's **Back** button) with up to 10 of this plug-in's parameters. The grid is two side-by-side groups of five rows; each row is a **Name** field plus a **parameter** dropdown.
