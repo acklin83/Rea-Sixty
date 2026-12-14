@@ -31,3 +31,8 @@ test program with bridge stage 6; no Luau type file yet.
 - Permission words in an index name field keys ("mounts.ip"), not labels: question for Frank.
 - Stage 7: README and description of ORC, index public with Hue/DynaMount/OBS, manual to ORC/docs.
 - A message to the fork authors: a draft on Frank's word, he sends it.
+
+## CI, evening
+
+- Mac jobs of the newest main commit got no hosted runner twice (GitHub capacity for macOS arm64). Rerun with `gh run rerun <id> --failed`.
+- `ext_moved` failed once on macos-x86_64: `probes.load() >= 1` was read right after the extension showed "Gen1". The extension sees the connection once the kernel has it; the test server counts only after its own accept and read. Now waits (`640d1be2`). Build for `640d1be2`: all four jobs green.
