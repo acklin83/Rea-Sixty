@@ -8034,9 +8034,99 @@ static bool reaperHasPreReceiveSend_()
     return sHas == 1;
 }
 
+// REAPER 7.75 added a send list in mixer order: category/index + 0x10000000.
+// 7.76 and 7.77 fixed regressions in it, so it is trusted from 7.77 on.
+// Measured 2026-12-14 on REAPER 7.86 (Frank, probe script, one track with two
+// hardware outputs, two sends to the same track, two dragged sends and a gap):
+// GetTrackNumSends(tr, 0x10000000) = list length including the gap,
+// GetTrackSendName(tr, 0x10000000+i) is false on a gap, and
+// GetTrackSendInfo_Value(tr, 0x10000000, i, ...) reads the entry on mixer
+// row i (hardware outputs: null P_DESTTRACK). The list matched the mixer row
+// for row. The API gives no (category, index) for a row, so each row is
+// matched to the first unused entry with the same destination and the same
+// settings. Identical twins are interchangeable; REAPER fills unhinted rows in
+// index order, which is the order they are taken in here.
+constexpr int kSendUiOrder = 0x10000000;
+static bool reaperHasUiOrderedSends_()
+{
+    static int sHas = -1;
+    if (sHas < 0) {
+        int major = 0, minor = 0;
+        const char* v = GetAppVersion();
+        if (v && std::sscanf(v, "%d.%d", &major, &minor) >= 1)
+            sHas = (major > 7 || (major == 7 && minor >= 77)) ? 1 : 0;
+        else
+            sHas = 0;
+    }
+    return sHas == 1;
+}
+
+static bool sendEntriesMatch_(MediaTrack* tr, int catA, int idxA, int catB, int idxB)
+{
+    static const char* const kParms[] = {
+        "D_VOL", "D_PAN", "D_PANLAW", "B_MUTE", "B_PHASE", "B_MONO",
+        "I_SENDMODE", "I_SRCCHAN", "I_DSTCHAN", "I_AUTOMODE", "I_MIDIFLAGS",
+        "I_SLOT_HINT",
+    };
+    for (const char* parm : kParms)
+        if (GetTrackSendInfo_Value(tr, catA, idxA, parm)
+            != GetTrackSendInfo_Value(tr, catB, idxB, parm))
+            return false;
+    return true;
+}
+
+// Fills `out` from REAPER's mixer-ordered list. Returns false (out untouched
+// in meaning, caller rebuilds) when the list is unavailable or any row or any
+// send cannot be matched, so no send ever becomes unreachable.
+static bool buildSendLayoutFromUiOrder_(MediaTrack* tr, std::vector<CombinedSlot>& out)
+{
+    if (!reaperHasUiOrderedSends_()) return false;
+    if (GetTrackNumSends(tr, kSendUiOrder + 1) != kSendUiOrder) return false;
+    const int nUi = GetTrackNumSends(tr, kSendUiOrder);
+    if (nUi <= 0) return false;
+
+    struct Cand { int category; int apiIndex; MediaTrack* dest; bool used; };
+    std::vector<Cand> cands;
+    const int ext0 = sendIndexExtent_(tr, 0);
+    for (int i = 0; i < ext0; ++i) {
+        auto* dst = static_cast<MediaTrack*>(
+            GetSetTrackSendInfo(tr, 0, i, "P_DESTTRACK", nullptr));
+        if (dst && ValidatePtr2(nullptr, dst, "MediaTrack*"))
+            cands.push_back({0, i, dst, false});
+    }
+    const int nhw = GetTrackNumSends(tr, 1);
+    for (int i = 0; i < nhw; ++i) cands.push_back({1, i, nullptr, false});
+
+    std::vector<CombinedSlot> ui(static_cast<size_t>(nUi), CombinedSlot{0, -1});
+    char nameBuf[8];
+    for (int r = 0; r < nUi; ++r) {
+        if (!GetTrackSendName(tr, kSendUiOrder + r, nameBuf, sizeof(nameBuf)))
+            continue;   // gap: blank strip
+        auto* dst = static_cast<MediaTrack*>(
+            GetSetTrackSendInfo(tr, kSendUiOrder, r, "P_DESTTRACK", nullptr));
+        const bool isHw = (dst == nullptr);
+        if (!isHw && !ValidatePtr2(nullptr, dst, "MediaTrack*")) return false;
+        bool found = false;
+        for (auto& c : cands) {
+            if (c.used || (c.category == 1) != isHw || c.dest != dst) continue;
+            if (!sendEntriesMatch_(tr, kSendUiOrder, r, c.category, c.apiIndex)) continue;
+            c.used = true;
+            ui[static_cast<size_t>(r)] = {c.category, c.apiIndex};
+            found = true;
+            break;
+        }
+        if (!found) return false;
+    }
+    for (const auto& c : cands) if (!c.used) return false;
+    out.swap(ui);
+    return true;
+}
+
 // Build the focused-track SEND view exactly as REAPER's mixer send list shows
-// it: track sends (cat 0, including empty slots) AND hardware outputs (cat 1)
-// share ONE visual slot space. Hinted entries (I_SLOT_HINT >= 0, i.e. the user
+// it. From REAPER 7.77 the order comes from REAPER (above); the reconstruction
+// below is the fallback for older versions and unmatched lists: track sends
+// (cat 0, including empty slots) AND hardware outputs (cat 1) share ONE visual
+// slot space. Hinted entries (I_SLOT_HINT >= 0, i.e. the user
 // dragged them) pin to their slot; the rest fill the lowest free slots in the
 // order REAPER uses (observed 2026-06-25 against Frank's mixer: an un-dragged
 // hardware output takes the free slot ahead of an empty track-send slot — so
@@ -8046,6 +8136,8 @@ void buildCombinedSendLayout_(MediaTrack* tr, std::vector<CombinedSlot>& out)
 {
     out.clear();
     if (!tr) return;
+    if (buildSendLayoutFromUiOrder_(tr, out)) return;
+    out.clear();
     struct E { int category; int apiIndex; int hint; bool empty; };
     std::vector<E> hinted, hwUnhinted, sendUnhinted, emptyUnhinted;
 
