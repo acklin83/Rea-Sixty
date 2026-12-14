@@ -1,0 +1,37 @@
+# Session 2026-12-14: forum list (28 points, mostly UF1)
+
+Frank went through every point and decided each one. Built: 16. Left as they are: 2, 4, 6, 9, 10, 12, 14, 16, 17, 21, 25, 27.
+
+## Built
+
+| # | What | Commit |
+|---|---|---|
+| docs | FLIP row in the UF1 chapter (described the removed "last pot onto the fader"), long SEL is quiet in REC | `c2d464ea` |
+| 5 | In-app manual: a contents click scrolls to the block's top, not the separator under the heading | `841677fb` |
+| 19 | UF1 label caches keyed on the FX GUID; a strip-type change on the latch track re-latches the layout | `7d3e7951` |
+| 28 | No placeholders on the soft-keys of a track with no plug-in (one writer: the soft-key block) | `f3e73f17` |
+| 20 | Modes sub-tab restore target follows clicks (same fix as the Bindings device tab) | `a09232fe` |
+| 24 | Page counter written as text, "10/16" instead of a clamped 9; test in test_orc_paint | `26765de0` |
+| 1 | Mapped parameters in the FX Learn list are dim but draggable, every surface | `be8bf1dc` |
+| 18 | Shift = Fine on the Plugin-view pots with "Shift activates Fine mode"; FINE CTRL shows it | `b743cf6e` |
+| 11 | DAW view: Shift + turn pans, Shift + push centres; pan touch slots 9..12 for the DAW pots | `7ae1f2a7` |
+| 26 | Confirm dialog for Clear whole key, Clear bank (UF8, UF1), Reset layer, Unbind all | `a84b7aac` |
+| 8 | Sends view arrows: page groups without FLIP, pick the fader send with FLIP (`>` marks it) | `a7a9b98d` |
+| 3 | Pre-receive (I_SENDMODE 8, REAPER 7.78+, not on hardware outputs) and a colour per send mode | `f7c112b8` |
+| 15 | Builtin `track_polarity_toggle` with state | `4e42d191` |
+| 13 | Builtin `ripple_cycle` (action 1155, level from `projripedit`), third state red on UF1 DAW soft-keys | `623b8945` |
+| 13 | Step colours on FX Learn UF1 soft-key slots (`stepRgb`, up to 8), round-trip test | `84f7f994` |
+| 22 | FX Learn: drag a mapped control onto another of its kind, swap or copy, dwell on page/bank/layer buttons | `82aa4612` |
+| 23 | Bindings schematics: drag a key onto another of its family, swap or copy | `f195b15e` |
+| build | `/bigobj` for reaper_uf8 (MSVC C1128 on main.cpp) | `04e861dc` |
+
+## Decisions and facts worth keeping
+
+- `I_SENDMODE = 8` is pre-receive since REAPER 7.78 (whatsnew 7.78, reascripthelp v7.86). The SDK in vendor/ predates it.
+- Ripple: only "Options: Cycle ripple editing mode" = 1155 is confirmed (Frank's reaper-menu.ini). The three "Set ripple" ids are not. `projripedit` 1 = one track, 2 = all tracks is the usual reading, not checked against REAPER.
+- UF8 has no transport keys, so its #23 families are the automation row and the SEND/PLUGIN grid.
+- The FLIP fader in Sends view takes `ftr` (fader side), the pots `tr`; that follows the panel-halves rule and stays.
+
+## Open
+
+- #7 (send order from REAPER's mixer order): waits for Frank's run of `~/Desktop/reasixty_send_order_probe.lua` (output `/tmp/reasixty_send_order.txt`). REAPER 7.75+ offers index + 0x10000000 for UI order on GetTrackSendName / GetTrackSendUIVolPan / SetTrackSendUIVol/Pan; Get/SetTrackSendInfo_Value do not document it.
