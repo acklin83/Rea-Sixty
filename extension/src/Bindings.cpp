@@ -21,6 +21,7 @@
 #include <memory>
 #include <mutex>
 #include <initializer_list>
+#include <map>
 #include <sstream>
 #include <string>
 #include <tuple>
@@ -8723,6 +8724,27 @@ bool bindingHasActiveSlotForSet(const Binding& bd, int mod)
     return actionSlotActive(bd.shortPress[mod]) || actionSlotActive(bd.longPress[mod]);
 }
 
+static std::map<std::string, std::function<int()>>& builtinLevels_()
+{
+    static std::map<std::string, std::function<int()>> m;
+    return m;
+}
+
+void setBuiltinLevel(const std::string& name, std::function<int()> levelOf)
+{
+    builtinLevels_()[name] = std::move(levelOf);
+}
+
+int bindingLevelForSet(const Binding& bd, int mod)
+{
+    if (mod < 0 || mod >= kModifierCount) return -1;
+    const ActionSlot& s = bd.shortPress[mod];
+    if (s.type != ActionType::Builtin) return -1;
+    const auto& m = builtinLevels_();
+    const auto it = m.find(s.action);
+    return (it != m.end() && it->second) ? it->second() : -1;
+}
+
 bool bindingHasActiveSlot(const Binding& bd)
 {
     // Walk all modifier slots (short + long press) — a stateful action
@@ -9148,6 +9170,7 @@ const char* builtinCategory(const std::string& n)
     if (n == "selection_clear_all"
      || n == "tracks_arm_all"
      || n == "track_polarity_toggle"
+     || n == "ripple_cycle"
      || n == "automation_zero_all")
         return "Tracks";
 
@@ -9620,6 +9643,10 @@ static const BuiltinDoc kBuiltinDocs[] = {
       "Flips the polarity of the selected tracks, or of the focused track "
       "when none is selected. The key lights while the focused track's "
       "polarity is inverted." },
+    { "ripple_cycle",
+      "Steps ripple editing on: off, one track, all tracks. On a UF1 DAW "
+      "soft-key the LED shows which: the inactive colour, the active colour, "
+      "red." },
     { "automation_zero_all",
       "Puts every track's automation mode back to Trim/Read." },
     { "folder_mode",
@@ -10343,6 +10370,7 @@ static const BuiltinLabel kBuiltinLabels[] = {
     { "sleep_now", "Sleep" },
     { "show_focused_plugin_gui", "Plug-in GUI" },
     { "show_fx_chain", "FX Chain" },
+    { "ripple_cycle", "Ripple" },
     { "show_only_selected", "Only Sel" },
     { "softkey_bank_1", "Set 8" },
     { "softkey_bank_2", "Set 9" },

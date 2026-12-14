@@ -104,6 +104,13 @@ uf1spread::SkCell staticBankCell(int bankNo, int i, int mod)
         // uf1BindingLedColour_ (2026-08-22). The radio exists in the
         // slot editor, so it has to mean something here.
         if (bri == uf8::bindings::Brightness::Off) keyColRgb = 0;
+        // ⇨ A THIRD STATE gets a fixed colour of its own (Frank 2026-12-14,
+        // ripple_cycle: off = the inactive colour, one track = the active
+        // colour, all tracks = red). A binding only has the two colours.
+        if (uf8::bindings::bindingLevelForSet(dawSlot, mIdx) >= 2) {
+            keyColRgb = 0xFF0000u;
+            keyColBright = true;
+        }
     }
     uf1spread::SkCell c;
     c.label = label; c.haveLabel = haveLabel; c.on = on;

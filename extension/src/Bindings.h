@@ -1672,6 +1672,12 @@ std::string uf1SoftBankKeyLabel(int bank, int slot, int mod = -1);
 // ForSet: one modifier set only, for the soft keys, whose label and dispatch
 // follow the held set (Frank 2026-08-18). The plain version walks every slot.
 bool bindingHasActiveSlotForSet(const Binding& bd, int mod);
+// A builtin with more than two states (ripple_cycle: 0 off, 1 one track, 2 all
+// tracks) registers how to read its LEVEL. bindingLevelForSet answers for the
+// short press of one modifier set: the level, or -1 when that slot is no such
+// builtin. Two states stay with bindingHasActiveSlotForSet.
+void setBuiltinLevel(const std::string& name, std::function<int()> levelOf);
+int  bindingLevelForSet(const Binding& bd, int mod);
 bool bindingHasActiveSlot(const Binding& bd);
 void     setUf1SoftBankSlot(int bank, int slot, const Binding& bd);
 // Per-bank dynamic-kind flag. Non-None turns the bank into a computed

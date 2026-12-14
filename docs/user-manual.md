@@ -2438,6 +2438,7 @@ All of these are toggles, and all take **param: 0 = Faders, 1 = V-Pots** to choo
 ## Track arming
 
 - **Tracks: Arm All / Unarm All (toggle)** — toggle arm on every track in the project. State is "all armed" ↔ "all unarmed"; mixed state arms everything first, then needs a second press to unarm all.
+- **Options: cycle ripple editing**: steps ripple editing through off, one track and all tracks, as REAPER's own cycle action does. On a UF1 DAW soft-key the LED shows which: the key's inactive colour for off, its active colour for one track, red for all tracks.
 - **Track: toggle polarity (selected tracks)**: flips the polarity of every selected track, or of the focused track when none is selected. The key lights while the focused track's polarity is inverted, which a key bound to REAPER's own polarity action cannot do, because that action reports no on/off state.
 
 ## Master track

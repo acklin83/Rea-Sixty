@@ -3216,10 +3216,22 @@ std::atomic<int>  g_bcCycleReq{0};
 // Drained on the main thread, next to resolveActiveFx_ which it needs and which
 // lives far below — same shape as applyDynBankReq_'s forward declaration.
 static void drainPluginOpsReq_();
+// The active project's ripple editing level, "projripedit": 0 off, then the
+// two ripple modes (see ripple_cycle). -1 when REAPER has no such variable.
+static int reaperRippleLevel_()
+{
+    int sz = 0;
+    const int offs = projectconfig_var_getoffs("projripedit", &sz);
+    if (offs < 0 || sz < static_cast<int>(sizeof(int))) return -1;
+    const int* v = static_cast<const int*>(projectconfig_var_addr(nullptr, offs));
+    return v ? *v : -1;
+}
 std::atomic<bool> g_pluginBypassReq{false};
 // track_polarity_toggle (forum list 2026-12-14, #15): posted by the builtin,
 // done on the main thread in drainPluginOpsReq_, like the bypass above.
 std::atomic<bool> g_trackPolarityReq{false};
+// ripple_cycle (forum list 2026-12-14, #13): posted, run on the main thread.
+std::atomic<bool> g_rippleCycleReq{false};
 std::atomic<bool> g_pluginOfflineReq{false};
 std::atomic<int>  g_pluginPresetStepReq{0};
 // FX move-in-chain req: accumulated signed detents (0 = none). Posted by the
@@ -11853,6 +11865,11 @@ static void drainPluginOpsReq_()
             Undo_EndBlock2(nullptr, "Toggle polarity", UNDO_STATE_TRACKCFG);
         }
     }
+    // REAPER's "Options: Cycle ripple editing mode", 1155 (the id stands in
+    // Frank's reaper-menu.ini next to that name; the three "Set ripple" ids
+    // are not confirmed anywhere, so the cycle it is).
+    if (g_rippleCycleReq.exchange(false))
+        Main_OnCommand(1155, 0);
     if (g_pluginBypassReq.exchange(false)) {
         if (auto t = resolveActiveFx_(); t.tr)
             TrackFX_SetEnabled(t.tr, t.fxIdx, !TrackFX_GetEnabled(t.tr, t.fxIdx));
@@ -60544,6 +60561,20 @@ void registerBindingHandlers()
         },
         "Track: toggle polarity (selected tracks)", false
     });
+
+    // Ripple editing as one key with three states (forum list 2026-12-14, #13,
+    // Frank: off = inactive colour, one track = active, all tracks = red).
+    // The level is the project's "projripedit"; 1 = one track and 2 = all
+    // tracks is the usual reading and NOT checked against REAPER yet.
+    registerBuiltin("ripple_cycle", DescBuilder{
+        [](bool firing, bool /*pressed*/, int /*param*/) {
+            if (!firing) return;
+            g_rippleCycleReq.store(true);
+        },
+        [](int) { return reaperRippleLevel_() > 0; },
+        "Options: cycle ripple editing", false
+    });
+    uf8::bindings::setBuiltinLevel("ripple_cycle", [] { return reaperRippleLevel_(); });
 
     registerBuiltin("plugin_offline", DescBuilder{
         [](bool firing, bool /*pressed*/, int /*param*/) {
