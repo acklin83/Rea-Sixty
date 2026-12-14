@@ -1446,7 +1446,7 @@ if(APPLE OR WIN32)
     endif()
     target_link_libraries(orc_luau PUBLIC orc_zlib)
     # The host: manifest, JSON between Luau and text, one extension, the folder.
-    set(ORC_EXT_SOURCES orc/ExtManifest.cpp orc/ExtJson.cpp orc/ExtRuntime.cpp orc/ExtFace.cpp orc/ExtHost.cpp orc/ExtPermit.cpp orc/ExtNet.cpp orc/ExtOsc.cpp orc/ExtPackage.cpp orc/ExtInstall.cpp src/Sha256.cpp)
+    set(ORC_EXT_SOURCES orc/ExtManifest.cpp orc/ExtJson.cpp orc/ExtRuntime.cpp orc/ExtFace.cpp orc/ExtHost.cpp orc/ExtPermit.cpp orc/ExtNet.cpp orc/ExtOsc.cpp orc/ExtPackage.cpp orc/ExtInstall.cpp orc/ExtIndex.cpp orc/ExtMarket.cpp src/Sha256.cpp)
     # What ExtNet stands on (stage 3): the system's HTTPS client and the WebSocket.
     # ORC has both in ORC_SHARED_SOURCES; a target without those adds these.
     set(ORC_EXT_NET_DEPS src/WsClient.cpp ${ORC_HTTP_SOURCE})
@@ -1793,6 +1793,13 @@ if(APPLE)
     target_link_options(test_ext_install PRIVATE -mmacosx-version-min=13.0)
     target_link_libraries(test_ext_install PRIVATE orc_luau Threads::Threads "-framework Foundation")
     add_test(NAME ext_install COMMAND test_ext_install "${CMAKE_CURRENT_BINARY_DIR}/ext_install_scratch")
+    # Stage 5 M3: the sources' indexes and installing from them, against a GitHub on 127.0.0.1.
+    add_executable(test_ext_market tests/test_ext_market.cpp ${ORC_EXT_SOURCES} ${ORC_EXT_NET_DEPS})
+    target_include_directories(test_ext_market PRIVATE src orc vendor/WDL "${WDL_DIR}" tests)
+    target_compile_options(test_ext_market PRIVATE -mmacosx-version-min=13.0)
+    target_link_options(test_ext_market PRIVATE -mmacosx-version-min=13.0)
+    target_link_libraries(test_ext_market PRIVATE orc_luau Threads::Threads "-framework Foundation")
+    add_test(NAME ext_market COMMAND test_ext_market "${CMAKE_CURRENT_BINARY_DIR}/ext_market_scratch")
 
     # Stage 2: an extension on a UF8 in software. ext_sim is the authors' tool
     # (tools/ext_sim.cpp); its run of the example extension is a test, and
@@ -1952,6 +1959,11 @@ if(WIN32 AND ORC_WINDOWS)
     target_include_directories(test_ext_install PRIVATE src orc vendor/WDL "${WDL_DIR}" tests)
     target_link_libraries(test_ext_install PRIVATE orc_luau Threads::Threads winhttp)
     add_test(NAME ext_install COMMAND test_ext_install "${CMAKE_CURRENT_BINARY_DIR}/ext_install_scratch")
+    add_executable(test_ext_market tests/test_ext_market.cpp ${ORC_EXT_SOURCES} ${ORC_EXT_NET_DEPS})
+    orc_windows_settings(test_ext_market)
+    target_include_directories(test_ext_market PRIVATE src orc vendor/WDL "${WDL_DIR}" tests)
+    target_link_libraries(test_ext_market PRIVATE orc_luau Threads::Threads winhttp ws2_32)
+    add_test(NAME ext_market COMMAND test_ext_market "${CMAKE_CURRENT_BINARY_DIR}/ext_market_scratch")
     add_executable(test_ext_net tests/test_ext_net.cpp orc/ExtNet.cpp orc/ExtOsc.cpp orc/ExtPermit.cpp src/Sha256.cpp ${ORC_EXT_NET_DEPS})
     orc_windows_settings(test_ext_net)
     target_include_directories(test_ext_net PRIVATE src orc vendor/WDL "${WDL_DIR}" tests)
@@ -2076,7 +2088,7 @@ if(WIN32 AND ORC_WINDOWS)
             "${CMAKE_CURRENT_SOURCE_DIR}/orc/settings" "$<TARGET_FILE_DIR:orc>/settings"
         ${ORC_EXT_BUNDLE_WIN})
 
-    add_custom_target(orc_windows_all DEPENDS orc test_orc_settings test_uf8_faces test_ext_host test_ext_moved test_ext_permissions test_ext_package orcext test_ext_install test_ext_net ext_sim test_ext_face test_ext_surfaces test_daw_bridge daw_sim test_mcu_layer test_uc1_rme test_orc_keys test_orc_handover
+    add_custom_target(orc_windows_all DEPENDS orc test_orc_settings test_uf8_faces test_ext_host test_ext_moved test_ext_permissions test_ext_package orcext test_ext_install test_ext_market test_ext_net ext_sim test_ext_face test_ext_surfaces test_daw_bridge daw_sim test_mcu_layer test_uc1_rme test_orc_keys test_orc_handover
         test_orc_phones test_orc_websocket test_orc_phones_server
         test_rme_osc test_rme_input test_rme_softkeys test_rme_face)
 endif()

@@ -17,6 +17,7 @@
 #include "ExtActions.h"
 #include "ExtHost.h"
 #include "ExtInstall.h"
+#include "ExtMarket.h"
 #include "ExtPackage.h"
 #include "HueManager.h"
 #include "ObsManager.h"
@@ -1015,6 +1016,35 @@ static void testExtensions()
         EXPECT(c.error.empty());
         EXPECT(has(set::stateJson(c), R"("extFile":{"file":"my-drop.orcext","id":"ch.test.dropped")"));
         set::apply(R"({"t":"extFileCancel"})", c);
+
+        // M3/M7: the marketplace on the page, from its cache (no network here).
+        const std::string words = "Talks to any device in your local network, on port 80.";
+        fs::create_directories(root + "/.cache", ec);
+        std::ofstream(root + "/.cache/index-stoersender.json", std::ios::binary)
+            << R"({"version":1,"extensions":[{"id":"ch.test.netpage","name":"Net Page","author":"T","description":"d",)"
+               R"("repo":"https://github.com/t/netpage","licence":"MIT","surfaces":["uf8"],"versions":[{"version":"7.0.0",)"
+               R"("url":"https://github.com/t/netpage/releases/download/v2/n.orcext","sha256":")" + std::string(64, 'a')
+               + R"(","minOrc":"1.0.0","api":1,"permissions":[")" + words + R"("],"permissionsKey":"k","changes":"c"}]}]})";
+        {
+            ex::Market mk(root, "2.0.0");
+            ex::Market::setCurrent(&mk);
+            st = set::stateJson(c);
+            EXPECT(has(st, R"("market":{"checking":false,"checkedAt":"","auto":true,"sources":[{"key":"stoersender","name":)"));
+            EXPECT(has(st, R"("id":"ch.test.netpage","name":"Net Page")") && has(st, R"("installed":"6.6.6")")
+                   && has(st, R"("update":true,"more":false,"removed":"")"));
+            set::apply(R"({"t":"extSourceAdd","v":"https://example.com/x"})", c);
+            EXPECT(has(c.error, "GitHub repository"));
+            set::apply(R"({"t":"extGet","items":"stoersender ch.nobody.here"})", c);
+            EXPECT(has(c.error, "not listed"));
+            ex::Market::setCurrent(nullptr);
+        }
+        set::apply(R"({"t":"extOnOff","id":"ch.stoersender.example","v":"0"})", c);
+        EXPECT(c.error.empty());
+        const auto held = ex::heldAtStart(root, {});
+        EXPECT(held.count("ch.stoersender.example") && held.at("ch.stoersender.example").empty());
+        EXPECT(ex::applyPending(root, "2.0.0", {}, log) == "extensions");
+        set::apply(R"({"t":"extOnOff","id":"ch.stoersender.example","v":"1"})", c);
+        EXPECT(ex::heldAtStart(root, {}).empty());
     }
 
     ex::Host::setCurrent(nullptr);
@@ -1053,12 +1083,16 @@ static void testPageHasEverything(const std::string& res)
         "TotalMix listen on port", "Studio name", "Logo", "Choose", "Default Logo",
         "USB driver",
         // The extensions (stage 2).
-        "Extensions", "Installed", "No extensions installed.", "Found: ", "Use", "Log", "Show ",
+        "Extensions", "Installed", "Found: ", "Use", "Log", "Show ",
         // Stage 3: the user's yes.
         "Permissions", "This extension starts once you allow it to:", "Allow", "Waiting for you",
         // Stage 5 M4: from a file, with a restart.
         "Install from a file", "Install and restart", "Remove and restart", "Keep its settings",
-        "This file is not from an index." }) {
+        "This file is not from an index.",
+        // M3/M7/M9: the marketplace.
+        "Discover", "Sources", "Check for updates", "Check now", "Update all", "Publish an extension",
+        "Turn off and restart", "Turn on and restart", "Update and restart", "Allow, update and restart",
+        "Not reviewed by Störsender Studio", "Add this source?", "Always on" }) {
         if (!has(page, word)) { std::printf("FAIL the page has no \"%s\"\n", word); ++g_fail; }
     }
     // ⛔ It is MoreMe (Frank 04.11.2026).

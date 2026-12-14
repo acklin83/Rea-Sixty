@@ -56,7 +56,7 @@ constexpr wchar_t kMutexName[]   = L"Local\\ch.stoersender.orc";   // the instal
 constexpr ULONG_PTR kPackageData = 0x4f524345;   // "ORCE": WM_COPYDATA with an .orcext's path
 
 enum Item : UINT {
-    kNoCommand = 1, kCopyAddress, kStudioControl, kSettings, kManual, kQuit, kQrImage,
+    kNoCommand = 1, kCopyAddress, kStudioControl, kSettings, kManual, kQuit, kQrImage, kExtUpdates,
     kShowFirst = 1000,   // the surfaces' submenus: kShowFirst + the choice's number
 };
 
@@ -177,6 +177,8 @@ void showMenu(POINT at)
         ::AppendMenuW(m, MF_OWNERDRAW, kQrImage, nullptr);
     }
     if (lines.deskShown) ::AppendMenuW(m, MF_STRING, kStudioControl, L"MoreMe…");
+    // ⇨ M9: "2 extension updates…" while a source offers some.
+    if (!lines.extUpdates.empty()) ::AppendMenuW(m, MF_STRING, kExtUpdates, widen(lines.extUpdates).c_str());
     // ⇨ WHAT EACH SURFACE SHOWS (Frank 12.12.2026): one submenu per surface.
     std::vector<std::pair<int, std::string>> showPicks;   // by command - kShowFirst
     const auto menus = showMenus(g_surface);
@@ -224,6 +226,7 @@ void showMenu(POINT at)
             }
             break;
         case kStudioControl: webwindow::present("moreme"); break;
+        case kExtUpdates:    webwindow::present("extensions"); break;
         case kSettings:      webwindow::present(""); break;
         // ⇨ THE MANUAL, NOT A SENTENCE IN THE WINDOW (Frank 27.09.2026).
         case kManual:

@@ -8,6 +8,7 @@
 #include "DynaMountManager.h"
 #include "ExtHost.h"
 #include "ExtInstall.h"
+#include "ExtMarket.h"
 #include "ExtPackage.h"
 #include "ExtJson.h"
 #include "HueManager.h"
@@ -901,11 +902,26 @@ std::string extJson()
     ex::Host* h = ex::Host::current();
     if (!h) return "[]";
     std::vector<std::string> items;
+    // Where each came from (ExtInstall.h): "file", a source's key, "" for ORC's own copy.
+    const auto origins = ex::readInstalled(orc::supportDir() + "/extensions");
+    const auto originOf = [&](const std::string& id) {
+        const auto o = origins.find(id);
+        return jstr(o == origins.end() ? std::string() : o->second.origin);
+    };
     for (const auto& e : h->list()) {
         if (!e.problem.empty()) {
             items.push_back("{\"id\":" + jstr(e.folder) + ",\"name\":" + jstr(e.folder)
                             + ",\"version\":" + jstr(e.version) + ",\"state\":\"problem\",\"reason\":"
                             + jstr(e.problem) + ",\"log\":[],\"fields\":[]}");
+            continue;
+        }
+        if (e.held) {
+            // Not started: switched off, or taken out by its source (ExtMarket.h).
+            items.push_back("{\"id\":" + jstr(e.id) + ",\"name\":" + jstr(e.name) + ",\"version\":" + jstr(e.version)
+                            + ",\"state\":\"off\",\"reason\":" + jstr(e.reason) + ",\"origin\":" + originOf(e.id)
+                            + ",\"bundled\":" + jbool(originOf(e.id) == "\"\"" && std::any_of(std::begin(ex::Host::kBundledIds),
+                                                       std::end(ex::Host::kBundledIds), [&](const char* b) { return e.id == b; }))
+                            + ",\"log\":[],\"fields\":[]}");
             continue;
         }
         ex::Extension* x = h->find(e.id);
@@ -926,11 +942,44 @@ std::string extJson()
                         + ",\"state\":" + jstr(runStateName(e.state)) + ",\"reason\":" + jstr(e.reason)
                         + ",\"face\":" + jbool(loaded && x->faceSurfaces() != 0)
                         + ",\"consent\":" + jstr(consent) + ",\"perms\":" + perms
-                        + ",\"bundled\":" + jbool(x->privileged())
+                        + ",\"bundled\":" + jbool(x->privileged()) + ",\"origin\":" + originOf(e.id)
                         + ",\"log\":" + arr(log, [](const std::string& l) { return jstr(l); })
                         + ",\"fields\":" + fields + "}");
     }
     return arr(items, [](const std::string& i) { return i; });
+}
+
+// ⇨ THE MARKETPLACE (ExtMarket.h, plan section 16): its sources, what they offer for
+// this ORC against what is installed, and an install under way.
+std::string marketJson()
+{
+    namespace ex = orc::ext;
+    ex::Market* mk = ex::Market::current();
+    if (!mk) return "null";
+    const auto sources = mk->sources();
+    const auto now = ex::installedNow(orc::supportDir() + "/extensions");
+    const auto list = ex::offers(sources, orc::version(), now);
+    const ex::MarketJob job = mk->job();
+    const auto strs = [](const std::vector<std::string>& v) { return arr(v, [](const std::string& s) { return jstr(s); }); };
+    return "{\"checking\":" + std::string(jbool(mk->checking())) + ",\"checkedAt\":" + jstr(mk->checkedAt())
+         + ",\"auto\":" + jbool(mk->autoCheck())
+         + ",\"sources\":" + arr(sources, [&](const ex::SourceState& s) {
+               return "{\"key\":" + jstr(s.source.key) + ",\"name\":" + jstr(s.source.name) + ",\"repo\":"
+                      + jstr(s.source.repo) + ",\"reviewed\":" + jbool(s.source.reviewed) + ",\"count\":"
+                      + std::to_string(s.entries.size()) + ",\"error\":" + jstr(s.error) + "}"; })
+         + ",\"entries\":" + arr(list, [&](const ex::Offer& o) {
+               return "{\"source\":" + jstr(o.source.key) + ",\"sourceName\":" + jstr(o.source.name)
+                      + ",\"reviewed\":" + jbool(o.source.reviewed) + ",\"id\":" + jstr(o.entry.id)
+                      + ",\"name\":" + jstr(o.entry.name) + ",\"author\":" + jstr(o.entry.author)
+                      + ",\"description\":" + jstr(o.entry.description) + ",\"repo\":" + jstr(o.entry.repo)
+                      + ",\"licence\":" + jstr(o.entry.licence) + ",\"surfaces\":" + strs(o.entry.surfaces)
+                      + ",\"version\":" + jstr(o.version.version) + ",\"changes\":" + jstr(o.version.changes)
+                      + ",\"perms\":" + strs(o.version.permissions) + ",\"installed\":" + jstr(o.installed)
+                      + ",\"installedPerms\":" + strs(now.count(o.entry.id) ? now.at(o.entry.id).words : std::vector<std::string>{})
+                      + ",\"update\":" + jbool(o.update) + ",\"more\":" + jbool(o.more)
+                      + ",\"removed\":" + jstr(o.removed) + "}"; })
+         + ",\"job\":{\"running\":" + jbool(job.running) + ",\"ids\":" + strs(job.ids) + ",\"step\":" + jstr(job.step)
+         + ",\"error\":" + jstr(job.error) + "}}";
 }
 
 // ⇨ AN .orcext, READ WHOLE (plan section 16, M2/M4): the package's own limit on
@@ -958,6 +1007,35 @@ void applyExt(const std::string& t, const wdl_json_element* m, Context& c)
     // ⇨ INSTALL, UPDATE, REMOVE WITH A RESTART (Frank 14.12.2026, S4; ExtInstall.h):
     // the work goes to .pending, ORC starts again and opens the extension's page.
     if (t == "extChoose") { if (c.host.chooseExtPackage) c.host.chooseExtPackage(); return; }
+    // ⇨ THE MARKETPLACE (ExtMarket.h). Installs stage and restart (S4) when done.
+    if (ex::Market* mk = ex::Market::current()) {
+        if (t == "extCheck")     { mk->refresh(); return; }
+        if (t == "extAuto")      { mk->setAutoCheck(text(m, "v") == "1"); return; }
+        if (t == "extSourceAdd") { if (!mk->addSource(text(m, "v"), err)) c.error = err; return; }
+        if (t == "extSourceRemove") { mk->removeSource(text(m, "key")); return; }
+        if (t == "extGet") {
+            // "items": "<source key> <id>" pairs, separated by ";" (Update all).
+            std::vector<ex::Market::Item> items;
+            const std::string all = text(m, "items");
+            for (std::size_t a = 0; a < all.size();) {
+                std::size_t b = all.find(';', a);
+                if (b == std::string::npos) b = all.size();
+                const std::string one = all.substr(a, b - a);
+                const std::size_t sp = one.find(' ');
+                if (sp != std::string::npos) items.push_back({ one.substr(0, sp), one.substr(sp + 1) });
+                a = b + 1;
+            }
+            if (!mk->install(items, err)) c.error = err;
+            return;
+        }
+    }
+    if (t == "extOnOff") {
+        // ⇨ ON AND OFF WITH A RESTART, like installing (S4): what starts is fixed at start.
+        if (!ex::setSwitchedOff(extRoot(), text(m, "id"), text(m, "v") != "1", err)) { c.error = err; return; }
+        ex::setOpenPage(extRoot(), "extensions");
+        orc::requestRestart();
+        return;
+    }
     if (t == "extDrop") {
         // ⇨ DROPPED ON THE WINDOW (M8): the page sends the file in pieces, in order.
         // Kept as a file in .pending, then shown like one chosen in the dialog.
@@ -1355,6 +1433,7 @@ std::string stateJson(const Context& c)
         for (const auto& [id, action] : orc::ext::pending(extRoot()))
             pend += std::string(pend.empty() ? "" : ",") + jstr(id) + ":" + jstr(action);
         o += ",\"extPending\":{" + pend + "}";
+        o += ",\"market\":" + marketJson();
     }
 
     // Who wears a TotalMix colour: mixer channels only. The effects carry a

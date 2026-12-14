@@ -183,6 +183,13 @@ void Host::startAll()
             problems_.push_back(entry);
             continue;
         }
+        if (const auto h = held_.find(name); h != held_.end()) {
+            entry.held = true;
+            entry.name = m.name;
+            entry.reason = h->second;
+            problems_.push_back(entry);
+            continue;
+        }
         const std::string key = permissionsKey(m.permissions);
         auto x = std::make_unique<Extension>(std::move(m), dir, dir + "/data", orcVersion_, limits_, log_);
         if (matchesBundled_(name)) {

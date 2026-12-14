@@ -56,6 +56,7 @@
 #include "DawPeer.h"
 #include "ExtHost.h"
 #include "ExtInstall.h"
+#include "ExtMarket.h"
 #include "OrcModes.h"
 #include "OrcProfile.h"
 #include "ModeBuiltins.h"
@@ -88,6 +89,8 @@ orc::Surface* g_surface = nullptr;
 
 // ⇨ ORC's extensions (ExtHost.h). Only in a build with ORC_EXTENSIONS (ORC 2.0).
 std::unique_ptr<orc::ext::Host> g_extensions;
+// ⇨ The marketplace (ExtMarket.h, plan section 16): the sources' indexes, installs.
+std::unique_ptr<orc::ext::Market> g_market;
 
 // What main() does after the loop, in that order. Once, whoever gets there first:
 // the end of the loop, or the session ending under it (OrcUi.h).
@@ -100,6 +103,8 @@ void closeDown()
     g_surface->stop();
     orc::daw::setPeerRouter(nullptr);
     orc::ext::Host::setCurrent(nullptr);
+    orc::ext::Market::setCurrent(nullptr);
+    g_market.reset();   // its thread ends with its download
     if (g_extensions) g_extensions->stopAll();
     orc::phones::server().stop();
     rme::manager().stop();
@@ -231,6 +236,11 @@ int main()
             for (const auto& line : done) orc::logLine("ORC ext %s\n", line.c_str());
             if (!page.empty()) orc::openSettingsAtStart(page);
         }
+        // The marketplace, from its cache; what the user switched off and what a
+        // source took out does not start (ExtMarket.h, heldAtStart).
+        g_market = std::make_unique<orc::ext::Market>(orc::supportDir() + "/extensions", orc::version(),
+                                                      [] { orc::requestRestart(); });
+        g_extensions->setHeld(orc::ext::heldAtStart(orc::supportDir() + "/extensions", g_market->sources()));
         g_extensions->startAll();
         // The TotalMix banks' "OBS Scenes" kind, from the OBS extension.
         reasixty::rme::softkeys::setObsBank({
@@ -253,6 +263,8 @@ int main()
         });
         orc::ext::registerBuiltins(*g_extensions);
         orc::ext::Host::setCurrent(g_extensions.get());
+        orc::ext::Market::setCurrent(g_market.get());
+        g_market->setAutoCheck(g_market->autoCheck());   // M9: 30 s after the start, then daily
         // Their app parts come in through the bridge's socket (stage 3.8, DawPeer.h).
         orc::daw::setPeerRouter(orc::ext::Host::peerRouter());
     }

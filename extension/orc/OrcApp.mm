@@ -29,6 +29,7 @@ static const NSInteger kShowTag = 7701;
 @property (nonatomic, strong) NSMenuItem*   moremeAddress;
 @property (nonatomic, strong) NSMenuItem*   moremeQr;
 @property (nonatomic, strong) NSMenuItem*   moremeDesk;
+@property (nonatomic, strong) NSMenuItem*   extUpdates;
 @property (nonatomic, strong) NSMenuItem*   showSep;   // the surfaces' submenus go before it
 @property (nonatomic, strong) NSImageView*  moremeQrView;
 @property (nonatomic, copy)   NSString*     moremeQrFor;
@@ -149,6 +150,11 @@ static NSImage* qrImage(NSString* text, CGFloat side)
                                           keyEquivalent:@""];
         _moremeDesk.target = self;
         [menu addItem:_moremeDesk];
+        // ⇨ M9: "2 extension updates…" while a source offers some.
+        _extUpdates = [[NSMenuItem alloc] initWithTitle:@"" action:@selector(openExtUpdates:) keyEquivalent:@""];
+        _extUpdates.target = self;
+        _extUpdates.hidden = YES;
+        [menu addItem:_extUpdates];
         // ⇨ WHAT EACH SURFACE SHOWS (Frank 12.12.2026): one submenu per surface,
         // filled in menuNeedsUpdate, before this separator.
         _showSep = [NSMenuItem separatorItem];
@@ -205,6 +211,8 @@ static NSImage* qrImage(NSString* text, CGFloat side)
     self.mixerLine.title  = @(m.mixer.c_str());
     self.moremeLine.title = @(m.moreme.c_str());
     self.moremeDesk.hidden = !m.deskShown;
+    self.extUpdates.hidden = m.extUpdates.empty();
+    if (!m.extUpdates.empty()) self.extUpdates.title = @(m.extUpdates.c_str());
     self.moremeAddress.hidden = m.address.empty();
     self.moremeQr.hidden = m.address.empty();
     if (!m.address.empty()) {
@@ -218,6 +226,7 @@ static NSImage* qrImage(NSString* text, CGFloat side)
 }
 
 - (void)openStudioControl:(id)sender { [[OrcWebSettings shared] presentPage:@"moreme"]; }
+- (void)openExtUpdates:(id)sender { [[OrcWebSettings shared] presentPage:@"extensions"]; }
 
 - (void)pickShow:(NSMenuItem*)sender
 {

@@ -112,6 +112,15 @@ td select,td input[type=text],.pick{min-width:96px}
 .skhead label{display:block;font-size:12px;color:var(--fg2)}.skhead label>*{margin-top:4px;font-size:14px;color:var(--fg)}
 pre.log{margin:0;font:12px/1.5 ui-monospace,Menlo,Consolas,monospace;color:var(--fg2);white-space:pre-wrap;word-break:break-word;max-height:320px;overflow:auto;user-select:text;-webkit-user-select:text}
 ul.perms{margin:4px 0 8px;padding-left:18px;color:var(--fg2)}ul.perms li{margin:2px 0}
+ul.perms li.new{color:var(--fg)}ul.perms li.new::after{content:"new";margin-left:8px;font-size:11px;font-weight:700;color:#000;background:#ffb340;border-radius:5px;padding:0 5px}
+ul.perms li.gone{color:var(--fg3);text-decoration:line-through}
+.tiles{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:12px;max-width:1400px}
+.tile{background:var(--bg2);border-radius:var(--rad);padding:14px;cursor:pointer;border:1px solid transparent;display:flex;flex-direction:column;gap:6px;text-align:left;color:inherit}
+.tile:hover{border-color:#444}.tile[hidden]{display:none}
+.tile b{font-size:15px}.tile .by{color:var(--fg2);font-size:12px}.tile .desc{color:var(--fg2);font-size:13px}
+.tile .foot{display:flex;gap:4px;flex-wrap:wrap;margin-top:auto;align-items:center}
+.tag{font-size:11px;color:var(--fg2);background:var(--bg3);border-radius:6px;padding:1px 7px}.tag.warn{color:#ffb340}
+.tile .inst{margin-left:auto;font-size:12px;color:var(--green)}
 .logo{width:56px;height:56px;border-radius:10px;flex:none;object-fit:contain}
 @media(max-width:820px){.split{grid-template-columns:minmax(0,1fr)}.skhead{grid-template-columns:minmax(0,1fr);justify-content:stretch}#bankList{display:grid;grid-template-columns:repeat(auto-fill,minmax(130px,1fr));gap:2px}}
 </style></head><body>
@@ -140,7 +149,7 @@ const GROUPS=[
   {h:'Studio',studio:true,p:[['hue','Hue'],['dyna','DynaMount'],['obs','OBS']]},
   // ⇨ EXTENSIONS (plan .local-docs/orc-extensions-plan.md, block E): the list, then one page
   // per extension, built from the fields its script describes. Only with S.ext (ORC 2.0).
-  {h:'Extensions',ext:true,p:[['extensions','Installed']]}];
+  {h:'Extensions',ext:true,p:[['extensions','Installed'],['discover','Discover'],['sources','Sources']]}];
 let PAGES=GROUPS.flatMap(g=>g.p);
 const KINDS=['Keys','TotalMix snapshots','TotalMix layouts','OBS scenes','TotalMix submixes'];
 // An extension's page is 'ext:<id>'; known only once ORC has sent the list.
@@ -151,6 +160,10 @@ let dawProf=null,dawBank=0,dawDelAsk=false;
 let curBank=0,menuOpen=false,menuAt=0,pending=false,deskSrc='',setupOpen=false;
 // The extension whose "Remove" card shows, and its "Keep its settings".
 let extRm=null,extKeep=true;
+// The marketplace's cards and views (plan section 16): an update to confirm, an
+// on/off to confirm, the extension open in Discover, its filter and search, a
+// source to confirm.
+let extUpd=null,extSw=null,mkOpen=null,mkFilt='all',mkQ='',srcAdd=null;
 const halves={},last={};
 
 // ---- the link to ORC ----
@@ -310,16 +323,61 @@ const DRAW={
     +card('OBS, soft-key banks',rows([row('Talk to OBS',onoff({t:'obs',f:'enabled'},o.enabled)),row('Host',field({t:'obs',f:'host'},o.host,'class="wid"')),row('Port',field({t:'obs',f:'port'},o.port,'class="num"')),
        row('Password','<input type="password" class="wid" data-pw="1" value="'+(o.hasPassword?'xxxxxxxx':'')+'"'+M({t:'obsPassword'})+'>'),row('Status',status(o.status,o.status!=='off'))]))
     +'</div>'},
-  extensions(){const L=S.ext||[],F=S.extFile,P=S.extPending||{};
-    const st=e=>status(e.state==='problem'?'Not loaded':e.state==='failed'?'Stopped':e.consent==='waiting'?'Waiting for you':e.state==='running'?'Running':e.state==='stopped'?'Off':'Starting',e.state==='running'&&e.consent!=='waiting');
+  // ⇨ EXTENSIONS › INSTALLED (plan section 16, mockup .local-docs/orc-marketplace-mockup):
+  // ORC's own parts, every extension with where it came from, updates from the
+  // sources, on/off and remove (both with a restart, S4), install from a file.
+  extensions(){const L=S.ext||[],F=S.extFile,P=S.extPending||{},K=S.market||{entries:[],sources:[],job:{}};
+    const st=e=>e.state==='off'?status(e.reason?'Taken out':'Off',false):status(e.state==='problem'?'Not loaded':e.state==='failed'?'Stopped':e.consent==='waiting'?'Waiting for you':e.state==='running'?'Running':e.state==='stopped'?'Off':'Starting',e.state==='running'&&e.consent!=='waiting');
+    const offer=id=>K.entries.find(x=>x.id===id&&x.installed);
+    const plain=K.entries.filter(x=>x.update&&!x.more&&!x.removed);
     const waits=Object.keys(P);
+    const g=S.general,mm=S.moreme||{};
+    const rowsHtml=[
+      '<td class="k">RME TotalMix</td><td class="w"></td><td class="w"><span class="note">Built in</span></td><td class="w" data-live>'+status(g.enabled?'On':'Off',g.enabled)+'</td><td class="dimtext"></td><td class="w">'+onoff({t:'rme',f:'enabled'},g.enabled)+'</td>',
+      '<td class="k">MoreMe</td><td class="w"></td><td class="w"><span class="note">Built in</span></td><td class="w" data-live>'+status(mm.enabled?'On':'Off',!!mm.enabled)+'</td><td class="dimtext"></td><td class="w">'+onoff({t:'mmOn'},!!mm.enabled)+'</td>']
+      .concat(L.map(e=>{const o=offer(e.id);
+        const link=e.state==='problem'?esc(e.name):'<a href="#ext:'+esc(e.id)+'" style="color:inherit">'+esc(e.name)+'</a>';
+        const up=o&&o.update&&!o.removed?'<button type="button" class="b sm" data-extupd="'+esc(e.id)+'">Update to '+esc(o.version)+(o.more?'…':'')+'</button> ':'';
+        const sw=e.state==='problem'?'':'<button type="button" class="b sm" data-extsw="'+esc(e.id)+'" data-on="'+(e.state==='off'?1:0)+'">'+(e.state==='off'?'Turn on…':'Turn off…')+'</button> ';
+        return '<td class="k">'+link+'</td><td class="w">'+esc(e.version)+'</td><td class="w"><span class="note">'+esc(fromText(e))+'</span></td><td class="w" data-live>'+st(e)+'</td><td class="dimtext" data-live>'+esc(e.reason)+'</td><td class="w">'+up+sw+'<button type="button" class="b sm danger" data-extrm="'+esc(e.id)+'">Remove…</button></td>'}));
     return '<div class="cards">'
-    +(F?extFileCard(F):'')
-    +(extRm&&L.some(e=>e.id===extRm&&e.state==='problem')?extRemoveCard(L.find(e=>e.id===extRm)):'')
-    +card('Extensions',(L.length?table(['Name','Version','State','',''],L.map(e=>'<td class="k">'+(e.state==='problem'?esc(e.name):'<a href="#ext:'+esc(e.id)+'" style="color:inherit">'+esc(e.name)+'</a>')+'</td><td class="w">'+esc(e.version)+'</td><td class="w" data-live>'+st(e)+'</td><td class="dimtext" data-live>'+esc(e.reason)+'</td><td class="w">'+(e.state==='problem'?'<button type="button" class="b sm danger" data-extrm="'+esc(e.id)+'">Remove</button>':'')+'</td>')):'<p class="note">No extensions installed.</p>')
-      +(waits.length?'<p class="note mt" data-live>Waiting for ORC to restart: '+waits.map(id=>esc(id)+' ('+esc(P[id])+')').join(', ')+'</p>':'')
+    +(F?extFileCard(F):'')+jobCard(K)
+    +(extUpd?extUpdateCard(K.entries.find(x=>x.id===extUpd)):'')
+    +(extSw?extSwitchCard(L.find(e=>e.id===extSw.id),extSw.on):'')
+    +(extRm&&L.some(e=>e.id===extRm)?extRemoveCard(L.find(e=>e.id===extRm)):'')
+    +card('Extensions',table(['Name','Version','From','State','',''],rowsHtml)
+      +'<div class="acts mt">'+(plain.length?'<button type="button" class="b"'+M({t:'extGet',items:plain.map(x=>x.source+' '+x.id).join(';')})+'>Update all ('+plain.length+') and restart</button>':'')
+      +(waits.length?'<span class="note" data-live>Waiting for ORC to restart: '+waits.map(id=>esc(id)+' ('+esc(P[id])+')').join(', ')+'</span>':'')+'</div>'
       +'<p class="note mt">ORC loads the extensions in <span class="sel-text">'+esc(S.extDir)+'</span> when it starts, one folder per extension.</p>',true)
-    +card('Install from a file',rows([row('.orcext file','<button type="button" class="b"'+M({t:'extChoose'})+'>Choose…</button><span class="note">or drop it on this window</span>')]),true)
+    +card('Updates',rows([row('Check for updates',onoff({t:'extAuto'},!!K.auto)+'<span class="note">When ORC starts and once a day</span>'),
+      row('Last checked','<span data-live>'+esc(K.checking?'Checking…':K.checkedAt||'Not yet')+'</span><button type="button" class="b sm"'+M({t:'extCheck'})+'>Check now</button>'),
+      row('Install','<span class="note">Always on your click. ORC restarts to install. An update that asks for more permissions shows them first.</span>')]))
+    +card('Install from a file',rows([row('.orcext file','<button type="button" class="b"'+M({t:'extChoose'})+'>Choose…</button><span class="note">or drop it on this window</span>')]))
+    +'</div>'},
+  // ⇨ EXTENSIONS › DISCOVER: what the sources offer for this ORC, and one in detail.
+  discover(){const K=S.market||{entries:[],sources:[],job:{}};
+    if(mkOpen){const o=K.entries.find(x=>x.id===mkOpen);if(o)return discoverDetail(o,K);mkOpen=null}
+    const f=['all','uf8','uf1','uc1','keys'];
+    const shown=K.entries.filter(o=>mkFilt==='all'||(mkFilt==='keys'?!o.surfaces.length:o.surfaces.includes(mkFilt)));
+    return '<div class="acts" style="margin-bottom:12px;max-width:1400px"><input type="text" id="mkq" placeholder="Search" style="max-width:320px" value="'+esc(mkQ)+'">'
+      +'<span class="seg">'+f.map(x=>'<button type="button" data-mkfilt="'+x+'" class="'+(mkFilt===x?'on':'')+'">'+(x==='all'?'All':x==='keys'?'Keys only':x.toUpperCase())+'</button>').join('')+'</span>'
+      +'<span class="note" data-live>'+K.entries.length+' from '+K.sources.length+' source'+(K.sources.length===1?'':'s')+(K.checking?', checking…':'')+'</span>'
+      +'<button type="button" class="b sm"'+M({t:'extCheck'})+'>Check now</button></div>'
+      +(K.entries.length?'<div class="tiles">'+shown.map(o=>'<button type="button" class="tile" data-mkopen="'+esc(o.id)+'" data-q="'+esc((o.name+' '+o.description+' '+o.author).toLowerCase())+'"'+(mkQ&&!(o.name+' '+o.description+' '+o.author).toLowerCase().includes(mkQ.toLowerCase())?' hidden':'')+'>'
+          +'<b>'+esc(o.name)+'</b><span class="by">by '+esc(o.author)+' · '+esc(o.version)+'</span><span class="desc">'+esc(o.description)+'</span>'
+          +'<span class="foot">'+(o.surfaces.length?o.surfaces:['keys']).map(s=>'<span class="tag">'+esc(s==='keys'?'Keys':s.toUpperCase())+'</span>').join('')
+          +(o.reviewed?'':'<span class="tag warn">Not reviewed</span>')+(o.removed?'<span class="tag warn">Taken out</span>':'')
+          +(o.installed?'<span class="inst">'+(o.update?'Update':'Installed')+'</span>':'')+'</span></button>').join('')+'</div>'
+        :'<p class="note">'+(K.checking?'Checking the sources…':'Nothing listed yet. Check now, or see Sources.')+'</p>');
+  },
+  // ⇨ EXTENSIONS › SOURCES (Frank 14.12.2026, S1: GitHub repositories only).
+  sources(){const K=S.market||{sources:[]};
+    return '<div class="cards">'
+    +(srcAdd?card('Add this source?','<p class="sel-text">'+esc(srcAdd)+'</p><p class="note">Extensions from this source are not reviewed by Störsender Studio. ORC shows their permissions before you install one and lets them do nothing else.</p><div class="acts mt"><button type="button" class="b"'+M({t:'extSourceAdd',v:srcAdd})+' data-srcdone="1">Add</button><button type="button" class="b" data-srcadd="">Cancel</button></div>',true):'')
+    +card('Sources',table(['Name','Repository','','',''],K.sources.map(s=>'<td class="k">'+esc(s.name)+'</td><td class="dimtext sel-text">'+esc(s.repo)+'</td><td class="w"><span class="note">'+(s.reviewed?'Reviewed':'Not reviewed')+'</span></td><td class="w" data-live>'+(s.error?status(s.error,false):status(s.count+' extension'+(s.count===1?'':'s'),true))+'</td><td class="w">'+(s.key==='stoersender'?'<span class="note">Always on</span>':'<button type="button" class="b sm danger"'+M({t:'extSourceRemove',key:s.key})+'>Remove</button>')+'</td>'))
+      +'<div class="acts mt" style="max-width:640px"><input type="text" id="srcurl" placeholder="https://github.com/owner/repository"><button type="button" class="b" data-srcadd="?">Add…</button></div>'
+      +'<p class="note mt">A source is a GitHub repository with an extensions.json. Extensions you installed from a source you remove stay installed, without updates.</p>',true)
+    +card('Publish an extension','<p class="note">To be listed under Störsender Studio, open a pull request on github.com/acklin83/orc-extensions. Every new extension, and every update that asks for more permissions, is read before it goes in.</p>',true)
     +'</div>'},
   moreme(){const m=S.moreme,open=setupOpen||!m.desk;
     return '<div class="mmline">'
@@ -347,6 +405,49 @@ function extFileCard(F){
     +'<p class="note mt">If you install it, it is allowed to:</p><ul class="perms">'+(F.perms.length?F.perms.map(w=>'<li>'+esc(w)+'</li>').join(''):'<li>Show on its surfaces and keep its settings</li>')+'</ul>'
     +'<p class="note">This file is not from an index. ORC lets it do only what is listed here. '+esc(again)+' ORC restarts to install it.</p>'
     +'<div class="acts mt"><button type="button" class="b"'+M({t:'extFileInstall'})+'>Install and restart</button><button type="button" class="b"'+M({t:'extFileCancel'})+'>Cancel</button></div>',true);
+}
+// Where an installed one came from (ExtInstall.h, installed.json).
+function fromText(e){
+  return e.origin==='file'?'From a file':e.origin==='stoersender'?'Störsender Studio':e.origin?e.origin.replace(/^github\.com\//,''):e.bundled?'Comes with ORC':'--';
+}
+// An install or update under way, or why it stopped.
+function jobCard(K){
+  const j=K.job||{};
+  if(j.running)return card('Installing','<p data-live>'+esc(j.step||'Starting')+'…</p><p class="note">ORC restarts when it is done.</p>',true);
+  if(j.error)return card('Not installed','<p class="note" data-live>'+esc(j.error)+'</p>',true);
+  return '';
+}
+function permsList(now,before){
+  const all=before?[...new Set(before.concat(now))]:now;
+  return '<ul class="perms">'+(all.length?all.map(w=>'<li class="'+(before&&!before.includes(w)?'new':before&&!now.includes(w)?'gone':'')+'">'+esc(w)+'</li>').join(''):'<li>Show on its surfaces and keep its settings</li>')+'</ul>';
+}
+function extUpdateCard(o){
+  if(!o||!o.update)return '';
+  return card(o.name+' '+o.version+(o.more?' asks for more':''),(o.changes?'<p class="note">'+esc(o.changes)+'</p>':'')
+    +(o.more?'<p class="note">It is allowed to:</p>'+permsList(o.perms,o.installedPerms):'')
+    +'<div class="acts mt"><button type="button" class="b"'+M({t:'extGet',items:o.source+' '+o.id})+'>'+(o.more?'Allow, update and restart':'Update and restart')+'</button><button type="button" class="b" data-extupd="">Not now</button></div>'
+    +'<p class="note mt">Until then, '+esc(o.name)+' '+esc(o.installed)+' keeps running as it is.</p>',true);
+}
+function extSwitchCard(E,on){
+  if(!E)return '';
+  return card((on?'Turn on ':'Turn off ')+E.name+'?','<p class="note">ORC restarts to '+(on?'start':'stop')+' it.</p>'
+    +'<div class="acts mt"><button type="button" class="b"'+M({t:'extOnOff',id:E.id,v:on?'1':'0'})+'>'+(on?'Turn on and restart':'Turn off and restart')+'</button><button type="button" class="b" data-extsw="">Cancel</button></div>',true);
+}
+function discoverDetail(o,K){
+  const can=!o.removed&&(!o.installed||o.update);
+  return '<button type="button" class="b sm" data-mkopen="" style="margin-bottom:10px">‹ Discover</button><div class="cards">'+jobCard(K)
+    +card(o.name,'<p class="note" style="margin-top:0">'+esc(o.description)+'</p>'+rows([row('By',esc(o.author)),
+        row('Version',esc(o.version)+(o.installed&&o.installed!==o.version?' <span class="note">(installed '+esc(o.installed)+')</span>':'')),
+        row('Licence',esc(o.licence)),row('Works on',esc((o.surfaces.length?o.surfaces:['keys']).map(s=>s==='keys'?'Keys':s.toUpperCase()).join(', '))),
+        row('From',esc(o.sourceName)+' <span class="note">'+(o.reviewed?'Reviewed by Störsender Studio':'Not reviewed by Störsender Studio')+'</span>'),
+        row('Source code','<span class="sel-text">'+esc(o.repo)+'</span>')]
+        .concat(o.changes?[row('New in '+o.version,'<span class="note">'+esc(o.changes)+'</span>')]:[])))
+    +card('Permissions','<p class="note">'+(o.installed&&!o.update?'It is allowed to:':'If you install it, it is allowed to:')+'</p>'+permsList(o.perms,o.update?o.installedPerms:null)
+      +(o.reviewed?'':'<p class="note">Nobody at Störsender Studio has looked at this extension. ORC lets it do only what is listed here.</p>')
+      +(o.removed?'<p class="note">Its source took it out: '+esc(o.removed)+'</p>':'')
+      +(can?'<div class="acts mt"><button type="button" class="b"'+M({t:'extGet',items:o.source+' '+o.id})+'>'+(o.update?(o.more?'Allow, update and restart':'Update and restart'):'Install and restart')+'</button></div>'
+           :o.installed?'<div class="acts mt">'+status('Installed',true)+'<a href="#ext:'+esc(o.id)+'" style="color:inherit">Open its page</a></div>':''))
+    +'</div>';
 }
 function extRemoveCard(E){
   return card('Remove '+E.name+'?',(E.bundled?'<p class="note">It came with ORC. ORC will not put it back when it starts.</p>':'')
@@ -413,7 +514,7 @@ function syncExt(){
   if(sig===extSig)return;
   extSig=sig;
   const g=GROUPS.find(x=>x.ext);
-  g.p=[['extensions','Installed']].concat(L.filter(e=>e.state!=='problem').map(e=>['ext:'+e.id,e.name]));
+  g.p=[['extensions','Installed'],['discover','Discover'],['sources','Sources']].concat(L.filter(e=>e.state!=='problem').map(e=>['ext:'+e.id,e.name]));
   PAGES=GROUPS.flatMap(x=>x.p);
   PAGES.forEach(p=>{if(!document.getElementById('pg-'+p[0])){const d=document.createElement('div');d.className='page';d.id='pg-'+p[0];$('#pages').appendChild(d)}});
   buildNav();
@@ -484,6 +585,13 @@ document.addEventListener('change',e=>{
   menuOpen=false;
   if(el.tagName==='SELECT')el.blur();
 });
+// Discover's search filters the tiles in place: a redraw waits while the field has the cursor.
+document.addEventListener('input',e=>{
+  if(e.target.id!=='mkq')return;
+  mkQ=e.target.value;
+  const q=mkQ.toLowerCase();
+  document.querySelectorAll('.tile[data-q]').forEach(t=>t.hidden=!!q&&!t.dataset.q.includes(q));
+});
 document.addEventListener('keydown',e=>{
   if(e.key==='Enter'&&e.target.tagName==='INPUT')e.target.blur();
   if(e.key==='Escape')closePop();
@@ -512,6 +620,17 @@ document.addEventListener('click',e=>{
     edited(seg.parentElement,seg.dataset.v);
     return;
   }
+  const up=e.target.closest('[data-extupd]');
+  if(up){extUpd=up.dataset.extupd||null;delete last[page];draw();$('#main').scrollTop=0;return}
+  const sw=e.target.closest('[data-extsw]');
+  if(sw){extSw=sw.dataset.extsw?{id:sw.dataset.extsw,on:sw.dataset.on==='1'}:null;delete last[page];draw();$('#main').scrollTop=0;return}
+  const mo=e.target.closest('[data-mkopen]');
+  if(mo){mkOpen=mo.dataset.mkopen||null;delete last[page];draw();$('#main').scrollTop=0;return}
+  const mf=e.target.closest('[data-mkfilt]');
+  if(mf){mkFilt=mf.dataset.mkfilt;delete last[page];draw();return}
+  const sa=e.target.closest('[data-srcadd]');
+  if(sa){srcAdd=sa.dataset.srcadd==='?'?($('#srcurl').value||'').trim()||null:null;delete last[page];draw();return}
+  if(e.target.closest('[data-srcdone]')){srcAdd=null;delete last[page]}
   const rm=e.target.closest('[data-extrm]');
   if(rm){extRm=rm.dataset.extrm||null;extKeep=true;delete last[page];draw();return}
   const kp=e.target.closest('[data-extkeep]');

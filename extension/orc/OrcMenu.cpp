@@ -1,6 +1,7 @@
 #include "OrcMenu.h"
 
 #include "ExtHost.h"
+#include "ExtMarket.h"
 #include "OrcConfig.h"
 #include "PhonesServer.h"
 #include "Surface.h"
@@ -65,6 +66,16 @@ MenuLines menuLines(const Surface* surface)
     }
 #endif
     m.mixer = "TotalMix   " + linkSummary();
+
+    // ⇨ M9 (plan section 16): updates the sources offer, from their last answer.
+    if (ext::kShipped) {
+        if (ext::Market* mk = ext::Market::current()) {
+            int n = 0;
+            for (const auto& o : ext::offers(mk->sources(), orc::version(), ext::installedNow(orc::supportDir() + "/extensions")))
+                if (o.update && o.removed.empty()) ++n;
+            if (n) m.extUpdates = std::to_string(n) + (n == 1 ? " extension update…" : " extension updates…");
+        }
+    }
 
     namespace ph = phones;
     const ph::Status mm = ph::server().status();

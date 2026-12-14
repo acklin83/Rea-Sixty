@@ -22,6 +22,7 @@
 #include "DawPeer.h"
 #include "ExtRuntime.h"
 
+#include <map>
 #include <memory>
 #include <string>
 #include <vector>
@@ -40,7 +41,11 @@ struct Entry {
     std::string version;
     std::string problem;    // why it does not run, empty if it does
     RunState    state = RunState::NotStarted;
-    std::string reason;     // why it stopped, for a failed one
+    std::string reason;     // why it stopped, for a failed one; why it is held
+    // ⇨ HELD (plan section 16): not started, by the user's "off" (reason "") or
+    // because its source took it out (reason says so). Its manifest read fine.
+    bool        held = false;
+    std::string name;
 };
 
 class Host {
@@ -61,6 +66,10 @@ class Host {
     void setBundled(std::string dir) { bundled_ = std::move(dir); }
     static constexpr const char* kBundledIds[] = { "ch.stoersender.obs", "ch.stoersender.dynamount",
                                                    "ch.stoersender.hue" };
+
+    // ⇨ NOT STARTED THIS TIME (ExtMarket.h, heldAtStart): id -> why ("" = the user
+    // switched it off). Set before startAll; listed with held = true.
+    void setHeld(std::map<std::string, std::string> held) { held_ = std::move(held); }
 
     // Reads every folder and starts what is valid. Calling it again stops all first.
     void startAll();
@@ -108,6 +117,7 @@ class Host {
     bool matchesBundled_(const std::string& id) const;
 
     std::string            bundled_;
+    std::map<std::string, std::string> held_;
     const std::string      root_;
     const std::string      orcVersion_;
     const Limits           limits_;

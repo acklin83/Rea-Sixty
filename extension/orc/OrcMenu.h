@@ -16,6 +16,9 @@ struct MenuLines {
     bool        deskShown = false;   // Studio Control: only while the page is served
     std::string address;             // the page, empty while it is not served
     std::string addressLine;         // the address and the PIN, for the musicians
+    // ⇨ M9 (plan section 16): "2 extension updates…", "" when there are none or no
+    // extensions. Opens Extensions › Installed.
+    std::string extUpdates;
 };
 
 // `surface` may be null: the first lines then stay as bare names.
