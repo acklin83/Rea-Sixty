@@ -34,4 +34,4 @@ Frank went through every point and decided each one. Built: 16. Left as they are
 
 ## Open
 
-- #7 (send order from REAPER's mixer order): waits for Frank's run of `~/Desktop/reasixty_send_order_probe.lua` (output `/tmp/reasixty_send_order.txt`). REAPER 7.75+ offers index + 0x10000000 for UI order on GetTrackSendName / GetTrackSendUIVolPan / SetTrackSendUIVol/Pan; Get/SetTrackSendInfo_Value do not document it.
+- #7 (send order from REAPER's mixer order): built in `13ca6457` after Frank's probe run on REAPER 7.86. From 7.77 `buildSendLayoutFromUiOrder_` reads the mixer list (index + 0x10000000; GetTrackSendInfo_Value accepts it too, measured) and matches each row to (category, index) by destination and settings; the old reconstruction is the fallback. The reconstruction was already right in the measured case; it fails with two sends to the same track carrying different slot hints. Receives still use the reconstruction (not measured).
