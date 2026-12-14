@@ -669,7 +669,7 @@ agree.
 | `SOLO` / `CUT` | Solo / mute the channel. Fixed, not rebindable. In REC + RME they fire their assigned TotalReaper actions instead, and their lamps show those states. |
 | `SEL` | Select the channel exclusively; **Shift +** `SEL` extends the selection. Double-press opens the FX chain by default, long-press fires *Spill (folder / VCA)* on the selected track. Both are yours to rebind. In REC / REC + MON it arms the channel instead, and its lamp turns red to show the arm state. |
 | `SOFT` (above the fader display) | **Focus Chan**: one press puts the channel the UF1 is showing into the Focus Set *and* engages the pin; press again to take the channel back out of the set. While the channel is in the set, the **background behind the key's label lights up** on the channel display. Factory default since v0.5; it shipped unbound before that. Rebindable like every other key, and an assignment you had already made is kept — the backlight follows whatever you bind, as long as that action has an on/off state. |
-| `FLIP` | Swap the fader and the V-Pot above it: the fader rides Pan, the V-Pot rides Volume. Factory default, rebindable. In SSL Strip Mode it does the same, so the Fader Level is one FLIP away. A Sticky-Pot pin keeps its claim on the fader. In **Sends** view the fader takes the first of the four sends shown. As the Extender the fader takes the focused plug-in parameter, the one the knob and the value line already follow; a switch-type parameter stays off the fader, and FLIP is then the plain Pan swap. |
+| `FLIP` | Swap the fader and the V-Pot above it: the fader rides Pan, the V-Pot rides Volume. Factory default, rebindable. In SSL Strip Mode it does the same, so the Fader Level is one FLIP away. A Sticky-Pot pin keeps its claim on the fader. In **Sends** view the fader takes one of the four sends shown, the first unless you pick another with `◄` `►`. As the Extender the fader takes the focused plug-in parameter, the one the knob and the value line already follow; a switch-type parameter stays off the fader, and FLIP is then the plain Pan swap. |
 | `MASTER` | Put the Master bus on the channel. Factory default, rebindable. |
 | `CHANNEL` encoder | Step the UF1's channel through the track list. The ROTATION carries its own modifier slots, like the UF8's: **Plain** dispatches by the UF1's encoder mode, **Shift** is Instance Cycle whatever mode is selected. Both are factory defaults and rebindable in *Settings → Bindings → UF1* (the `ROTATE` tile beside the dial). **Push** opens the focused plug-in's GUI, and is its own binding. |
 
@@ -787,6 +787,7 @@ REAPER's own send list shows them. A receive is named after the track it comes
 | Control | Function |
 |---|---|
 | `5-8` | Page to the next block of four. |
+| `◄` `►` | Page the blocks of four back and forth. With `FLIP` on they pick which of the four sends the fader takes instead, wrapping round at the ends; that send has a `>` before its name. |
 | **Shift +** `5-8` | Flip between **Sends** and **Receives**. The window jumps back to the first group, because the two lists are rarely the same length. Also available as its own action, *UF1: Sends / Receives view*, if you would rather put it on another key. |
 
 | Control | Function |

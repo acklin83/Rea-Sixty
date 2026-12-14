@@ -765,6 +765,10 @@ std::atomic<int>      g_uf1DawGroup{0};
 // track's sends [group*4 .. group*4+3]. The "5-8" button (0x22) banks it +1 (wrap
 // based on the send count); reset to 0 on Sends-mode entry / focus-track change.
 std::atomic<int>      g_uf1SendGroup{0};
+// Which of the four sends shown in Sends view rides the fader under FLIP, 0..3
+// within the group. Stepped by ◄ ► while FLIP is on (forum list 2026-12-14, #8);
+// paging with 5-8 keeps it. Was always the first.
+std::atomic<int>      g_uf1SendFaderIdx{0};
 // Routing view side: false = the track's SENDS, true = its RECEIVES. Persisted;
 // see uf1ToggleRecvView_ / uf1RouteSlot_ for why one flag is the whole feature.
 std::atomic<bool>     g_uf1RecvView{false};
@@ -38801,16 +38805,22 @@ void uf1PaintChannel_()
                 StripRoute r;
                 r.track = tr; r.sendCategory = cs.category;
                 r.sendIndex = cs.apiIndex; r.valid = true;
+                // Under FLIP the send on the fader is marked with '>' before its
+                // name, so ◄ ► show where they are (#8, 2026-12-14). Text, not a
+                // bar brightness: the brightness byte is measured only at 0x80.
+                const bool onFader = g_uf1Flip.load()
+                                  && i == std::clamp(g_uf1SendFaderIdx.load(), 0, 3);
+                const std::string rName = onFader ? ">" + routeName_(r) : routeName_(r);
                 // While SHIFT is held the V-Pot rides this send's PAN, so the
                 // readout has to follow it. A control that shows one value and moves
                 // another is the same trap as the dead Pan/Vol pots in plugin mode.
                 if (shiftHeldAnywhere_()) {
                     const double pn = readRoutePanEffective_(r);   // EFFECTIVE pan
-                    sendVpotParam(uint8_t(i), routeName_(r), formatPanReadout(pn));
+                    sendVpotParam(uint8_t(i), rName, formatPanReadout(pn));
                     setBar(i, (pn + 1.0) * 0.5, /*bipolar*/true);
                 } else {
                     const double v = readRouteVolumeLinear_(r, tr);   // EFFECTIVE level
-                    sendVpotParam(uint8_t(i), routeName_(r), formatDbReadout(v) + "dB");
+                    sendVpotParam(uint8_t(i), rName, formatDbReadout(v) + "dB");
                     setBar(i, static_cast<double>(uf1VolToPos_(v))
                                 / static_cast<double>(kUf1FaderMax), /*bipolar*/false);
                 }
@@ -39574,8 +39584,8 @@ void uf1PaintChannel_()
     // predicates between here and it want the raw answer ("does Strip Mode own a
     // fader on this track at all"), which is what they have always asked.
     const bool stripFaderRaw = stripMode && csf.vst3Param >= 0;
-    // SENDS + FLIP send-on-fader: the fader rides the FIRST of the 4 shown sends
-    // (7.75 mixer slot g_uf1SendGroup*4 + 0, combinedSendSlot_) of the focused
+    // SENDS + FLIP send-on-fader: the fader rides the send ◄ ► picked among the 4
+    // shown (7.75 mixer slot g_uf1SendGroup*4 + g_uf1SendFaderIdx, combinedSendSlot_) of the focused
     // track — motor FOLLOWS the EFFECTIVE level (readRouteVolumeLinear_), a MOVE
     // writes through the SAME value-diff-probe path as the SENDS V-Pots
     // (writeRouteVolAutomation_, reserved gesture slot 12) so it records automation
@@ -39586,7 +39596,9 @@ void uf1PaintChannel_()
     const bool sendFlip = (g_uf1ChannelSubMode.load() == 2) && flip && !stripFaderRaw;
     StripRoute sendRoute;
     if (sendFlip && ftr) {
-        const CombinedSlot cs = uf1RouteSlot_(ftr, g_uf1SendGroup.load() * 4);
+        // The send ◄ ► picked (g_uf1SendFaderIdx), within the shown group.
+        const CombinedSlot cs = uf1RouteSlot_(
+            ftr, g_uf1SendGroup.load() * 4 + std::clamp(g_uf1SendFaderIdx.load(), 0, 3));
         if (cs.apiIndex >= 0) {
             sendRoute.track = ftr; sendRoute.sendCategory = cs.category;
             sendRoute.sendIndex = cs.apiIndex; sendRoute.valid = true;
@@ -59129,6 +59141,20 @@ void registerBindingHandlers()
                 return;
             }
             const int dir = right ? 1 : -1;
+            // SENDS view (forum list 2026-12-14, #8). It used to fall into the
+            // plug-in branch below and page a strip nobody was looking at.
+            // Without FLIP ◄ ► page the groups of four both ways (5-8 only goes
+            // forward); with FLIP they pick which of the four shown sends rides
+            // the fader, wrapping round.
+            if (g_uf1ChannelSubMode.load() == 2) {
+                if (g_uf1Flip.load()) {
+                    g_uf1SendFaderIdx.store((g_uf1SendFaderIdx.load() + dir + 4) % 4);
+                } else {
+                    const int cnt = std::max(1, g_uf1SendGroupCount.load());
+                    g_uf1SendGroup.store((g_uf1SendGroup.load() % cnt + dir + cnt) % cnt);
+                }
+                return;
+            }
             if (g_uf1ChannelSubMode.load() == 1) {
                 // Page only through the REALLY-ASSIGNED soft-key banks, so ◄ ►
                 // can't step onto empty banks (Frank 2026-08-04). Min 1.
