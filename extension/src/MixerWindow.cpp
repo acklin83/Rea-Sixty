@@ -371,6 +371,7 @@ constexpr SearchEntry kSearchIndex[] = {
     { "Multi-select: unify sets to focused track",         kSecFavourites, "" },
     { "Channel Strip: use own settings (vs copy values)",  kSecFavourites, "" },
     { "Bus Compressor: use own settings (vs copy values)", kSecFavourites, "" },
+    { "UC1: EQ / Dyn knob inserts CS Favourite 1 on a track without one", kSecFavourites, "", kDevUc1 },
     // -- Parameter Groups --
     { "Multi-Select acts as temporary Parameter Group",    kSecParameterGroups, "" },
     { "Group key colour",                                  kSecParameterGroups, "" },

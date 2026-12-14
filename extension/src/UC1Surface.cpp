@@ -125,6 +125,10 @@ bool reasixty_uc1ShowMasterAsTrack0();  // Master-as-track-0 (Settings → Behav
 // trackVolNorm/setTrackVolNorm use the shared vol↔pb fader law so the
 // ring matches the UF8/track motor fader.
 bool   reasixty_uc1OutGainFaderMode();
+// Settings → Favourites: an EQ or Dynamics knob on a track without a channel
+// strip inserts CS Favourite 1 there (main.cpp runs it on the main thread).
+bool   reasixty_uc1AutoInsertCsFav();
+void   reasixty_uc1RequestCsAutoInsert(void* track);
 double reasixty_trackVolNorm(MediaTrack* tr);
 void   reasixty_setTrackVolNorm(MediaTrack* tr, double norm);
 // Solo/Mute button modifier modes (host keyboard) — shared with main.cpp.
@@ -1786,6 +1790,20 @@ void UC1Surface::handleKnob_(const KnobEvent& ev)
     }
 
     auto csBindings = lookupBindingsOnTrack(focusedTrack_);
+    // No channel strip on the track and an EQ or Dynamics knob turned: with
+    // the setting on, the turn asks for CS Favourite 1 and moves nothing
+    // itself; the next turn finds the strip (Frank 14.12.2026). Filters,
+    // Input and Output do not ask, the Bus Comp side is untouched.
+    if (!csBindings.channelMap && focusedTrack_ && reasixty_uc1AutoInsertCsFav()) {
+        const bool eqOrDyn =
+            (ev.id >= knob::kCSHfGain && ev.id <= knob::kCSLfGain)
+            || (ev.id >= knob::kCSGateRelease && ev.id <= knob::kCSCompRatio);
+        if (eqOrDyn) {
+            reasixty_uc1RequestCsAutoInsert(focusedTrack_);
+            ++stats_.knobEventsHandled;
+            return;
+        }
+    }
     // BC writes target the BC anchor track (independent of focusedTrack_)
     // so the BC section stays pinned regardless of the user's CS focus.
     void* bcAnchorRaw = effectiveBcTrack_();

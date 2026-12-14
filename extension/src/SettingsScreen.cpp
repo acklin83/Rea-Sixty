@@ -424,6 +424,7 @@ bool reasixty_csCopyGate();  void reasixty_setCsCopyGate(bool on);
 bool reasixty_csCopyFader(); void reasixty_setCsCopyFader(bool on);
 bool reasixty_csFavRememberNonCopied(); void reasixty_setCsFavRememberNonCopied(bool on);
 bool reasixty_csFavOwnSettings(); void reasixty_setCsFavOwnSettings(bool on);
+bool reasixty_uc1AutoInsertCsFav(); void reasixty_setUc1AutoInsertCsFav(bool on);
 bool reasixty_bcFavOwnSettings(); void reasixty_setBcFavOwnSettings(bool on);
 bool reasixty_favMultiUnify(); void reasixty_setFavMultiUnify(bool on);
 bool reasixty_favCopyMappedOnly(); void reasixty_setFavCopyMappedOnly(bool on);
@@ -26758,6 +26759,16 @@ void SettingsScreen::drawFavourites(ImGui_Context* ctx)
         "Copy carries the live values onto the next Favourite; own\n"
         "settings restores each Favourite's own per-channel values.\n"
         "Defaults: Channel Strip copies, Bus Comp uses own.");
+
+    if (showsDev(kDevUc1)) {
+        bool autoIns = reasixty_uc1AutoInsertCsFav();
+        if (ImGui_Checkbox(ctx, "UC1: EQ / Dyn knob inserts CS Favourite 1 on a track without one", &autoIns))
+            reasixty_setUc1AutoInsertCsFav(autoIns);
+        help_(ctx,
+            "The first turn inserts the favourite and moves nothing,\n"
+            "the next turn edits it. Only the track the UC1 shows.\n"
+            "Nothing happens when slot 1 is empty.");
+    }
 
     // Which Channel-Strip sections carry across in copy mode (Switch/Cycle/Copy).
     ImGui_Spacing(ctx);

@@ -2073,6 +2073,11 @@ static bool orcAskAndWait_()
 // ExtState keys cs_/bc_fav_own_settings.
 std::atomic<bool>         g_csFavOwnSettings{false};
 std::atomic<bool>         g_bcFavOwnSettings{true};
+// Settings → Favourites, off by default (Frank 14.12.2026): turning a UC1 EQ or
+// Dynamics knob on a track without a channel strip inserts CS Favourite 1 there.
+// The UC1 posts the track, the main thread inserts it (applyCsAutoInsert_).
+std::atomic<bool>         g_uc1AutoInsertCsFav{false};
+std::atomic<void*>        g_csAutoInsertReq{nullptr};
 // Multi-select with DIFFERING assigned favourite sets: when on (default), a
 // Switch/Cycle/Copy unifies the selection — every selected track is re-assigned
 // to the focused/context track's set (persistent, mirrors the ParameterGroups
@@ -3305,6 +3310,7 @@ void triggerPluginModeFollowSync_();                 // re-point plugin-mode GUI
 static void pinFxGuiIfEnabled_(MediaTrack* tr, int fxIdx);
 static void applyCsSwitch_(int slot, bool ownSettings = false);  // CS-Switch block
 static void applyCsCopy_(int slot);     // copy-below-and-bypass variant
+static void applyCsAutoInsert_();       // UC1 knob on a bare track → CS Favourite 1
 static void applyCsCycle_(int step, bool ownSettings = false);
 static void applyBcSwitch_(int slot, bool ownSettings = false);  // BC analogs
 static void applyBcCopy_(int slot);
@@ -6227,6 +6233,9 @@ void loadBrightness()
     }
     if (const char* v = GetExtState("rea_sixty", "cs_fav_own_settings"); v && *v) {
         g_csFavOwnSettings.store(std::atoi(v) != 0);
+    }
+    if (const char* v = GetExtState("rea_sixty", "uc1_autoinsert_cs_fav"); v && *v) {
+        g_uc1AutoInsertCsFav.store(std::atoi(v) != 0);
     }
     if (const char* v = GetExtState("rea_sixty", "bc_fav_own_settings"); v && *v) {
         g_bcFavOwnSettings.store(std::atoi(v) != 0);
@@ -11886,6 +11895,7 @@ static void drainPluginOpsReq_()
 {
     // Polarity: every selected track flips its own, as REAPER's action does;
     // with nothing selected the focused track. One undo point per press.
+    applyCsAutoInsert_();
     if (g_trackPolarityReq.exchange(false)) {
         std::vector<MediaTrack*> trs;
         for (int i = 0, n = CountSelectedTracks(nullptr); i < n; ++i)
@@ -18469,6 +18479,34 @@ static void applyCsSwitch_(int slot, bool ownSettings)
 
     if (any) {
         g_fxIdentityGen.fetch_add(1);   // the plug-in under this slot is a different one now
+        g_bankDirty.store(true);
+        if (g_uc1_surface) { g_uc1_surface->invalidateCache(); g_uc1_surface->refresh(); }
+    }
+}
+
+// The UC1 asked for CS Favourite 1 on a track without a channel strip
+// (g_uc1AutoInsertCsFav, Frank 14.12.2026). Only that track, never the
+// selection: one knob, one track. Slot 1 empty → nothing, no other slot.
+// switchCsTo_ puts it at the end of the chain, or adopts the favourite if it
+// is already on the track unmapped. Main thread.
+static void applyCsAutoInsert_()
+{
+    void* raw = g_csAutoInsertReq.exchange(nullptr);
+    if (!raw || !g_uc1AutoInsertCsFav.load()) return;
+    MediaTrack* tr = static_cast<MediaTrack*>(raw);
+    if (!ValidatePtr2(nullptr, tr, "MediaTrack*")) return;
+    if (uc1::lookupBindingsOnTrack(tr).channelMap) return;   // one arrived meanwhile
+    std::string addName, label;
+    if (!resolveCsFavForTrack(tr, /*slot*/ 0, addName, label)) return;
+    const uc1::PluginBindings* dstMap = bindingsForName_(addName);
+    PreventUIRefresh(1);
+    Undo_BeginBlock2(nullptr);
+    const bool done = switchCsTo_(tr, addName.c_str(), dstMap,
+                                  /*focusResult*/ tr == activeFocusTrack_());
+    Undo_EndBlock2(nullptr, "Rea-Sixty: Insert Channel Strip", -1);
+    PreventUIRefresh(-1);
+    if (done) {
+        g_fxIdentityGen.fetch_add(1);
         g_bankDirty.store(true);
         if (g_uc1_surface) { g_uc1_surface->invalidateCache(); g_uc1_surface->refresh(); }
     }
@@ -56353,6 +56391,17 @@ void reasixty_setCsFavOwnSettings(bool on)
 {
     g_csFavOwnSettings.store(on);
     SetExtState("rea_sixty", "cs_fav_own_settings", on ? "1" : "0", true);
+}
+bool reasixty_uc1AutoInsertCsFav() { return g_uc1AutoInsertCsFav.load(); }
+void reasixty_setUc1AutoInsertCsFav(bool on)
+{
+    g_uc1AutoInsertCsFav.store(on);
+    SetExtState("rea_sixty", "uc1_autoinsert_cs_fav", on ? "1" : "0", true);
+}
+// The UC1's request, any thread; applyCsAutoInsert_ runs it on the main thread.
+void reasixty_uc1RequestCsAutoInsert(void* track)
+{
+    if (track && g_uc1AutoInsertCsFav.load()) g_csAutoInsertReq.store(track);
 }
 bool reasixty_bcFavOwnSettings() { return g_bcFavOwnSettings.load(); }
 void reasixty_setBcFavOwnSettings(bool on)
