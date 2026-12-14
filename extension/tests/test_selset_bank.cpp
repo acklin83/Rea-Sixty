@@ -30,8 +30,15 @@ int main()
     // Named wins; an unnamed group shows its REAPER group.
     Slot named; named.populated = true; named.name = "Drums";
     EXPECT(selbank::key(named, 1).label == "Drums");
-    Slot grp; grp.populated = true; grp.group = true; grp.groupIdx = 70;
+    Slot grp; grp.populated = true; grp.group = true; grp.groups = {70};
     EXPECT(selbank::key(grp, 5).label == "Grp 70");
+    // Several groups: numbers while they fit the 8-character key, else a count.
+    grp.groups = {3, 5};
+    EXPECT(selbank::key(grp, 5).label == "Grp 3+5");
+    grp.groups = {3, 5, 12};
+    EXPECT(selbank::key(grp, 5).label == "3 Grps");
+    grp.groups = {};
+    EXPECT(selbank::key(grp, 5).label == "Grp -");
 
     // Gestures on an empty slot: only a save does anything.
     EXPECT(selbank::op(0, false) == Op::None);

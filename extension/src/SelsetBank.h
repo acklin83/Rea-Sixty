@@ -10,13 +10,14 @@
 // by accident: a long press only saves into an EMPTY slot.
 //
 #include <string>
+#include <vector>
 
 namespace selbank {
 
 struct Slot {
     bool        populated = false;   // name, tracks, or a group binding
-    bool        group     = false;   // Group slot (follows a REAPER track group)
-    int         groupIdx  = 0;       // 1..128 when group
+    bool        group     = false;   // Group slot (follows REAPER track groups)
+    std::vector<int> groups;         // 1..128 when group; a track in ANY of them is in
     bool        active    = false;   // the recalled slot (filter on)
     std::string name;
 };
@@ -27,6 +28,22 @@ struct Key {
     int         led     = 0;         // 0 off, 1 dim, 2 on (DynSlotInfo)
 };
 
+// The key label of an unnamed Group slot: "Grp 3", "Grp 3+5", and when the
+// numbers no longer fit the 8-character key, "3 Grps" (Frank 14.12.2026:
+// several groups per set).
+inline std::string groupsLabel(const std::vector<int>& groups)
+{
+    if (groups.empty()) return "Grp -";
+    std::string nums;
+    for (size_t i = 0; i < groups.size(); ++i) {
+        if (i) nums += '+';
+        nums += std::to_string(groups[i]);
+    }
+    std::string l = "Grp " + nums;
+    if (l.size() <= 8) return l;
+    return std::to_string(groups.size()) + " Grps";
+}
+
 // slot1to8 only names an unnamed slot ("Set 3").
 inline Key key(const Slot& s, int slot1to8)
 {
@@ -35,7 +52,7 @@ inline Key key(const Slot& s, int slot1to8)
     k.present = true;
     k.led     = s.active ? 2 : 1;
     if (!s.name.empty())  k.label = s.name;
-    else if (s.group)     k.label = "Grp " + std::to_string(s.groupIdx);
+    else if (s.group)     k.label = groupsLabel(s.groups);
     else                  k.label = "Set " + std::to_string(slot1to8);
     return k;
 }

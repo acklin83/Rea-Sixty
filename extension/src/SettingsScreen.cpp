@@ -372,8 +372,8 @@ int         reasixty_selsetType(int slot);                 // 0=Snapshot, 1=Grou
 void        reasixty_setSelsetType(int slot, int type);
 const char* reasixty_selsetName(int slot);
 void        reasixty_setSelsetName(int slot, const char* name);
-int         reasixty_selsetGroupIdx(int slot);
-void        reasixty_setSelsetGroupIdx(int slot, int groupIdx);
+const std::vector<int>& reasixty_selsetGroups(int slot);
+void        reasixty_setSelsetGroupOn(int slot, int group, bool on);
 int         reasixty_selsetTrackCount(int slot);
 void        reasixty_selsetSaveCurrent(int slot);
 void        reasixty_selsetRecallToggle(int slot);
@@ -27139,18 +27139,47 @@ void SettingsScreen::drawSelectionSets(ImGui_Context* ctx)
                         slot - 1, static_cast<uint32_t>(col) & 0xFFFFFFu);
             }
 
-            // Col 5 — Group spinner (Group rows) OR live track count
-            // (Snapshot rows). Group track count omitted: it changes
-            // live with REAPER's track-group membership and adds no
-            // useful info next to the spinner.
+            // Col 5 — the groups (Group rows) OR live track count
+            // (Snapshot rows). A Group slot takes several REAPER groups and
+            // a track in ANY of them is in the set (Frank 14.12.2026): the
+            // button names them, its popup ticks them 1..128, each with the
+            // group's name from REAPER where it has one.
             ImGui_TableNextColumn(ctx);
             if (typeInt == 1) {
-                int g = reasixty_selsetGroupIdx(slot);
-                ImGui_SetNextItemWidth(ctx, scaleW_(ctx, 80.0));
-                if (ImGui_InputInt(ctx, "Grp##gi", &g,
-                                   nullptr, nullptr, nullptr))
-                {
-                    reasixty_setSelsetGroupIdx(slot, g);
+                const std::vector<int>& groups = reasixty_selsetGroups(slot);
+                std::string shown;
+                for (size_t gi = 0; gi < groups.size(); ++gi) {
+                    if (gi) shown += ", ";
+                    shown += std::to_string(groups[gi]);
+                }
+                if (shown.empty()) shown = "none";
+                const std::string btnLbl = "Grp " + shown + "##gsel";
+                double gw = scaleW_(ctx, 80.0), gh = 0.0;
+                if (ImGui_Button(ctx, btnLbl.c_str(), &gw, &gh))
+                    ImGui_OpenPopup(ctx, "##gselpop", nullptr);
+                if (ImGui_IsItemHovered(ctx, nullptr))
+                    ImGui_SetTooltip(ctx, ("Groups: " + shown).c_str());
+                if (ImGui_BeginPopup(ctx, "##gselpop", nullptr)) {
+                    ImGui_TextDisabled(ctx, "A track in any ticked group is in the set");
+                    double lw = scaleW_(ctx, 260.0), lh = scaleW_(ctx, 320.0);
+                    int lf = 0;
+                    if (ImGui_BeginChild(ctx, "##gsellist", &lw, &lh, &lf, nullptr)) {
+                        for (int g = 1; g <= 128; ++g) {
+                            char nm[1024] = {0};
+                            char key[32];
+                            snprintf(key, sizeof(key), "TRACK_GROUP_NAME:%d", g);
+                            GetSetProjectInfo_String(nullptr, key, nm, false);
+                            char lbl[1100];
+                            if (nm[0]) snprintf(lbl, sizeof(lbl), "%d  %s##g%d", g, nm, g);
+                            else       snprintf(lbl, sizeof(lbl), "%d##g%d", g, g);
+                            bool on = std::find(groups.begin(), groups.end(), g)
+                                      != groups.end();
+                            if (ImGui_Checkbox(ctx, lbl, &on))
+                                reasixty_setSelsetGroupOn(slot, g, on);
+                        }
+                    }
+                    ImGui_EndChild(ctx);
+                    ImGui_EndPopup(ctx);
                 }
             } else {
                 char info[32];

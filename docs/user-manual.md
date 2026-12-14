@@ -2055,7 +2055,7 @@ Eight slots (1..8). The slot acts as a filter — combined with any active Folde
 Each slot is either:
 
 - **Snapshot** — fixed list of REAPER track GUIDs frozen at save time.
-- **Group** — bound to a REAPER track group (1..128; 1..64 before REAPER 7.23). Membership refreshes continuously from REAPER's track groups across all Lead/Follow categories (ANY category).
+- **Group** — bound to one or more REAPER track groups (1..128; 1..64 before REAPER 7.23). A track in any of them is in the set. Membership refreshes continuously from REAPER's track groups across all Lead/Follow categories (ANY category).
 
 The slot rows are laid out as a fixed-width 8-column table so columns align across rows regardless of slot type. Left to right:
 
@@ -2064,7 +2064,7 @@ The slot rows are laid out as a fixed-width 8-column table so columns align acro
 - **Type** combo: `Snapshot` / `Group`.
 - **Name** text field.
 - **Colour** swatch — the slot's key colour on the **Selection Sets** dynamic bank. Global, like the Parameter Groups' colours: the sets belong to the project, the colour of slot 3 is the same in every project. The eight ship as red, orange, yellow, green, blue, violet, magenta and cyan. The keys can only show the SSL's ten button colours, so a colour you pick lands on the nearest of them.
-- **Grp** spinner (Group rows) — REAPER track group index 1..128. Snapshot rows show `(N tracks)` in this column instead.
+- **Grp** button (Group rows) — names the slot's groups, for example `Grp 3, 5`. Click it for the list 1..128 and tick the groups; a group with a name in REAPER shows it next to its number. Snapshot rows show `(N tracks)` in this column instead.
 - **Save** button — Snapshot rows only. Overwrites the slot's GUID list with the current REAPER selection. (Save is hidden on Group rows — pressing it there would silently convert the slot to Snapshot and drop the live group binding, which is bad UX.)
 - **Clear** button — Snapshot rows only. Empties the slot.
 
@@ -2082,7 +2082,7 @@ Recalling a slot snaps the surface to strip 0 = first channel of the set, so lar
 
 Bind buttons to **Recall Selection Slot (toggle)** with param 1..8, and **Save current REAPER selection to slot** with param 1..8, via Settings → Bindings.
 
-**All eight on one bank.** Give a soft-key bank the dynamic kind **Selection Sets**. On the UF8 the eight soft keys are slots 1 to 8; on the UF1 the four keys show 1 to 4, and a long press on ◄ / ► turns to 5 to 8. A key reads the set's name, or `Set 3` for an unnamed one and `Grp 12` for a group slot, and wears the slot's colour from the table above. Lit is the recalled set, dim a used slot, dark an empty one.
+**All eight on one bank.** Give a soft-key bank the dynamic kind **Selection Sets**. On the UF8 the eight soft keys are slots 1 to 8; on the UF1 the four keys show 1 to 4, and a long press on ◄ / ► turns to 5 to 8. A key reads the set's name, or `Set 3` for an unnamed one and `Grp 12` or `Grp 3+5` for a group slot (`3 Grps` when the numbers do not fit), and wears the slot's colour from the table above. Lit is the recalled set, dim a used slot, dark an empty one.
 
 | Gesture | What it does |
 |---|---|

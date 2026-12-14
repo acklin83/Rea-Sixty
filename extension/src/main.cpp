@@ -3021,7 +3021,8 @@ std::atomic<int>  g_selsetActive{0};
 //   line 1: "snapshot" | "group"
 //   line 2: <name>
 //   line 3..: <guid> per line  (Snapshot)
-//        OR  <groupIdx 1..128>  (Group)
+//        OR  <group 1..128> per line  (Group; several since 14.12.2026,
+//            a track in ANY of them is in the set)
 enum class SelSetType : uint8_t { Snapshot = 0, Group = 1 };
 struct SelSet {
     SelSetType type     = SelSetType::Snapshot;
@@ -3037,7 +3038,7 @@ struct SelSet {
     bool global         = false;
     std::string name;                 // "" = empty slot
     std::vector<std::string> guids;   // Snapshot only
-    int groupIdx        = 1;          // Group only, 1..128
+    std::vector<int> groups{1};       // Group only, each 1..128, ascending
 };
 std::array<SelSet, 8> g_selsets;
 std::unordered_set<std::string> g_selsetActiveGuids;  // membership cache
@@ -3610,6 +3611,14 @@ bool trackInGroup_(MediaTrack* tr, int groupIdx) {
     return false;
 }
 
+// A Group slot's membership: the track is in ANY of the slot's groups (Frank
+// 14.12.2026, several groups per set). The one place that rule lives.
+bool trackInSelsetGroups_(MediaTrack* tr, const std::vector<int>& groups) {
+    for (int g : groups)
+        if (trackInGroup_(tr, g)) return true;
+    return false;
+}
+
 std::string trackGuidStr_(MediaTrack* tr) {
     if (!tr) return std::string{};
     char buf[64] = {0};
@@ -3622,7 +3631,7 @@ std::string trackGuidStr_(MediaTrack* tr) {
 // which is line-oriented and silently truncates / corrupts multi-line
 // values. Tab is safe in both ExtState (.ini) and ProjExtState
 // (rpp-embedded). Field 0 = type ("group"|"snapshot"), field 1 = name,
-// field 2..N = groupIdx (Group) or one GUID per field (Snapshot).
+// field 2..N = one group number (Group) or one GUID (Snapshot) per field.
 inline constexpr char kSelsetDelim = '\t';
 std::string selsetSerialize_(const SelSet& s) {
     std::string out;
@@ -3632,9 +3641,12 @@ std::string selsetSerialize_(const SelSet& s) {
     out += s.name;
     out += kSelsetDelim;
     if (s.type == SelSetType::Group) {
-        char num[16];
-        snprintf(num, sizeof(num), "%d", s.groupIdx);
-        out += num;
+        for (size_t i = 0; i < s.groups.size(); ++i) {
+            if (i > 0) out += kSelsetDelim;
+            char num[16];
+            snprintf(num, sizeof(num), "%d", s.groups[i]);
+            out += num;
+        }
     } else {
         for (size_t i = 0; i < s.guids.size(); ++i) {
             if (i > 0) out += kSelsetDelim;
@@ -3661,9 +3673,15 @@ void selsetDeserialize_(const char* raw, SelSet& out) {
     out.type = (typeStr == "group") ? SelSetType::Group : SelSetType::Snapshot;
     out.name = popField();
     if (out.type == SelSetType::Group) {
-        const std::string n = popField();
-        out.groupIdx = std::atoi(n.c_str());
-        if (out.groupIdx < 1 || out.groupIdx > 128) out.groupIdx = 1;
+        // One number per field; a slot saved before 14.12.2026 has exactly one.
+        out.groups.clear();
+        while (!s.empty()) {
+            const int g = std::atoi(popField().c_str());
+            if (g >= 1 && g <= 128
+                && std::find(out.groups.begin(), out.groups.end(), g) == out.groups.end())
+                out.groups.push_back(g);
+        }
+        std::sort(out.groups.begin(), out.groups.end());
     } else {
         while (!s.empty()) {
             std::string g = popField();
@@ -4157,7 +4175,7 @@ void selsetApplyAutoModeToSlot_(int slot1to8, int mode)
         for (int i = 0; i < n; ++i) {
             MediaTrack* tr = GetTrack(nullptr, i);
             if (!tr) continue;
-            if (trackInGroup_(tr, s.groupIdx)) applyOne(tr);
+            if (trackInSelsetGroups_(tr, s.groups)) applyOne(tr);
         }
     }
 }
@@ -4193,7 +4211,7 @@ void refreshActiveSelsetGuids_() {
         for (int i = 0; i < n; ++i) {
             MediaTrack* tr = GetTrack(nullptr, i);
             if (!tr) continue;
-            if (trackInGroup_(tr, s.groupIdx)) {
+            if (trackInSelsetGroups_(tr, s.groups)) {
                 g_selsetActiveGuids.insert(trackGuidStr_(tr));
             }
         }
@@ -4238,7 +4256,7 @@ void selsetSelectTracks_(int slot1to8) {
         MediaTrack* tr = GetTrack(nullptr, i);
         if (!tr) continue;
         const bool in = (s.type == SelSetType::Group)
-                      ? trackInGroup_(tr, s.groupIdx)
+                      ? trackInSelsetGroups_(tr, s.groups)
                       : guids.count(trackGuidStr_(tr)) != 0;
         SetTrackSelected(tr, in);
     }
@@ -9370,7 +9388,7 @@ static DynSlotInfo dynamicBankSlot_(uf8::bindings::DynamicBankKind kind,
         selbank::Slot v;
         v.populated = selsetPopulated_(s);
         v.group     = (s.type == SelSetType::Group);
-        v.groupIdx  = s.groupIdx;
+        v.groups    = s.groups;
         v.active    = (g_selsetActive.load() == slot + 1);
         v.name      = s.name;
         const selbank::Key k = selbank::key(v, slot + 1);
@@ -55535,17 +55553,26 @@ void reasixty_setSelsetName(int slot1to8, const char* name)
     selsetWriteToProject_(slot1to8);
 }
 
-int  reasixty_selsetGroupIdx(int slot1to8)
+// A Group slot's groups, ascending (Settings → Selection Sets).
+const std::vector<int>& reasixty_selsetGroups(int slot1to8)
 {
-    if (slot1to8 < 1 || slot1to8 > 8) return 1;
-    return g_selsets[slot1to8 - 1].groupIdx;
+    static const std::vector<int> kNone;
+    if (slot1to8 < 1 || slot1to8 > 8) return kNone;
+    return g_selsets[slot1to8 - 1].groups;
 }
-void reasixty_setSelsetGroupIdx(int slot1to8, int groupIdx)
+void reasixty_setSelsetGroupOn(int slot1to8, int group, bool on)
 {
-    if (slot1to8 < 1 || slot1to8 > 8) return;
-    if (groupIdx < 1) groupIdx = 1;
-    if (groupIdx > 128) groupIdx = 128;
-    g_selsets[slot1to8 - 1].groupIdx = groupIdx;
+    if (slot1to8 < 1 || slot1to8 > 8 || group < 1 || group > 128) return;
+    auto& v = g_selsets[slot1to8 - 1].groups;
+    const auto it = std::find(v.begin(), v.end(), group);
+    if (on && it == v.end()) {
+        v.push_back(group);
+        std::sort(v.begin(), v.end());
+    } else if (!on && it != v.end()) {
+        v.erase(it);
+    } else {
+        return;
+    }
     selsetWriteToProject_(slot1to8);
     if (g_selsetActive.load() == slot1to8) refreshActiveSelsetGuids_();
     g_bankDirty.store(true);
@@ -55563,7 +55590,7 @@ int  reasixty_selsetTrackCount(int slot1to8)
     const int n = CountTracks(nullptr);
     for (int i = 0; i < n; ++i) {
         MediaTrack* tr = GetTrack(nullptr, i);
-        if (tr && trackInGroup_(tr, s.groupIdx)) ++hit;
+        if (tr && trackInSelsetGroups_(tr, s.groups)) ++hit;
     }
     return hit;
 }
