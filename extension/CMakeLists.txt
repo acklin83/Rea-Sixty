@@ -631,6 +631,9 @@ endif()
 # what it was. /FS lets the parallel compiler processes share the PDB.
 if(MSVC)
     target_compile_options(reaper_uf8 PRIVATE $<$<CONFIG:Release>:/Zi /FS>)
+    # main.cpp passed the COFF limit of 65,279 sections on 2026-12-14
+    # (C1128 "compile with /bigobj"); only MSVC has that limit.
+    target_compile_options(reaper_uf8 PRIVATE /bigobj)
     target_link_options(reaper_uf8 PRIVATE $<$<CONFIG:Release>:/DEBUG /OPT:REF /OPT:ICF>)
 endif()
 
