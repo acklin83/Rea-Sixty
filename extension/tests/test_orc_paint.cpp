@@ -15,7 +15,9 @@
 //
 
 #include <cassert>
+#include <array>
 #include <cstdio>
+#include <string>
 #include <vector>
 
 #include "UF1Protocol.h"
@@ -241,6 +243,32 @@ int main()
         v.eq.on = false;
         uf1spread::paintStrip(v, c, rec.sink());
         check(rec.wrote(uf1::scr::kGraphic), "STRIP: EQ off redraws the graph flat");
+    }
+
+    // The page counter is text in cell 3 (bytes 75-99). Up to nine pages it is
+    // the template's own bytes; ten and more were clamped to 9 before
+    // (forum list 2026-12-14), so a 16-page map read "9/9" on every page past 9.
+    {
+        auto cell3 = [](const std::array<std::uint8_t, 200>& h) {
+            std::string t;
+            for (int i = 75; i < 100 && h[i]; ++i) t += static_cast<char>(h[i]);
+            return t;
+        };
+        auto tailClear = [](const std::array<std::uint8_t, 200>& h, int from) {
+            for (int i = from; i < 100; ++i) if (h[i]) return false;
+            return true;
+        };
+        const auto a = uf1spread::pageHeader(1, 8, false);
+        check(cell3(a) == "1/8", "HEADER: 1/8 as before");
+        check(a[75] == '1' && a[76] == '/' && a[77] == '8' && tailClear(a, 78),
+              "HEADER: single digits keep the template bytes");
+        const auto b = uf1spread::pageHeader(10, 16, false);
+        check(cell3(b) == "10/16", "HEADER: 10/16 is not clamped to 9");
+        check(tailClear(b, 80), "HEADER: nothing after the counter");
+        const auto c = uf1spread::pageHeader(0, 0, false);
+        check(cell3(c) == "1/1", "HEADER: zero pages read 1/1");
+        const auto d = uf1spread::pageHeader(3, 4, true);
+        check(d[100] == 'O' && d[101] == 'N' && d[102] == 0, "HEADER: fine still reads ON");
     }
 
     if (failures == 0) std::printf("test_orc_paint: all checks passed\n");

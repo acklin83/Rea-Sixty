@@ -1,5 +1,6 @@
 #include "Uf1Spread.h"
 #include <cstring>
+#include <cstdio>
 #include "Uf1Text.h"
 #include "TrackName.h"
 
@@ -344,8 +345,18 @@ std::array<std::uint8_t, 200> pageHeader(int cur, int total, bool fine)
 {
     std::array<std::uint8_t, 200> h{};
     std::memcpy(h.data(), kPluginHeader, sizeof(kPluginHeader));
-    h[75] = static_cast<std::uint8_t>('0' + std::clamp(cur,   1, 9));
-    h[77] = static_cast<std::uint8_t>('0' + std::clamp(total, 1, 9));
+    // Cell 3 (bytes 75-99) is the page counter, "1/8" in the template. Written
+    // as text so a map with ten or more pages reads "10/16": the old one-digit
+    // write clamped both numbers to 9 while a UF1 map may have 16 pages (forum
+    // list 2026-12-14). Up to nine pages the bytes are what they always were.
+    // ⚠ Two-digit numbers in this cell have not been seen on the glass yet.
+    {
+        char txt[16];
+        const int n = snprintf(txt, sizeof(txt), "%d/%d",
+                                    std::clamp(cur, 1, 99), std::clamp(total, 1, 99));
+        std::memset(h.data() + 75, 0, 25);
+        if (n > 0) std::memcpy(h.data() + 75, txt, static_cast<std::size_t>(n < 24 ? n : 24));
+    }
     // Field 4 (bytes 100-102) = the Quick-Key-2 "Fine Ctrl" state readout. The
     // cap77 template hardcodes "OFF"; drive it from the host's fine state so the header
     // tracks the toggle live (Frank 2026-08-04: was stuck "OFF" in every
