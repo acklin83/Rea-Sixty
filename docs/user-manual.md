@@ -782,7 +782,8 @@ same places.
 
 In the send list, hardware outputs sit alongside the track sends, in the order
 REAPER's own send list shows them. A receive is named after the track it comes
-**from**.
+**from**. Receives follow the order of the track's routing window, with no empty
+places between them.
 
 | Control | Function |
 |---|---|

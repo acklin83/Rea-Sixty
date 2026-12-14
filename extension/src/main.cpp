@@ -7958,60 +7958,6 @@ int sendIndexExtent_(MediaTrack* tr, int category)
     return i;   // index positions spanning all `count` real sends + gaps
 }
 
-// Map a VISUAL slot back to the send/recv API index, replicating REAPER's layout:
-// a hinted entry pins to its slot; unhinted entries fill the lowest free slots in
-// index order. Returns -1 for an empty visual slot (strip stays blank). With no
-// hints (pre-7.75 / unreordered) this is identity → no behaviour change.
-int sendIndexForVisualSlot_(MediaTrack* tr, int category, int slot)
-{
-    if (!tr || slot < 0) return -1;
-    const int n = sendIndexExtent_(tr, category);   // counts empty-slot indices
-    if (n <= 0) return -1;
-    std::vector<int> hint(static_cast<size_t>(n));
-    bool anyHinted = false;
-    for (int i = 0; i < n; ++i) {
-        hint[i] = sendVisualSlotHint_(tr, category, i);
-        if (hint[i] >= 0) anyHinted = true;
-    }
-    if (!anyHinted) return (slot < n) ? slot : -1;   // identity fast-path
-
-    // Build a COMPLETE index→visual-slot bijection so every counted send
-    // entry — a real send OR a 7.75 empty slot (null dest) — lands on exactly
-    // one visual slot and NONE is ever orphaned. The old code returned the
-    // first index whose hint == slot and then skipped every hint>=0 entry in
-    // the fill. That silently DROPPED a send whenever two entries claimed the
-    // same slot (hint collision — the empty slot or a stale send-side hint
-    // duplicates a real send's slot) OR an empty occupied the slot a later
-    // send wanted: the loser kept its >=0 hint, was skipped by the fill, and
-    // vanished. That is exactly Frank's "Send nach der Leerstelle wird nicht
-    // angezeigt" (2026-06-25). Two passes guarantee a bijection:
-    //   1. Honour each hinted entry's claim in index order; lowest index wins
-    //      a contested slot. A loser is demoted to the unhinted pool.
-    //   2. Fill every still-unassigned entry (unhinted + demoted) into the
-    //      lowest free slot in index order — so it still gets a slot.
-    // Slot space spans max(n, highestHint+1) so a send dragged past the last
-    // counted index (when REAPER doesn't count the empty) still reaches its
-    // slot; unfilled positions in between are genuine empty gaps → -1.
-    int slotSpace = n;
-    for (int i = 0; i < n; ++i)
-        if (hint[i] >= 0 && hint[i] + 1 > slotSpace) slotSpace = hint[i] + 1;
-    std::vector<int>  slotOf(static_cast<size_t>(n), -1);
-    std::vector<char> used(static_cast<size_t>(slotSpace), 0);
-    for (int i = 0; i < n; ++i) {
-        const int h = hint[i];
-        if (h >= 0 && h < slotSpace && !used[h]) { slotOf[i] = h; used[h] = 1; }
-    }
-    int freeSlot = 0;
-    for (int i = 0; i < n; ++i) {
-        if (slotOf[i] >= 0) continue;
-        while (freeSlot < slotSpace && used[freeSlot]) ++freeSlot;
-        if (freeSlot >= slotSpace) break;   // guard; n entries fit in slotSpace
-        slotOf[i] = freeSlot; used[freeSlot] = 1; ++freeSlot;
-    }
-    for (int i = 0; i < n; ++i) if (slotOf[i] == slot) return i;
-    return -1;   // genuine empty visual slot (no entry maps here)
-}
-
 // One visual slot of the focused-track combined SEND view. apiIndex < 0 = an
 // empty gap (blank strip). category is 0 (track send) or 1 (hardware output).
 struct CombinedSlot { int category; int apiIndex; };
@@ -8198,48 +8144,25 @@ CombinedSlot combinedSendSlot_(MediaTrack* tr, int slot)
     return layout[slot];
 }
 
-// The RECEIVE view of the same track — category −1. Simpler than the send side by
-// nature: a receive has no hardware-output twin to interleave, so the visual order
-// is just the receives, honouring I_SLOT_HINT the same way the mixer does and
-// keeping empty indices as gaps so a strip never silently addresses its neighbour.
+// The RECEIVE view of the same track, category -1: the receives in API index
+// order, real ones only, no gaps. That is the order of REAPER's routing window.
+// A receive's I_SLOT_HINT is NOT a position in the receive list: it is the row
+// of the matching send in the SOURCE track's send list (measured 2026-12-14,
+// REAPER 7.86: the receive from track 1 had hint 9 = row 9 of track 1's mixer
+// send list, and the view used to show it on slot 9 behind eight blank
+// slots). REAPER documents no UI-ordered receive list; 0x10000000 on
+// GetTrackReceiveName / category -1 returned nothing.
 void buildCombinedRecvLayout_(MediaTrack* tr, std::vector<CombinedSlot>& out)
 {
     out.clear();
     if (!tr) return;
-    struct E { int apiIndex; int hint; bool empty; };
-    std::vector<E> hinted, real, empties;
     const int ext = sendIndexExtent_(tr, -1);
     for (int i = 0; i < ext; ++i) {
         auto* src = static_cast<MediaTrack*>(
             GetSetTrackSendInfo(tr, -1, i, "P_SRCTRACK", nullptr));
-        const bool empty = !(src && ValidatePtr2(nullptr, src, "MediaTrack*"));
-        const int  h     = empty ? -1 : sendVisualSlotHint_(tr, -1, i);
-        const E    e{i, h, empty};
-        if (h >= 0)     hinted.push_back(e);
-        else if (empty) empties.push_back(e);
-        else            real.push_back(e);
+        if (src && ValidatePtr2(nullptr, src, "MediaTrack*"))
+            out.push_back({-1, i});
     }
-    int slotSpace = static_cast<int>(hinted.size() + real.size() + empties.size());
-    for (const auto& e : hinted) if (e.hint + 1 > slotSpace) slotSpace = e.hint + 1;
-    if (slotSpace <= 0) return;
-    out.assign(static_cast<size_t>(slotSpace), CombinedSlot{-1, -1});
-    std::vector<char> used(static_cast<size_t>(slotSpace), 0);
-    std::vector<E> demoted;
-    for (const auto& e : hinted) {
-        if (e.hint < slotSpace && !used[e.hint]) {
-            out[e.hint] = {-1, e.apiIndex}; used[e.hint] = 1;
-        } else demoted.push_back(e);
-    }
-    int freeSlot = 0;
-    auto place = [&](const E& e) {
-        while (freeSlot < slotSpace && used[freeSlot]) ++freeSlot;
-        if (freeSlot >= slotSpace) return;
-        out[freeSlot] = {-1, e.empty ? -1 : e.apiIndex};
-        used[freeSlot] = 1; ++freeSlot;
-    };
-    for (const auto& e : real)    place(e);
-    for (const auto& e : demoted) place(e);
-    for (const auto& e : empties) place(e);
 }
 
 // ONE entry point for the UF1's routing view, so the painter and every handler
@@ -8334,16 +8257,18 @@ StripRoute makeRoute_(int strip, int bankOffset, int /*trackCount*/,
     // COMBINED layout so track sends AND hardware outputs share one slot space
     // exactly like REAPER's mixer send list — the slot may resolve to a cat-1
     // hardware output, in which case r.sendCategory flips to 1. RECEIVE mode
-    // (category -1) is single-category and stays slot-aware via the per-category
-    // mapper. -1 = empty slot.
+    // (category -1) takes the receives in routing-window order without gaps.
+    // -1 = empty slot.
     if (category == 0) {
         const CombinedSlot cs = combinedSendSlot_(r.track, slotIdx);
         r.sendCategory = (cs.apiIndex >= 0) ? cs.category : 0;
         r.sendIndex    = cs.apiIndex;
     } else {
-        // 7.75 slot-aware: "slot N" means the entry at VISUAL slot N, not API
-        // index N (the list can be reordered / have gaps). -1 = empty slot.
-        r.sendIndex    = sendIndexForVisualSlot_(r.track, category, slotIdx);
+        // Receives: slot N = the N-th real receive (buildCombinedRecvLayout_).
+        static std::vector<CombinedSlot> recvLayout;   // main-thread only
+        buildCombinedRecvLayout_(r.track, recvLayout);
+        r.sendIndex = (slotIdx >= 0 && slotIdx < static_cast<int>(recvLayout.size()))
+            ? recvLayout[static_cast<size_t>(slotIdx)].apiIndex : -1;
     }
 
     if (r.track && r.sendIndex >= 0) {
