@@ -168,6 +168,34 @@ int main()
         EXPECT(serialize_(back) == out);
     }
 
+    // --- per-step colours (2026-12-14) round-trip, and stay ABSENT when unset --
+    {
+        UserPluginCatalog c{};
+        EXPECT(parse_(kV10, c));
+        auto& m = c.maps[0];
+        m.uf1Mode = true;
+        c.formatVersion = kCurrentFormatVersion;
+        UserUf1Slot steps{}; steps.pos = 0; steps.vst3Param = 31;
+        steps.stepRgb = { 0xFF0000u, 0u, 0x0000FFu };
+        UserUf1Slot plain{}; plain.pos = 1; plain.vst3Param = 32;
+        m.uf1.softKeys.push_back(steps);
+        m.uf1.softKeys.push_back(plain);
+
+        const std::string out = serialize_(c);
+        EXPECT(out.find("\"stepRgb\": [16711680, 0, 255]") != std::string::npos);
+        EXPECT(out.find("stepRgb", out.find("stepRgb") + 1) == std::string::npos);
+
+        UserPluginCatalog back{};
+        EXPECT(parse_(out, back));
+        const UserUf1Slot* a = uf1SlotAt(back.maps[0].uf1.softKeys, 0);
+        const UserUf1Slot* b = uf1SlotAt(back.maps[0].uf1.softKeys, 1);
+        EXPECT(a && a->stepRgb.size() == 3);
+        EXPECT(a && a->stepRgb[0] == 0xFF0000u && a->stepRgb[1] == 0u
+                 && a->stepRgb[2] == 0x0000FFu);
+        EXPECT(b && b->stepRgb.empty());
+        EXPECT(serialize_(back) == out);
+    }
+
     // --- v13: ONE shared name per parameter, read by all three surfaces ------
     // Sparse + additive: a map that names nothing must serialise exactly like a
     // v12 one, and setParamLabel("") must REMOVE the entry rather than store an

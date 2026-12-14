@@ -627,7 +627,13 @@ struct UserUf1Slot : SlotLayer {
     // V-Pot has no LED of its own, it is drawn on the screen (v12, Frank
     // 2026-08-09 "Soft-Key LEDs sollen pro Soft-Key einstellbar sein").
     uint32_t ledRgb = 0;
+    // One LED colour per STEP of a stepped parameter, 0xRRGGBB, index = step
+    // (0 = the lowest value). Empty = ledRgb and brightness as before; a 0 entry
+    // = that step falls back the same way. At most kUf1MaxStepColours (Frank
+    // 2026-12-14, forum list #13). Soft-keys only, like ledRgb.
+    std::vector<uint32_t> stepRgb;
 };
+constexpr int kUf1MaxStepColours = 8;
 // Scope decided with Frank 2026-08-08: V-Pots + soft-keys ONLY. The
 // above-fader V-Pot and the fader stay out — the fader collides with Sticky
 // Pot and the motor/inverse-curve echo (the same reason UF8 faders are

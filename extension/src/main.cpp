@@ -34081,6 +34081,37 @@ static std::string userParamLabel_(MediaTrack* tr, int fx, int p)
 //   3. the canonical LinkSlot name                 (built-in SSL strips)
 //   4. the plug-in's own param name                (last resort)
 // Callers pass whatever they have for (1); everything below it is shared.
+// Which STEP a UF1 soft-key's parameter sits on, for the per-step colours
+// (2026-12-14, #13). The slot's own Push cycle first (its values for this
+// parameter, in order, nearest wins), else the steps REAPER reports (a toggle
+// is two), else -1: a continuous parameter has no steps to colour.
+static int uf1SlotStepIndex_(MediaTrack* tr, int fx, const uf8::UserUf1Slot& s)
+{
+    if (!tr || fx < 0 || s.vst3Param < 0) return -1;
+    const double v = TrackFX_GetParamNormalized(tr, fx, s.vst3Param);
+    int best = -1, idx = 0;
+    double bestD = 2.0;
+    for (const auto& ps : s.pushSteps) {
+        if (ps.vst3Param != s.vst3Param || !ps.enabled) continue;
+        const double d = std::fabs(static_cast<double>(ps.norm) - v);
+        if (d < bestD) { bestD = d; best = idx; }
+        ++idx;
+    }
+    if (best >= 0) return best;
+    double st = 0.0, sm = 0.0, lg = 0.0; bool tog = false;
+    if (!TrackFX_GetParameterStepSizes(tr, fx, s.vst3Param, &st, &sm, &lg, &tog))
+        return -1;
+    if (tog) return v > 0.5 ? 1 : 0;
+    // JSFX report the step in slider units, as in uf1WriteParamNotches_.
+    double nrm = 0.0; bool cont = false;
+    if (uf8::jsfxStepClassify(tr, fx, s.vst3Param, st, nrm, cont)) {
+        if (cont) return -1;
+        if (nrm > 0.0) st = nrm;
+    }
+    if (st <= 0.0 || st > 1.0) return -1;
+    return static_cast<int>(std::lround(v / st));
+}
+
 // The identity of the plug-in at (tr, fx) for the per-tick label caches below:
 // its GUID. Keyed on the index alone, a cache handed the deleted plug-in's names
 // to the one that moved up into its place, because nothing on that path bumps
@@ -39433,6 +39464,18 @@ void uf1PaintChannel_()
                         keyHasColour = true;
                         keyColRgb    = s->ledRgb;
                         keyColBright = on;
+                    }
+                    // A colour per step (2026-12-14, #13) wins where the step
+                    // the parameter sits on has one, at full brightness: the
+                    // colour IS the state then.
+                    if (!s->stepRgb.empty()) {
+                        const int st = uf1SlotStepIndex_(skTr, skFx, *s);
+                        if (st >= 0 && st < static_cast<int>(s->stepRgb.size())
+                            && s->stepRgb[static_cast<size_t>(st)]) {
+                            keyHasColour = true;
+                            keyColRgb    = s->stepRgb[static_cast<size_t>(st)];
+                            keyColBright = true;
+                        }
                     }
                 }
             } else if (skLearned) {

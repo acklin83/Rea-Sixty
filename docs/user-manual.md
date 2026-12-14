@@ -1910,6 +1910,8 @@ the layer does not hand the UF1 back to the UC1 fill — it leaves the UF1 empty
 which is what "I want nothing here" has to mean. Untick `UF1 layer` to go back to
 inheriting.
 
+**Colours on the soft-keys.** Right-click a UF1 soft-key cell for its LED colour; the key shows it bright when on and dim when off. A parameter with steps also gets **Step colours**: one colour per step, up to eight, each named by its value, and the key then shows the colour of the step the parameter is on. The steps are the key's push cycle if it has one, otherwise the ones the plug-in reports. A step left without a colour falls back to the LED colour.
+
 **EQ Graph on the UF1** draws the EQ curve for a *learned* channel strip.
 Rea-Sixty normally finds the fifteen EQ parameters by SSL's own parameter names,
 which a third-party plug-in does not use; when this is on it resolves each one

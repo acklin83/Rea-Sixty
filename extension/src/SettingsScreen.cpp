@@ -11694,6 +11694,18 @@ void setUf1LedRgb_(int pos, uint32_t rgb)
         uf1SlotRef_(u, /*softKeys*/true, pos).ledRgb = rgb;
     });
 }
+// One step's colour (2026-12-14, #13). 0 clears it; trailing empty steps are
+// dropped so a key with no step colours stores nothing.
+void setUf1StepRgb_(int pos, int step, uint32_t rgb)
+{
+    if (step < 0 || step >= uf8::kUf1MaxStepColours) return;
+    mutateUf1_([&](uf8::UserUf1Map& u) {
+        auto& v = uf1SlotRef_(u, /*softKeys*/true, pos).stepRgb;
+        if (static_cast<int>(v.size()) <= step) v.resize(static_cast<size_t>(step) + 1, 0);
+        v[static_cast<size_t>(step)] = rgb;
+        while (!v.empty() && v.back() == 0) v.pop_back();
+    });
+}
 // The UC1's ENGRAVED slot name for a parameter of the map being edited — the
 // same bridge uf1CanonicalParamName_ builds on the device side. The UC1 and the
 // UF8 print the slot's name ("HF Gain" is engraved on the panel); the UF1 has no
@@ -19688,6 +19700,84 @@ void drawFxLearnUf1Cell_(ImGui_Context* ctx, const EditingFx& fx,
                         ImGui_CloseCurrentPopup(ctx);
                     }
                     ImGui_EndPopup(ctx);
+                }
+            }
+
+            // Step colours (Frank 2026-12-14, forum list #13): one colour per
+            // step of a stepped parameter, up to kUf1MaxStepColours. The steps
+            // are the key's own Push cycle if it has one, else the ones REAPER
+            // reports; uf1SlotStepIndex_ in main.cpp reads them the same way.
+            {
+                std::vector<double> stepNorms;
+                for (const auto& ps : snap().pushSteps)
+                    if (ps.vst3Param == mapped && ps.enabled)
+                        stepNorms.push_back(ps.norm);
+                if (stepNorms.empty() && fx.ok && mapped >= 0) {
+                    double st = 0.0, sm = 0.0, lg = 0.0; bool tog = false;
+                    if (TrackFX_GetParameterStepSizes(fx.tr, fx.fxIdx, mapped,
+                                                      &st, &sm, &lg, &tog)) {
+                        if (tog) stepNorms = { 0.0, 1.0 };
+                        else if (st > 0.0 && st < 1.0) {
+                            const int n = uf8::numStepsFor(static_cast<float>(st));
+                            for (int k = 0; k < n && k <= uf8::kUf1MaxStepColours; ++k)
+                                stepNorms.push_back(k * st > 1.0 ? 1.0 : k * st);
+                        }
+                    }
+                }
+                if (stepNorms.size() >= 2) {
+                    ImGui_Separator(ctx);
+                    ImGui_Text(ctx, reasixty_sp("Step colours", "Step colors"));
+                    if (static_cast<int>(stepNorms.size()) > uf8::kUf1MaxStepColours) {
+                        char t[96];
+                        snprintf(t, sizeof(t), "More than %d steps: the LED colour "
+                                 "above applies.", uf8::kUf1MaxStepColours);
+                        ImGui_TextDisabled(ctx, t);
+                    } else {
+                        const std::vector<uint32_t> cur = snap().stepRgb;
+                        int paletteCount = 0;
+                        const uf8::PaletteRgb* palette = uf8::selPaletteRgb(&paletteCount);
+                        for (size_t k = 0; k < stepNorms.size(); ++k) {
+                            const uint32_t rgb = (k < cur.size()) ? cur[k] : 0;
+                            const int rgba = rgb
+                                ? static_cast<int>((rgb << 8) | 0xFF) : 0x30303CFF;
+                            char bId[48], pId[48];
+                            snprintf(bId, sizeof(bId), "##uf1step_%d_%zu", pos, k);
+                            snprintf(pId, sizeof(pId), "uf1steppal_%d_%zu", pos, k);
+                            int bf = 0; double bw = 40.0, bh = 18.0;
+                            if (ImGui_ColorButton(ctx, bId, rgba, &bf, &bw, &bh))
+                                ImGui_OpenPopup(ctx, pId, nullptr);
+                            ImGui_SameLine(ctx, nullptr, nullptr);
+                            char val[64] = {0};
+                            if (!(fx.ok && TrackFX_FormatParamValueNormalized(
+                                    fx.tr, fx.fxIdx, mapped, stepNorms[k], val,
+                                    static_cast<int>(sizeof(val)))) || !val[0])
+                                snprintf(val, sizeof(val), "Step %zu", k + 1);
+                            ImGui_Text(ctx, val);
+                            if (ImGui_BeginPopup(ctx, pId, nullptr)) {
+                                for (int j = 0; j < paletteCount; ++j) {
+                                    const auto& pc = palette[j];
+                                    const int packed = (int(pc.r) << 24) | (int(pc.g) << 16)
+                                                     | (int(pc.b) << 8) | 0xFF;
+                                    char swId[56];
+                                    snprintf(swId, sizeof(swId), "##uf1stsw_%d_%zu_%d", pos, k, j);
+                                    int swFlags = 0; double w = 26.0, h = 26.0;
+                                    if (j % 5) ImGui_SameLine(ctx, nullptr, nullptr);
+                                    if (ImGui_ColorButton(ctx, swId, packed, &swFlags, &w, &h)) {
+                                        setUf1StepRgb_(pos, static_cast<int>(k),
+                                                       (uint32_t(pc.r) << 16)
+                                                     | (uint32_t(pc.g) << 8) | pc.b);
+                                        ImGui_CloseCurrentPopup(ctx);
+                                    }
+                                }
+                                if (ImGui_MenuItem(ctx, reasixty_sp("No colour", "No color"),
+                                                   nullptr, nullptr, nullptr)) {
+                                    setUf1StepRgb_(pos, static_cast<int>(k), 0);
+                                    ImGui_CloseCurrentPopup(ctx);
+                                }
+                                ImGui_EndPopup(ctx);
+                            }
+                        }
+                    }
                 }
             }
 

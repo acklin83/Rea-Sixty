@@ -692,6 +692,13 @@ std::string serialize_(const UserPluginCatalog& c)
                     // v12: per-key LED colour, only when set (0 = no override),
                     // so a v11-shaped map still serialises byte-identically.
                     if (s.ledRgb) os << "\"ledRgb\": " << s.ledRgb << ", ";
+                    // Per-step colours (2026-12-14), sparse like ledRgb; older versions skip the key.
+                    if (!s.stepRgb.empty()) {
+                        os << "\"stepRgb\": [";
+                        for (size_t k = 0; k < s.stepRgb.size(); ++k)
+                            os << (k ? ", " : "") << s.stepRgb[k];
+                        os << "], ";
+                    }
                     // v14: fixed non-parameter soft-key action, likewise sparse.
                     if (s.special) os << "\"special\": " << int(s.special) << ", ";
                     emitLayerBody(s);
@@ -965,6 +972,16 @@ bool parse_(const std::string& json, UserPluginCatalog& out)
                     int ledRgb = 0;                       // v12, absent on v11
                     getIntI_(so, "ledRgb", ledRgb);
                     us.ledRgb = static_cast<uint32_t>(ledRgb < 0 ? 0 : ledRgb);
+                    if (auto* sr = so->get_item_by_name("stepRgb");   // 2026-12-14, absent before
+                        sr && sr->is_array() && sr->m_array) {
+                        const int sn = sr->m_array->GetSize();
+                        for (int k = 0; k < sn && k < uf8::kUf1MaxStepColours; ++k) {
+                            wdl_json_element* e = sr->enum_item(k);
+                            const char* v = e ? e->get_string_value(true) : nullptr;
+                            const int c = v ? std::atoi(v) : 0;
+                            us.stepRgb.push_back(static_cast<uint32_t>(c < 0 ? 0 : c));
+                        }
+                    }
                     int special = 0;                      // v14, absent before
                     getIntI_(so, "special", special);
                     us.special = static_cast<uint8_t>(
