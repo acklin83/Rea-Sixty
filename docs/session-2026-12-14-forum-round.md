@@ -35,3 +35,10 @@ Frank went through every point and decided each one. Built: 16. Left as they are
 ## Open
 
 - #7 (send order from REAPER's mixer order): built in `13ca6457` after Frank's probe run on REAPER 7.86. From 7.77 `buildSendLayoutFromUiOrder_` reads the mixer list (index + 0x10000000; GetTrackSendInfo_Value accepts it too, measured) and matches each row to (category, index) by destination and settings; the old reconstruction is the fallback. The reconstruction was already right in the measured case; it fails with two sends to the same track carrying different slot hints. Receives measured afterwards (`250bae77`): a receive's I_SLOT_HINT is the row of the matching send in the source track's send list, so the receive view showed the receive from track 1 on page 3. Receives now follow API order without gaps, which is the routing window's order; the UF8 receive route uses the same layout.
+
+## Release v0.10.0 "Swap Fiction"
+
+- Tag `v0.10.0` on `e2c68890` (notes, README, manual version, codename in the same commit).
+- Frank's check round after the build: drag in FX Learn only on the second press (UC1/UF8 pads armed on press), settings window closed on a click on a mapped parameter row (drag source after an ID-less item), ripple red missing on UF8 soft-keys. Fixed in `2c5d29cd` and `319d8274` before the tag. `projripedit` measured: 0 off, 1 one track, 2 all tracks.
+- CI: macOS runners queued for over an hour; with Frank's OK five queued `main` Build runs were cancelled. The Intel job spent 34 min in Homebrew. macos-arm64 of the tag run was cancelled without a runner; arm64 built and notarised locally.
+- GitHub release with 15 assets plus the Stream Deck plugin, ReaPack 0.10.0 live with all 12 sources, reasixty.com deployed (manual reads v0.10.0).
