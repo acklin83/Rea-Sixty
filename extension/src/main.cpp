@@ -3259,7 +3259,8 @@ MediaTrack* uf1FaderTrack_();                        // the LEFT half's track, d
 // above-fader knob calls it from the drain well before that.
 static void uf1WriteParamNotches_(MediaTrack* tr, int fx, int p, int notches,
                                   int vi, bool bipolar,
-                                  const uf8::UserUf1Slot* uslUf1, int notchSlot);
+                                  const uf8::UserUf1Slot* uslUf1, int notchSlot,
+                                  bool shiftFine = false);
 // UF1 channel-strip target + page count — defined with the UF1 painter far below,
 // but publishHud_ (v11 UF1 HUD tab) needs them well before that.
 int uf1ResolveCsFx_(MediaTrack* focusTr, MediaTrack*& outTr, int& outFx);
@@ -27060,15 +27061,27 @@ void initDevices_()
 // Die Kopfzeilen-Vorlage liegt in Uf1Spread (kPluginHeader), geteilt mit ORC.
 static const auto& kUf1PluginHeader = uf1spread::kPluginHeader;
 
+// Shift as Fine on the UF1's four display pots: only in Plugin view, and only
+// with "Shift activates Fine mode" on (forum list 2026-12-14, #18). In Sends and
+// DAW view Shift turns those pots into pan, and the Meter pots were not asked
+// for. Atomics and an OS key read only, so the header pacer may call it too.
+static bool uf1PluginShiftFine_()
+{
+    return g_uf1ChannelSubMode.load() == 0 && !g_uf1MeterView.load()
+        && shiftFineActive_();
+}
+
 // Build the channel-view header (0x011c) with the LIVE "N/M" page indicator
-// patched over the template's static "1/8" (the ASCII digits at bytes 75 / 77;
-// byte 76 stays '/'). Frank 2026-07-30: the header must show the actual current
-// page / available page count. Digits clamped 1..9 (page counts never exceed 8).
-// Returns a copy the caller hands to buildScreen (which copies the payload).
+// written over the template's static "1/8" (cell 3, bytes 75-99, see
+// uf1spread::pageHeader). Frank 2026-07-30: the header must show the actual
+// current page / available page count. Returns a copy the caller hands to
+// buildScreen (which copies the payload). FINE CTRL reads ON for the Quick-Key-2
+// switch and, in Plugin view, while Shift gives Fine (Frank 2026-12-14).
 static std::array<uint8_t, sizeof(kUf1PluginHeader)> uf1PageHeader_(int cur, int total)
 {
     // Der Bau liegt in Uf1Spread (pageHeader); der Fine-Zustand kommt von hier.
-    return uf1spread::pageHeader(cur, total, g_uf1CsFine.load());
+    return uf1spread::pageHeader(cur, total,
+                                 g_uf1CsFine.load() || uf1PluginShiftFine_());
 }
 
 // Overwrite the header's field 0 (the 25-byte cell that normally reads "REAPER")
@@ -34323,7 +34336,8 @@ static int uf1DawWindowStart_()
 // above-fader knob 12; UF8 owns 0..7 and UC1 16..31, so nothing collides.
 static void uf1WriteParamNotches_(MediaTrack* tr, int fx, int p, int notches,
                                   int vi, bool bipolar,
-                                  const uf8::UserUf1Slot* uslUf1, int notchSlot)
+                                  const uf8::UserUf1Slot* uslUf1, int notchSlot,
+                                  bool shiftFine)
 {
     if (!tr || fx < 0 || p < 0 || notches == 0) return;
     // STEPPED params (e.g. Townhouse Attack/Release, comp Ratio) advance by ONE
@@ -34359,8 +34373,10 @@ static void uf1WriteParamNotches_(MediaTrack* tr, int fx, int p, int notches,
         // Fine (Quick-Key-2) quarters the step via the shared knob scale, mirroring
         // the UF8 V-Pot path (reasixty_uf8KnobScale). g_uf1CsFine is the UF1's own
         // Fine flag (NOT vpotFineActive_, which is UF8/UC1's).
+        // shiftFine: the caller's "Shift activates Fine mode" answer, given
+        // only by the Plugin view's four pots (uf1PluginShiftFine_).
         double delta = notches * kUf1CsVPotStep
-                     * reasixty_uf1KnobScale(g_uf1CsFine.load());
+                     * reasixty_uf1KnobScale(g_uf1CsFine.load() || shiftFine);
         // Knob travel from the explicit UF1 slot (v11): sensitivity scales the
         // delta BEFORE the curve (keeping the inverse exact — see applyCurve's
         // contract), then the move happens in ENCODER space and is re-mapped
@@ -34577,7 +34593,8 @@ void applyUf1ChannelVpot_(uint8_t id, int step)
     if (notches == 0) return;
     sAccum[vi] -= notches;
 
-    uf1WriteParamNotches_(tr, fx, p, notches, vi, bipolar, uslUf1, 8 + vi);
+    uf1WriteParamNotches_(tr, fx, p, notches, vi, bipolar, uslUf1, 8 + vi,
+                          uf1PluginShiftFine_());
 }
 
 // The fixed non-parameter soft-key actions, in ONE place: the built-in p188
