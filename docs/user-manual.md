@@ -1540,7 +1540,7 @@ Each set is a **full bank**, not just a second list of actions: its own actions,
 
 When a bank is **dynamic** its keys come from the focused track. On Plain's bank the modifiers still run the FX-key gestures, except on a key you assigned in that set, which fires instead, so nothing you were already using goes away. A set with a bank of **its own** carries no gestures: holding the modifier is how you reached that bank, so pressing a key there is that bank's own push. A long press is still a long press either way.
 
-**Clear whole key** does what it says: label, behaviour, LED and both sets. To empty a single set, pick *None (disabled)* in its action picker.
+**Clear whole key** does what it says: label, behaviour, LED and both sets. To empty a single set, pick *None (disabled)* in its action picker. Clear whole key, *Clear bank*, *Reset this layer to factory defaults* and FX Learn's *Unbind all* ask before they act, since none of them can be undone.
 
 What you edit is what is engaged. Clicking a cell in the matrix **engages** that bank, and the editor follows it, so the pane can never sit on a different bank than the surface. The engaged cell is marked.
 

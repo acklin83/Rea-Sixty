@@ -835,6 +835,34 @@ void centerNextPopupOnDisplay_(ImGui_Context* ctx)
         &cond, &pivot, &pivot);
 }
 
+// One "are you sure" dialog for the bulk clears that have no undo (forum list
+// 2026-12-14, #26: Clear bank, Clear whole key, Reset layer, Unbind all). The
+// caller opens it with ImGui_OpenPopup(ctx, title) at the same ID stack and
+// calls this every frame there; true on the frame OK is pressed. Single clears
+// (Reset binding, Clear binding, Unbind) stay without a dialog on purpose.
+bool confirmModal_(ImGui_Context* ctx, const char* title, const std::string& text,
+                   const char* okLabel)
+{
+    centerNextPopupOnDisplay_(ctx);
+    int condAlways = ImGui_Cond_Always;
+    ImGui_SetNextWindowSize(ctx, 440.0, 0.0, &condAlways);
+    if (!ImGui_BeginPopupModal(ctx, title, nullptr, nullptr)) return false;
+    bool ok = false;
+    ImGui_TextWrapped(ctx, text.c_str());
+    ImGui_Spacing(ctx);
+    char okId[64];
+    snprintf(okId, sizeof(okId), "%s##cm_ok", okLabel);
+    if (ImGui_Button(ctx, okId, nullptr, nullptr)) {
+        ok = true;
+        ImGui_CloseCurrentPopup(ctx);
+    }
+    ImGui_SameLine(ctx, nullptr, nullptr);
+    if (ImGui_Button(ctx, "Cancel##cm_cancel", nullptr, nullptr))
+        ImGui_CloseCurrentPopup(ctx);
+    ImGui_EndPopup(ctx);
+    return ok;
+}
+
 // Short button-face label shown over the schematic (≈ what's printed on
 // the physical UF8 silk-screen). Used by the editor header too.
 const char* hwFaceLabel(ButtonId id)
@@ -6081,7 +6109,11 @@ void drawUserQuickSlotEditor_(ImGui_Context* ctx, int editLayer,
     // Binding's unreachable Cmd/Ctrl rows go too; a soft-key has no such sets,
     // so saying "four" here only raised the question of which four.)
     if (ImGui_Button(ctx, "Clear whole key##uqclr_inl",
-                     /*size_w*/ nullptr, /*size_h*/ nullptr)) {
+                     /*size_w*/ nullptr, /*size_h*/ nullptr))
+        ImGui_OpenPopup(ctx, "Clear whole key?###uqclr_confirm", nullptr);
+    if (confirmModal_(ctx, "Clear whole key?###uqclr_confirm",
+                      "Clear this key: label, behaviour, LED and both modifier sets?",
+                      "Clear")) {
         bd = Binding{};
         dirty = true;
     }
@@ -6313,7 +6345,11 @@ void drawUf1SoftBankSlotEditor_(ImGui_Context* ctx, int bank, int slotIdx)
     }
     // Same as the UF8 editor: this is the whole key, not one modifier slot.
     if (ImGui_Button(ctx, "Clear whole key##uf1sbclr",
-                     /*size_w*/ nullptr, /*size_h*/ nullptr)) {
+                     /*size_w*/ nullptr, /*size_h*/ nullptr))
+        ImGui_OpenPopup(ctx, "Clear whole key?###uf1sbclr_confirm", nullptr);
+    if (confirmModal_(ctx, "Clear whole key?###uf1sbclr_confirm",
+                      "Clear this key: label, behaviour, LED and both modifier sets?",
+                      "Clear")) {
         bd = Binding{};
         dirty = true;
     }
@@ -7045,7 +7081,7 @@ static bool s_bankRenFocus = false;
 // OpenPopup with it. The menu therefore only records an intent, and
 // renderBankMatrixModals_ opens and draws it on the next pass.
 enum BankMenuOp_ { BmNone = 0, BmPresetRecall, BmPresetSaveAs, BmPresetRename,
-                   BmPresetDelete, BmFacRecall, BmFacLoadSet };
+                   BmPresetDelete, BmFacRecall, BmFacLoadSet, BmClearBank };
 static int  s_bankMenuOp  = BmNone;
 static int  s_bankMenuIdx = -1;
 static char s_bankMenuName[64] = {0};
@@ -7125,7 +7161,7 @@ static void renderBankMatrixContextMenu_(ImGui_Context* ctx)
         ImGui_TextDisabled(ctx, "The clipboard carries Plain and Shift.");
     bool canClear = s_bankCtxFilled;
     if (ImGui_MenuItem(ctx, "Clear bank", nullptr, nullptr, &canClear))
-        clearBank(s_bankCtxL, s_bankCtxQ, s_bankCtxSb, mod, /*bothSets*/ false);
+        s_bankMenuOp = BmClearBank;   // asks first, renderBankMatrixModals_
 
     // ---- Dynamic bank ----------------------------------------------------
     // A dynamic bank computes all eight keys, so it is only offered where SSL
@@ -7271,9 +7307,16 @@ static void renderBankMatrixModals_(ImGui_Context* ctx)
             ImGui_OpenPopup(ctx, "Load factory set?###fac_loadset_confirm",
                             nullptr);
             break;
+        case BmClearBank:
+            ImGui_OpenPopup(ctx, "Clear bank?###bk_clear_confirm", nullptr);
+            break;
         default: break;
     }
     s_bankMenuOp = BmNone;
+
+    if (confirmModal_(ctx, "Clear bank?###bk_clear_confirm",
+                      "Clear the 8 slots of " + here + "?", "Clear"))
+        clearBank(s_bankCtxL, s_bankCtxQ, s_bankCtxSb, mod, /*bothSets*/ false);
 
     const double kW = 440.0;
     int condAlways = ImGui_Cond_Always;
@@ -7498,7 +7541,7 @@ static bool s_uf1BankCtxOpen   = false;
 // OpenPopup with it. The menu records an intent, renderUf1BankMatrixModals_
 // opens and draws it on the next pass. Same shape as the UF8 side.
 enum Uf1BankMenuOp_ { UbNone = 0, UbPresetRecall, UbPresetSaveAs,
-                      UbPresetRename, UbPresetDelete, UbFacRecall };
+                      UbPresetRename, UbPresetDelete, UbFacRecall, UbClearBank };
 static int  s_uf1BankMenuOp  = UbNone;
 static int  s_uf1BankMenuIdx = -1;
 static char s_uf1BankMenuName[64] = {0};
@@ -7571,7 +7614,7 @@ static void renderUf1BankMatrixContextMenu_(ImGui_Context* ctx)
         ImGui_TextDisabled(ctx, "The clipboard carries Plain and Shift.");
     bool canClear = s_uf1BankCtxFilled;
     if (ImGui_MenuItem(ctx, "Clear bank", nullptr, nullptr, &canClear))
-        clearUf1Bank(b, mod, /*bothSets*/ false);
+        s_uf1BankMenuOp = UbClearBank;   // asks first, renderUf1BankMatrixModals_
 
     // ---- Dynamic bank ----------------------------------------------------
     // The kinds, in the order the combo under the matrix lists them. Only the
@@ -7695,9 +7738,16 @@ static void renderUf1BankMatrixModals_(ImGui_Context* ctx)
             ImGui_OpenPopup(ctx, "Recall factory bank?###ufac_recall_confirm",
                             nullptr);
             break;
+        case UbClearBank:
+            ImGui_OpenPopup(ctx, "Clear bank?###ubk_clear_confirm", nullptr);
+            break;
         default: break;
     }
     s_uf1BankMenuOp = UbNone;
+
+    if (confirmModal_(ctx, "Clear bank?###ubk_clear_confirm",
+                      "Clear the 4 keys of " + here + "?", "Clear"))
+        clearUf1Bank(b, mod, /*bothSets*/ false);
 
     const double kW = 440.0;
     int condAlways = ImGui_Cond_Always;
@@ -9209,8 +9259,15 @@ void SettingsScreen::drawBindings(ImGui_Context* ctx)
         }
     } else {
         if (ImGui_Button(ctx, "Reset this layer to factory defaults",
-                         /*size_w*/ nullptr, /*size_h*/ nullptr)) {
-            resetLayerToDefaults(s_bindLayer);
+                         /*size_w*/ nullptr, /*size_h*/ nullptr))
+            ImGui_OpenPopup(ctx, "Reset layer?###layer_reset_confirm", nullptr);
+        {
+            char txt[160];
+            snprintf(txt, sizeof(txt),
+                     "Reset every binding of layer %d to the factory defaults?",
+                     s_bindLayer + 1);
+            if (confirmModal_(ctx, "Reset layer?###layer_reset_confirm", txt, "Reset"))
+                resetLayerToDefaults(s_bindLayer);
         }
 
         char btnSave[40], btnLoad[40];
@@ -19915,10 +19972,13 @@ void drawFxLearnUf1Schematic_(ImGui_Context* ctx, const EditingFx& fx)
             "Replaces the UF1 layer.");
     ImGui_SameLine(ctx, nullptr, nullptr);
     if (ImGui_Button(ctx, "Unbind all##uf1_unbind_all", nullptr, nullptr))
-        guardedEditorAction_("Unbind all", [&] {
-            uf1ClearAll_(g_editingMatch); });
+        ImGui_OpenPopup(ctx, "Unbind all?###uf1_unbind_all_confirm", nullptr);
     if (ImGui_IsItemHovered(ctx, nullptr))
         ImGui_SetTooltip(ctx, "Empty the UF1 layer. The layer itself stays on.");
+    if (confirmModal_(ctx, "Unbind all?###uf1_unbind_all_confirm",
+                      "Empty the UF1 layer of this plug-in, every page?", "Unbind all"))
+        guardedEditorAction_("Unbind all", [&] {
+            uf1ClearAll_(g_editingMatch); });
     // Our EQ graph for a LEARNED CS. The built-in strips draw it from SSL's own
     // parameter names; a learned plug-in names them differently, so the curve
     // stayed blank until it could be resolved through the UC1 slots instead.
