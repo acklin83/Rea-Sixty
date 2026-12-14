@@ -42867,6 +42867,12 @@ void pushZonesForVisibleSlots()
                         userSlot, userSlot.shortPress[lm], c, bri);
                 ledColRgb = packRgb_(c);
                 ledClr = uf8::ledColourForTrackRgb(ledColRgb);
+                // A third state gets red, as on the UF1 soft-keys
+                // (ripple_cycle: all tracks; Frank 2026-12-14).
+                if (uf8::bindings::bindingLevelForSet(userSlot, lm) >= 2) {
+                    ledColRgb = 0xFF0000u;
+                    ledClr = uf8::ledColourForTrackRgb(ledColRgb);
+                }
             } else if (sslFreeSlotPresent) {
                 const int qd = (domSk == uf8::Domain::BusComp) ? 1 : 0;
                 const auto fslot = uf8::bindings::getUserQuickSlot(
@@ -42883,6 +42889,12 @@ void pushZonesForVisibleSlots()
                         fslot, fslot.shortPress[lm], c, bri);
                 ledColRgb = packRgb_(c);
                 ledClr = uf8::ledColourForTrackRgb(ledColRgb);
+                // A third state gets red, as on the UF1 soft-keys
+                // (ripple_cycle: all tracks; Frank 2026-12-14).
+                if (uf8::bindings::bindingLevelForSet(fslot, lm) >= 2) {
+                    ledColRgb = 0xFF0000u;
+                    ledClr = uf8::ledColourForTrackRgb(ledColRgb);
+                }
             } else {
                 static const uf8::bindings::ButtonId kTskIdsForLed[8] = {
                     uf8::bindings::ButtonId::TopSoftKey1,
@@ -60624,8 +60636,8 @@ void registerBindingHandlers()
 
     // Ripple editing as one key with three states (forum list 2026-12-14, #13,
     // Frank: off = inactive colour, one track = active, all tracks = red).
-    // The level is the project's "projripedit"; 1 = one track and 2 = all
-    // tracks is the usual reading and NOT checked against REAPER yet.
+    // The level is the project's "projripedit": 0 off, 1 one track, 2 all
+    // tracks (measured on REAPER 7.86 by cycling action 1155, 2026-12-14).
     registerBuiltin("ripple_cycle", DescBuilder{
         [](bool firing, bool /*pressed*/, int /*param*/) {
             if (!firing) return;

@@ -9644,9 +9644,9 @@ static const BuiltinDoc kBuiltinDocs[] = {
       "when none is selected. The key lights while the focused track's "
       "polarity is inverted." },
     { "ripple_cycle",
-      "Steps ripple editing on: off, one track, all tracks. On a UF1 DAW "
-      "soft-key the LED shows which: the inactive colour, the active colour, "
-      "red." },
+      "Steps ripple editing on: off, one track, all tracks. On a soft-key "
+      "of the UF1 or UF8 the LED shows which: the inactive colour, the active "
+      "colour, red." },
     { "automation_zero_all",
       "Puts every track's automation mode back to Trim/Read." },
     { "folder_mode",
