@@ -25426,6 +25426,12 @@ void SettingsScreen::drawModes(ImGui_Context* ctx)
     s_lastFrameSeen = frame;
 
     auto persistActive = [&](int idx) {
+        // ⇨ AND THE RESTORE TARGET, once clicks own the tab: the same fix the
+        // Bindings device tabs got on 27.09. s_savedTab was read from the
+        // ExtState once per REAPER session, so re-entering Modes restored the
+        // tab REAPER started with (forum list 2026-12-14). Not on the restore's
+        // own first frame, where the bar still shows its first tab.
+        if (s_savedConsumed) s_savedTab = idx;
         if (idx == s_lastWritten) return;
         s_lastWritten = idx;
         char buf[8];
