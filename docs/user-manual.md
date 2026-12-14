@@ -726,7 +726,7 @@ push to load.
 
 ## DAW view
 
-Like Plugin view, except that the four V-Pots ride the volume of four tracks from the selected one on (push for unity, `5-8` for the next four), `◄` `►` step the soft-key banks, and the four display soft-keys fire the current
+Like Plugin view, except that the four V-Pots ride the volume of four tracks from the selected one on (push for unity, `5-8` for the next four; with **Shift** they pan those tracks instead, and **Shift +** push centres the pan), `◄` `►` step the soft-key banks, and the four display soft-keys fire the current
 **UF1 soft-key bank** instead of the channel-strip sections. Banks are built in
 *Settings → Bindings → UF1*; a bank slot can also be a **dynamic** bank, in which
 case the key behaves like a UF8 FX key — plain press, **+Shift**, **+Cmd**,

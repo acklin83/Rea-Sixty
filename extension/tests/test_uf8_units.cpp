@@ -67,7 +67,7 @@ static void oneUnitIsUnchanged()
         EXPECT(volSlot(s) == s);
         EXPECT(sendSlot(s) == s);
     }
-    EXPECT(panSlotCount(1) == 9);
+    EXPECT(panSlotCount(1) == 13);
     EXPECT(volSlotCount(1) == 13);
     EXPECT(sendSlotCount(1) == 14);
 
@@ -113,14 +113,14 @@ static void twoUnits()
 
     // Slots: the right unit comes after every UF1 slot.
     for (int s = 8; s < 16; ++s) {
-        EXPECT(panSlot(s)  == 9  + (s - 8));
+        EXPECT(panSlot(s)  == 13 + (s - 8));
         EXPECT(volSlot(s)  == 13 + (s - 8));
         EXPECT(sendSlot(s) == 14 + (s - 8));
         EXPECT(panSlot(s)  < panSlotCount(2));
         EXPECT(volSlot(s)  < volSlotCount(2));
         EXPECT(sendSlot(s) < sendSlotCount(2));
     }
-    EXPECT(panSlotCount(2) == 17);
+    EXPECT(panSlotCount(2) == 21);
     EXPECT(volSlotCount(2) == 21);
     EXPECT(sendSlotCount(2) == 22);
 

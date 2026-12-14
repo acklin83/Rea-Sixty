@@ -2638,11 +2638,14 @@ extern std::array<std::string, kUf8MaxStrips> g_panOverlayText;
 // detent and re-assert it every tick (keeps CSurf_OnPanChange continuous so it
 // doesn't read the gaps as touch-releases → the snap-to-centre sawtooth). When
 // the window lapses (user stopped turning) the writes stop and Touch releases.
-// Nine places: the UF8's eight strips, and the UF1's pot above the fader
-// (kUf1PanTouchSlot, 27.09.2026). One mechanism for both surfaces.
-constexpr int kPanTouchSlots   = uf8units::panSlotCount(2);   // + the right-hand UF8's strips (9..16)
-constexpr int kUf1PanTouchSlot = 8;
-static_assert(uf8units::kPanSlotsOneUnit == kUf1PanTouchSlot + 1, "Uf8Units.h: kPanSlotsOneUnit");
+// Thirteen places: the UF8's eight strips, the UF1's pot above the fader
+// (kUf1PanTouchSlot, 27.09.2026), and the UF1 DAW view's four pots with Shift
+// (kUf1PanTouchDawBase, 2026-12-14), the volume table's layout. One mechanism
+// for both surfaces.
+constexpr int kPanTouchSlots      = uf8units::panSlotCount(2);   // + the right-hand UF8's strips (13..20)
+constexpr int kUf1PanTouchSlot    = 8;
+constexpr int kUf1PanTouchDawBase = 9;
+static_assert(uf8units::kPanSlotsOneUnit == kUf1PanTouchDawBase + 4, "Uf8Units.h: kPanSlotsOneUnit");
 // Pan touch slot of UF8 surface strip `s`: the left unit keeps 0..7, the right
 // unit's strips sit after the UF1's slot so no existing slot moved.
 inline int uf8PanSlot_(int s) { return uf8units::panSlot(s); }
@@ -34435,6 +34438,26 @@ void applyUf1ChannelVpot_(uint8_t id, int step)
     if (g_uf1ChannelSubMode.load() == 1) {
         MediaTrack* t = GetTrack(nullptr, uf1DawWindowStart_() + vi);
         if (!t) return;
+        // SHIFT = that track's PAN (forum list 2026-12-14, #11), the way Shift
+        // turns a Sends-view pot into its send's pan. The pot-above-the-fader's
+        // write (writeVpotTrackPan_, Touch point or fake touch) on the DAW
+        // pot's own pan slot, with the same speed, Fine and centre notch.
+        if (shiftHeldAnywhere_()) {
+            const double fineP = g_uf1CsFine.load() ? g_fineFactorUf1.load() : 1.0;
+            const int slot = kUf1PanTouchDawBase + vi;
+            const int64_t pnow = nowMs_();
+            double cur = g_panTouchVal[slot];
+            if (!potHoldLive_(pnow, g_panTouchUntilMs[slot]) || g_panTouchTr[slot] != t) {
+                double vol = 1.0, pan = 0.0;
+                GetTrackUIVolPan(t, &vol, &pan);
+                cur = pan;
+            }
+            const double next = uf8::applyVirtualNotch(
+                cur, step * kUf1AboveFaderPanPerDetent * fineP, /*center*/ 0.0,
+                /*zone*/ g_notchZone.load() * 2.0, -1.0, 1.0);
+            writeVpotTrackPan_(t, slot, next - cur);
+            return;
+        }
         // Quick-Key-2 "Fine Ctrl" also applies in DAW mode (Frank 2026-08-04:
         // Fine ging vorher nur im Plugin-Mode) — scale the dB nudge by the fine
         // factor (not the full UF8 knob-speed; the UF1 dB/count is its own).
@@ -35031,10 +35054,19 @@ void applyUf1ChannelVpotPush_(int idx)
     if (idx < 0 || idx > 3) return;
     g_uf1FlipVpotIdx.store(idx);   // a push counts as reaching for it too
 
-    // DAW mode: push resets the window track's volume to unity (0 dB).
+    // DAW mode: push resets the window track's volume to unity (0 dB). SHIFT +
+    // push centres its pan instead, the twin of Shift + turn (forum list
+    // 2026-12-14, #11), the way the push works in Sends view. The pan slot's
+    // window is dropped so the next turn re-seeds from the centre.
     if (g_uf1ChannelSubMode.load() == 1) {
-        if (MediaTrack* t = GetTrack(nullptr, uf1DawWindowStart_() + idx))
-            CSurf_OnVolumeChange(t, 1.0, false);
+        if (MediaTrack* t = GetTrack(nullptr, uf1DawWindowStart_() + idx)) {
+            if (shiftHeldAnywhere_()) {
+                CSurf_OnPanChange(t, 0.0, false);
+                g_panTouchUntilMs[kUf1PanTouchDawBase + idx] = 0;
+            } else {
+                CSurf_OnVolumeChange(t, 1.0, false);
+            }
+        }
         return;
     }
 
@@ -38795,6 +38827,15 @@ void uf1PaintChannel_()
                 if (!t) { sendVpotParam(uint8_t(i), "", ""); setBar(i, 0.0, false, /*empty*/true); continue; }
                 char nm[64] = {0};
                 GetTrackName(t, nm, sizeof(nm));
+                // With SHIFT the pot rides the track's PAN (#11, 2026-12-14), so
+                // the readout and the bar follow it, as in Sends view.
+                if (shiftHeldAnywhere_()) {
+                    double uv = 1.0, pn = 0.0;
+                    GetTrackUIVolPan(t, &uv, &pn);   // automation included
+                    sendVpotParam(uint8_t(i), nm, formatPanReadout(pn));
+                    setBar(i, (pn + 1.0) * 0.5, /*bipolar*/true);
+                    continue;
+                }
                 const double vol = uiVolLinear(t);   // automation included
                 sendVpotParam(uint8_t(i), nm, formatDbReadout(vol) + "dB");
                 setBar(i, static_cast<double>(uf1VolToPos_(vol))

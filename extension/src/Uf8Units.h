@@ -54,7 +54,7 @@ inline int surfaceStrip(int unit, int local, int units)
 // first and the UF1's slots after them. The right unit's strips go AFTER the last
 // UF1 slot, so no slot the UF1 or the left unit uses ever moves. The sizes are
 // today's table sizes; main.cpp static_asserts that they still are.
-constexpr int kPanSlotsOneUnit  = 9;    // 0..7 UF8, 8 = UF1 pot above the fader
+constexpr int kPanSlotsOneUnit  = 13;   // 0..7 UF8, 8 = UF1 above, 9..12 UF1 DAW pots (Shift = pan)
 constexpr int kVolSlotsOneUnit  = 13;   // 0..7 UF8, 8 = UF1 above, 9..12 UF1 DAW pots
 constexpr int kSendSlotsOneUnit = 14;   // 0..7 UF8, 8..13 UF1 (13 = the Extender)
 
