@@ -1300,6 +1300,89 @@ void ctxWriteBinding_(uf8::bindings::ButtonId id,
     setBinding(layerForButton(id), id, bd);
 }
 
+// ---- Dragging a key onto another in the Bindings schematics ---------------
+// Frank 2026-12-14 (forum list #23): a key drags onto a key of the SAME family
+// and the two bindings swap, so an empty target is a move; Cmd (Alt on Windows
+// and Linux) copies. The families, per surface:
+//   UF8: the automation row, the SEND / PLUGIN grid
+//   UC1: the two encoder rotations, the keys (360, MAGNIFY, Encoder 2 push)
+//   UF1: the six secondary keys, the transport, the foot-switches, the cross
+// A key with a binding per view or per jog object swaps only the binding the
+// schematic shows, because its tile carries that id. Hand-made like the
+// soft-key drag in drawUf8Vector: the schematic is one item.
+bool bindingHasAnyAction_(const uf8::bindings::Binding& bd);   // below
+int bindDragFamily_(uf8::bindings::ButtonId id)
+{
+    using namespace uf8::bindings;
+    auto in = [id](ButtonId a, ButtonId b) {
+        return static_cast<int>(id) >= static_cast<int>(a)
+            && static_cast<int>(id) <= static_cast<int>(b);
+    };
+    if (in(ButtonId::AutoOff, ButtonId::AutoTouch))          return 1;
+    if (in(ButtonId::SendPlugin1, ButtonId::SendPlugin8))    return 2;
+    if (id == ButtonId::Uc1Encoder1 || id == ButtonId::Uc1Encoder2) return 3;
+    if (id == ButtonId::Uc1Magnifier || id == ButtonId::Uc1Btn360
+     || id == ButtonId::Uc1Encoder2Push)                     return 4;
+    if (id == ButtonId::Uf1SecLeft || id == ButtonId::Uf1SecRight
+     || id == ButtonId::Uf1Cycle   || id == ButtonId::Uf1Click
+     || id == ButtonId::Uf1SecKey1 || id == ButtonId::Uf1SecKey2) return 5;
+    if (in(ButtonId::Uf1Rwd, ButtonId::Uf1Rec))              return 6;
+    if (id == ButtonId::Uf1Foot1 || id == ButtonId::Uf1Foot2) return 7;
+    if (in(ButtonId::Uf1NavUp, ButtonId::Uf1NavDown)
+     || in(ButtonId::Uf1NavUpPlayhead, ButtonId::Uf1NavDownUser8)) return 8;
+    return 0;
+}
+struct BindDrag_ {
+    uf8::bindings::ButtonId from = uf8::bindings::ButtonId::None;
+    bool  dragging = false;
+    float x = 0, y = 0;
+};
+// Per tile, every frame: a click on a bound key of a family arms it, and the
+// tile of the same family under the mouse is the target.
+void bindDragTile_(BindDrag_& d, uf8::bindings::ButtonId& over,
+                   uf8::bindings::ButtonId id, bool hot, bool clicked,
+                   float mx, float my)
+{
+    using uf8::bindings::ButtonId;
+    const int fam = bindDragFamily_(id);
+    if (!fam) return;
+    if (clicked && bindingHasAnyAction_(ctxReadBinding_(id, -1, 0))) {
+        d.from = id; d.dragging = false; d.x = mx; d.y = my;
+    }
+    if (d.from != ButtonId::None && hot && fam == bindDragFamily_(d.from))
+        over = id;
+}
+void bindDragMark_(VCanvas& c, const BindDrag_& d, uf8::bindings::ButtonId over,
+                   uf8::bindings::ButtonId id, float x, float y, float w, float h)
+{
+    if (d.dragging && over == id && id != d.from)
+        rect_(c, x - 1, y - 1, w + 2, h + 2, 0, 0xFFD040FF, 3.5);
+}
+// After the tiles: the drag tooltip, and the swap on release.
+void bindDragFinish_(ImGui_Context* ctx, BindDrag_& d, uf8::bindings::ButtonId over,
+                     bool canvasActive, float mx, float my,
+                     uf8::bindings::ButtonId& sel)
+{
+    using uf8::bindings::ButtonId;
+    if (d.from == ButtonId::None) return;
+    const float dx = mx - d.x, dy = my - d.y;
+    if (dx * dx + dy * dy > 36.0f) d.dragging = true;
+    if (d.dragging && canvasActive)
+        ImGui_SetTooltip(ctx, softKeyDragText_(ctx, "binding").c_str());
+    if (canvasActive) return;
+    if (d.dragging && ImGui_IsMouseReleased(ctx, 0)
+        && over != ButtonId::None && over != d.from) {
+        const auto a = ctxReadBinding_(d.from, -1, 0);
+        const auto b = ctxReadBinding_(over, -1, 0);
+        ctxWriteBinding_(over, -1, 0, a);
+        if (softKeyDropNow_(ctx) != uf8::bindings::SoftKeyDrop::Copy)
+            ctxWriteBinding_(d.from, -1, 0, b);
+        sel = over;
+    }
+    d.from = ButtonId::None;
+    d.dragging = false;
+}
+
 void renderBindingContextMenu_(ImGui_Context* ctx, int quick, int subBank)
 {
     if (s_bindingCtxOpenRequested) {
@@ -1769,6 +1852,8 @@ void drawUf8Vector(ImGui_Context* ctx, ButtonId& sel,
     // tiles so clicking them in the schematic actually switches the
     // SSL PAGE bank — a hardware proxy for that one row).
     // ledTint: 0 = neutral, else the key's LED colour (see softKeyLedTint_).
+    static BindDrag_ s_bindDrag;
+    ButtonId bindDragOver = ButtonId::None;
     auto drawHwBtn = [&](float x, float y, float w, float h,
                          ButtonId id, const char* label,
                          uint32_t ledTint = 0) -> bool
@@ -1777,6 +1862,7 @@ void drawUf8Vector(ImGui_Context* ctx, ButtonId& sel,
         const bool selected = (id == sel);
         const bool clicked  = hot && canvasClicked && leftBtn == 0;
         if (clicked) sel = id;
+        bindDragTile_(s_bindDrag, bindDragOver, id, hot, clicked, mx, my);
         // Right-click on a tile → arm the Copy / Paste context menu
         // for this ButtonId. Renderer (renderBindingContextMenu_) runs
         // at the bottom of this canvas function and consumes the flag.
@@ -1814,6 +1900,7 @@ void drawUf8Vector(ImGui_Context* ctx, ButtonId& sel,
                                           : 0x4A5060FF;
         const uint32_t txt    = selected ? 0xFFFFFFFF : 0xD0D4DAFF;
         rect_(c, x, y, w, h, fill, border, /*rounding*/ 3.5);
+        bindDragMark_(c, s_bindDrag, bindDragOver, id, x, y, w, h);
         // Silk-screen label font locked to 10 px so all hardware
         // buttons read at the same calm weight (matches the
         // AUTOMATION row). Frank 2026-05-22.
@@ -2397,6 +2484,8 @@ void drawUf8Vector(ImGui_Context* ctx, ButtonId& sel,
         }
     }
 
+    bindDragFinish_(ctx, s_bindDrag, bindDragOver, canvasActive, mx, my, sel);
+
     // Right-click context menu — must live inside the same canvas ID
     // scope as the OpenPopup call so the popup ID matches.
     renderBindingContextMenu_(ctx, editQuick, editSubBank);
@@ -2866,6 +2955,7 @@ void drawUc1BindingsVector(ImGui_Context* ctx, ButtonId& sel)
     double oxd = 0, oyd = 0;
     ImGui_GetCursorScreenPos(ctx, &oxd, &oyd);
     ImGui_InvisibleButton(ctx, "uc1_bindings_canvas", W, H, /*flags*/ nullptr);
+    const bool canvasActive  = ImGui_IsItemActive(ctx);
     const bool canvasHovered = ImGui_IsItemHovered(ctx, /*flags*/ nullptr);
     int leftBtn = 0;
     const bool canvasClicked = ImGui_IsItemClicked(ctx, &leftBtn);
@@ -2891,6 +2981,8 @@ void drawUc1BindingsVector(ImGui_Context* ctx, ButtonId& sel)
             && my >= y && my <= y + h;
     };
 
+    static BindDrag_ s_bindDrag;
+    ButtonId bindDragOver = ButtonId::None;
     auto drawHwBtn = [&](float x, float y, float w, float h,
                          ButtonId id, const char* label)
     {
@@ -2898,6 +2990,7 @@ void drawUc1BindingsVector(ImGui_Context* ctx, ButtonId& sel)
         const bool selected = (id == sel);
         const bool clicked  = hot && canvasClicked && leftBtn == 0;
         if (clicked) sel = id;
+        bindDragTile_(s_bindDrag, bindDragOver, id, hot, clicked, mx, my);
         // Right-click → "Copy / Paste binding" context menu (Frank
         // 2026-05-15). Mirrors the UF8 schematic's drawHwBtn.
         if (hot && canvasRightClicked && id != ButtonId::None) {
@@ -2910,6 +3003,7 @@ void drawUc1BindingsVector(ImGui_Context* ctx, ButtonId& sel)
         const uint32_t border = selected ? 0xAACCFFFF : 0x4A5060FF;
         const uint32_t txt    = selected ? 0xFFFFFFFF : 0xD0D4DAFF;
         rect_(c, x, y, w, h, fill, border, /*rounding*/ 3.5);
+        bindDragMark_(c, s_bindDrag, bindDragOver, id, x, y, w, h);
         drawTextCentered_(c, x + w / 2.0f, y + h / 2.0f, txt, label);
     };
 
@@ -2958,6 +3052,8 @@ void drawUc1BindingsVector(ImGui_Context* ctx, ButtonId& sel)
     drawHwBtn(blockR + blockW / 2.0f + 5,  tileY, 90, 22,
               ButtonId::Uc1Encoder2Push, "PUSH");
 
+    bindDragFinish_(ctx, s_bindDrag, bindDragOver, canvasActive, mx, my, sel);
+
     // Right-click context menu — same canvas ID scope as drawUf8Vector.
     renderBindingContextMenu_(ctx, -1, 0);
 
@@ -2986,6 +3082,7 @@ void drawUf1Vector(ImGui_Context* ctx, ButtonId& sel)
     double oxd = 0, oyd = 0;
     ImGui_GetCursorScreenPos(ctx, &oxd, &oyd);
     ImGui_InvisibleButton(ctx, "uf1_canvas", W, H, /*flags*/ nullptr);
+    const bool canvasActive  = ImGui_IsItemActive(ctx);
     const bool canvasHovered = ImGui_IsItemHovered(ctx, /*flags*/ nullptr);
     int leftBtn = 0;
     const bool canvasClicked = ImGui_IsItemClicked(ctx, &leftBtn);
@@ -3009,12 +3106,15 @@ void drawUf1Vector(ImGui_Context* ctx, ButtonId& sel)
     // Bindable button — hardware-face rect with hover / select / bound
     // tint, click capture, right-click Copy/Paste arming, hover tooltip.
     // Identical model to drawUf8Vector's drawHwBtn.
+    static BindDrag_ s_bindDrag;
+    ButtonId bindDragOver = ButtonId::None;
     auto drawHwBtn = [&](float x, float y, float w, float h,
                          ButtonId id, const char* label) -> bool {
         const bool hot      = inside(x, y, w, h);
         const bool selected = (id == sel);
         const bool clicked  = hot && canvasClicked && leftBtn == 0;
         if (clicked) sel = id;
+        bindDragTile_(s_bindDrag, bindDragOver, id, hot, clicked, mx, my);
         if (hot && canvasRightClicked && id != ButtonId::None) {
             s_bindingCtxBtn           = id;
             s_bindingCtxOpenRequested = true;
@@ -3030,6 +3130,7 @@ void drawUf1Vector(ImGui_Context* ctx, ButtonId& sel)
                                           : 0x4A5060FF;
         const uint32_t txt    = selected ? 0xFFFFFFFF : 0xD0D4DAFF;
         rect_(c, x, y, w, h, fill, border, /*rounding*/ 3.5);
+        bindDragMark_(c, s_bindDrag, bindDragOver, id, x, y, w, h);
         ImGui_PushFont(ctx, nullptr, 10.0);
         drawTextCentered_(c, x + w / 2.0f, y + h / 2.0f, txt, label);
         ImGui_PopFont(ctx);
@@ -3348,6 +3449,8 @@ void drawUf1Vector(ImGui_Context* ctx, ButtonId& sel)
     ImGui_PushFont(ctx, nullptr, 12.0);
     drawGroupLabelCentered(300, 654, "Rea-Sixty");
     ImGui_PopFont(ctx);
+
+    bindDragFinish_(ctx, s_bindDrag, bindDragOver, canvasActive, mx, my, sel);
 
     // Right-click context menu — same canvas ID scope as drawUf8Vector.
     renderBindingContextMenu_(ctx, -1, 0);

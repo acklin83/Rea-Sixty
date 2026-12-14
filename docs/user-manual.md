@@ -1716,6 +1716,10 @@ For a regular button, the editor exposes:
 
 Right-clicking a button in the schematic opens **Copy binding** / **Paste binding** for that binding, plus **Reset binding to factory default** — restores just that one control's baked-in factory binding, leaving every other binding untouched (unlike the *Reset to factory defaults* in the About pane, which wipes everything).
 
+### Dragging a key onto another
+
+A bound key drags onto another key of its family, and the two bindings swap, so dropping on an empty key is a move. Hold Cmd (Alt on Windows and Linux) as you let go to copy instead. The families are the keys that do the same kind of job: on the UF8 the automation row and the SEND / PLUGIN grid, on the UC1 the two encoder rotations and the keys (360, MAGNIFY, Encoder 2 push), on the UF1 the six keys of the secondary row, the transport, the two foot-switches and the nav cross. A key with a binding per view or per jog object swaps only the one the schematic is showing.
+
 ### Export / Import / Reset
 
 Bindings are bundled into the **Setup** export available from the **About** pane (single file covers bindings + plug-in maps + Settings preferences).
