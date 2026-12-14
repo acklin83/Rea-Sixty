@@ -170,7 +170,7 @@ other folder.
 **`peer`**: `true` lets the extension's app part connect to ORC (section 11).
 
 ORC shows the permissions in words before installing, and on the extension's page with a button **Allow**.
-Before installing, your settings page has not run yet, so the words say where an address comes from ("the
+Before installing, your script has not run yet, so the words say where an address comes from ("the
 address you enter on its page"); on the extension's page they name the field by its label. An
 extension that asks for `net`, `files`, `peer` or brings an app part loads (its face, actions and page are there),
 but `orc.on("start")` runs only once the user has allowed it; until then every network and file call raises an
