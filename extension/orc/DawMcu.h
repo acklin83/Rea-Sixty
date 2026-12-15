@@ -15,6 +15,7 @@
 // Threads: fromDaw() runs on the MIDI thread, tick() on the ports' ticker. One
 // mutex for both; the Bridge has its own.
 
+#include "DawClient.h"
 #include "DawProfiles.h"   // mcuId, noteOfId
 #include "McuLayer.h"
 
@@ -26,7 +27,7 @@
 
 namespace orc::daw {
 
-class McuClient {
+class McuClient : public DawClient {
   public:
     static constexpr std::uint8_t kModel = 0x14;   // Mackie Control, the main unit
 
@@ -35,17 +36,17 @@ class McuClient {
     McuClient(int slot, std::string daw);
 
     // Bytes from the DAW. Returns what goes back at once (the handshake answers).
-    std::vector<mcu::Bytes> fromDaw(const std::uint8_t* p, std::size_t n, std::int64_t nowMs);
+    std::vector<mcu::Bytes> fromDaw(const std::uint8_t* p, std::size_t n, std::int64_t nowMs) override;
 
     // Every pass of the ticker: the meters into the Bridge, and what the Bridge
     // has for the DAW as MCU.
-    std::vector<mcu::Bytes> tick(std::int64_t nowMs);
+    std::vector<mcu::Bytes> tick(std::int64_t nowMs) override;
 
     // The ports went away: the slot empties.
-    void close();
+    void close() override;
 
     // The slot the Bridge gave, -1 before the DAW has said anything.
-    int slot() const;
+    int slot() const override;
 
   private:
     void attach_();

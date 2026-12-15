@@ -44,7 +44,7 @@ CFStringRef cfs(const std::string& s)
 struct Pair {
     int                           slot = 0;
     MIDIEndpointRef               src = 0, dst = 0;
-    std::unique_ptr<McuClient>    client;
+    std::unique_ptr<DawClient>    client;
     Profile                       profile;
     std::int64_t                  appCheckMs = 0;
 };
@@ -124,13 +124,13 @@ bool open_(State& s, const PortPlan& plan)
     s.plan = plan;
     for (int slot = 0; slot < static_cast<int>(plan.size()); ++slot) {
         const PortSlot& want = plan[static_cast<size_t>(slot)];
-        if (!want.on || want.dialect != "mcu") continue;   // HUI: stage 4
+        if (!want.on) continue;
         auto pair = std::make_unique<Pair>();
         pair->slot = slot;
         // A profile ORC does not have (renamed, from a newer ORC): its name, no keys.
         const auto known = findProfile(want.profile);
         pair->profile = known ? *known : Profile{ want.profile, "" };
-        pair->client = std::make_unique<McuClient>(slot, pair->profile.name);
+        pair->client = makeClient(want.dialect, slot, pair->profile.name);
         CFStringRef n = cfs(portName(slot));
         const OSStatus e1 = MIDISourceCreate(s.client, n, &pair->src);
         const OSStatus e2 = MIDIDestinationCreate(s.client, n, readProc, pair.get(), &pair->dst);

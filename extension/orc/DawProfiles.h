@@ -41,6 +41,26 @@ inline int noteOfId(const std::string& id)
     return (end && *end == 0 && n >= 0 && n < 0x80) ? static_cast<int>(n) : -1;
 }
 
+// A HUI key or lamp by zone and port: "hui:0E.4" (play). Zone 00-1D, port 0-7.
+inline std::string huiId(int zone, int port)
+{
+    char b[16];
+    snprintf(b, sizeof(b), "hui:%02X.%d", zone & 0x1F, port & 0x07);
+    return b;
+}
+// zone << 3 | port, or -1 when `id` is no HUI key.
+inline int huiOfId(const std::string& id)
+{
+    if (id.size() != 8 || id.rfind("hui:", 0) != 0 || id[6] != '.') return -1;
+    char* end = nullptr;
+    const std::string z = id.substr(4, 2);
+    const long zone = std::strtol(z.c_str(), &end, 16);
+    if (!end || *end != 0 || zone < 0 || zone > 0x1D) return -1;
+    const int port = id[7] - '0';
+    if (port < 0 || port > 7) return -1;
+    return static_cast<int>(zone) << 3 | port;
+}
+
 struct ProfileKey {
     std::string action;   // "mcu:0x5E", or "" for nothing
     std::string label;    // on the scribble above a soft key, 8 characters at most

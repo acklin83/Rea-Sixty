@@ -14,6 +14,7 @@
 #include "BindingsHost.h"
 #include "DawBridge.h"
 #include "DawPeer.h"
+#include "DawHui.h"
 #include "DawMcu.h"
 #include "DawProfileStore.h"
 #include "DawServer.h"
@@ -545,6 +546,84 @@ int main()
         mc2.close();
         EXPECT(!br.connected(1));
         EXPECT(daw::panOfRing(0x00) < 0.0 && daw::panOfRing(0x16) > 0.49 && daw::panOfRing(0x16) < 0.51);
+        br.reset();
+    }
+
+    // ── 4b. HUI on a slot (stage 4, DawHui.h): the ping, HUI in, HUI out ──────
+    {
+        auto& br = daw::bridge();
+        br.reset();
+        using B = mcu::Bytes;
+        auto feed = [](daw::DawClient& c, const B& b, int64_t t) { return c.fromDaw(b.data(), b.size(), t); };
+        auto has = [](const std::vector<B>& v, const B& b) {
+            for (const auto& x : v) if (x == b) return true;
+            return false;
+        };
+        auto hc = daw::makeClient("hui", 0, "Pro Tools");
+        EXPECT(dynamic_cast<daw::HuiClient*>(hc.get()) && dynamic_cast<daw::McuClient*>(daw::makeClient("mcu", 0, "x").get()));
+        EXPECT(hc->slot() < 0);
+        // Nothing before the ping: an LED takes no slot.
+        EXPECT(feed(*hc, B{0xB0, 0x0C, 0x00, 0xB0, 0x2C, 0x42}, 900).empty());
+        EXPECT(hc->slot() < 0 && !br.connected(0));
+        // The ping is answered and takes the slot.
+        const auto rep = feed(*hc, B{0x90, 0x00, 0x00}, 1000);
+        EXPECT(rep.size() == 1 && rep[0] == (B{0x90, 0x00, 0x7F}));
+        EXPECT(hc->slot() == 0 && br.connected(0));
+        daw::Slot s = br.snapshot(0);
+        EXPECT(s.daw == "Pro Tools" && s.dawBanks && s.dialect == "hui");
+
+        // Name, fader, the mute lit before the ping, solo, pan ring, play, meters.
+        feed(*hc, B{0xF0, 0x00, 0x00, 0x66, 0x05, 0x00, 0x10, 0x00, 'K', 'i', 'c', 'k', 0xF7}, 1010);
+        feed(*hc, B{0xB0, 0x00, 0x40, 0xB0, 0x20, 0x00}, 1020);    // 8192
+        feed(*hc, B{0xB0, 0x0C, 0x01, 0xB0, 0x2C, 0x43}, 1030);    // strip 2 solo
+        feed(*hc, B{0xB0, 0x10, 0x0B}, 1040);                      // strip 1: dot at the right end
+        feed(*hc, B{0xB0, 0x0C, 0x0E, 0xB0, 0x2C, 0x44}, 1050);    // play
+        feed(*hc, B{0xA0, 0x00, 0x0C, 0xA0, 0x00, 0x15}, 1060);    // strip 1: L clip, R -20
+        s = br.snapshot(0);
+        EXPECT(s.ch[0].name == "Kick" && !s.ch[0].hasRgb);
+        EXPECT(s.ch[0].fader > 0.49 && s.ch[0].fader < 0.51);
+        EXPECT(s.ch[0].mute && !s.ch[0].solo);
+        EXPECT(s.ch[1].solo);
+        EXPECT(s.ch[0].pan > 0.99);
+        EXPECT(s.play && !s.rec);
+        (void)hc->tick(1070);
+        s = br.snapshot(0);
+        EXPECT(s.ch[0].meterL > -1.0 && s.ch[0].meterR < -19.0 && s.ch[0].meterR > -21.0);
+        // A send assignment lit: the ring shows the send, not the pan.
+        feed(*hc, B{0xB0, 0x0C, 0x0B, 0xB0, 0x2C, 0x47, 0xB0, 0x10, 0x01}, 1080);
+        EXPECT(br.snapshot(0).ch[0].pan > 0.99);
+
+        // The UF8 into HUI.
+        EXPECT(br.select(0));
+        br.setFader(0, 1.0);
+        br.key(0, daw::Field::Mute);
+        br.touch(1, true);
+        br.setPan(0, 0.9);                                          // ten steps left of 1.0
+        br.moveWindow(+8);
+        br.moveWindow(-1);
+        br.runAction("hui:0E.4");
+        const auto out = hc->tick(1200);
+        EXPECT(has(out, B{0xB0, 0x00, 0x7F}) && has(out, B{0xB0, 0x20, 0x7F}));   // fader 1 at the top
+        EXPECT(has(out, B{0xB0, 0x0F, 0x00}) && has(out, B{0xB0, 0x2F, 0x42}) && has(out, B{0xB0, 0x2F, 0x02}));
+        EXPECT(has(out, B{0xB0, 0x0F, 0x01}) && has(out, B{0xB0, 0x2F, 0x40}));   // touch, strip 2
+        EXPECT(has(out, B{0xB0, 0x40, 0x0A}));                      // V-Pot 1, -10
+        EXPECT(has(out, B{0xB0, 0x0F, 0x0A}) && has(out, B{0xB0, 0x2F, 0x43}));   // BANK right
+        EXPECT(has(out, B{0xB0, 0x2F, 0x40}));                      // CHANNEL left (zone 0A port 0)
+        EXPECT(has(out, B{0xB0, 0x0F, 0x0E}) && has(out, B{0xB0, 0x2F, 0x44}));   // the profile's PLAY
+        EXPECT(br.snapshot(0).first == 0);                          // the DAW moves, not ORC
+
+        // No ping for more than 3 s: the slot empties.
+        (void)hc->tick(1000 + hui::kOfflineMs);
+        EXPECT(br.connected(0));
+        (void)hc->tick(1001 + hui::kOfflineMs);
+        EXPECT(hc->slot() < 0 && !br.connected(0));
+        // A ping again: back on a slot.
+        feed(*hc, B{0x90, 0x00, 0x00}, 9000);
+        EXPECT(hc->slot() == 0 && br.connected(0));
+        hc->close();
+        EXPECT(!br.connected(0));
+        EXPECT(daw::huiId(0x0E, 4) == "hui:0E.4" && daw::huiOfId("hui:0E.4") == (0x0E << 3 | 4));
+        EXPECT(daw::huiOfId("hui:1E.0") < 0 && daw::huiOfId("hui:0E.8") < 0 && daw::huiOfId("mcu:0x5E") < 0);
         br.reset();
     }
 

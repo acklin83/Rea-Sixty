@@ -1387,7 +1387,7 @@ if(APPLE OR WIN32)
     # ⇨ ORC's DAW BRIDGE (plan .local-docs/orc-daw-bridge-plan.md, stage 2): the
     # model, the protocol and the socket. ORC only, but the settings page, its
     # test and the manual's dump all need them, so they travel as one list.
-    set(ORC_DAW_SOURCES orc/DawBridge.cpp orc/DawServer.cpp orc/DawMcu.cpp orc/DawProfileStore.cpp)
+    set(ORC_DAW_SOURCES orc/DawBridge.cpp orc/DawServer.cpp orc/DawMcu.cpp orc/DawHui.cpp orc/DawProfileStore.cpp)
 endif()
 
 # ----- Luau, for ORC's extensions ------------------------------------------------
@@ -1862,6 +1862,10 @@ if(APPLE)
     add_executable(test_daw_ump tests/test_daw_ump.cpp)
     target_include_directories(test_daw_ump PRIVATE orc)
     add_test(NAME daw_ump COMMAND test_daw_ump)
+    # HUI as theageman and Cakewalk's SDK describe it (src/HuiLayer.h).
+    add_executable(test_hui_layer tests/test_hui_layer.cpp)
+    target_include_directories(test_hui_layer PRIVATE src)
+    add_test(NAME hui_layer COMMAND test_hui_layer)
     # Measurement M2 (DAW Bridge plan): what a Mackie Control host sends to a
     # surface. A virtual CoreMIDI port that only listens, or answers the
     # handshake with --answer. Never sends a fader or a key.
@@ -2020,6 +2024,10 @@ if(WIN32 AND ORC_WINDOWS)
     add_executable(test_daw_ump tests/test_daw_ump.cpp)
     target_include_directories(test_daw_ump PRIVATE orc)
     add_test(NAME daw_ump COMMAND test_daw_ump)
+    # HUI as theageman and Cakewalk's SDK describe it (src/HuiLayer.h).
+    add_executable(test_hui_layer tests/test_hui_layer.cpp)
+    target_include_directories(test_hui_layer PRIVATE src)
+    add_test(NAME hui_layer COMMAND test_hui_layer)
     add_executable(test_uc1_rme tests/test_uc1_rme.cpp ${ORC_SHARED_SOURCES})
     orc_windows_program(test_uc1_rme)
     add_test(NAME uc1_rme COMMAND test_uc1_rme)
@@ -2145,7 +2153,7 @@ if(WIN32 AND ORC_WINDOWS)
             "${CMAKE_CURRENT_SOURCE_DIR}/orc/settings" "$<TARGET_FILE_DIR:orc>/settings"
         ${ORC_EXT_BUNDLE_WIN})
 
-    add_custom_target(orc_windows_all DEPENDS orc test_orc_settings test_uf8_faces test_ext_host test_ext_moved test_ext_permissions test_ext_package orcext test_ext_install test_ext_market test_ext_net ext_sim test_ext_face test_ext_surfaces test_daw_bridge daw_sim daw_midi_probe test_mcu_layer test_daw_ump test_uc1_rme test_orc_keys test_orc_handover
+    add_custom_target(orc_windows_all DEPENDS orc test_orc_settings test_uf8_faces test_ext_host test_ext_moved test_ext_permissions test_ext_package orcext test_ext_install test_ext_market test_ext_net ext_sim test_ext_face test_ext_surfaces test_daw_bridge daw_sim daw_midi_probe test_mcu_layer test_daw_ump test_hui_layer test_uc1_rme test_orc_keys test_orc_handover
         test_orc_phones test_orc_websocket test_orc_phones_server
         test_rme_osc test_rme_input test_rme_softkeys test_rme_face)
 endif()

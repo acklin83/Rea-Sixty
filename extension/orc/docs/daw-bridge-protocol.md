@@ -5,8 +5,8 @@
 written outside this repository has run against it; until then a field can still change.
 
 The DAW Bridge lets a DAW, or any other program, use the UF8 through ORC. Programs that speak Mackie Control
-need nothing of this: on macOS, ORC offers them virtual MIDI ports (on Windows there are none yet). This page is for a program that talks to ORC directly,
-over a local TCP connection.
+need nothing of this: ORC offers them virtual MIDI ports (macOS, and Windows 11 25H2 or later). This page is for
+a program that talks to ORC directly, over a local TCP connection.
 
 Störsender Studio does not maintain connections to individual DAWs. The bridge and this protocol are the offer;
 a client for a particular DAW is its author's project.

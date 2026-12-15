@@ -87,7 +87,7 @@ winrt::hstring wide(const std::string& s)
 
 struct Pair {
     int                         slot = 0;
-    std::unique_ptr<McuClient>  client;
+    std::unique_ptr<DawClient>  client;
     Profile                     profile;
     m2v::MidiVirtualDevice      device{ nullptr };
     m2::MidiEndpointConnection  conn{ nullptr };
@@ -151,7 +151,7 @@ bool open_(State& s, const PortPlan& plan)
         if (!s.session) { s.err = "no Windows MIDI session"; return false; }
         for (int slot = 0; slot < static_cast<int>(plan.size()); ++slot) {
             const PortSlot& want = plan[static_cast<size_t>(slot)];
-            if (!want.on || want.dialect != "mcu") continue;   // HUI: stage 4
+            if (!want.on) continue;
             // In the list at once: a port that fails half made is taken down by
             // close_ with the rest (its receive callback points at it).
             Pair* pair = nullptr;
@@ -164,7 +164,7 @@ bool open_(State& s, const PortPlan& plan)
             pair->slot = slot;
             const auto known = findProfile(want.profile);
             pair->profile = known ? *known : Profile{ want.profile, "" };
-            pair->client = std::make_unique<McuClient>(slot, pair->profile.name);
+            pair->client = makeClient(want.dialect, slot, pair->profile.name);
 
             const winrt::hstring name = wide(portName(slot));
             m2e::MidiDeclaredEndpointInfo info;
