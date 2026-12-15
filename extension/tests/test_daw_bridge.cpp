@@ -677,7 +677,7 @@ int main()
         EXPECT(d.id() == "daw" && !d.alive());
         daw::McuClient mc(0, "Logic");
         feed(mc, B{0xF0, 0x00, 0x00, 0x66, 0x14, 0x00, 0xF7}, 1000);   // the device query takes slot 1
-        EXPECT(d.alive());
+        EXPECT(d.alive() == daw::kShipped);                        // a build without the bridge shows no DAW
         auto lcd = [](int off, const std::string& t) {
             B b{0xF0, 0x00, 0x00, 0x66, 0x14, 0x12, static_cast<uint8_t>(off)};
             b.insert(b.end(), t.begin(), t.end());
