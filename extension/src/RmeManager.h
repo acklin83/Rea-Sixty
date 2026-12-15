@@ -315,6 +315,7 @@ class Manager {
     std::atomic<int>           roundsMs_{0};
     std::atomic<std::int64_t>  extRoundMs_{0};
     std::function<void(const NameRound&)> roundSink_;   // under mx_
+    std::set<std::string> shownAgainAsked_;   // under mx_: applyNameRoundFrom's last ask
     // Rounds left in which one miss is enough, after a layout loaded from here.
     static constexpr int       kLayoutRounds = 2;
     std::atomic<int>           layoutRounds_{0};

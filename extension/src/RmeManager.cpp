@@ -496,6 +496,7 @@ void Manager::setRoundSink(std::function<void(const NameRound&)> sink)
 void Manager::applyNameRoundFrom(const NameRound& round)
 {
     if (round.empty()) return;
+    bool ask = false;
     {
         std::lock_guard<std::mutex> lk(mx_);
         // Right after a layout loaded from here one miss is enough, as with our
@@ -503,9 +504,35 @@ void Manager::applyNameRoundFrom(const NameRound& round)
         const bool afterLoad = layoutRounds_.load() > 0;
         applyNameRound(state_, round, afterLoad ? 1 : kRoundsToForget);
         if (afterLoad) layoutRounds_.fetch_sub(1);
+        // ⇨ A CHANNEL SHOWN AGAIN (Frank 15.12.2026): TotalMix sends this remote
+        // only its colour then, and `seen` follows the name (RmeState.cpp), so
+        // it would stay off the surfaces. Named in the other remote's round: back
+        // at once if we know it, and one round of our own for its values (and for
+        // a channel hidden since before ORC started, which we never got). One
+        // ask per new set of such channels, so a channel that never names itself
+        // here cannot make us ask every 3 s again.
+        std::set<std::string> back;
+        const auto walk = [&](std::map<int, Channel>& m, const std::set<int>& named, const char* kind) {
+            for (const int idx : named) {
+                auto it = m.find(idx);
+                if (it != m.end() && it->second.seen) continue;
+                if (it != m.end() && !it->second.name.empty()) it->second.seen = true;
+                back.insert(std::string(kind) + std::to_string(idx));
+            }
+        };
+        walk(state_.inputs, round.inputs, "in");
+        walk(state_.playbacks, round.playbacks, "pb");
+        walk(state_.outputs, round.outputs, "out");
+        if (!back.empty() && back != shownAgainAsked_) {
+            shownAgainAsked_ = back;
+            ask = true;
+        } else if (back.empty()) {
+            shownAgainAsked_.clear();
+        }
     }
     extRoundMs_.store(steadyMsNow());
     rev_.fetch_add(1);
+    if (ask) refreshReq_.store(true);
 }
 
 Manager::Visible Manager::visible() const

@@ -1366,7 +1366,10 @@ int main()
             check(asksLayout.load() > theirs, "the other link keeps asking");
             showThree.store(false);
             check(waitFor([&] { return !seenThree(); }, 5000), "hidden: gone from the other link's rounds");
+            // Shown again: TotalMix sends this remote nothing with a name then (only
+            // the colour, measured 15.12.2026), so the other link's round brings it.
             showThree.store(true);
+            check(waitFor(seenThree, 3000), "shown again: back from the other link's round");
             layout.stop();
             const int before = asksOther.load();
             check(waitFor([&] { return asksOther.load() > before; }, Manager::kExternalRoundsMs + 3000),
