@@ -5,7 +5,7 @@ author: |
   Frank Acklin
   \
   [www.stoersender-studio.ch](https://www.stoersender-studio.ch)
-date: v0.10.0
+date: v0.10.1
 documentclass: article
 geometry: margin=2.5cm
 fontsize: 11pt
@@ -37,7 +37,7 @@ Runtime dependencies (`libusb`, `hidapi`) ship inside the platform archives; no 
 
 ## Versioning
 
-This manual documents Rea-Sixty v0.10.0. Earlier manuals (anything dated before 2026-09-06) are superseded.
+This manual documents Rea-Sixty v0.10.1. Earlier manuals (anything dated before 2026-09-06) are superseded.
 
 Each release also carries a codename, shown on the **About** tab below the version. The codename has no functional role — just makes the release easier to refer to in conversation.
 
@@ -2746,9 +2746,9 @@ Three things you can do with a favourite, each available for CS, for BC, and for
 
 Cycling starts from wherever the track already sits: if its plug-in is favourite 3, the next detent goes to 4. If its plug-in is not a favourite at all, the first forward step lands on the first favourite. Empty slots are skipped, and whether it wraps at the ends follows the global cycle-wrap setting.
 
-A track with no plug-in in that domain gets the favourite inserted instead of being passed over; only *Copy* declines.
+A track with no plug-in in that domain gets the favourite inserted instead of being passed over; only *Copy* declines. The swap preserves the old plug-in's **bypass state**, and if its window was open the new one opens the same way.
 
-**From the UC1 on a bare track.** With **UC1: EQ / Dyn knob inserts CS Favourite 1 on a track without one** on (Settings → Favourites, off by default), turning an EQ or Dynamics knob on the UC1 while its track has no channel strip puts CS Favourite 1 on that track, from the track's set or else Base. That turn only inserts; the next one edits. It goes on the track the UC1 shows, not on the selection. The filter, Input and Output knobs and the Bus Comp side do not insert anything, and an empty slot 1 leaves the track as it is. The swap preserves the old plug-in's **bypass state**, and if its window was open the new one opens the same way.
+**From the UC1 on a bare track.** With **UC1: EQ / Dyn knob inserts CS Favourite 1 on a track without one** on (Settings → Favourites, off by default), turning an EQ or Dynamics knob on the UC1 while its track has no channel strip puts CS Favourite 1 on that track, from the track's set or else Base. That turn only inserts; the next one edits. It goes on the track the UC1 shows, not on the selection. The filter, Input and Output knobs and the Bus Comp side do not insert anything, and an empty slot 1 leaves the track as it is.
 
 ## Copy to Favourite N — the A/B
 
