@@ -50744,6 +50744,11 @@ void onTimerBody_()
             g_pendingFocusGuiSync.store(false);
         }
     }
+    // ⛔ A deleted track stays in the UC1 focus until something drops it:
+    // REAPER sends no track-list callback. Drop it here, in every UC1 mode,
+    // before the I/O meter below reads it (dna598 crash dump 15.12.2026:
+    // Track_GetPeakInfo on a deleted track after deleting many tracks).
+    if (g_uc1_surface) g_uc1_surface->dropDeletedFocus();
     if (g_tickCounter == g_uc1RefireAtTick && g_uc1_surface) {
         // Force a full LED re-push once the device + REAPER project
         // are settled. Without this, the first refresh races with

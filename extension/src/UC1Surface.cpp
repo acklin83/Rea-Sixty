@@ -520,6 +520,51 @@ void UC1Surface::setFocusedTrack(void* track, const char* file, int line)
     refresh();
 }
 
+void* UC1Surface::focusedTrack() const
+{
+    if (focusedTrack_ && !ValidatePtr2(nullptr, focusedTrack_, "MediaTrack*"))
+        return nullptr;
+    return focusedTrack_;
+}
+
+bool UC1Surface::dropDeletedFocus()
+{
+    if (!focusedTrack_) return false;
+    if (ValidatePtr2(nullptr, focusedTrack_, "MediaTrack*")) {
+        // Cache the index while the pointer is known good, in every mode,
+        // so the fallback below finds the track above. IP_TRACKNUMBER is
+        // 1-based with 0 = master; convert to zero-based project index.
+        const int tn = static_cast<int>(GetMediaTrackInfo_Value(
+            static_cast<MediaTrack*>(focusedTrack_), "IP_TRACKNUMBER"));
+        if (tn > 0) lastFocusedTrackIdx_ = tn - 1;
+        return false;
+    }
+    // Track was deleted under us. Drop the dangling pointer FIRST so
+    // setFocusedTrack's "same pointer" early-exit doesn't skip the
+    // refresh, then snap focus to the track that was DIRECTLY ABOVE
+    // the deleted one. lastFocusedTrackIdx_ was cached on the
+    // previous tick while the pointer was still valid; tracks below
+    // shift down by one on delete, so the track now at
+    // (oldIdx - 1) is the one we want — or, when the deleted track
+    // was already #0, the new #0. Falls back to project track 0
+    // when no cached index is available (cold-start race). Without
+    // this the UC1 carousel stayed stuck on the deleted track and
+    // the next Enc 1 turn jumped to first/last via stepVisibleTrack
+    // on a stale pointer (Frank 2026-05-26).
+    focusedTrack_ = nullptr;
+    const int total = CountTracks(nullptr);
+    MediaTrack* fallback = nullptr;
+    if (total > 0) {
+        int idx = lastFocusedTrackIdx_ - 1;
+        if (idx < 0) idx = 0;
+        if (idx >= total) idx = total - 1;
+        fallback = GetTrack(nullptr, idx);
+    }
+    if (fallback) setFocusedTrack(fallback);
+    lastFocusedTrackIdx_ = -1;
+    return true;
+}
+
 void UC1Surface::setBcAnchorTrack(void* track)
 {
     if (track && !ValidatePtr2(nullptr, track, "MediaTrack*")) return;
@@ -1167,25 +1212,10 @@ void UC1Surface::handleKnob_(const KnobEvent& ev)
         // Step through the visible-track list (not the raw project
         // list) so hidden / collapsed-folder tracks are skipped —
         // mirrors the UF8 surface filter. Frank 2026-05-22.
-        // Validate focusedTrack_ here in addition to poll() — an Enc1
-        // turn between a track delete and the next poll tick would
-        // otherwise pass a stale pointer to stepVisibleTrack, which
-        // jumps to first/last instead of stepping. Same "above the
-        // deleted one" fallback as the poll-side branch.
-        if (focusedTrack_
-            && !ValidatePtr2(nullptr, focusedTrack_, "MediaTrack*")) {
-            focusedTrack_ = nullptr;
-            const int total = CountTracks(nullptr);
-            MediaTrack* fallback = nullptr;
-            if (total > 0) {
-                int idx = lastFocusedTrackIdx_ - 1;
-                if (idx < 0) idx = 0;
-                if (idx >= total) idx = total - 1;
-                fallback = GetTrack(nullptr, idx);
-            }
-            if (fallback) setFocusedTrack(fallback);
-            lastFocusedTrackIdx_ = -1;
-        }
+        // An Enc1 turn between a track delete and the next timer tick
+        // would otherwise pass a stale pointer to stepVisibleTrack, which
+        // jumps to first/last instead of stepping.
+        dropDeletedFocus();
         // Bindings-routed dispatch (Uc1Encoder1). Falls back to the
         // factory `track_scroll` handler when no binding exists so
         // older bindings.json files saved before this encoder became
@@ -4543,38 +4573,7 @@ void UC1Surface::refresh()
     // ValidatePtr2 with proj=nullptr (current project) returns false
     // for tracks that no longer belong to the active project; clear
     // our cache in that case so subsequent ticks recover cleanly.
-    if (focusedTrack_ &&
-        !ValidatePtr2(nullptr, focusedTrack_, "MediaTrack*")) {
-        // Track was deleted under us. Drop the dangling pointer FIRST so
-        // setFocusedTrack's "same pointer" early-exit doesn't skip the
-        // refresh, then snap focus to the track that was DIRECTLY ABOVE
-        // the deleted one. lastFocusedTrackIdx_ was cached on the
-        // previous tick while the pointer was still valid; tracks below
-        // shift down by one on delete, so the track now at
-        // (oldIdx - 1) is the one we want — or, when the deleted track
-        // was already #0, the new #0. Falls back to project track 0
-        // when no cached index is available (cold-start race). Without
-        // this the UC1 carousel stayed stuck on the deleted track and
-        // the next Enc 1 turn jumped to first/last via stepVisibleTrack
-        // on a stale pointer (Frank 2026-05-26).
-        focusedTrack_ = nullptr;
-        const int total = CountTracks(nullptr);
-        MediaTrack* fallback = nullptr;
-        if (total > 0) {
-            int idx = lastFocusedTrackIdx_ - 1;
-            if (idx < 0) idx = 0;
-            if (idx >= total) idx = total - 1;
-            fallback = GetTrack(nullptr, idx);
-        }
-        if (fallback) setFocusedTrack(fallback);
-        lastFocusedTrackIdx_ = -1;
-    } else if (focusedTrack_) {
-        // Cache index while pointer is known good. IP_TRACKNUMBER is
-        // 1-based with 0 = master; convert to zero-based project index.
-        const int tn = static_cast<int>(GetMediaTrackInfo_Value(
-            static_cast<MediaTrack*>(focusedTrack_), "IP_TRACKNUMBER"));
-        if (tn > 0) lastFocusedTrackIdx_ = tn - 1;
-    }
+    dropDeletedFocus();
 
     auto bindings = focusedTrack_ ? lookupBindingsOnTrack(focusedTrack_) : UC1Bindings{};
     // BC bindings live on the BC anchor (independent of CS focus).

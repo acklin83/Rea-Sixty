@@ -78,7 +78,16 @@ public:
 
     // Accessor so REAPER callbacks (e.g. SetSurfaceMute) can gate their
     // UC1 refreshes on whether the event concerns the focused track.
-    void* focusedTrack() const { return focusedTrack_; }
+    // ⛔ nullptr for a track that was deleted: REAPER sends no track-list
+    // callback, so focusedTrack_ dangles until dropDeletedFocus() runs, and
+    // a reader in between crashed inside REAPER (dna598 dump 15.12.2026,
+    // Track_GetPeakInfo in the UC1 I/O meter).
+    void* focusedTrack() const;
+    // Drop a focused track that was deleted and move the focus to the
+    // track that sat directly above it. The timer calls it every tick in
+    // every mode, before any reader; refresh() and Encoder 1 call it too.
+    // Returns true when it dropped one.
+    bool dropDeletedFocus();
     // Public version of the BC-anchor resolver — used by the
     // multi-instance picker dispatch to know which track to cycle
     // BC instances on (independent of focused track).
