@@ -50,3 +50,11 @@ device test (extensions and bridge on, `extension/build-orc2`).
   one every 3 s since 3a902ac5 (to learn which channels the layout hides; TotalMix says nothing when one is
   hidden). `3fd0221f`: the rounds run on MoreMe's remote (7003/7004), which now always runs, and hand their
   names to the surfaces' link. Frank: meters run through. Rea-Sixty asks the same way, left for now.
+- `c62c2b2d` A channel shown again in TotalMix came back only with a name, and TotalMix sends only its colour:
+  named in the second remote's round, it is back at once, and the surfaces' link asks one round for its values.
+- `c96f1c47` Rea-Sixty's TotalMix mode stalled the same way. ORC writes each round's names to
+  `rme-rounds.json`; Rea-Sixty reads it once a second and asks no rounds itself while it is fresh. Frank: the
+  meters run through in REAPER too. Reaches customers with the next Rea-Sixty and ORC releases together.
+- `ba19148c` Section 10 of the bridge page: Mackie Control and HUI. Issue acklin83/Rea-Sixty#14 tells the fork
+  authors (Frank posted it).
+- CI green for `c96f1c47` on every system.
