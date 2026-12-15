@@ -2121,6 +2121,11 @@ if(WIN32 AND ORC_WINDOWS)
         COMMAND ${CMAKE_COMMAND} -E copy_if_different
             "${ORC_MIDI2_NATIVE}/Windows.Devices.Midi2.dll" "${ORC_MIDI2_NATIVE}/Windows.Devices.Midi2.pri"
             "$<TARGET_FILE_DIR:orc>")
+    # Measurement M11: ORC's MIDI ports as MIDI 1.0 ports (tools/daw_midi_probe.cpp).
+    add_executable(daw_midi_probe tools/daw_midi_probe.cpp orc/DawMidiWin.cpp ${ORC_SHARED_SOURCES} ${ORC_DAW_SOURCES})
+    orc_windows_program(daw_midi_probe)
+    target_include_directories(daw_midi_probe BEFORE PRIVATE "${ORC_WINRT_DIR}")
+    target_link_libraries(daw_midi_probe PRIVATE windowsapp)
     target_link_libraries(orc PRIVATE orc_luau)
     target_compile_definitions(orc PRIVATE ORC_VERSION="${MACOSX_BUNDLE_SHORT_VERSION_STRING}")
     target_include_directories(orc PRIVATE "${ORC_QR_DIR}" "${orc_webview2_SOURCE_DIR}/build/native/include")
@@ -2140,7 +2145,7 @@ if(WIN32 AND ORC_WINDOWS)
             "${CMAKE_CURRENT_SOURCE_DIR}/orc/settings" "$<TARGET_FILE_DIR:orc>/settings"
         ${ORC_EXT_BUNDLE_WIN})
 
-    add_custom_target(orc_windows_all DEPENDS orc test_orc_settings test_uf8_faces test_ext_host test_ext_moved test_ext_permissions test_ext_package orcext test_ext_install test_ext_market test_ext_net ext_sim test_ext_face test_ext_surfaces test_daw_bridge daw_sim test_mcu_layer test_daw_ump test_uc1_rme test_orc_keys test_orc_handover
+    add_custom_target(orc_windows_all DEPENDS orc test_orc_settings test_uf8_faces test_ext_host test_ext_moved test_ext_permissions test_ext_package orcext test_ext_install test_ext_market test_ext_net ext_sim test_ext_face test_ext_surfaces test_daw_bridge daw_sim daw_midi_probe test_mcu_layer test_daw_ump test_uc1_rme test_orc_keys test_orc_handover
         test_orc_phones test_orc_websocket test_orc_phones_server
         test_rme_osc test_rme_input test_rme_softkeys test_rme_face)
 endif()

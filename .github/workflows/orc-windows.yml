@@ -101,3 +101,16 @@ jobs:
           name: orc-windows-setup
           path: ORC-*-Setup.exe
           if-no-files-found: error
+
+      # Measurement M11 (DAW Bridge plan): the MIDI port probe with what it needs.
+      - name: Upload the MIDI port probe
+        uses: actions/upload-artifact@v4
+        with:
+          retention-days: 7
+          name: orc-windows-midi-probe
+          path: |
+            extension/build/Release/daw_midi_probe.exe
+            extension/build/Release/libusb-1.0.dll
+            extension/build/Release/Windows.Devices.Midi2.dll
+            extension/build/Release/Windows.Devices.Midi2.pri
+          if-no-files-found: error
