@@ -235,17 +235,35 @@ struct Uf1Refs {
 // What turns: one pot, the pot above the fader, the jog, the channel encoder.
 enum class Uf1Turn : int { Pot1 = 0, Pot2, Pot3, Pot4, FaderPot, Jog, Channel, Count };
 
-class Uf1Link {
+// ⇨ WHAT THE UF1 PAINTER PAINTS FROM (ExtUf1Face.h): an extension's Uf1Link, or
+// the DAW bridge's active slot (DawUf1.h, ORC DAW Bridge plan stage 5). One
+// painter for both, so the screen keeps one owner.
+class Uf1Source {
+  public:
+    virtual ~Uf1Source() = default;
+    virtual const std::string& id() const = 0;
+    virtual bool alive() const = 0;
+    virtual std::shared_ptr<const Uf1Show> show() const = 0;
+    // Device thread.
+    virtual void fader(double pos) = 0;
+    virtual void touch(bool down) = 0;
+    virtual void turn(Uf1Turn what, int steps) = 0;
+    virtual void softKey(int key, bool down) = 0;      // 0..3
+    virtual void button(std::uint8_t id, bool down) = 0;
+    virtual void leave() = 0;
+};
+
+class Uf1Link : public Uf1Source {
   public:
     Uf1Link(std::string id, std::string name, std::shared_ptr<Port> port, Uf1Refs refs)
         : id_(std::move(id)), name_(std::move(name)), port_(std::move(port)), refs_(refs),
           show_(std::make_shared<Uf1Show>())
     {
     }
-    const std::string& id() const   { return id_; }
-    const std::string& name() const { return name_; }
-    bool alive() const              { return port_->alive(); }
-    std::shared_ptr<const Uf1Show> show() const
+    const std::string& id() const override { return id_; }
+    const std::string& name() const        { return name_; }
+    bool alive() const override            { return port_->alive(); }
+    std::shared_ptr<const Uf1Show> show() const override
     {
         std::lock_guard<std::mutex> lk(mu_);
         return show_;
@@ -257,12 +275,12 @@ class Uf1Link {
     }
 
     // Device thread. Fader and turns are folded while the script is busy.
-    void fader(double pos);
-    void touch(bool down);
-    void turn(Uf1Turn what, int steps);
-    void softKey(int key, bool down);      // 0..3
-    void button(std::uint8_t id, bool down);
-    void leave();
+    void fader(double pos) override;
+    void touch(bool down) override;
+    void turn(Uf1Turn what, int steps) override;
+    void softKey(int key, bool down) override;      // 0..3
+    void button(std::uint8_t id, bool down) override;
+    void leave() override;
 
   private:
     const std::string     id_, name_;

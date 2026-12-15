@@ -479,6 +479,12 @@ void Bridge::runAction(const std::string& id)
     queue_(active_, actionLine(id));
 }
 
+namespace {
+thread_local bool t_inputOnUf1 = false;
+} // namespace
+
+void setInputOnUf1(bool on) { t_inputOnUf1 = on; }
+
 void registerBuiltins()
 {
     namespace bnd = uf8::bindings;
@@ -487,7 +493,10 @@ void registerBuiltins()
         return bnd::BuiltinDescriptor{
             [slot](bool firing, bool, int) {
                 if (!firing) return;
-                if (bridge().select(slot)) bridge().requestShow();
+                if (bridge().select(slot)) {
+                    bridge().requestShow();
+                    if (t_inputOnUf1) bridge().requestShowUf1();
+                }
             },
             [slot](int) { return bridge().anyConnected() && bridge().active() == slot; },
             "", false };
@@ -500,6 +509,7 @@ void registerBuiltins()
             if (!firing || !bridge().anyConnected()) return;
             bridge().cycle();
             bridge().requestShow();
+            if (t_inputOnUf1) bridge().requestShowUf1();
         },
         nullptr, "DAW slot: next", false });
 }

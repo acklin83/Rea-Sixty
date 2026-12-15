@@ -169,6 +169,10 @@ class Bridge {
     // on its next pass (Uf8Surface::paint_), so the builtin need not know it.
     void requestShow() { showRequest_.store(true); }
     bool takeShowRequest() { return showRequest_.exchange(false); }
+    // And on the UF1 (stage 5, DawUf1.h): a daw_slot_* key pressed on the UF1
+    // shows the DAW there too; Surface's loop takes it.
+    void requestShowUf1() { showUf1Request_.store(true); }
+    bool takeShowUf1Request() { return showUf1Request_.exchange(false); }
 
   private:
     Slot&       s_(int slot) { return slots_[static_cast<size_t>(slot)]; }
@@ -181,6 +185,7 @@ class Bridge {
     std::array<std::deque<std::string>, kSlots> out_{};
     int                                      active_ = 0;
     std::atomic<bool>                        showRequest_{false};
+    std::atomic<bool>                        showUf1Request_{false};
 };
 
 // ⇨ SHIPPED OR NOT (Frank 04.12.2026): ORC 1.8.3 goes out without the bridge,
@@ -201,6 +206,10 @@ constexpr bool kShipped = false;
 // daw_slot_1 .. daw_slot_3 (that slot, if connected) and daw_slot_cycle (the
 // next connected one), each also bringing the DAW onto the UF8. ORC only.
 void registerBuiltins();
+
+// The thread that runs a key's action is the UF1's (Surface::onEvent_ says so once
+// on its device thread): a daw_slot_* key there shows the DAW on the UF1.
+void setInputOnUf1(bool on);
 
 // The one ORC has. The server feeds it, the UF8's DAW face reads it.
 Bridge& bridge();

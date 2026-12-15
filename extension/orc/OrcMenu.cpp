@@ -1,5 +1,7 @@
 #include "OrcMenu.h"
 
+#include "DawBridge.h"
+#include "DawUf1.h"
 #include "ExtHost.h"
 #include "ExtMarket.h"
 #include "OrcConfig.h"
@@ -92,7 +94,7 @@ std::vector<ShowMenu> showMenus(const Surface* surface)
 {
     std::vector<ShowMenu> out;
     ext::Host* host = ext::Host::current();
-    if (!host || !surface) return out;
+    if (!surface) return out;
     struct Each { int bit; const char* title; bool open; };
     const Each each[] = {
         { ext::kSurfaceUf8, "Show on UF8", surface->uf8Status().open },
@@ -106,11 +108,16 @@ std::vector<ShowMenu> showMenus(const Surface* surface)
         menu.surface = e.bit;
         const std::string now = ext::showingOn(e.bit);
         menu.choices.push_back({ std::string(), "TotalMix", now.empty() });
-        for (ext::Extension* x : host->extensions()) {
-            if (!x->waitLoaded(0) || x->state() != ext::RunState::Running) continue;
-            if (!(x->faceSurfaces() & e.bit)) continue;
-            menu.choices.push_back({ x->manifest().id, x->manifest().name, now == x->manifest().id });
-        }
+        // ⇨ THE DAW ON THE UF1 (DawUf1.h, Frank 15.12.2026): while one is connected.
+        // The UF8 shows it anyway, as its ground state.
+        if (e.bit == ext::kSurfaceUf1 && daw::kShipped && daw::bridge().anyConnected())
+            menu.choices.push_back({ daw::DawUf1::kId(), "DAW", now == daw::DawUf1::kId() });
+        if (host)
+            for (ext::Extension* x : host->extensions()) {
+                if (!x->waitLoaded(0) || x->state() != ext::RunState::Running) continue;
+                if (!(x->faceSurfaces() & e.bit)) continue;
+                menu.choices.push_back({ x->manifest().id, x->manifest().name, now == x->manifest().id });
+            }
         if (menu.choices.size() > 1) out.push_back(std::move(menu));
     }
     return out;

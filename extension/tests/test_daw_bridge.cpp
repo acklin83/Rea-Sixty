@@ -15,6 +15,7 @@
 #include "DawBridge.h"
 #include "DawPeer.h"
 #include "DawHui.h"
+#include "DawUf1.h"
 #include "DawMcu.h"
 #include "DawProfileStore.h"
 #include "DawServer.h"
@@ -658,6 +659,81 @@ int main()
         EXPECT(!br.connected(0));
         EXPECT(daw::huiId(0x0E, 4) == "hui:0E.4" && daw::huiOfId("hui:0E.4") == (0x0E << 3 | 4));
         EXPECT(daw::huiOfId("hui:1E.0") < 0 && daw::huiOfId("hui:0E.8") < 0 && daw::huiOfId("mcu:0x5E") < 0);
+        br.reset();
+    }
+
+    // ── 4c. the DAW on the UF1 (stage 5, DawUf1.h): what it shows, what it sends ─
+    {
+        auto& br = daw::bridge();
+        br.reset();
+        using B = mcu::Bytes;
+        namespace ub = ::uf1::btn;
+        auto feed = [](daw::McuClient& c, const B& b, int64_t t) { return c.fromDaw(b.data(), b.size(), t); };
+        auto has = [](const std::vector<B>& v, const B& b) {
+            for (const auto& x : v) if (x == b) return true;
+            return false;
+        };
+        daw::DawUf1 d;
+        EXPECT(d.id() == "daw" && !d.alive());
+        daw::McuClient mc(0, "Logic");
+        feed(mc, B{0xF0, 0x00, 0x00, 0x66, 0x14, 0x00, 0xF7}, 1000);   // the device query takes slot 1
+        EXPECT(d.alive());
+        auto lcd = [](int off, const std::string& t) {
+            B b{0xF0, 0x00, 0x00, 0x66, 0x14, 0x12, static_cast<uint8_t>(off)};
+            b.insert(b.end(), t.begin(), t.end());
+            b.push_back(0xF7);
+            return b;
+        };
+        feed(mc, lcd(0, "Kick   Snare  Hat    Tom    "), 1010);
+        feed(mc, B{0x90, 0x19, 0x7F}, 1020);                       // strip 2 selected
+        feed(mc, B{0xE1, 0x00, 0x40}, 1030);                       // its fader in the middle
+        (void)mc.tick(1040);
+
+        // What it shows: the selected track on the left, four tracks from it on the pots.
+        auto sh = d.show();
+        EXPECT(sh->name == "Snare" && sh->number == "2" && sh->sel && sh->fader > 0.49 && sh->fader < 0.51);
+        EXPECT(sh->pots[0].name == "Snare" && sh->pots[1].name == "Hat" && sh->pots[2].name == "Tom");
+        EXPECT(sh->pots[3].name.empty() && sh->pots[3].ring < 0);   // strip 5 sent nothing
+        EXPECT(sh->title == "Logic" && sh->subtitle == "DAW 1");
+        EXPECT(sh->soft[0].label == "REW" && sh->soft[3].label == "PLAY" && sh->soft[3].lamp == 1);
+        EXPECT(sh->keys[ub::kPlay].set && sh->keys[ub::kPlay].lamp == 1);
+        feed(mc, B{0x90, 0x5E, 0x7F}, 1050);                       // Logic lights PLAY
+        sh = d.show();
+        EXPECT(sh->keys[ub::kPlay].lamp == 2 && sh->soft[3].lamp == 2);
+
+        // What it sends, as MCU.
+        d.button(ub::kPlay, true);
+        d.button(ub::kPlay, false);
+        d.button(ub::kSolo, true);
+        d.turn(orc::ext::Uf1Turn::Pot2, +2);                       // Hat's volume, in a hand
+        d.button(ub::kVpot1Push, true);                            // Snare's V-Pot push
+        d.button(ub::kVpot1Push, false);
+        d.turn(orc::ext::Uf1Turn::Jog, -1);
+        auto o = mc.tick(1100);
+        EXPECT(has(o, B{0x90, 0x5E, 0x7F}) && has(o, B{0x90, 0x5E, 0x00}));
+        EXPECT(has(o, B{0x90, 0x09, 0x7F}));                       // SOLO of strip 2
+        EXPECT(has(o, B{0x90, 0x6A, 0x7F}) && has(o, B{0x90, 0x6A, 0x00}));   // strip 3 touched and let go
+        bool hatFader = false;
+        for (const auto& x : o) hatFader |= x.size() == 3 && x[0] == 0xE2;
+        EXPECT(hatFader);
+        EXPECT(has(o, B{0x90, 0x21, 0x7F}) && has(o, B{0x90, 0x21, 0x00}));
+        EXPECT(has(o, B{0xB0, 0x3C, 0x41}));                       // jog one to the left
+
+        // SHIFT: the pots pan, the soft keys are 5-8; ◄ ► step the banks.
+        d.button(ub::kShift, true);
+        d.turn(orc::ext::Uf1Turn::Pot1, +3);
+        sh = d.show();
+        EXPECT(sh->soft[0].label == "REC" && sh->soft[1].label == "CYCLE");
+        d.button(ub::kShift, false);
+        o = mc.tick(1200);
+        EXPECT(has(o, B{0xB0, 0x11, 0x03}));                       // V-Pot 2 (Snare) three right
+        d.button(ub::kArrowRight, true);
+        EXPECT(d.show()->soft[0].label == "CLICK");
+        d.button(ub::k5to8, true);
+        EXPECT(d.show()->pots[0].name.empty());                    // strips 6-9: none sent
+        d.leave();
+        mc.close();
+        EXPECT(!d.alive());
         br.reset();
     }
 

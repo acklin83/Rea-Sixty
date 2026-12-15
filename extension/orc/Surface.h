@@ -131,6 +131,8 @@ class Surface {
     // the surface's life (no face is freed under the device thread).
     std::vector<std::unique_ptr<ExtUf1Face>> uf1Ext_;
     std::atomic<int>                         uf1Mode_{-1};
+    // The DAW's UF1 face (DawUf1.h), the last in uf1Ext_; -1 before start().
+    int                                      uf1Daw_ = -1;
 
     std::atomic<bool>     faderTouched_{false};
     std::atomic<uint16_t> faderPos_{0};

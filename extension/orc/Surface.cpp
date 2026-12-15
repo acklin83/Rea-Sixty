@@ -4,6 +4,7 @@
 #include "DawBridge.h"
 #include "DawMidi.h"
 #include "DawProfileStore.h"
+#include "DawUf1.h"
 #include "DawServer.h"
 #include "ExtHost.h"
 
@@ -170,6 +171,7 @@ void Surface::onEvent_(const ::uf1::InputEvent& ev)
 {
     // A builtin fired from here knows its key is on the UF1 (ext_show:<id>).
     orc::ext::setInputSurface(orc::ext::kSurfaceUf1);
+    orc::daw::setInputOnUf1(true);   // and daw_slot_* shows the DAW here (DawUf1.h)
     // ⇨ A UF1 THAT JUST OPENED TURNS ITS OWN JOG (OpenQuiet.h, 25.11.2026: 16
     // detents of Main in its first 1.6 s). Nothing, not even the wake.
     if (ev.kind == ::uf1::InputKind::EncoderRotate && reasixty::inputSettling()) {
@@ -371,9 +373,13 @@ void Surface::start()
     // writes to the same file name the extension does, in the same log folder.
     if (!uf8_) uf8_ = std::make_unique<Uf8Surface>(in_, uf8ScBank_, sleep_, settingsRequest_, settingsShown_);
     if (!uc1_) uc1_ = std::make_unique<Uc1Surface>(in_, sleep_, settingsRequest_);
-    if (uf1Ext_.empty())
+    if (uf1Daw_ < 0) {
         if (auto* h = orc::ext::Host::current())
             for (auto& link : h->uf1Faces()) uf1Ext_.push_back(std::make_unique<ExtUf1Face>(link));
+        // ⇨ THE DAW ON THE UF1 (DawUf1.h): one more face for the same painter.
+        uf1Ext_.push_back(std::make_unique<ExtUf1Face>(std::make_shared<orc::daw::DawUf1>()));
+        uf1Daw_ = static_cast<int>(uf1Ext_.size()) - 1;
+    }
 
     if (const char* t = std::getenv("ORC_TRACE"); t && *t && std::string(t) != "0") {
         dev_.setFrameTrace(true);
@@ -786,6 +792,12 @@ void Surface::loop_()
                         uf1Mode_.store(uf1ExtNow_() == static_cast<int>(i) ? -1 : static_cast<int>(i));
                 if (want.empty()) uf1Mode_.store(-1);   // the menu's "TotalMix"
             }
+            // A daw_slot_* key on the UF1 brings the DAW (DawBridge.h).
+            if (orc::daw::bridge().takeShowUf1Request() && uf1Daw_ >= 0) uf1Mode_.store(uf1Daw_);
+            // ⇨ WITHOUT TOTALMIX THE UF1 SHOWS THE DAW (Frank 15.12.2026): while
+            // a DAW is connected and nothing else was asked for.
+            if (!use.enabled && uf1Mode_.load() < 0 && uf1Daw_ >= 0 && uf1Ext_[static_cast<size_t>(uf1Daw_)]->alive())
+                uf1Mode_.store(uf1Daw_);
             const int m = uf1ExtNow_();
             if (m != extPainted) {
                 // ⛔ THE EDGE REPAINTS EVERYTHING: whoever comes next believes

@@ -43,7 +43,7 @@ struct Uf1ExtHooks {
 
 class ExtUf1Face {
   public:
-    explicit ExtUf1Face(std::shared_ptr<ext::Uf1Link> link) : link_(std::move(link)) {}
+    explicit ExtUf1Face(std::shared_ptr<ext::Uf1Source> link) : link_(std::move(link)) {}
 
     const std::string& id() const { return link_->id(); }
     bool alive() const            { return link_->alive(); }
@@ -57,7 +57,7 @@ class ExtUf1Face {
     void leave();
 
   private:
-    std::shared_ptr<ext::Uf1Link>  link_;
+    std::shared_ptr<ext::Uf1Source> link_;   // an extension's, or the DAW's (DawUf1.h)
     reasixty::rme::face::Cache     cache_;
     std::array<int, 27>            lampCache_{};
     std::chrono::steady_clock::time_point navSent_{};
