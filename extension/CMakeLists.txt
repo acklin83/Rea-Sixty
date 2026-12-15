@@ -1858,6 +1858,10 @@ if(APPLE)
     add_executable(test_mcu_layer tests/test_mcu_layer.cpp)
     target_include_directories(test_mcu_layer PRIVATE src)
     add_test(NAME mcu_layer COMMAND test_mcu_layer)
+    # MIDI 1.0 bytes and UMP, as the Windows MIDI ports use them (orc/DawUmp.h).
+    add_executable(test_daw_ump tests/test_daw_ump.cpp)
+    target_include_directories(test_daw_ump PRIVATE orc)
+    add_test(NAME daw_ump COMMAND test_daw_ump)
     # Measurement M2 (DAW Bridge plan): what a Mackie Control host sends to a
     # surface. A virtual CoreMIDI port that only listens, or answers the
     # handshake with --answer. Never sends a fader or a key.
@@ -2013,6 +2017,9 @@ if(WIN32 AND ORC_WINDOWS)
     add_executable(test_mcu_layer tests/test_mcu_layer.cpp)
     target_include_directories(test_mcu_layer PRIVATE src)
     add_test(NAME mcu_layer COMMAND test_mcu_layer)
+    add_executable(test_daw_ump tests/test_daw_ump.cpp)
+    target_include_directories(test_daw_ump PRIVATE orc)
+    add_test(NAME daw_ump COMMAND test_daw_ump)
     add_executable(test_uc1_rme tests/test_uc1_rme.cpp ${ORC_SHARED_SOURCES})
     orc_windows_program(test_uc1_rme)
     add_test(NAME uc1_rme COMMAND test_uc1_rme)
@@ -2027,6 +2034,41 @@ if(WIN32 AND ORC_WINDOWS)
         DOWNLOAD_NAME webview2.zip
         DOWNLOAD_EXTRACT_TIMESTAMP TRUE)
     FetchContent_MakeAvailable(orc_webview2)
+    # ⇨ Windows MIDI Services for the DAW bridge's ports (DAW Bridge plan, block H):
+    # Microsoft's API, locked since In-box Preview 15 and not yet part of Windows,
+    # so ORC brings the DLL and its .pri (MIT, go-live terms in the plan). C++/WinRT
+    # makes the headers from its .winmd and the Windows SDK.
+    set(ORC_MIDI2_VERSION 0.99.107-preview.15)
+    FetchContent_Declare(orc_midi2
+        URL "https://github.com/microsoft/MIDI/releases/download/inbox-preview-15/Windows.Devices.Midi2.${ORC_MIDI2_VERSION}.nupkg"
+        URL_HASH SHA256=267a321f3d07ab4c6702684c674cf001f4198a91cc73d5d061dd03f160ff5c3f
+        DOWNLOAD_NAME midi2.zip
+        DOWNLOAD_EXTRACT_TIMESTAMP TRUE)
+    set(ORC_CPPWINRT_VERSION 3.0.260520.1)
+    FetchContent_Declare(orc_cppwinrt
+        URL "https://www.nuget.org/api/v2/package/Microsoft.Windows.CppWinRT/${ORC_CPPWINRT_VERSION}"
+        URL_HASH SHA512=97521af8ac53a7969f02273a5fa6611680f9e247b9e90fc479c5a9528b0ed7d8ee0a775202f84bc25d107367d128b939920db973ac15ddde61c253a8509b6fca
+        DOWNLOAD_NAME cppwinrt.zip
+        DOWNLOAD_EXTRACT_TIMESTAMP TRUE)
+    FetchContent_MakeAvailable(orc_midi2 orc_cppwinrt)
+    set(ORC_WINRT_DIR "${CMAKE_BINARY_DIR}/orc-winrt")
+    set(ORC_MIDI2_NATIVE "${orc_midi2_SOURCE_DIR}/runtimes/win-x64/native")
+    if(NOT EXISTS "${ORC_WINRT_DIR}/winrt/Windows.Devices.Midi2.h")
+        if(CMAKE_VS_WINDOWS_TARGET_PLATFORM_VERSION)
+            set(ORC_WINRT_SDK "${CMAKE_VS_WINDOWS_TARGET_PLATFORM_VERSION}")
+        else()
+            set(ORC_WINRT_SDK sdk)
+        endif()
+        execute_process(
+            COMMAND "${orc_cppwinrt_SOURCE_DIR}/bin/cppwinrt.exe"
+                -input "${ORC_WINRT_SDK}"
+                -input "${orc_midi2_SOURCE_DIR}/ref/native/Windows.Devices.Midi2.winmd"
+                -output "${ORC_WINRT_DIR}"
+            RESULT_VARIABLE ORC_WINRT_RESULT)
+        if(NOT ORC_WINRT_RESULT EQUAL 0)
+            message(FATAL_ERROR "cppwinrt failed (${ORC_WINRT_RESULT}) for SDK ${ORC_WINRT_SDK}")
+        endif()
+    endif()
     set(ORC_QR_DIR "${CMAKE_BINARY_DIR}/orc-qr")
     file(DOWNLOAD "https://raw.githubusercontent.com/nayuki/QR-Code-generator/v1.8.0/cpp/qrcodegen.cpp"
         "${ORC_QR_DIR}/qrcodegen.cpp"
@@ -2065,10 +2107,20 @@ if(WIN32 AND ORC_WINDOWS)
         "${WDL_DIR}/WDL/sha.cpp"
         ${ORC_SHARED_SOURCES}
         ${ORC_DAW_SOURCES}
-        # No MIDI ports on Windows yet (DawMidi.h, plan block H).
-        orc/DawMidiNone.cpp
+        # The ports through Windows MIDI Services, from Windows 11 25H2 (plan block H).
+        orc/DawMidiWin.cpp
         ${ORC_EXT_SOURCES} ${ORC_EXT_ORC_SOURCES})
     orc_windows_program(orc)
+    # ⛔ Before the SDK's own cppwinrt folder: its base.h is another C++/WinRT version.
+    target_include_directories(orc BEFORE PRIVATE "${ORC_WINRT_DIR}")
+    target_link_libraries(orc PRIVATE windowsapp)
+    # The whole C++/WinRT projection in one file is over the COFF section limit.
+    set_source_files_properties(orc/DawMidiWin.cpp PROPERTIES COMPILE_OPTIONS /bigobj)
+    # Microsoft's API beside ORC.exe; Windows' own copy wins where Windows has one.
+    add_custom_command(TARGET orc POST_BUILD
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different
+            "${ORC_MIDI2_NATIVE}/Windows.Devices.Midi2.dll" "${ORC_MIDI2_NATIVE}/Windows.Devices.Midi2.pri"
+            "$<TARGET_FILE_DIR:orc>")
     target_link_libraries(orc PRIVATE orc_luau)
     target_compile_definitions(orc PRIVATE ORC_VERSION="${MACOSX_BUNDLE_SHORT_VERSION_STRING}")
     target_include_directories(orc PRIVATE "${ORC_QR_DIR}" "${orc_webview2_SOURCE_DIR}/build/native/include")
@@ -2088,7 +2140,7 @@ if(WIN32 AND ORC_WINDOWS)
             "${CMAKE_CURRENT_SOURCE_DIR}/orc/settings" "$<TARGET_FILE_DIR:orc>/settings"
         ${ORC_EXT_BUNDLE_WIN})
 
-    add_custom_target(orc_windows_all DEPENDS orc test_orc_settings test_uf8_faces test_ext_host test_ext_moved test_ext_permissions test_ext_package orcext test_ext_install test_ext_market test_ext_net ext_sim test_ext_face test_ext_surfaces test_daw_bridge daw_sim test_mcu_layer test_uc1_rme test_orc_keys test_orc_handover
+    add_custom_target(orc_windows_all DEPENDS orc test_orc_settings test_uf8_faces test_ext_host test_ext_moved test_ext_permissions test_ext_package orcext test_ext_install test_ext_market test_ext_net ext_sim test_ext_face test_ext_surfaces test_daw_bridge daw_sim test_mcu_layer test_daw_ump test_uc1_rme test_orc_keys test_orc_handover
         test_orc_phones test_orc_websocket test_orc_phones_server
         test_rme_osc test_rme_input test_rme_softkeys test_rme_face)
 endif()

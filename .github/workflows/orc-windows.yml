@@ -44,7 +44,7 @@ jobs:
 
       # ⛔ Ports from the system and scratch folders only; nothing opens a device.
       - name: Test
-        run: ctest --test-dir extension/build -C Release --output-on-failure --timeout 180 -R "^(orc_(keys|handover|phones|websocket|phones_server|settings)|rme_(osc|input|softkeys|face)|uf8_faces|ext_(host|permissions|package|install|market|net|net_https|face|example|surfaces|moved|luau_.*)|daw_bridge|mcu_layer|uc1_rme)$"
+        run: ctest --test-dir extension/build -C Release --output-on-failure --timeout 180 -R "^(orc_(keys|handover|phones|websocket|phones_server|settings)|rme_(osc|input|softkeys|face)|uf8_faces|ext_(host|permissions|package|install|market|net|net_https|face|example|surfaces|moved|luau_.*)|daw_bridge|daw_ump|mcu_layer|uc1_rme)$"
 
       # The folder the installer packs, and the same folder for a look without one.
       - name: Stage
@@ -54,6 +54,8 @@ jobs:
           $stage = 'orc-stage'
           New-Item -ItemType Directory -Force "$stage/Licenses" | Out-Null
           Copy-Item "$rel/ORC.exe","$rel/libusb-1.0.dll" $stage
+          # Microsoft's MIDI API for the DAW bridge's ports (Windows 11 25H2 and later).
+          Copy-Item "$rel/Windows.Devices.Midi2.dll","$rel/Windows.Devices.Midi2.pri" $stage
           Copy-Item -Recurse "$rel/moreme","$rel/settings" $stage
           # libusb's release DLL needs the Visual C++ runtime, and a clean Windows may
           # not have it: the copy beside ORC.exe, as Microsoft allows.

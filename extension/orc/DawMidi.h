@@ -10,8 +10,8 @@
 // when ORC hands the surfaces to REAPER they go, so REAPER's MIDI list does not
 // show ports nobody serves. Surface's loop decides, next to the socket.
 //
-// Mac: CoreMIDI (DawMidiMac.cpp). Windows: nothing yet (DawMidiNone.cpp); Windows
-// MIDI Services come with block H.
+// Mac: CoreMIDI (DawMidiMac.cpp). Windows: Windows MIDI Services virtual devices,
+// Windows 11 25H2 and later (DawMidiWin.cpp, block H). Tests: none (DawMidiNone.cpp).
 
 #include <array>
 #include <string>

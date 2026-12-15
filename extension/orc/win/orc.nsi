@@ -66,6 +66,11 @@ Section
     SetOutPath "$INSTDIR"
     File "${STAGE}\ORC.exe"
     File "${STAGE}\libusb-1.0.dll"
+!ifdef ORC_DAW_BRIDGE
+    ; Microsoft's MIDI API for the DAW bridge's ports, until Windows includes it.
+    File "${STAGE}\Windows.Devices.Midi2.dll"
+    File "${STAGE}\Windows.Devices.Midi2.pri"
+!endif
     File "${STAGE}\vcruntime140.dll"
     File /r "${STAGE}\moreme"
     File /r "${STAGE}\settings"
@@ -129,6 +134,8 @@ Section "Uninstall"
     Delete "$SMPROGRAMS\ORC.lnk"
     Delete "$INSTDIR\ORC.exe"
     Delete "$INSTDIR\libusb-1.0.dll"
+    Delete "$INSTDIR\Windows.Devices.Midi2.dll"
+    Delete "$INSTDIR\Windows.Devices.Midi2.pri"
     Delete "$INSTDIR\vcruntime140.dll"
     RMDir /r "$INSTDIR\moreme"
     RMDir /r "$INSTDIR\settings"
