@@ -39,3 +39,14 @@ device test (extensions and bridge on, `extension/build-orc2`).
   DAW mode; the StoerPC after Windows Update.
 - Then ORC 2.0 (extensions plan, section 18): release switches, index repo public, docs, release. The dead
   C++ code of Hue, DynaMount and OBS leaves ORC after Frank's test.
+
+## Evening: Windows MIDI teardown, the stalling meters
+
+- `ae3c18c7` Windows: a MIDI port is never taken down while ORC runs (Microsoft's teardown hang is still
+  there after Windows Update, its fix sits behind a gate rolled out machine by machine). Two probe runs in a
+  row on the StoerPC: ending the process leaves the MIDI service running.
+- Frank: meters on UF8, UF1 and UC1 stopped for about 1.5 s every 3 s in TotalMix mode. Measured with five
+  test builds: TotalMix sends a remote no level meters while it answers that remote's /sendall, and ORC asked
+  one every 3 s since 3a902ac5 (to learn which channels the layout hides; TotalMix says nothing when one is
+  hidden). `3fd0221f`: the rounds run on MoreMe's remote (7003/7004), which now always runs, and hand their
+  names to the surfaces' link. Frank: meters run through. Rea-Sixty asks the same way, left for now.
