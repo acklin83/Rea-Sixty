@@ -558,7 +558,7 @@ std::string dawKeysJson()
         }
         std::string cmds;
         for (const auto& c : p->commands)
-            cmds += std::string(cmds.empty() ? "" : ",") + "{\"a\":" + jstr(dw::mcuId(c.note)) + ",\"l\":" + jstr(c.name) + "}";
+            cmds += std::string(cmds.empty() ? "" : ",") + "{\"a\":" + jstr(c.id) + ",\"l\":" + jstr(c.name) + "}";
         keys += std::string(keys.empty() ? "" : ",") + jstr(info.name) + ":{\"soft\":[" + soft + "],\"global\":{" + glob
               + "},\"cmds\":[" + cmds + "]}";
     }
@@ -1405,13 +1405,16 @@ std::string stateJson(const Context& c)
                  if (s.connected && !s.ver.empty()) who += " " + s.ver;
                  // The slot's settings and its MIDI port (DawMidi.h).
                  const rme::Config::DawSlot& ds = cfg.dawSlots[static_cast<size_t>(i)];
+                 // The dialect is the profile's (DawProfiles.h).
+                 const auto prof = orc::daw::findProfile(ds.profile);
+                 const bool hui = (prof ? prof->dialect : ds.dialect) == "hui";
                  const std::string port = !ds.on ? std::string("Off")
-                                        : mp.open(i) ? orc::daw::portName(i) + " (Mackie Control)"
+                                        : mp.open(i) ? orc::daw::portName(i) + (hui ? " (HUI)" : " (Mackie Control)")
                                         : cfg.dawEnabled ? std::string("Not open") : std::string("Bridge off");
                  return "{\"who\":" + jstr(who)
                       + ",\"use\":" + jbool(ds.on)
                       + ",\"profile\":" + jstr(ds.profile)
-                      + ",\"dialect\":" + jstr(ds.dialect == "hui" ? "HUI" : "MCU")
+                      + ",\"dialect\":" + jstr(hui ? "HUI" : "MCU")
                       + ",\"port\":" + jstr(port) + ",\"portOk\":" + jbool(mp.open(i))
                       + ",\"on\":" + jbool(s.connected)
                       + ",\"active\":" + jbool(s.connected && br.active() == i)

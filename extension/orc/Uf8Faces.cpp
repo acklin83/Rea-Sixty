@@ -571,16 +571,16 @@ class DawFace final : public Uf8Face {
     void leave() override { encNav_.store(false); }
 
   private:
-    // The profile when the active slot is an MCU port, else none: a socket
-    // client keeps the stage-2 keys.
+    // The profile when the active slot is an MCU or HUI port, else none: a
+    // socket client keeps the stage-2 keys.
     static std::shared_ptr<const daw::Profile> profileOf_(const daw::Slot& sl)
     {
-        return sl.connected && sl.dialect == "mcu" ? daw::findProfile(sl.daw) : nullptr;
+        return sl.connected && (sl.dialect == "mcu" || sl.dialect == "hui") ? daw::findProfile(sl.daw) : nullptr;
     }
-    // A profile key's action: its MCU key, held and let go.
+    // A profile key's action: its MCU or HUI key, held and let go.
     static void run_(const std::string& action, bool pressed)
     {
-        if (daw::noteOfId(action) >= 0) daw::bridge().press(action, pressed);
+        if (daw::noteOfId(action) >= 0 || daw::huiOfId(action) >= 0) daw::bridge().press(action, pressed);
     }
     // Lit while the DAW lights that MCU key (a blinking one blinks).
     static bool lit_(const daw::Slot& sl, const std::string& action, std::int64_t now)

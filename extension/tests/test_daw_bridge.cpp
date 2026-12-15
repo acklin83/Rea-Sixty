@@ -612,10 +612,44 @@ int main()
         EXPECT(has(out, B{0xB0, 0x0F, 0x0E}) && has(out, B{0xB0, 0x2F, 0x44}));   // the profile's PLAY
         EXPECT(br.snapshot(0).first == 0);                          // the DAW moves, not ORC
 
+        // ⇨ THE PRO TOOLS PROFILE ON THE UF8 (H4): the face sends its HUI keys as
+        // zone/port pairs, held and let go, and lights them from the DAW's lamps.
+        {
+            (void)hc->tick(1250);                                   // drain
+            const auto pt = daw::findProfile("Pro Tools");
+            EXPECT(pt && pt->dialect == "hui" && pt->app == "com.avid.ProTools");
+            EXPECT(daw::findProfile("HUI") && daw::findProfile("HUI")->dialect == "hui");
+            EXPECT(daw::findProfile("Logic")->dialect == "mcu");
+            reasixty::rme::input::State in;
+            std::atomic<int>  scBank{0};
+            reasixty::rme::uf8side::Side side;
+            std::atomic<bool> flip{false}, fine{false};
+            orc::Uf8FaceCtx ctx{ in, scBank, side, flip, fine,
+                                 [] { return false; }, [] { return std::int64_t(0); }, 0.25 };
+            auto face = orc::makeDawFace(ctx);
+            namespace k = mcu::uf8key;
+            EXPECT(face->key(k::VPotBank + 1, true));               // bank 1: transport
+            face->softKey(3, true);                                 // PLAY, held
+            EXPECT(face->key(k::Pan, true) && face->key(k::Pan, false));
+            EXPECT(face->key(k::AutoWrite, true));
+            const auto o = hc->tick(1260);
+            EXPECT(has(o, B{0xB0, 0x0F, 0x0E}) && has(o, B{0xB0, 0x2F, 0x44}) && !has(o, B{0xB0, 0x2F, 0x04}));
+            EXPECT(has(o, B{0xB0, 0x0F, 0x0B}) && has(o, B{0xB0, 0x2F, 0x42}) && has(o, B{0xB0, 0x2F, 0x02}));
+            EXPECT(has(o, B{0xB0, 0x0F, 0x18}) && has(o, B{0xB0, 0x2F, 0x44}));
+            // WRITE lit by Pro Tools (zone 18 port 4).
+            feed(*hc, B{0x90, 0x00, 0x00, 0xB0, 0x0C, 0x18, 0xB0, 0x2C, 0x44}, 1270);
+            orc::Uf8FaceLamps l;
+            face->lamps(l);
+            EXPECT(l.key[k::AutoWrite] == 2 && l.key[k::AutoRead] == 1);
+            orc::Uf8FaceFrame fr;
+            face->frame(fr);
+            EXPECT(fr.views[3].slotLabel == "PLAY" && fr.views[0].slotLabel == "REWIND");
+        }
+
         // No ping for more than 3 s: the slot empties.
-        (void)hc->tick(1000 + hui::kOfflineMs);
+        (void)hc->tick(1270 + hui::kOfflineMs);
         EXPECT(br.connected(0));
-        (void)hc->tick(1001 + hui::kOfflineMs);
+        (void)hc->tick(1271 + hui::kOfflineMs);
         EXPECT(hc->slot() < 0 && !br.connected(0));
         // A ping again: back on a slot.
         feed(*hc, B{0x90, 0x00, 0x00}, 9000);

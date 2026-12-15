@@ -3,6 +3,7 @@
 
 #include "DawBridge.h"
 #include "DawMidi.h"
+#include "DawProfileStore.h"
 #include "DawServer.h"
 #include "ExtHost.h"
 
@@ -835,8 +836,13 @@ void Surface::loop_()
         // the UF8, so REAPER's MIDI list never shows them. One per slot that is on.
         {
             orc::daw::PortPlan plan;
-            for (size_t i = 0; i < plan.size(); ++i)
-                plan[i] = { use.dawSlots[i].on, use.dawSlots[i].dialect, use.dawSlots[i].profile };
+            for (size_t i = 0; i < plan.size(); ++i) {
+                // The dialect is the profile's (Frank 15.12.2026); rme.json's only
+                // for a profile ORC does not have.
+                const auto prof = orc::daw::findProfile(use.dawSlots[i].profile);
+                plan[i] = { use.dawSlots[i].on, prof ? prof->dialect : use.dawSlots[i].dialect,
+                            use.dawSlots[i].profile };
+            }
             orc::daw::midiPorts().keep(orc::daw::kShipped && use.dawEnabled && use.uf8Enabled, plan);
         }
 

@@ -69,17 +69,23 @@ struct ProfileKey {
 
 constexpr int kSoftBanks = 6;  // V-POT, 1-5
 
-// One MCU command a profile offers, under the name its DAW gives it (SSL's
+// One command a profile offers, under the name its DAW gives it (SSL's
 // "Assignable DAW Commands List" of that DAW). Frank 04.12.2026: a DAW key picks
-// only from its DAW's MCU commands, nothing of ORC's or TotalMix'.
+// only from its DAW's commands, nothing of ORC's or TotalMix'. `id` is the key the
+// DAW's dialect sends: "mcu:0x5E" or "hui:0E.4".
 struct Command {
-    int         note;
+    std::string id;
     std::string name;
+    Command(int mcuNote, std::string n) : id(mcuId(mcuNote)), name(std::move(n)) {}
+    Command(std::string i, std::string n) : id(std::move(i)), name(std::move(n)) {}
 };
 
 struct Profile {
     std::string name;   // on the settings page and the UF8's scribble
     std::string app;    // the DAW's bundle identifier on the Mac, "" = not watched
+    // ⇨ THE DIALECT IS THE PROFILE'S (Frank 15.12.2026): a slot with this profile
+    // speaks it on its MIDI ports, "mcu" or "hui". No second choice on the page.
+    std::string dialect = "mcu";
     std::array<std::array<ProfileKey, 8>, kSoftBanks> soft{};
     // Every other UF8 key by its id (mcu::uf8key): its action, "" none.
     std::array<std::string, 128> global{};
@@ -87,7 +93,7 @@ struct Profile {
     bool offers(const std::string& action) const
     {
         if (action.empty()) return true;
-        for (const auto& c : commands) if (mcuId(c.note) == action) return true;
+        for (const auto& c : commands) if (c.id == action) return true;
         return false;
     }
 };
@@ -412,15 +418,145 @@ inline Profile mackieProfile()
     return p;
 }
 
+// ⇨ HUI (stage 4). Every HUI key by zone and port, as theageman's zone table has it
+// (HuiLayer.h), with the names SSL's Pro Tools list gives them (UF8 User Guide
+// Rev11 p. 37) where it has one. Commands SSL lists that the table has no place
+// for are left out: Next/Previous/Last/Reset Marker, Open/close Session Setup
+// window, Open/close plug-in editor (Frank 15.12.2026: empty). "Suspend
+// Automation" is the assignment section's SUSPEND (0C.2); the status/group
+// section's (19.3) is SSL's separate "Group Suspend".
+struct HuiKeyName { int zone, port; const char* name; };
+inline const std::vector<HuiKeyName>& huiKeyNames()
+{
+    static const std::vector<HuiKeyName> v = {
+        { 0x09, 5, "Edit/Mix Alternate" }, { 0x09, 0, "Mix to foreground" }, { 0x09, 1, "Edit to foreground" },
+        { 0x09, 2, "Open/close Transport window" }, { 0x09, 3, "Open/close Memory Locators window" },
+        { 0x09, 4, "Status window" },
+        { 0x08, 3, "Undo" }, { 0x08, 0, "Ctrl Modifier" }, { 0x08, 7, "Save Session" },
+        { 0x0C, 2, "Suspend Automation" },
+        { 0x17, 0, "Auto Enable Plug-in" }, { 0x17, 1, "Auto Enable Pan" }, { 0x17, 2, "Auto Enable Fader" },
+        { 0x17, 3, "Auto Enable Send Mute" }, { 0x17, 4, "Auto Enable Send" }, { 0x17, 5, "Auto Enable Mute" },
+        { 0x08, 5, "Option/Alt modifier" }, { 0x08, 4, "Cmd/Fine modifier" }, { 0x08, 1, "Shift/All modifier" },
+        { 0x08, 6, "Edit Tool" }, { 0x08, 2, "Edit Mode" },
+        { 0x1B, 0, "Fkey 1" }, { 0x1B, 1, "Fkey 2" }, { 0x1B, 2, "Fkey 3" }, { 0x1B, 3, "Fkey 4" },
+        { 0x1B, 4, "Fkey 5" }, { 0x1B, 5, "Fkey 6" }, { 0x1B, 6, "Fkey 7" }, { 0x1B, 7, "Fkey 8/Esc" },
+        { 0x10, 0, "Audition" }, { 0x10, 1, "Audition Pre" }, { 0x10, 2, "Audition In" },
+        { 0x10, 3, "Audition Out" }, { 0x10, 4, "Audition Post" },
+        { 0x0F, 0, "RTZ" }, { 0x0F, 1, "End" }, { 0x0F, 2, "Online" }, { 0x0F, 3, "Loop" }, { 0x0F, 4, "Quick Punch" },
+        { 0x0E, 1, "Rewind" }, { 0x0E, 2, "Forward" }, { 0x0E, 3, "Stop" }, { 0x0E, 4, "Play" }, { 0x0E, 5, "Record" },
+        { 0x0E, 0, "Talkback" },
+        { 0x1A, 2, "Edit Capture" }, { 0x1A, 5, "Edit Separate" }, { 0x1A, 1, "Edit Cut" }, { 0x1A, 4, "Edit Copy" },
+        { 0x1A, 0, "Edit Paste" }, { 0x1A, 3, "Edit Delete" },
+        { 0x19, 2, "Status Auto" }, { 0x19, 1, "Status Monitor" }, { 0x19, 5, "Status Group" },
+        { 0x19, 3, "Group Suspend" }, { 0x19, 4, "Group Create" }, { 0x19, 0, "Phase" },
+        { 0x1D, 0, "Play Foot-switch" }, { 0x1D, 1, "Record Foot-switch" },
+        { 0x0D, 5, "Scrub" }, { 0x0D, 6, "Shuttle" },
+        { 0x0C, 0, "Assign" }, { 0x0C, 1, "Default" }, { 0x0C, 3, "Assign Shift" }, { 0x0C, 4, "Assign Mute" },
+        { 0x0C, 5, "Bypass" }, { 0x0C, 6, "Rec/Rdy All" },
+        { 0x0B, 0, "Output" }, { 0x0B, 1, "Input" }, { 0x0B, 2, "Pan" }, { 0x0B, 7, "Send A" }, { 0x0B, 6, "Send B" },
+        { 0x0B, 5, "Send C" }, { 0x0B, 4, "Send D" }, { 0x0B, 3, "Send E" },
+        { 0x18, 3, "Auto Off" }, { 0x18, 2, "Auto Read" }, { 0x18, 4, "Auto Write" }, { 0x18, 0, "Auto Trim" },
+        { 0x18, 5, "Auto Touch" }, { 0x18, 1, "Auto Latch" },
+        { 0x1C, 0, "Insert/Param" }, { 0x1C, 1, "Param Assign" }, { 0x1C, 6, "Param Bypass" }, { 0x1C, 7, "Compare" },
+        { 0x0A, 0, "Channel left" }, { 0x0A, 1, "Bank left" }, { 0x0A, 2, "Channel right" }, { 0x0A, 3, "Bank right" },
+        { 0x14, 0, "Kpad Enter" }, { 0x14, 1, "Kpad +" }, { 0x15, 4, "Kpad Clr" }, { 0x15, 5, "Kpad =" },
+        { 0x15, 7, "Kpad *" }, { 0x15, 3, "Kpad -" }, { 0x15, 6, "Kpad /" }, { 0x13, 5, "Kpad ." },
+        { 0x13, 0, "Kpad 0" }, { 0x13, 1, "Kpad 1" }, { 0x13, 3, "Kpad 2" }, { 0x13, 6, "Kpad 3" },
+        { 0x13, 2, "Kpad 4" }, { 0x13, 4, "Kpad 5" }, { 0x13, 7, "Kpad 6" }, { 0x15, 0, "Kpad 7" },
+        { 0x15, 1, "Kpad 8" }, { 0x15, 2, "Kpad 9" },
+        { 0x0D, 4, "Up" }, { 0x0D, 0, "Down" }, { 0x0D, 1, "Left" }, { 0x0D, 3, "Right" }, { 0x0D, 2, "Mode" },
+    };
+    return v;
+}
+
+namespace detail {
+inline ProfileKey hkey(int zone, int port, const char* label) { return ProfileKey{ huiId(zone, port), label }; }
+// The keys Pro Tools and the plain HUI profile share: SSL's Pro Tools layout (UF8
+// User Guide Rev11 p. 28-36, the banks p. 36), each key by its HUI address.
+inline void huiLayout(Profile& p)
+{
+    namespace k = mcu::uf8key;
+    p.dialect = "hui";
+    p.soft = {{
+        // V-POT: SSL toggles send pre/post and send mutes here (p. 32/33); their HUI
+        // addresses are not in the description, so nothing.
+        {{ }},
+        // 1: transport.
+        {{ hkey(0x0E, 1, "REWIND"), hkey(0x0E, 2, "FORWARD"), hkey(0x0E, 3, "STOP"), hkey(0x0E, 4, "PLAY"),
+           hkey(0x0E, 5, "RECORD"), hkey(0x0F, 3, "LOOP"), hkey(0x0F, 0, "RTZ"), hkey(0x0F, 1, "END") }},
+        // 2: punch and audition; PREV/NEXT MARKER have no HUI address (empty).
+        {{ hkey(0x0F, 4, "Q.PUNCH"), {}, {}, hkey(0x10, 0, "AUDITION"),
+           hkey(0x10, 1, "AUD PRE"), hkey(0x10, 2, "AUD IN"), hkey(0x10, 3, "AUD OUT"), hkey(0x10, 4, "AUD POST") }},
+        // 3: modifiers, suspend, function keys.
+        {{ hkey(0x08, 0, "CTRL"), hkey(0x08, 5, "OPT/ALT"), hkey(0x08, 4, "CMD/FINE"), hkey(0x08, 1, "SHFT/ALL"),
+           hkey(0x0C, 2, "SUSP AUT"), hkey(0x1B, 0, "F1"), hkey(0x1B, 4, "F5"), hkey(0x1B, 7, "F8/ESC") }},
+        // 4: edit.
+        {{ hkey(0x08, 6, "EDT TOOL"), hkey(0x08, 2, "EDT MODE"), hkey(0x1A, 5, "SEPARATE"), hkey(0x1A, 1, "CUT"),
+           hkey(0x1A, 4, "COPY"), hkey(0x1A, 0, "PASTE"), hkey(0x0D, 5, "SCRUB"), hkey(0x0D, 6, "SHUTTLE") }},
+        // 5: empty, as SSL has it.
+        {{ }},
+    }};
+    auto G = [&](std::uint8_t id, int zone, int port) { p.global[id] = huiId(zone, port); };
+    G(k::Pan, 0x0B, 2);
+    // SEND 1-5: sends A-E (p. 32); 6-8 have no function in Pro Tools.
+    for (int i = 0; i < 5; ++i) G(static_cast<std::uint8_t>(k::SendPlugin1 + i), 0x0B, 7 - i);
+    // PLUG-IN: HUI's Insert/Param (p. 35, Plug-in Mode).
+    G(k::Plugin, 0x1C, 0);
+    G(k::AutoOff, 0x18, 3);
+    G(k::AutoRead, 0x18, 2);
+    G(k::AutoWrite, 0x18, 4);
+    G(k::AutoTrim, 0x18, 0);
+    G(k::AutoTouch, 0x18, 5);
+    G(k::AutoLatch, 0x18, 1);
+    // The cursor pad with MODE in the centre (p. 30).
+    G(k::ZoomUp, 0x0D, 4);
+    G(k::ZoomDown, 0x0D, 0);
+    G(k::ZoomLeft, 0x0D, 1);
+    G(k::ZoomRight, 0x0D, 3);
+    G(k::ZoomCentre, 0x0D, 2);
+    // FINE is Cmd/Fine (p. 32).
+    G(k::Fine, 0x08, 4);
+    // QUICK 1 Edit/Mix, QUICK 2 the Transport window (p. 32); QUICK 3 (Session
+    // Setup) and FLIP have no HUI address (empty).
+    G(k::Quick1, 0x09, 5);
+    G(k::Quick2, 0x09, 2);
+    G(k::Foot1, 0x1D, 0);
+    G(k::Foot2, 0x1D, 1);
+    for (const auto& h : huiKeyNames()) p.commands.push_back({ huiId(h.zone, h.port), h.name });
+}
+} // namespace detail
+
+// Pro Tools over HUI. SSL UF8 User Guide Rev11, Pro Tools tutorial p. 26-37. The
+// bundle identifier read from /Applications/Pro Tools.app on the Mac Studio
+// (26.4.1), 15.12.2026.
+inline Profile proToolsProfile()
+{
+    Profile p;
+    p.name = "Pro Tools";
+    p.app  = "com.avid.ProTools";
+    detail::huiLayout(p);
+    return p;
+}
+
+// Any other DAW with a HUI, in Pro Tools' layout. Quit not watched.
+inline Profile huiProfile()
+{
+    Profile p;
+    p.name = "HUI";
+    detail::huiLayout(p);
+    return p;
+}
+
 // The factory profiles, in the settings page's order. Cubase/Nuendo and Live wait
 // for the makers' own Mackie tables (SSL names their commands, not the MCU keys);
 // DAWs SSL drives through its own scripts (Mixbus, Bitwig, Digital Performer, FL
-// Studio, Pyramix, Samplitude) are left out (Frank 04.12.2026); Pro Tools comes
-// with HUI (stage 4). No REAPER: there Rea-Sixty has the surfaces, and ORC hands
-// them over the moment REAPER starts (Frank 04.12.2026).
+// Studio, Pyramix, Samplitude) are left out (Frank 04.12.2026); Pro Tools and the
+// plain HUI speak HUI (stage 4). No REAPER: there Rea-Sixty has the surfaces, and
+// ORC hands them over the moment REAPER starts (Frank 04.12.2026).
 inline const std::vector<Profile>& factoryProfiles()
 {
-    static const std::vector<Profile> v = { logicProfile(), studioProProfile(), lunaProfile(), mackieProfile() };
+    static const std::vector<Profile> v = { logicProfile(), studioProProfile(), lunaProfile(), proToolsProfile(),
+                                            mackieProfile(), huiProfile() };
     return v;
 }
 
