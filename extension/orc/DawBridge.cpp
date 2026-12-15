@@ -139,7 +139,22 @@ int Bridge::clampFirst_(const Slot& s, int first) const
     return first;
 }
 
+// Every "error" answer to a slot's line is counted on the slot (daw_check).
 Bridge::Result Bridge::line(int slot, const std::string& text)
+{
+    Result r = line_(slot, text);
+    if (slot < 0 || slot >= kSlots) return r;
+    for (const std::string& rep : r.reply) {
+        if (rep.rfind("{\"ev\":\"error\"", 0) != 0) continue;
+        std::lock_guard<std::mutex> lk(mx_);
+        Slot& s = s_(slot);
+        if (!s.connected) break;
+        ++s.errors;
+    }
+    return r;
+}
+
+Bridge::Result Bridge::line_(int slot, const std::string& text)
 {
     Result r;
     r.slot = slot;

@@ -1879,6 +1879,19 @@ if(APPLE)
     target_include_directories(daw_sim PRIVATE orc)
     target_compile_options(daw_sim PRIVATE -mmacosx-version-min=13.0)
     target_link_options(daw_sim PRIVATE -mmacosx-version-min=13.0)
+    # Stage 6 (block L): checks a client against the protocol, on the bridge's own
+    # server and model. Its test runs daw_sim against it (tests/daw_check.sh).
+    add_executable(daw_check tools/daw_check.cpp ${ORC_SHARED_SOURCES} ${ORC_DAW_SOURCES})
+    add_dependencies(daw_check orc_libusb)
+    target_include_directories(daw_check PRIVATE src orc vendor/WDL "${WDL_DIR}"
+        "${ORC_LIBUSB_PREFIX}/install/include/libusb-1.0")
+    target_compile_options(daw_check PRIVATE -mmacosx-version-min=13.0)
+    target_link_options(daw_check PRIVATE -mmacosx-version-min=13.0)
+    target_link_libraries(daw_check PRIVATE "${ORC_LIBUSB_DYLIB}" Threads::Threads
+        "-framework Foundation" "-framework CoreFoundation")
+    set_target_properties(daw_check PROPERTIES BUILD_RPATH "${ORC_LIBUSB_PREFIX}/install/lib")
+    add_test(NAME daw_check COMMAND sh "${CMAKE_CURRENT_SOURCE_DIR}/tests/daw_check.sh"
+        $<TARGET_FILE:daw_check> $<TARGET_FILE:daw_sim>)
 
     # The UC1 on TotalMix: the approved table against RmeStrip's catalogue.
     add_executable(test_uc1_rme tests/test_uc1_rme.cpp ${ORC_SHARED_SOURCES})
@@ -2019,6 +2032,8 @@ if(WIN32 AND ORC_WINDOWS)
     add_executable(daw_sim tools/daw_sim.cpp)
     target_include_directories(daw_sim PRIVATE orc)
     target_link_libraries(daw_sim PRIVATE ws2_32)
+    add_executable(daw_check tools/daw_check.cpp ${ORC_SHARED_SOURCES} ${ORC_DAW_SOURCES})
+    orc_windows_program(daw_check)
     add_executable(test_mcu_layer tests/test_mcu_layer.cpp)
     target_include_directories(test_mcu_layer PRIVATE src)
     add_test(NAME mcu_layer COMMAND test_mcu_layer)
@@ -2155,7 +2170,7 @@ if(WIN32 AND ORC_WINDOWS)
             "${CMAKE_CURRENT_SOURCE_DIR}/orc/settings" "$<TARGET_FILE_DIR:orc>/settings"
         ${ORC_EXT_BUNDLE_WIN})
 
-    add_custom_target(orc_windows_all DEPENDS orc test_orc_settings test_uf8_faces test_ext_host test_ext_moved test_ext_permissions test_ext_package orcext test_ext_install test_ext_market test_ext_net ext_sim test_ext_face test_ext_surfaces test_daw_bridge daw_sim daw_midi_probe test_mcu_layer test_daw_ump test_hui_layer test_uc1_rme test_orc_keys test_orc_handover
+    add_custom_target(orc_windows_all DEPENDS orc test_orc_settings test_uf8_faces test_ext_host test_ext_moved test_ext_permissions test_ext_package orcext test_ext_install test_ext_market test_ext_net ext_sim test_ext_face test_ext_surfaces test_daw_bridge daw_sim daw_check daw_midi_probe test_mcu_layer test_daw_ump test_hui_layer test_uc1_rme test_orc_keys test_orc_handover
         test_orc_phones test_orc_websocket test_orc_phones_server
         test_rme_osc test_rme_input test_rme_softkeys test_rme_face)
 endif()

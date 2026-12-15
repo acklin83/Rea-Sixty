@@ -227,4 +227,25 @@ extension/build/daw_sim --tracks 24
 moving meters and answers what the UF8 sends. It is the reference for a real client. Options: `--port`,
 `--slot 1-3`, `--name`, `--tracks`.
 
+## 9. Checking a client
+
+`daw_check` (`extension/tools/daw_check.cpp`) runs the bridge's own server and model, the code ORC runs, on a
+port of its own, so it needs neither ORC nor a surface, and a running ORC is not in the way. Build it with the
+other tools (`--target daw_check`), start it, then point the client at its port:
+
+```bash
+extension/build/daw_check --port 49911 --secs 10
+```
+
+It waits for one client and prints a line per check:
+
+- `FAIL` for what the protocol forbids: no `hello`, a refused `hello`, an unknown field in `owns`, a line ORC
+  answers with `error`, a value for a field the client did not put in `owns`.
+- `WARN` for what a client should do and did not: no strips within 3 s, a fader move or a CUT from the surface
+  not sent back within 2 s, a new window not filled within 2 s.
+- `ok` for the rest.
+
+The exit code is 0 without a FAIL, 1 with one, 2 when no client said `hello`. `daw_sim` passes without a
+`WARN`; that run is one of the tests.
+
 The code: `extension/orc/DawBridge.cpp` (the lines and the model), `extension/orc/DawServer.cpp` (the socket).

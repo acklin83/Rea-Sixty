@@ -87,6 +87,7 @@ struct Slot {
     bool          play = false, rec = false, cycle = false;
     std::string   timecode;
     int           dropped = 0;       // values for fields the client does not own
+    int           errors  = 0;       // "error" answers to its lines (daw_check counts them)
     std::string   lastError;
 };
 
@@ -120,6 +121,9 @@ class Bridge {
     struct Result { int slot = -1; std::vector<std::string> reply; bool close = false;
                     std::string ext, extVer; };
     Result line(int slot, const std::string& text);
+  private:
+    Result line_(int slot, const std::string& text);
+  public:
 
     // ⇨ LP1: the socket may run for extensions alone. Then a DAW's hello is
     // refused and DAW clients are dropped (DawServer.cpp). Surface sets it every pass.
