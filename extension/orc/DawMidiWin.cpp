@@ -117,8 +117,30 @@ void send(Pair& p, const std::vector<mcu::Bytes>& msgs)
     }
 }
 
+// The worker tells how opening went and when it is done; shared, so a worker that
+// hangs inside Windows (below) can outlive the wait for it.
+struct Sync {
+    std::mutex              m;
+    std::condition_variable cv;
+    bool                    opened = false, ok = false, finished = false;
+};
+
+// ⛔ A WINDOWS FAULT CAN HANG THE PORTS (microsoft/MIDI #1236, #1348, 15.12.2026 on
+// the StoerPC, build 26200.8875): taking a virtual device down hangs in
+// DisconnectEndpointConnection, and from then on the MIDI service answers nobody,
+// so making a device hangs too. Microsoft's fix comes through Windows Update. ORC
+// waits a few seconds, leaves the worker where it hangs, says why on the DAW page
+// and keeps running; the ports stay off until ORC starts again.
+constexpr auto kOpenWait = std::chrono::seconds(8);
+constexpr auto kStopWait = std::chrono::seconds(3);
+constexpr const char* kStuck =
+    "Windows MIDI Services stopped answering, a fault in Windows that Windows Update fixes; "
+    "the MIDI ports stay off until ORC starts again";
+
 struct State {
     std::mutex                          mx;
+    std::shared_ptr<Sync>               sync;
+    bool                                stuck = false;   // a worker hangs inside Windows
     std::vector<std::unique_ptr<Pair>>  pairs;
     std::thread                         worker;
     std::atomic<bool>                   run{ false };
@@ -128,10 +150,12 @@ struct State {
     m2::MidiSession                     session{ nullptr };
 };
 
+// Never destroyed: a worker left hanging inside Windows still points at it when
+// ORC quits.
 State& st()
 {
-    static State s;
-    return s;
+    static State* s = new State;
+    return *s;
 }
 
 // On the worker. Everything WinRT throws becomes `err`.
@@ -278,22 +302,32 @@ void tick_(State& s)
 
 // The worker: makes the ports, says how it went, ticks until told to stop, takes
 // them down.
+void giveUp_(State& s, const char* when)
+{
+    s.worker.detach();
+    s.stuck = true;
+    {
+        std::lock_guard<std::mutex> lk(s.mx);
+        s.err = kStuck;
+    }
+    orc::logLine("DAW: Windows MIDI Services hangs %s; MIDI ports off until ORC restarts\n", when);
+}
+
 bool start_(State& s, const PortPlan& plan)
 {
-    std::mutex m;
-    std::condition_variable cv;
-    bool done = false, ok = false;
+    auto sync = std::make_shared<Sync>();
+    s.sync = sync;
     s.run.store(true);
-    s.worker = std::thread([&, plan] {
+    s.worker = std::thread([&s, plan, sync] {
         try { winrt::init_apartment(winrt::apartment_type::multi_threaded); } catch (...) {}
         const bool good = open_(s, plan);
         if (!good) close_(s);
         {
-            std::lock_guard<std::mutex> lk(m);
-            ok = good;
-            done = true;
+            std::lock_guard<std::mutex> lk(sync->m);
+            sync->ok = good;
+            sync->opened = true;
         }
-        cv.notify_one();
+        sync->cv.notify_all();
         if (good)
             while (s.run.load()) {
                 tick_(s);
@@ -301,16 +335,37 @@ bool start_(State& s, const PortPlan& plan)
             }
         if (good) close_(s);
         winrt::uninit_apartment();
+        {
+            std::lock_guard<std::mutex> lk(sync->m);
+            sync->finished = true;
+        }
+        sync->cv.notify_all();
     });
-    std::unique_lock<std::mutex> lk(m);
-    cv.wait(lk, [&] { return done; });
+    bool opened = false, ok = false;
+    {
+        std::unique_lock<std::mutex> lk(sync->m);
+        opened = sync->cv.wait_for(lk, kOpenWait, [&] { return sync->opened; });
+        ok = sync->ok;
+    }
+    if (!opened) {
+        s.run.store(false);
+        giveUp_(s, "making the ports");
+        return false;
+    }
     return ok;
 }
 
 void stop_(State& s)
 {
     s.run.store(false);
-    if (s.worker.joinable()) s.worker.join();
+    if (!s.worker.joinable()) return;
+    bool finished = false;
+    {
+        std::unique_lock<std::mutex> lk(s.sync->m);
+        finished = s.sync->cv.wait_for(lk, kStopWait, [&] { return s.sync->finished; });
+    }
+    if (finished) s.worker.join();
+    else giveUp_(s, "taking the ports down");
 }
 
 } // namespace
@@ -318,6 +373,7 @@ void stop_(State& s)
 void MidiPorts::keep(bool want, const PortPlan& plan)
 {
     State& s = st();
+    if (s.stuck) return;   // lastError() says why
     const bool on = s.run.load();
     if (want && on && plan != s.plan) {
         stop_(s);
@@ -342,7 +398,12 @@ void MidiPorts::keep(bool want, const PortPlan& plan)
             orc::logLine("DAW: MIDI ports open: %s\n", names.empty() ? "none, no slot is on" : names.c_str());
         } else {
             stop_(s);
-            orc::logLine("DAW: MIDI ports not open: %s\n", s.err.c_str());
+            std::string err;
+            {
+                std::lock_guard<std::mutex> lk(s.mx);
+                err = s.err;
+            }
+            orc::logLine("DAW: MIDI ports not open: %s\n", err.c_str());
             s.failed = true;
         }
     } else {

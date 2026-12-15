@@ -36,6 +36,8 @@ std::string narrow(const wchar_t* w)
 
 int main(int argc, char** argv)
 {
+    // Every line at once: a probe that hangs inside Windows still shows how far it got.
+    std::setvbuf(stdout, nullptr, _IONBF, 0);
     int secs = 3;
     for (int i = 1; i + 1 < argc; ++i)
         if (std::strcmp(argv[i], "--secs") == 0) secs = std::atoi(argv[i + 1]);
@@ -43,6 +45,7 @@ int main(int argc, char** argv)
     orc::daw::PortPlan plan;
     plan[0] = { true, "mcu", "Mackie Control" };
     auto& ports = orc::daw::midiPorts();
+    std::printf("opening slot 1 (MCU)\n");
     ports.keep(true, plan);
     std::printf("ports running: %s, slot 1 open: %s\n", ports.running() ? "yes" : "no", ports.open(0) ? "yes" : "no");
     if (!ports.lastError().empty()) std::printf("error: %s\n", ports.lastError().c_str());
@@ -70,7 +73,9 @@ int main(int argc, char** argv)
         if (name == want) out = true;
     }
 
+    std::printf("closing\n");
     ports.keep(false, {});
+    if (!ports.lastError().empty()) std::printf("error: %s\n", ports.lastError().c_str());
     std::printf("\"%s\" as input: %s, as output: %s\n", want.c_str(), in ? "yes" : "no", out ? "yes" : "no");
     return in && out ? 0 : 1;
 }
