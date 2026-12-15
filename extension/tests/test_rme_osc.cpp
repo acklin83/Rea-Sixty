@@ -1215,6 +1215,9 @@ int main()
 
         std::atomic<bool> run{true}, showThree{true}, staleVolume{false}, lateVolume{false};
         std::atomic<int>  asks{0};
+        // Asks by who sent them (a link sends from its receive port): the second
+        // remote's link, and everyone else.
+        std::atomic<int>  layoutPort{-1}, asksLayout{0}, asksOther{0};
         std::thread fake([&] {
             while (run.load()) {
                 pollfd p{ fd, POLLIN, 0 };
@@ -1229,6 +1232,8 @@ int main()
                                [&](const Message& m) { ask = ask || m.address == "/sendall"; });
                 if (!ask) continue;
                 ++asks;
+                if (ntohs(from.sin_port) == layoutPort.load()) ++asksLayout;
+                else ++asksOther;
                 const auto say = [&](const std::vector<std::uint8_t>& pkt) {
                     ::sendto(fd, pkt.data(), pkt.size(), 0, reinterpret_cast<sockaddr*>(&from), sizeof(from));
                 };
@@ -1312,6 +1317,61 @@ int main()
             check(asks.load() - then >= 2, "the second ask went out");
             check(mgr.snapshot().outputs[1].volume == -6.0, "a second ask does not lift the guard of the round under way");
             mgr.stop();
+        }
+        // ⇨ ROUNDS ON ANOTHER REMOTE (RmeManager.h, setRoundSink; Frank 15.12.2026):
+        // TotalMix sends a remote no meters while it answers its /sendall, so ORC
+        // asks on MoreMe's remote and hands the names over. The surfaces' link
+        // asks nothing while those come, and asks again when they stop.
+        {
+            const int lfd = ::socket(AF_INET, SOCK_DGRAM, 0);
+            sockaddr_in lb{};
+            lb.sin_family = AF_INET;
+            lb.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+            ::bind(lfd, reinterpret_cast<sockaddr*>(&lb), sizeof(lb));
+            socklen_t llen = sizeof(lb);
+            ::getsockname(lfd, reinterpret_cast<sockaddr*>(&lb), &llen);
+            const int layoutRecv = ntohs(lb.sin_port);
+            ::close(lfd);
+            layoutPort.store(layoutRecv);
+            showThree.store(true);
+            Manager surfaces, layout;
+            surfaces.setRounds(700);
+            layout.setRounds(700);
+            layout.setRoundSink([&](const NameRound& r) { surfaces.applyNameRoundFrom(r); });
+            Config c = surfaces.config();
+            c.enabled  = true;
+            c.host     = "127.0.0.1";
+            c.sendPort = ntohs(a.sin_port);
+            c.recvPort = recvPort;
+            surfaces.setConfig(c);
+            c.recvPort = layoutRecv;
+            layout.setConfig(c);
+            layout.start();
+            surfaces.start();
+            const auto started = std::chrono::steady_clock::now();
+            const auto seenThree = [&] {
+                const State st = surfaces.snapshot();
+                const auto it = st.outputs.find(3);
+                return it != st.outputs.end() && it->second.seen;
+            };
+            check(waitFor(seenThree, 3000), "two links: the surfaces' sees output 3");
+            check(waitFor([&] { return surfaces.externalRoundMs() != 0; }, 3000), "the other link's rounds arrive");
+            // Between its two follow-ups after connecting (3 s and 10 s, kept: TotalMix
+            // can answer before it has loaded), with rounds every 700 ms it would ask
+            // three or four times here.
+            std::this_thread::sleep_until(started + std::chrono::milliseconds(3600));
+            const int own = asksOther.load(), theirs = asksLayout.load();
+            std::this_thread::sleep_for(std::chrono::milliseconds(2800));
+            check(asksOther.load() == own, "the surfaces' link asks no round while the other's come");
+            check(asksLayout.load() > theirs, "the other link keeps asking");
+            showThree.store(false);
+            check(waitFor([&] { return !seenThree(); }, 5000), "hidden: gone from the other link's rounds");
+            showThree.store(true);
+            layout.stop();
+            const int before = asksOther.load();
+            check(waitFor([&] { return asksOther.load() > before; }, Manager::kExternalRoundsMs + 3000),
+                  "without them the surfaces' link asks again");
+            surfaces.stop();
         }
         run.store(false);
         fake.join();

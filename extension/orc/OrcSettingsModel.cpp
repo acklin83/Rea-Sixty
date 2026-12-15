@@ -1294,6 +1294,20 @@ void apply(const std::string& json, Context& c)
     }
     else if (starts("mm"))   applyMoreme(t, m, c);
 }
+// ⇨ THE SECOND REMOTE (RmeManager.h, setRoundSink; Frank 15.12.2026): while it
+// sends no rounds, the surfaces' link asks itself and its meters pause.
+static std::string roundsWarning(const rme::Manager& mgr)
+{
+    if (mgr.link() != rme::LinkState::Online) return {};
+    const std::int64_t now = std::chrono::duration_cast<std::chrono::milliseconds>(
+        std::chrono::steady_clock::now().time_since_epoch()).count();
+    const std::int64_t last = mgr.externalRoundMs();
+    if (last && now - last < rme::Manager::kExternalRoundsMs) return {};
+    const auto ps = orc::phones::server().settings();
+    return "TotalMix' second remote (ports " + std::to_string(ps.sendPort) + "/" + std::to_string(ps.recvPort)
+         + ") does not answer: the meters pause every 3 s. Set it up as for MoreMe.";
+}
+
 
 std::string stateJson(const Context& c)
 {
@@ -1316,6 +1330,7 @@ std::string stateJson(const Context& c)
        + ",\"recvPort\":" + std::to_string(cfg.recvPort)
        + ",\"status\":" + jstr(linkText)
        + ",\"online\":" + jbool(mgr.link() == rme::LinkState::Online)
+       + ",\"roundsErr\":" + jstr(roundsWarning(mgr))
        + ",\"loginAvailable\":" + jbool(c.loginAvailable)
 #if defined(_WIN32)
        + ",\"loginHint\":" + jstr("Only for the installed ORC.")

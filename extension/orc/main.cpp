@@ -299,7 +299,8 @@ int main()
     // Loading is not an edit. Clearing the flag here is what stops the first
     // frame from writing the file back out over a file nobody touched.
     rme::manager().takeConfigDirty();
-    // A channel that leaves TotalMix' layout has to leave the surfaces.
+    // A channel that leaves TotalMix' layout has to leave the surfaces. The
+    // rounds come from the second remote (below); these are the fallback.
     rme::manager().setRounds(3000);
     // ⛔ Not while REAPER holds the UF1: the TotalMix port goes with the surface
     // (see Surface.cpp, the handover). The surface loop starts the link the
@@ -323,6 +324,11 @@ int main()
             pin = ph::generatePin();
             ph::savePin(pin);
         }
+        // ⇨ THE SURFACES' ROUNDS COME FROM THE SECOND REMOTE (RmeManager.h,
+        // setRoundSink; Frank 15.12.2026): its rounds stall only its own meters.
+        // The surfaces' link asks itself only while none come (no second remote
+        // in TotalMix).
+        ph::server().link().setRoundSink([](const rme::NameRound& r) { rme::manager().applyNameRoundFrom(r); });
         ph::server().apply(ps, pin);
         if (ps.enabled)
             orc::logLine("MoreMe: on, page port %d, TotalMix send %d, receive %d\n",

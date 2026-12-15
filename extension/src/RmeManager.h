@@ -34,6 +34,7 @@
 #include <array>
 #include <atomic>
 #include <cstdint>
+#include <functional>
 #include <mutex>
 #include <set>
 #include <string>
@@ -259,6 +260,21 @@ class Manager {
     void    setRounds(int everyMs) { roundsMs_.store(everyMs > 0 ? everyMs : 0); }
     Visible visible() const;
 
+    // ⇨ ROUNDS ON ANOTHER REMOTE (Frank 15.12.2026, measured on his TotalMix):
+    // while TotalMix answers a /sendall it sends that remote no level meters, about
+    // 1.5 s per round, so the surfaces' meters stood still half the time with a
+    // round every 3 s. Another remote's rounds do not touch this one's meters. So
+    // ORC asks the rounds on MoreMe's remote and hands each finished round's names
+    // to the surfaces' link: setRoundSink on the asking link, applyNameRoundFrom
+    // on the other. A link that got such a round within kExternalRoundsMs asks no
+    // round of its own; without one (no second remote in TotalMix) it asks itself
+    // again, stalls and all.
+    static constexpr int kExternalRoundsMs = 10000;
+    void setRoundSink(std::function<void(const NameRound&)> sink);
+    void applyNameRoundFrom(const NameRound& round);
+    // When the last round from another remote came, steady ms; 0 = never.
+    std::int64_t externalRoundMs() const { return extRoundMs_.load(); }
+
     // The control-room switches, without copying the whole cache: surface LEDs
     // ask this every tick.
     struct ControlRoom {
@@ -297,6 +313,8 @@ class Manager {
     std::atomic<bool>          cfgDirty_{false};
     std::atomic<bool>          refreshReq_{false};
     std::atomic<int>           roundsMs_{0};
+    std::atomic<std::int64_t>  extRoundMs_{0};
+    std::function<void(const NameRound&)> roundSink_;   // under mx_
     // Rounds left in which one miss is enough, after a layout loaded from here.
     static constexpr int       kLayoutRounds = 2;
     std::atomic<int>           layoutRounds_{0};

@@ -316,7 +316,41 @@ Server& server()
     return s;
 }
 
-Server::~Server() { stop(); }
+Server::~Server()
+{
+    stop();
+    if (keep_.exchange(false) && keeper_.joinable()) keeper_.join();
+    link_.stop();
+}
+
+// ⇨ THE ONE WRITER OF THE LINK'S CONFIG: the surfaces' host (General page), the
+// page's ports. Followed once a second, so a host changed there moves it too.
+void Server::keeperLoop_()
+{
+    std::string host;
+    int send = -1, recv = -1;
+    while (keep_.load()) {
+        Settings w;
+        {
+            std::lock_guard<std::mutex> lk(mx_);
+            w = want_;
+        }
+        const std::string h = rme::manager().config().host;
+        if (h != host || w.sendPort != send || w.recvPort != recv) {
+            host = h;
+            send = w.sendPort;
+            recv = w.recvPort;
+            rme::Config c;
+            c.enabled  = true;
+            c.host     = host.empty() ? std::string("127.0.0.1") : host;
+            c.sendPort = send;
+            c.recvPort = recv;
+            link_.setConfig(c);
+            link_.takeConfigDirty();   // nothing to write: this remote has no rme.json
+        }
+        for (int i = 0; i < 10 && keep_.load(); ++i) std::this_thread::sleep_for(std::chrono::milliseconds(100));
+    }
+}
 
 void Server::apply(const Settings& s, const std::string& pin)
 {
@@ -326,19 +360,22 @@ void Server::apply(const Settings& s, const std::string& pin)
         pin_  = pin;
         ++gen_;
     }
-    if (!s.enabled) { stop(); return; }
-    if (!run_.exchange(true)) {
-        link_.setRounds(3000);   // stoerme asks every 3 s
+    // The second remote, once and for good: rounds every 3 s (stoerme's), host
+    // and ports from the keeper.
+    if (!keep_.exchange(true)) {
+        link_.setRounds(3000);
         link_.start();
-        worker_ = std::thread([this] { loop(); });
+        keeper_ = std::thread([this] { keeperLoop_(); });
     }
+    if (!s.enabled) { stop(); return; }
+    if (!run_.exchange(true)) worker_ = std::thread([this] { loop(); });
 }
 
 void Server::stop()
 {
     if (!run_.exchange(false)) return;
     if (worker_.joinable()) worker_.join();
-    link_.stop();
+    // The link stays: it serves the surfaces' rounds too (keeperLoop_).
     std::lock_guard<std::mutex> lk(mx_);
     status_ = Status{};
 }
@@ -388,8 +425,6 @@ void Server::loop()
     mixer.setPerformers(book.performers);
     mixer.setGroups(book.groups);
     bool          firstPin   = true;
-    std::string   tmHost;
-    auto          lastHost   = clock::now() - std::chrono::hours(1);
     auto          lastSync   = clock::now() - std::chrono::hours(1);
     unsigned      meterTick  = 0;
     auto          lastPing   = clock::now();
@@ -423,15 +458,6 @@ void Server::loop()
         listenFd = fd;
         listenErr.clear();
         orc::logLine("MoreMe: page on port %d\n", port);
-    };
-    auto linkConfig = [&] {
-        rme::Config c;
-        c.enabled  = true;
-        c.host     = tmHost.empty() ? std::string("127.0.0.1") : tmHost;
-        c.sendPort = cur.sendPort;
-        c.recvPort = cur.recvPort;
-        link_.setConfig(c);
-        link_.takeConfigDirty();   // nothing to write: this remote has no rme.json
     };
     auto queue = [&](Conn& c, const std::string& bytes) {
         c.out += bytes;
@@ -536,7 +562,6 @@ void Server::loop()
             std::lock_guard<std::mutex> lk(mx_);
             if (gen_ != gen) {
                 gen = gen_;
-                const bool ports = cur.sendPort != want_.sendPort || cur.recvPort != want_.recvPort;
                 const bool web   = cur.webPort != want_.webPort || listenFd == kNone;
                 const bool pin   = curPin != pin_;
                 cur = want_;
@@ -549,22 +574,10 @@ void Server::loop()
                     firstPin = false;
                 }
                 if (web) retryAt = now;
-                if (ports) lastHost = now - std::chrono::hours(1);
                 if (web && listenFd != kNone && listenPort != cur.webPort) closeListen();
             }
         }
-        // The mixer is the one the surfaces talk to: same host, other ports.
-        // Followed once a second, so a host changed on the General page moves
-        // MoreMe too.
-        if (now - lastHost >= std::chrono::seconds(1)) {
-            lastHost = now;
-            const std::string h = rme::manager().config().host;
-            const rme::Config lc = link_.config();
-            if (h != tmHost || lc.sendPort != cur.sendPort || lc.recvPort != cur.recvPort || !lc.enabled) {
-                tmHost = h;
-                linkConfig();
-            }
-        }
+        // The link's host and ports: keeperLoop_, the one writer.
         // ⛔ No PIN, no page (Frank 29.10.2026: a PIN as soon as it is on).
         // The settings page never leaves it empty; this is the second lock.
         if (curPin.empty()) {

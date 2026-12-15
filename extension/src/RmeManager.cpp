@@ -481,6 +481,33 @@ Manager::Scenes Manager::scenes() const
     return sc;
 }
 
+static std::int64_t steadyMsNow()
+{
+    return std::chrono::duration_cast<std::chrono::milliseconds>(
+        std::chrono::steady_clock::now().time_since_epoch()).count();
+}
+
+void Manager::setRoundSink(std::function<void(const NameRound&)> sink)
+{
+    std::lock_guard<std::mutex> lk(mx_);
+    roundSink_ = std::move(sink);
+}
+
+void Manager::applyNameRoundFrom(const NameRound& round)
+{
+    if (round.empty()) return;
+    {
+        std::lock_guard<std::mutex> lk(mx_);
+        // Right after a layout loaded from here one miss is enough, as with our
+        // own rounds.
+        const bool afterLoad = layoutRounds_.load() > 0;
+        applyNameRound(state_, round, afterLoad ? 1 : kRoundsToForget);
+        if (afterLoad) layoutRounds_.fetch_sub(1);
+    }
+    extRoundMs_.store(steadyMsNow());
+    rev_.fetch_add(1);
+}
+
 Manager::Visible Manager::visible() const
 {
     std::lock_guard<std::mutex> lk(mx_);
@@ -770,6 +797,7 @@ void Manager::workerLoop()
         }
 
         if (collecting && clock::now() >= commitAt) {
+            std::function<void(const NameRound&)> sink;
             collecting = false;
             std::sort(collectIn.begin(), collectIn.end());
             std::sort(collectPb.begin(), collectPb.end());
@@ -784,8 +812,11 @@ void Manager::workerLoop()
                     if (afterLoad) layoutRounds_.fetch_sub(1);
                 }
                 writtenSinceAsk_.clear();
+                sink = roundSink_;
             }
             rev_.fetch_add(1);
+            // The same names to the surfaces' link (setRoundSink), outside our lock.
+            if (sink && !roundNames.empty()) sink(roundNames);
         }
 
         // TotalMix only speaks when something changes, so silence is normal.
@@ -807,6 +838,7 @@ void Manager::workerLoop()
                           "TotalMix stopped answering (quit, or the remote is off)");
             } else if (const int every = roundsMs_.load();
                        every > 0 && !collecting
+                       && !(extRoundMs_.load() && steadyMsNow() - extRoundMs_.load() < kExternalRoundsMs)
                        && t - lastAsk >= std::chrono::milliseconds(every)
                        && t - lastWrite >= kRoundQuietMs) {
                 ask();   // the next round (setRounds)

@@ -235,7 +235,7 @@ const DRAW={
     +card('UF8 keys',table(['Key','Action','Active','Inactive'],S.keys.map((k,i)=>[k,i]).slice(S.transportCount).map(x=>keyRow(x[0],x[1]))),true)
     +'</div>'},
   connection(){const g=S.general;return '<div class="cards">'
-    +card('TotalMix',rows([row('Talk to TotalMix',onoff({t:'rme',f:'enabled'},g.enabled)),row('Host',rme('host',g.host,'class="wid"')),row('Send to port',rme('sendPort',g.sendPort,'class="num"')),row('Listen on port',rme('recvPort',g.recvPort,'class="num"')),row('Status',status(g.status,g.online))])+'<div class="acts mt"><button type="button" class="b"'+M({t:'ask'})+'>Ask TotalMix again</button></div>')
+    +card('TotalMix',rows([row('Talk to TotalMix',onoff({t:'rme',f:'enabled'},g.enabled)),row('Host',rme('host',g.host,'class="wid"')),row('Send to port',rme('sendPort',g.sendPort,'class="num"')),row('Listen on port',rme('recvPort',g.recvPort,'class="num"')),row('Status',status(g.status,g.online))].concat(g.roundsErr?[row('Meters',status(g.roundsErr,false))]:[]))+'<div class="acts mt"><button type="button" class="b"'+M({t:'ask'})+'>Ask TotalMix again</button></div>')
     +'</div>'},
   uf1(){const u=S.uf1;
     const bank=b=>table(['Pot','Target','Push'],[0,1,2,3].map(i=>{const p=u.pots[b*4+i];

@@ -84,12 +84,17 @@ class Server {
     void stop();
 
     Status status() const;
+    // ⇨ THE SECOND REMOTE RUNS WHETHER THE PAGE IS ON OR NOT (Frank 15.12.2026):
+    // ORC asks its rounds there, so the surfaces' remote never stalls its meters
+    // (RmeManager.h, setRoundSink). The page only decides about the phones.
+    reasixty::rme::Manager& link() { return link_; }
     // What apply() was last given: the one copy the settings page reads.
     Settings    settings() const;
     std::string pin() const;
 
   private:
     void loop();
+    void keeperLoop_();   // the link's host and ports, once a second
 
     mutable std::mutex mx_;
     Settings           want_;
@@ -100,6 +105,8 @@ class Server {
     std::thread        worker_;
     std::atomic<bool>  run_{false};
 
+    std::thread        keeper_;
+    std::atomic<bool>  keep_{false};
     reasixty::rme::Manager link_;   // the second remote
 };
 

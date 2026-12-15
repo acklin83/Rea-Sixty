@@ -165,6 +165,11 @@ Under Windows SSL 360° loses the surfaces for good once ORC's USB driver is ins
       <em>Port outgoing</em> to <code>{{recvPort}}</code>. These are ORC's numbers out of the box.</li>
   <li>For the level meters on the UF1, switch <em>Send Peak Level</em> on for that remote. Without it
       everything else works and the meters stay empty.</li>
+  <li>Pick a second free remote, tick <em>In Use</em>, IP <code>{{host}}</code>, <em>Port incoming</em>
+      <code>7003</code>, <em>Port outgoing</em> <code>7004</code>, and restart TotalMix. ORC asks this
+      remote every three seconds which channels the layout shows. Without it, ORC asks on its own
+      remote, and the meters on the surfaces stop for about a second and a half each time. MoreMe
+      uses the same remote.</li>
 </ol>
 <h3>ORC</h3>
 <p>The steps for the Mac. Windows has <a href="#windows">its own</a>.</p>
@@ -1440,6 +1445,8 @@ steps from dark to full. The surfaces follow, and ORC keeps the steps.</p>
 <tr><th>Send to port</th><td>TotalMix' <em>Port incoming</em>, out of the box {{sendPort}}.</td></tr>
 <tr><th>Listen on port</th><td>TotalMix' <em>Port outgoing</em>, out of the box {{recvPort}}.</td></tr>
 <tr><th>Status</th><td>The link, as in the menu bar.</td></tr>
+<tr><th>Meters</th><td>Shown while TotalMix' second remote does not answer (<a href="#setup">Setting
+up</a>, last step in TotalMix).</td></tr>
 <tr><th>Ask TotalMix again</th><td>Asks TotalMix for everything it knows, for example after you
 renamed channels.</td></tr>
 </tbody></table>
