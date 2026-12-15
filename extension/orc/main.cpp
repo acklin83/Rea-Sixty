@@ -34,6 +34,7 @@
 //
 
 #include "OrcLog.h"
+#include <chrono>
 #include <atomic>
 #include <csignal>
 #include <cstdio>
@@ -65,6 +66,7 @@
 #include "PhonesServer.h"
 #include "Protocol.h"
 #include "RmeManager.h"
+#include "RmeRounds.h"
 #include "RmeSoftKeys.h"
 #include "SettingsServer.h"
 #include "ExtActions.h"
@@ -328,7 +330,21 @@ int main()
         // setRoundSink; Frank 15.12.2026): its rounds stall only its own meters.
         // The surfaces' link asks itself only while none come (no second remote
         // in TotalMix).
-        ph::server().link().setRoundSink([](const rme::NameRound& r) { rme::manager().applyNameRoundFrom(r); });
+        // And next to rme.json for Rea-Sixty, which then asks no rounds of its own
+        // on the same remote while REAPER has the surfaces (RmeRounds.h).
+        ph::server().link().setRoundSink([](const rme::NameRound& r) {
+            rme::manager().applyNameRoundFrom(r);
+            const long long wall = std::chrono::duration_cast<std::chrono::milliseconds>(
+                std::chrono::system_clock::now().time_since_epoch()).count();
+            const std::string json = rme::roundsToJson(r, wall);
+            const std::string path = orc::supportDir() + "/" + rme::roundsFileName();
+            const std::string tmp = path + "." + std::to_string(orc_files::currentPid());
+            if (FILE* f = std::fopen(tmp.c_str(), "wb")) {
+                const bool ok = std::fwrite(json.data(), 1, json.size(), f) == json.size();
+                if (std::fclose(f) == 0 && ok && orc_files::replaceFile(tmp, path)) return;
+                orc_files::removeFile(tmp);
+            }
+        });
         ph::server().apply(ps, pin);
         if (ps.enabled)
             orc::logLine("MoreMe: on, page port %d, TotalMix send %d, receive %d\n",

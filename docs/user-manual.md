@@ -655,6 +655,12 @@ ORC's manual describes it key by key. The UF8 and the UF1 share the soft-key ban
 and each shows the bank you picked on it. While TotalMix, Hue or DynaMount is on the left UF8, the
 Quick keys and the `LAYER` keys without `SHIFT` do nothing: `SHIFT` + `LAYER` goes from mode to mode.
 
+**Channels hidden in TotalMix.** A channel you hide in TotalMix' layout leaves the surfaces a few seconds
+later. TotalMix does not report hiding, so someone has to ask it every few seconds, and while it answers it
+sends that remote no level meters. With ORC running and TotalMix' second remote set up (ORC's manual, Setting
+up), ORC asks on that remote and tells Rea-Sixty, and the meters run without a break. Without ORC running,
+Rea-Sixty asks on its own remote and the meters stop for about a second and a half every three seconds.
+
 ## The channel (all views)
 
 These are the controls down the left of the panel, and they all address the same

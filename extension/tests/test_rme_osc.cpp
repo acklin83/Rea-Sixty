@@ -14,6 +14,7 @@
 #include "RmeManager.h"
 #include "RmeNames.h"
 #include "RmeOsc.h"
+#include "RmeRounds.h"
 #include "RmeState.h"
 #include "RmeUf1.h"
 #include "Uf1EqCurve.h"
@@ -1192,6 +1193,21 @@ int main()
         ingest(st, Message{ "/output/3/name", { Arg::fromString("Phones") } });
         applyNameRound(st, all);
         check(applyNameRound(st, r, 1) && !st.outputs[3].seen, "one round when asked for one");
+    }
+
+    // The rounds ORC writes for Rea-Sixty (RmeRounds.h), both ways.
+    {
+        NameRound r;
+        r.inputs = { 0, 4, 31 };
+        r.outputs = { 0, 1 };
+        const std::string j = roundsToJson(r, 1797341234567LL);
+        check(j == "{\"ms\":1797341234567,\"in\":[0,4,31],\"pb\":[],\"out\":[0,1]}", "rounds file: the text");
+        NameRound back;
+        long long ms = 0;
+        check(roundsFromJson(j, back, ms) && ms == 1797341234567LL && back.inputs == r.inputs
+              && back.playbacks.empty() && back.outputs == r.outputs, "rounds file: read back");
+        check(!roundsFromJson("{\"ms\":5,\"in\":[1,2", back, ms), "rounds file: a half-written one is no round");
+        check(!roundsFromJson("", back, ms), "rounds file: an empty one neither");
     }
 #if !defined(_WIN32)
     // The link end to end, against a fake TotalMix on a port from the system.

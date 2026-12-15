@@ -129,6 +129,7 @@
 #include "Uf1SoftKeys.h"
 #include "RmeInput.h"
 #include "Uf1Text.h"
+#include "RmeRounds.h"
 #include "RmeManager.h"
 #include "RmeNames.h"
 #include "BindingsPick.h"
@@ -5127,6 +5128,40 @@ static void reasixty_rmeLoadConfig_(bool force)
     if (!json.empty() && reasixty::rme::configFromJson(json, c)) rm.setConfig(c);
     rm.takeConfigDirty();           // read, not changed: nobody writes it back
     g_rmeAvailable.store(true);
+}
+
+// ⇨ THE ROUNDS COME FROM ORC (RmeRounds.h; Frank 15.12.2026). TotalMix sends a
+// remote no level meters while it answers its /sendall, so asking a round every
+// 3 s on the surfaces' remote stalled the meters half the time. ORC asks them on
+// MoreMe's remote and writes each one's names next to rme.json; a new one goes to
+// our link, which then asks none of its own (RmeManager::applyNameRoundFrom). An
+// old file (ORC not running) is not taken, and the link asks itself again.
+static void reasixty_rmeLoadRounds_()
+{
+    static long long sMtime = -1, sSize = -1;
+    if (!g_rmeAvailable.load()) return;
+    const std::string d = orc_files::supportFolder();
+    if (d.empty()) return;
+    const std::string path = d + "/" + reasixty::rme::roundsFileName();
+    long long mt = 0, sz = 0;
+    if (!orc_files::fileStamp(path, mt, sz) || (mt == sMtime && sz == sSize)) return;
+    std::string json;
+    if (FILE* f = std::fopen(path.c_str(), "rb")) {
+        char buf[4096];
+        size_t n;
+        while ((n = std::fread(buf, 1, sizeof(buf), f)) > 0) json.append(buf, n);
+        std::fclose(f);
+    }
+    reasixty::rme::NameRound round;
+    long long wall = 0;
+    // A file ORC is swapping (Windows refuses the open) or half written: next second.
+    if (!reasixty::rme::roundsFromJson(json, round, wall)) return;
+    sMtime = mt;
+    sSize = sz;
+    const long long now = std::chrono::duration_cast<std::chrono::milliseconds>(
+        std::chrono::system_clock::now().time_since_epoch()).count();
+    if (now - wall > reasixty::rme::kRoundsFreshMs) return;
+    reasixty::rme::manager().applyNameRoundFrom(round);
 }
 
 static std::string favSetsFilePath_()
@@ -47327,7 +47362,10 @@ static void tickHueTransport_()
     // And the TotalMix link: ⛔ NEVER WRITTEN FROM HERE. ORC owns rme.json; this
     // only follows it, once a second, so a change in ORC's settings window
     // reaches the side-car while REAPER runs.
-    if ((g_tickCounter % 30) == 0) reasixty_rmeLoadConfig_(/*force*/ false);
+    if ((g_tickCounter % 30) == 0) {
+        reasixty_rmeLoadConfig_(/*force*/ false);
+        reasixty_rmeLoadRounds_();
+    }
     // Hue, DynaMount and OBS: a value that changed gets its stamp (ModeSync.h).
     if ((g_tickCounter % 30) == 15) g_modeStamper.tick(modeValue_, setModeStamp_, modesync::nowMs());
     // The side-car's banks, same file owner, same rate (setSideCarSource).
