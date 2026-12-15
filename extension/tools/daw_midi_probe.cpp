@@ -3,7 +3,7 @@
 //
 // Opens the ports through the same code ORC uses (DawMidiWin.cpp), slot 1 with
 // MCU, waits, lists every MIDI 1.0 input and output Windows reports (WinMM, the
-// API most DAWs use), and closes the ports again. No device, no message sent.
+// API most DAWs use), switches the slot off and ends. No device, no message sent.
 //
 //   daw_midi_probe [--secs N]     N seconds with the ports open (default 3)
 //
@@ -47,6 +47,11 @@ int main(int argc, char** argv)
     auto& ports = orc::daw::midiPorts();
     std::printf("opening slot 1 (MCU)\n");
     ports.keep(true, plan);
+    // keep() only asks; the ports' worker makes the port (DawMidiWin.cpp).
+    for (int i = 0; i < 120 && !ports.open(0) && ports.lastError().empty(); ++i) {
+        std::this_thread::sleep_for(std::chrono::milliseconds(100));
+        ports.keep(true, plan);   // as Surface does every pass: notices a hang
+    }
     std::printf("ports running: %s, slot 1 open: %s\n", ports.running() ? "yes" : "no", ports.open(0) ? "yes" : "no");
     if (!ports.lastError().empty()) std::printf("error: %s\n", ports.lastError().c_str());
 
@@ -73,8 +78,13 @@ int main(int argc, char** argv)
         if (name == want) out = true;
     }
 
-    std::printf("closing\n");
+    // Off: the port goes silent and stays until the process ends (ORC never takes
+    // one down). The second run of this probe tells whether the end of the process
+    // left Windows' MIDI service answering.
+    std::printf("switching off\n");
     ports.keep(false, {});
+    std::this_thread::sleep_for(std::chrono::milliseconds(500));
+    std::printf("slot 1 open after off: %s\n", ports.open(0) ? "yes" : "no");
     if (!ports.lastError().empty()) std::printf("error: %s\n", ports.lastError().c_str());
     std::printf("\"%s\" as input: %s, as output: %s\n", want.c_str(), in ? "yes" : "no", out ? "yes" : "no");
     return in && out ? 0 : 1;

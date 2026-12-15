@@ -32,8 +32,10 @@ using PortPlan = std::array<PortSlot, 3>;
 class MidiPorts {
   public:
     // ⇨ THE ONE PLACE THAT DECIDES WHETHER THE PORTS EXIST (Surface's loop, every
-    // pass): while `want`, one pair per slot that is on, built again when the
-    // plan changes; gone otherwise, and their slots empty with them.
+    // pass): while `want`, one pair per slot that is on; otherwise their slots
+    // empty. Mac: built again when the plan changes, gone when not wanted.
+    // ⛔ Windows: made once and silent when not wanted, never taken down while
+    // ORC runs (a Windows fault, DawMidiWin.cpp); keep() never waits there.
     void keep(bool want, const PortPlan& plan);
 
     bool        running() const;          // any port open
