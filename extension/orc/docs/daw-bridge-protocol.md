@@ -1,12 +1,13 @@
 # ORC DAW Bridge: the protocol
 
 **Preview for ORC 2.0.** The DAW Bridge is not in a released ORC yet. To try it, build ORC from source with
-`-DORC_DAW_BRIDGE=ON` (section 8). The protocol is `proto: 1` and stays provisional until the first client
+`-DORC_DAW_BRIDGE=ON` (section 8); section 10 sets up a DAW over Mackie Control or HUI. The protocol is `proto: 1` and stays provisional until the first client
 written outside this repository has run against it; until then a field can still change.
 
-The DAW Bridge lets a DAW, or any other program, use the UF8 through ORC. Programs that speak Mackie Control
-need nothing of this: ORC offers them virtual MIDI ports (macOS, and Windows 11 25H2 or later). This page is for
-a program that talks to ORC directly, over a local TCP connection.
+The DAW Bridge lets a DAW, or any other program, use the UF8 and the UF1 through ORC. Programs that speak
+Mackie Control or HUI need nothing of this protocol: ORC offers them virtual MIDI ports (macOS, and Windows 11
+25H2 or later); section 10 sets them up. The rest of this page is for a program that talks to ORC directly, over
+a local TCP connection.
 
 Störsender Studio does not maintain connections to individual DAWs. The bridge and this protocol are the offer;
 a client for a particular DAW is its author's project.
@@ -249,3 +250,33 @@ The exit code is 0 without a FAIL, 1 with one, 2 when no client said `hello`. `d
 `WARN`; that run is one of the tests.
 
 The code: `extension/orc/DawBridge.cpp` (the lines and the model), `extension/orc/DawServer.cpp` (the socket).
+
+## 10. Mackie Control and HUI
+
+A DAW with a Mackie Control or HUI setting needs no client of its own: ORC is that surface, on virtual MIDI
+ports.
+
+1. In ORC: Settings, DAW, Bridge, **Use the DAW bridge** on. The bridge works while ORC has the UF8.
+2. Under **Slots**, switch a slot on and pick its **Profile**. The profile decides what the port speaks: Pro Tools
+   and HUI speak HUI; Logic, Studio Pro, LUNA and Mackie Control speak Mackie Control. Slot 1's port is
+   `ORC DAW 1`, slot 2's `ORC DAW 2`, slot 3's `ORC DAW 3`.
+3. In the DAW, set up a Mackie Control or HUI surface with that port as its input and its output. In Pro Tools:
+   Setup, MIDI, MIDI Input Devices, tick `ORC DAW 1`; then Setup, Peripherals, MIDI Controllers, type HUI,
+   Receive From and Send To `ORC DAW 1`.
+4. The UF8 shows the DAW while one is connected. SHIFT + LAYER 1 or the actions "DAW slot 1" to "DAW slot 3"
+   switch between slots (section 6).
+
+The keys: each profile puts its DAW's commands on the UF8's soft keys and global keys. Logic, Studio Pro, LUNA
+and Pro Tools follow SSL's UF8 user guide for that DAW; Mackie Control has the Mackie keys in the order of their
+sections, HUI the layout of Pro Tools. Settings, DAW, Keys shows them; **New profile from this one** makes an own
+profile whose keys can be changed.
+
+The UF1: without TotalMix in ORC, the UF1 shows the DAW while one is connected. With TotalMix, a "DAW slot" key
+on the UF1 or the menu "Show on UF1", DAW, brings it. The channel is the track the DAW has selected; the four
+pots ride the volume of four tracks from it (with SHIFT their pan, 5-8 the next four); the arrow keys step the
+profile's soft-key banks, and the four display keys are its keys 1-4 (5-8 with SHIFT).
+
+Windows: the ports need Windows 11 25H2 or later and use Microsoft's Windows MIDI Services API, which ORC brings
+along as a preview until Windows includes it. A port stays until ORC quits, also while its slot is off: on a
+Windows without Microsoft's fix for a fault in its MIDI service, taking a virtual port down stops that service
+for every program until Windows restarts.
