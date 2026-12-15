@@ -42,3 +42,10 @@ Frank went through every point and decided each one. Built: 16. Left as they are
 - Frank's check round after the build: drag in FX Learn only on the second press (UC1/UF8 pads armed on press), settings window closed on a click on a mapped parameter row (drag source after an ID-less item), ripple red missing on UF8 soft-keys. Fixed in `2c5d29cd` and `319d8274` before the tag. `projripedit` measured: 0 off, 1 one track, 2 all tracks.
 - CI: macOS runners queued for over an hour; with Frank's OK five queued `main` Build runs were cancelled. The Intel job spent 34 min in Homebrew. macos-arm64 of the tag run was cancelled without a runner; arm64 built and notarised locally.
 - GitHub release with 15 assets plus the Stream Deck plugin, ReaPack 0.10.0 live with all 12 sources, reasixty.com deployed (manual reads v0.10.0).
+
+## 15.12.: v0.10.1 "The Good, the Bad and the Grouped"
+
+- `3a7ff021` Selection Set Group slot takes several REAPER groups (Frank's FR).
+- `d77c90b5` UC1 EQ/Dyn knob inserts CS Favourite 1 on a track without a channel strip (setting, off by default).
+- `4373b9ac` Crash fix from the dna598 Windows dump: the UC1 I/O meter called `Track_GetPeakInfo` on a deleted focus track. `UC1Surface::dropDeletedFocus()` now runs every tick in every mode, `focusedTrack()` returns nullptr for a deleted track. dna598 has not confirmed yet; keep `dist/uc1-debug-88336f4b` and the dump until he does.
+- Released: GitHub (15 assets + Stream Deck plugin), ReaPack (12 sources, all 200), reasixty.com manual v0.10.1.
