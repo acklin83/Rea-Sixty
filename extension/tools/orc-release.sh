@@ -35,7 +35,7 @@ APP="$OUT/work/ORC.app"
 echo "==> ORC $VERSION, libusb $LIBUSB_VERSION -> $OUT"
 
 # ── 0. the Windows icons still show this drawing (tools/orc_icon --ico) ──────
-cmake -S "$EXT" -B "$BUILD" -DCMAKE_BUILD_TYPE=Release -DORC_DAW_BRIDGE=ON -DORC_EXTENSIONS=ON > /dev/null
+cmake -S "$EXT" -B "$BUILD" -DCMAKE_BUILD_TYPE=Release -DORC_DAW_BRIDGE=ON > /dev/null
 cmake --build "$BUILD" --target orc_icon --parallel
 ICO_CHECK="$(mktemp -d)"
 "$BUILD/orc_icon" --ico "$ICO_CHECK"
@@ -44,8 +44,8 @@ for ico in ORC.ico ORC-tray-white.ico ORC-tray-black.ico; do
 done
 rm -rf "$ICO_CHECK"
 
-# ── 1. build: ORC 2.0, with extensions and the DAW bridge ─────────────────
-cmake -S "$EXT" -B "$BUILD" -DCMAKE_BUILD_TYPE=Release -DORC_DAW_BRIDGE=ON -DORC_EXTENSIONS=ON > /dev/null
+# ── 1. build: ORC 2.0, with the DAW bridge (extensions are always in) ──────
+cmake -S "$EXT" -B "$BUILD" -DCMAKE_BUILD_TYPE=Release -DORC_DAW_BRIDGE=ON > /dev/null
 cmake --build "$BUILD" --target orc orcext ext_sim --parallel
 for bin in "$BUILD/ORC.app/Contents/MacOS/ORC" "$BUILD/orcext" "$BUILD/ext_sim"; do
     ARCHS="$(lipo -archs "$bin")"

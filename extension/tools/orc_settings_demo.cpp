@@ -8,7 +8,7 @@
 // Usage: HOME=<scratch> demo <resources/settings> <seconds> [<bundled extensions>].
 // Writes url.txt to HOME.
 //
-// Built with ORC_EXTENSIONS, it runs the extensions in HOME's ORC folder as ORC
+// It runs the extensions in HOME's ORC folder as ORC
 // does (main.cpp), with <bundled extensions> as the ones ORC brings along, and the
 // marketplace from what HOME's .cache holds. Every address the marketplace would
 // fetch goes to a closed port on this computer: the demo never reaches GitHub.
@@ -25,7 +25,6 @@
 #include "RmeManager.h"
 #include "RmeOsc.h"
 #include "SettingsServer.h"
-#ifdef ORC_EXTENSIONS
 #include "ExtActions.h"
 #include "ExtFace.h"
 #include "ExtHost.h"
@@ -34,7 +33,6 @@
 #include "Protocol.h"
 #include <memory>
 #include <vector>
-#endif
 
 #include <arpa/inet.h>
 #include <atomic>
@@ -163,7 +161,6 @@ int main(int argc, char** argv)
     ph::saveSettings(ms);
     ph::server().apply(ms, "4821");
 
-#ifdef ORC_EXTENSIONS
     // ⇨ AS ORC STARTS THEM (orc/main.cpp), minus the TotalMix bank hook.
     std::unique_ptr<orc::ext::Host>   exts;
     std::unique_ptr<orc::ext::Market> market;
@@ -190,7 +187,6 @@ int main(int argc, char** argv)
         orc::ext::Host::setCurrent(exts.get());
         orc::ext::Market::setCurrent(market.get());
     }
-#endif
 
     orc::settings::Host sh;
     const std::string url = orc::settings::server().start(argv[1], sh);
@@ -205,11 +201,9 @@ int main(int argc, char** argv)
     orc::settings::server().stop();
     ph::server().stop();
     rme::manager().stop();
-#ifdef ORC_EXTENSIONS
     orc::ext::Market::setCurrent(nullptr);
     orc::ext::Host::setCurrent(nullptr);
     market.reset();
     exts.reset();
-#endif
     return 0;
 }

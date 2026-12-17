@@ -70,7 +70,7 @@ MenuLines menuLines(const Surface* surface)
     m.mixer = "TotalMix   " + linkSummary();
 
     // ⇨ M9 (plan section 16): updates the sources offer, from their last answer.
-    if (ext::kShipped) {
+    {
         if (ext::Market* mk = ext::Market::current()) {
             int n = 0;
             for (const auto& o : ext::offers(mk->sources(), orc::version(), ext::installedNow(orc::supportDir() + "/extensions")))

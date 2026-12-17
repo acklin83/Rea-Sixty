@@ -66,8 +66,6 @@ Uf8Surface::Uf8Surface(rmei::State& in, std::atomic<int>& scBank,
             [this] { return shiftNow_(); }, [this] { return nowMs_(); }, kFineFactor }
 {
     faces_[static_cast<size_t>(Mode::TotalMix)] = makeTotalMixFace(ctx_);
-    faces_[static_cast<size_t>(Mode::Hue)]      = makeHueFace(ctx_);
-    faces_[static_cast<size_t>(Mode::Dyna)]     = makeDynaFace(ctx_);
     faces_[static_cast<size_t>(Mode::Daw)]      = makeDawFace(ctx_);
     if (auto* host = ext::Host::current()) {
         for (auto& link : host->uf8Faces()) {
@@ -128,11 +126,6 @@ void Uf8Surface::send_(const u8s::Writes& w)
     for (const auto& [addr, val] : w) mgr.send(addr, val);
 }
 
-int Uf8Surface::layerMode_(int which) const
-{
-    return static_cast<int>(which == 0 ? Mode::Hue : Mode::Dyna);
-}
-
 void Uf8Surface::setLayerKeys(const std::array<std::string, 6>& keys)
 {
     std::lock_guard<std::mutex> lk(layerMu_);
@@ -165,19 +158,6 @@ int Uf8Surface::layerTarget_(int place) const
 
 void Uf8Surface::layerPress_(int key)
 {
-    if (!ext::kShipped) {   // a build without extensions: as in ORC 1.8
-        if (key == 0) {
-            if (shiftNow_() && daw::bridge().anyConnected()) {
-                if (modeNow_() == static_cast<int>(Mode::Daw)) daw::bridge().cycle();
-                else                                           mode_.store(kGround);
-                return;
-            }
-            setMode_(static_cast<int>(orc::kRme ? Mode::TotalMix : Mode::Daw));
-        } else {
-            setMode_(layerMode_(key - 1));
-        }
-        return;
-    }
     const int t = layerTarget_(layerPlace_(key, shiftNow_()));
     if (t == kLayerNone) return;
     if (t == kLayerDawNext) {
@@ -196,10 +176,6 @@ void Uf8Surface::layerPress_(int key)
 
 int Uf8Surface::layerLamp_(int key, int mode) const
 {
-    if (!ext::kShipped) {
-        if (key == 0) return mode == 0 ? 2 : 1;
-        return mode == layerMode_(key - 1) ? 2 : 1;
-    }
     // Lit while one of its two places shows, dim while one does something, else dark.
     int lamp = 0;
     for (const int place : { layerPlace_(key, false), layerPlace_(key, true) }) {

@@ -5,16 +5,13 @@
 #include "DawMidi.h"
 #include "DawProfileStore.h"
 #include "DawServer.h"
-#include "DynaMountManager.h"
 #include "ExtHost.h"
 #include "ExtInstall.h"
 #include "ExtMarket.h"
 #include "ExtPackage.h"
 #include "ExtProfile.h"
 #include "ExtJson.h"
-#include "HueManager.h"
 #include "JsonTree.h"
-#include "ObsManager.h"
 #include "OrcActions.h"
 #include "OrcConfig.h"
 #include "OrcMedia.h"
@@ -49,8 +46,6 @@
 namespace orc::settings {
 
 namespace bnd  = uf8::bindings;
-namespace dyna = uf8::dynamount;
-namespace hue  = uf8::hue;
 namespace ph   = orc::phones;
 namespace rme  = reasixty::rme;
 namespace rmeu = reasixty::rme::uf1;
@@ -456,10 +451,6 @@ void editRme(Context& c, F mutate)
     c.error = orc::saveRmeConfigIfDirty();
 }
 
-void saveDynaDevices()
-{
-    orc::modes::write("dynamount_devices", dyna::manager().serialize());
-}
 
 void storeMoreme(Context& c, const ph::Settings& s, const std::string& pin)
 {
@@ -729,96 +720,8 @@ void applyKey(const std::string& t, const wdl_json_element* m)
     bnd::setBinding(layer, kKeys[k].id, bd);
 }
 
-void applyObs(const std::string& t, const wdl_json_element* m, Context& c)
-{
-    auto& om = reasixty::obs::manager();
-    const std::string v = text(m, "v");
-    if (t == "obsPassword") { om.setPassword(v); return; }
-    auto cfg = om.config();
-    const std::string f = text(m, "f");
-    if (f == "enabled")   cfg.enabled = v == "1" || v == "true";
-    else if (f == "host") cfg.host = v;
-    else if (f == "port") {
-        int p = 0;
-        if (!validPort(v, p)) { c.error = "A port is a number from 1 to 65535."; return; }
-        cfg.port = p;
-    }
-    om.setConfig(cfg);
-}
 
-void applyDyna(const std::string& t, const wdl_json_element* m)
-{
-    auto& dm = dyna::manager();
-    const int i = std::atoi(text(m, "i").c_str());
-    const std::string v = text(m, "v");
-    if (t == "dynaFill") {
-        const bool right = v == "1";
-        dm.setFillDir(right ? dyna::FillDir::Right : dyna::FillDir::Left);
-        orc::modes::write("dynamount_fill", right ? "R" : "L");
-    } else if (t == "dyna") {
-        if (i < 0 || i >= dyna::kMaxMounts) return;
-        const auto in = dm.info(i);
-        const std::string f = text(m, "f");
-        dm.setMount(i, f == "on" ? (v == "1") : in.enabled, f == "name" ? v : in.name,
-                    f == "ip" ? v : in.ip, f == "colour" ? std::max(0, std::atoi(v.c_str())) : in.color);
-        saveDynaDevices();
-    } else if (t == "dynaDetect") dm.requestDetect(i);
-    else if (t == "dynaHome")     dm.home(i);
-    else if (t == "presetName")   dm.setPresetName(i, v);
-    else if (t == "presetGo")     dm.recallPreset(i);
-    else if (t == "presetStore")  dm.storePreset(i);
-    else if (t == "presetClear")  dm.clearPreset(i);
-}
 
-void applyHue(const std::string& t, const wdl_json_element* m)
-{
-    auto& hm = hue::manager();
-    const int i = std::atoi(text(m, "i").c_str());
-    const std::string v = text(m, "v");
-    if (t == "hueFind")         hm.requestDiscovery();
-    else if (t == "huePair")    hm.requestPairing();
-    else if (t == "hueCancel")  hm.cancelPairing();
-    else if (t == "hueRefresh") hm.requestRefresh();
-    else if (t == "hueForget")  hm.forget();
-    else if (t == "hueIp")      hm.setBridgeIp(v);
-    else if (t == "hueFill")
-        hm.setFillDir(v == "1" ? hue::HueManager::FillDir::Right : hue::HueManager::FillDir::Left);
-    else if (t == "hueSlot") {
-        if (i < 0 || i >= hue::kMaxSlots) return;
-        hue::SlotConfig sc = hm.slot(i);
-        if (text(m, "f") == "on") sc.enabled = v == "1";
-        else                      sc.label   = v.substr(0, hue::kLabelChars);
-        hm.setSlot(i, sc);
-    } else if (t == "hueTarget") {
-        if (i < 0 || i >= hue::kMaxSlots) return;
-        const hue::SlotConfig sc = hm.slot(i);
-        if (v.empty()) { hm.setSlot(i, hue::slotWithNothing(sc)); return; }
-        const std::string id = v.substr(1);
-        if (v[0] == 'L') {
-            for (const auto& L : hm.lights())
-                if (L.id == id) { hm.setSlot(i, hue::slotWithLight(sc, L)); return; }
-        } else {
-            for (const auto& g : hm.groups())
-                if (g.groupedLightId == id) { hm.setSlot(i, hue::slotWithGroup(sc, g)); return; }
-        }
-    } else if (t == "hueScene") {
-        if (i < 0 || i >= hue::kMaxScenes) return;
-        if (v.empty()) { hm.setSceneSlot(i, hue::SceneSlot{}); return; }
-        for (const auto& sc : hm.scenes())
-            if (sc.id == v) { hm.setSceneSlot(i, hue::sceneSlotWith(hm.sceneSlot(i), sc)); return; }
-    } else if (t == "hueSceneLabel") {
-        if (i < 0 || i >= hue::kMaxScenes) return;
-        hue::SceneSlot s = hm.sceneSlot(i);
-        s.label = v.substr(0, 12);
-        hm.setSceneSlot(i, s);
-    } else if (t == "hueControls") {
-        hue::Controls ctl = hm.controls();
-        const auto role = static_cast<hue::PotRole>(std::clamp(std::atoi(v.c_str()), 0, 3));
-        if (text(m, "f") == "pot") ctl.pot = role;
-        else                       ctl.potFlip = role;
-        hm.setControls(ctl);
-    }
-}
 
 void applyMoreme(const std::string& t, const wdl_json_element* m, Context& c)
 {
@@ -1306,12 +1209,6 @@ void apply(const std::string& json, Context& c)
     }
     else if (t == "keyAction" || t == "keyLed") applyKey(t, m);
     else if (starts("sk"))   applySoftKey(t, m);
-    else if (t == "import") {
-        c.importResult = std::to_string(orc::modes::importFromReaper()) + " values imported";
-    }
-    else if (starts("obs"))  applyObs(t, m, c);
-    else if (starts("dyna") || starts("preset")) applyDyna(t, m);
-    else if (starts("hue"))  applyHue(t, m);
     else if (t == "chooseLogo") { if (c.host.chooseLogo) c.host.chooseLogo(); }
     else if (t == "profileExport") { if (c.host.chooseProfileExport) c.host.chooseProfileExport(); }
     else if (t == "profileImport") { if (c.host.chooseProfileImport) c.host.chooseProfileImport(); }
@@ -1472,8 +1369,8 @@ std::string stateJson(const Context& c)
         o += ",\"dawKeys\":" + dawKeysJson();
     }
 
-    // ⇨ THE EXTENSIONS: not sent before ORC ships them (ExtHost.h, kShipped).
-    if (orc::ext::kShipped && orc::ext::Host::current()) {
+    // ⇨ THE EXTENSIONS.
+    if (orc::ext::Host::current()) {
         // The UF8's LAYER keys (Frank 17.12.2026): the six places and what may go
         // there. An id no longer installed is still sent, so the page shows it.
         o += ",\"layerKeys\":" + indexed(rme::Config::kLayerKeys, [&](int i) {
@@ -1530,70 +1427,6 @@ std::string stateJson(const Context& c)
              + ",\"w\":" + jstr(wearers[static_cast<size_t>(i)]) + "}";
     });
 
-    // OBS. ⛔ The password never comes back to the page, only whether there is one.
-    {
-        auto& om = reasixty::obs::manager();
-        const auto oc = om.config();
-        std::string line = om.status();
-        o += ",\"obs\":{\"enabled\":" + std::string(jbool(oc.enabled)) + ",\"host\":" + jstr(oc.host)
-           + ",\"port\":" + std::to_string(oc.port) + ",\"hasPassword\":" + jbool(!om.password().empty())
-           + ",\"status\":" + jstr(line.empty() ? std::string("off") : line) + "}";
-    }
-    // DynaMount
-    {
-        auto& dm = dyna::manager();
-        int palCount = 0;
-        const uf8::PaletteRgb* pal = uf8::selPaletteRgb(&palCount);
-        o += ",\"dyna\":{\"fillRight\":" + std::string(jbool(dm.fillDir() == dyna::FillDir::Right))
-           + ",\"swatches\":" + indexed(palCount, [&](int k) { return jstr(hexColour(pal[k].r, pal[k].g, pal[k].b)); })
-           + ",\"mounts\":" + indexed(dyna::kMaxMounts, [&](int i) {
-                 const auto in = dm.info(i);
-                 return "{\"on\":" + std::string(jbool(in.enabled)) + ",\"name\":" + jstr(in.name)
-                      + ",\"ip\":" + jstr(in.ip) + ",\"colour\":" + std::to_string(in.color)
-                      + ",\"status\":" + jstr(in.online ? std::string(dyna::protoName(in.proto))
-                                                        : std::string(in.enabled ? "offline" : "--")) + "}";
-             })
-           + ",\"presets\":" + indexed(dyna::DynaMountManager::kMaxPresets, [&](int k) {
-                 const auto p = dm.preset(k);
-                 return "{\"name\":" + jstr(p.name) + ",\"stands\":"
-                      + jstr(p.defined() ? std::to_string(p.pos.size()) : std::string("--")) + "}";
-             }) + "}";
-    }
-    // Hue
-    {
-        auto& hm = hue::manager();
-        const auto lights = hm.lights();
-        const auto groups = hm.groups();
-        const auto scenes = hm.scenes();
-        std::string tg = "[{\"v\":\"\",\"l\":\"(none)\"}";
-        for (const auto& L : lights) tg += ",{\"v\":" + jstr("L" + L.id) + ",\"l\":" + jstr(L.name) + "}";
-        for (const auto& g : groups)
-            if (!g.groupedLightId.empty())
-                tg += ",{\"v\":" + jstr("G" + g.groupedLightId) + ",\"l\":"
-                    + jstr(std::string(g.isZone ? "Zone > " : "Room > ") + g.name) + "}";
-        tg += "]";
-        std::string sc = "[{\"v\":\"\",\"l\":\"(none)\"}";
-        for (const auto& s : scenes)
-            sc += ",{\"v\":" + jstr(s.id) + ",\"l\":" + jstr(hue::sceneMenuLabel(s, groups)) + "}";
-        sc += "]";
-        const hue::Controls ctl = hm.controls();
-        o += ",\"hue\":{\"status\":" + jstr(hm.statusLine()) + ",\"ip\":" + jstr(hm.bridgeIp())
-           + ",\"fillRight\":" + jbool(hm.fillDir() == hue::HueManager::FillDir::Right)
-           + ",\"targets\":" + tg + ",\"scenes\":" + sc
-           + ",\"slots\":" + indexed(hue::kMaxSlots, [&](int i) {
-                 const hue::SlotConfig s = hm.slot(i);
-                 const char* pre = s.kind == hue::TargetKind::Light ? "L" : s.kind == hue::TargetKind::Group ? "G" : "";
-                 const std::string val = *pre && !s.rid.empty() ? pre + s.rid : std::string();
-                 return "{\"on\":" + std::string(jbool(s.enabled)) + ",\"label\":" + jstr(s.label)
-                      + ",\"target\":" + jstr(val) + "}";
-             })
-           + ",\"sceneSlots\":" + indexed(hue::kMaxScenes, [&](int i) {
-                 const hue::SceneSlot s = hm.sceneSlot(i);
-                 return "{\"id\":" + jstr(s.id) + ",\"label\":" + jstr(s.label) + "}";
-             })
-           + ",\"pot\":" + std::to_string(static_cast<int>(ctl.pot))
-           + ",\"potFlip\":" + std::to_string(static_cast<int>(ctl.potFlip)) + "}";
-    }
     o += ",\"importResult\":" + jstr(c.importResult);
     // MoreMe
     {

@@ -57906,6 +57906,22 @@ void registerBindingHandlers()
         mh.recLight = true;
         reasixty::modes::registerBuiltins(mh);
     }
+    // ⇨ THE "OBS SCENES" BANK KIND, FROM REA-SIXTY'S OBS MANAGER (RmeSoftKeys.h,
+    // setObsBank). ORC hands the same hook to its OBS extension; since 17.12.2026
+    // the shared code calls no manager itself, so ORC links none.
+    reasixty::rme::softkeys::setObsBank({
+        [](int slot) {
+            const roomcells::Cell c = roomcells::obsScene(slot);
+            return reasixty::rme::softkeys::DynSlot{ c.label, c.led };
+        },
+        [](int slot) {
+            auto& om = reasixty::obs::manager();
+            const std::string nm = om.sceneAt(slot);
+            if (nm.empty()) return false;
+            om.switchScene(nm);
+            return true;
+        },
+    });
 
     // ---- OBS ---------------------------------------------------------------
     // Everything here only POSTS: the manager's queue is drained by its own

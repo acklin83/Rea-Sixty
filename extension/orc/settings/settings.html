@@ -136,7 +136,7 @@ ul.perms li.gone{color:var(--fg3);text-decoration:line-through}
 const $=s=>document.querySelector(s);
 const esc=s=>String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 // ⇨ THE PAGES IN GROUPS (Frank 04.12.2026, docs/orc-settings-groups-plan.md): ORC drives the
-// surfaces for TotalMix, a DAW and the studio; TotalMix is one group of four. Without
+// surfaces for TotalMix, a DAW and the extensions; TotalMix is one group of four. Without
 // TotalMix ("Talk to TotalMix" off) its group shows only Connection; without the DAW
 // bridge in this build (no S.daw) the DAW group is gone. ⛔ 'moreme' is opened by name
 // from the menu (OrcApp.mm openStudioControl).
@@ -144,9 +144,6 @@ const GROUPS=[
   {h:'ORC',p:[['general','General'],['surfaces','Surfaces'],['keys','Keys']]},
   {h:'RME TotalMix',rme:true,p:[['connection','Connection'],['uf1','UF1'],['uf8','UF8'],['soft','Soft Keys'],['colours','Colours'],['moreme','MoreMe']]},
   {h:'DAW',daw:true,p:[['daw','Bridge'],['dawkeys','Keys']]},
-  // ⛔ Gone once the extensions are there (S.ext): Hue, DynaMount and OBS are
-  // extensions then, with pages of their own (plan section 15).
-  {h:'Studio',studio:true,p:[['hue','Hue'],['dyna','DynaMount'],['obs','OBS']]},
   // ⇨ EXTENSIONS (plan .local-docs/orc-extensions-plan.md, block E): the list, then one page
   // per extension, built from the fields its script describes. Only with S.ext (ORC 2.0).
   {h:'Extensions',ext:true,p:[['extensions','Installed'],['discover','Discover'],['sources','Sources']]}];
@@ -311,32 +308,6 @@ const DRAW={
       +table(['Key','Label',sub?'Output':'Action','Active','Inactive'],keys)
       +'<div class="acts mt"><button type="button" class="b"'+M({t:'skFactory',b:curBank})+'>Factory set for this bank</button></div></section></div>'},
   colours(){return '<div class="cards">'+card('Colours',table(['TotalMix','UF1','Channels'],S.colours.map((c,i)=>'<td class="k">'+esc(c.n)+'</td><td style="width:200px">'+colour({t:'colour',i},c.v)+'</td><td data-live class="dimtext">'+esc(c.w)+'</td>')),true)+'</div>'},
-  // Hue, DynaMount and OBS (Studio group). One import from REAPER fills all three,
-  // so each page has its button.
-  hue(){const h=S.hue;
-    const roles=(f,c)=>sel({t:'hueControls',f},['Hue','Saturation','Warmth','Off'].map((t,i)=>'<option value="'+i+'"'+(i===c?' selected':'')+'>'+t+'</option>').join(''),c);
-    const opts=(list,cur)=>list.map(x=>opt(x.v,x.l,cur)).join('');
-    return '<div class="cards">'
-    +card('Import','<div class="acts"><button type="button" class="b"'+M({t:'import'})+'>Import from REAPER</button><span data-live class="note">'+esc(S.importResult)+'</span></div>',true)
-    +card('Hue, LAYER 2','<div class="acts">'+[['hueFind','Find bridge'],['huePair','Pair'],['hueCancel','Cancel'],['hueRefresh','Refresh lights + scenes']].map(x=>'<button type="button" class="b sm"'+M({t:x[0]})+'>'+x[1]+'</button>').join('')+'<button type="button" class="b sm danger"'+M({t:'hueForget'})+'>Forget</button></div><div class="mt">'
-       +rows([row('IP',field({t:'hueIp'},h.ip,'class="wid"')),row('Status',status(h.status,/lights/.test(h.status))),row('Fill',segOf({t:'hueFill'},['Fill from left','Fill from right'],h.fillRight?1:0)),row('V-Pot',roles('pot',h.pot)),row('V-Pot + FLIP',roles('flip',h.potFlip))])+'</div>')
-    +card('Hue lamps',table(['On','Label','Target'],h.slots.map((s,i)=>'<td class="w">'+onoff({t:'hueSlot',i,f:'on'},s.on)+'</td><td style="width:140px">'+field({t:'hueSlot',i,f:'label'},s.label,'maxlength="8"')+'</td><td>'+sel({t:'hueTarget',i},opts(h.targets,s.target),s.target)+'</td>')))
-    +card('Scenes',table(['','Scene','Key label'],h.sceneSlots.map((s,i)=>'<td class="k">'+(i+1)+'</td><td>'+sel({t:'hueScene',i},opts(h.scenes,s.id),s.id)+'</td><td style="width:140px">'+field({t:'hueSceneLabel',i},s.label,'maxlength="12"')+'</td>')))
-    +'</div>'},
-  dyna(){const d=S.dyna;
-    const swatchPick=(i,c)=>'<button type="button" class="pick only" data-only="1" data-col="'+c+'"'+M({t:'dyna',i,f:'colour'})+' aria-label="Colour">'+swatch(d.swatches[c])+'</button>';
-    return '<div class="cards">'
-    +card('Import','<div class="acts"><button type="button" class="b"'+M({t:'import'})+'>Import from REAPER</button><span data-live class="note">'+esc(S.importResult)+'</span></div>',true)
-    +card('DynaMount, LAYER 3','<div class="acts" style="margin-bottom:10px">'+segOf({t:'dynaFill'},['Fill from left','Fill from right'],d.fillRight?1:0)+'</div>'
-       +table(['On','Name','IP address','Colour','','Calibrate','Status'],d.mounts.map((m,i)=>'<td class="w">'+onoff({t:'dyna',i,f:'on'},m.on)+'</td><td>'+field({t:'dyna',i,f:'name'},m.name,'placeholder="mic name"')+'</td><td>'+field({t:'dyna',i,f:'ip'},m.ip,'placeholder="192.168.1.50"')+'</td><td class="w">'+swatchPick(i,m.colour)+'</td><td class="w"><button type="button" class="b sm"'+M({t:'dynaDetect',i})+'>Detect</button></td><td class="w"><button type="button" class="b sm"'+M({t:'dynaHome',i})+'>Home</button></td><td data-live class="dimtext w">'+esc(m.status)+'</td>')),true)
-    +card('Presets',table(['#','Name','Stands',''],d.presets.map((p,i)=>'<td class="k">'+(i+1)+'</td><td>'+field({t:'presetName',i},p.name,'placeholder="Preset '+(i+1)+'"')+'</td><td data-live class="dimtext w">'+esc(p.stands)+'</td><td class="w"><button type="button" class="b sm"'+M({t:'presetGo',i})+'>Go</button> <button type="button" class="b sm"'+M({t:'presetStore',i})+'>Store</button> <button type="button" class="b sm"'+M({t:'presetClear',i})+'>Clear</button></td>')),true)
-    +'</div>'},
-  obs(){const o=S.obs;return '<div class="cards">'
-    +card('Import','<div class="acts"><button type="button" class="b"'+M({t:'import'})+'>Import from REAPER</button><span data-live class="note">'+esc(S.importResult)+'</span></div>',true)
-    +card('OBS, soft-key banks',rows([row('Talk to OBS',onoff({t:'obs',f:'enabled'},o.enabled)),row('Host',field({t:'obs',f:'host'},o.host,'class="wid"')),row('Port',field({t:'obs',f:'port'},o.port,'class="num"')),
-       row('Password','<input type="password" class="wid" data-pw="1" value="'+(o.hasPassword?'xxxxxxxx':'')+'"'+M({t:'obsPassword'})+'>'),row('Status',status(o.status,o.status!=='off'))]))
-    +'</div>'},
-  // ⇨ EXTENSIONS › INSTALLED (plan section 16, mockup .local-docs/orc-marketplace-mockup):
   // ORC's own parts, every extension with where it came from, updates from the
   // sources, on/off and remove (both with a restart, S4), install from a file.
   extensions(){const L=S.ext||[],F=S.extFile,P=S.extPending||{},K=S.market||{entries:[],sources:[],job:{}};
@@ -568,7 +539,7 @@ function draw(){
   // the TotalMix group only with TotalMix on, but its Connection always.
   const shown=p=>{const g=GROUPS.find(x=>x.p.some(y=>y[0]===p));
     // Without TotalMix in this ORC (Linux, S.rme false) the whole group is gone.
-    return !!g&&!(g.daw&&!S.daw)&&!(g.ext&&!S.ext)&&!(g.studio&&S.ext)&&!(g.rme&&S.rme===false)
+    return !!g&&!(g.daw&&!S.daw)&&!(g.ext&&!S.ext)&&!(g.rme&&S.rme===false)
       &&!(g.rme&&!S.general.enabled&&p!=='connection')};
   document.querySelectorAll('#nav button').forEach(b=>b.hidden=!shown(b.dataset.p));
   document.querySelectorAll('#nav .navh').forEach(h=>h.hidden=!GROUPS[+h.dataset.g].p.some(p=>shown(p[0])));
@@ -709,7 +680,7 @@ function openPop(p){
   if(popFor===p){closePop();return}
   popFor=p;
   const only=p.dataset.only==='1',cur=p.dataset.col;
-  const list=only?(p.dataset.ext==='1'?S.extPalette||[]:S.dyna.swatches).map((c,i)=>({i,c,n:''})):S.palette;
+  const list=only?(S.extPalette||[]).map((c,i)=>({i,c,n:''})):S.palette;
   pop.innerHTML=list.map(x=>'<button type="button" class="'+(String(x.i)===cur?'cur':'')+'" data-v="'+x.i+'">'+swatch(x.c)+esc(x.n)+'</button>').join('');
   pop.style.display='block';
   const r=p.getBoundingClientRect(),h=pop.offsetHeight;

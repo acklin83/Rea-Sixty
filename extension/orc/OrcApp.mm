@@ -335,7 +335,7 @@ void runApp(Surface& surface, const std::function<bool()>& interrupted, const st
             const std::string startPage = orc::takeStartPage();
             if (!startPage.empty()) [[OrcWebSettings shared] presentPage:@(startPage.c_str())];
             const std::string package = orc::takePackage();
-            if (!package.empty() && orc::ext::kShipped) [[OrcWebSettings shared] presentPackage:@(package.c_str())];
+            if (!package.empty()) [[OrcWebSettings shared] presentPackage:@(package.c_str())];
             if (g_surface) g_surface->setSettingsShown([[OrcWebSettings shared] isShowing]);
         }];
         [NSApp run];

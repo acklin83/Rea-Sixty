@@ -63,7 +63,6 @@
 #include "ExtProfile.h"
 #include "OrcModes.h"
 #include "OrcProfile.h"
-#include "ModeBuiltins.h"
 #include "OrcUi.h"
 #include "PhonesServer.h"
 #include "Protocol.h"
@@ -92,7 +91,7 @@ void onSignal(int) { g_interrupted.store(true); }
 
 orc::Surface* g_surface = nullptr;
 
-// ⇨ ORC's extensions (ExtHost.h). Only in a build with ORC_EXTENSIONS (ORC 2.0).
+// ⇨ ORC's extensions (ExtHost.h).
 std::unique_ptr<orc::ext::Host> g_extensions;
 // ⇨ The marketplace (ExtMarket.h, plan section 16): the sources' indexes, installs.
 std::unique_ptr<orc::ext::Market> g_market;
@@ -116,8 +115,6 @@ void closeDown()
     if (g_extensions) g_extensions->stopAll();
     orc::phones::server().stop();
     rme::manager().stop();
-    orc::modes::saveIfDirty();
-    orc::modes::stopWorkers();
     orc::removeOrcPid();
     orc::clearReleased();
     orc::logLine("ORC: closed.\n");
@@ -187,8 +184,7 @@ int main()
 
     // ⇨ AN IMPORTED PROFILE (OrcProfile.h), before any file is read. With extensions,
     // their list and settings travel with it (ExtProfile.h, plan section 16 M10).
-    if (orc::ext::kShipped)
-        orc::profile::setExtensionsHook({
+    orc::profile::setExtensionsHook({
             [] { return orc::ext::exportExtensions(orc::ext::Host::current(), orc::supportDir() + "/extensions"); },
             [](const std::vector<orc::profile::File>& f) {
                 return orc::ext::importExtensions(f, orc::supportDir() + "/extensions");
@@ -211,20 +207,13 @@ int main()
     uf8::bindings::load();
     orc::logLine("ORC: bindings from %s\n", uf8::bindings::configPath().c_str());
 
-    // ⇨ HUE, OBS, DYNAMOUNT (docs/orc-uf8-plan.md stage 6): ORC's own files,
-    // and the actions the extension registers, from the same file. No
-    // recording light: it follows REAPER's record state (Frank 29.10.2026).
-    orc::modes::load();
-    // ⛔ Not with extensions: Hue, DynaMount and OBS are extensions then and bring
-    // their own actions (plan section 15; the old names were never offered in ORC).
-    if (!orc::ext::kShipped) reasixty::modes::registerBuiltins(reasixty::modes::BuiltinHost{});
 
     // ⇨ EXTENSIONS (plan .local-docs/orc-extensions-plan.md, stages 1 and 2): every
     // valid one in <supportDir>/extensions runs. startAll returns once each has
     // loaded; their actions become builtins here, on the main thread, before the
     // surfaces start (the builtin table has no lock), and the UF8 makes a face for
     // each that has one (Uf8Surface).
-    if (orc::ext::kShipped) {
+    {
         // What the extensions ORC brings along stand on (plan section 15): the
         // palette of the colour fields, the files Rea-Sixty reads at the handover,
         // the package they are installed from.

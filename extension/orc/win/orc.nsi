@@ -112,7 +112,6 @@ Section
     WriteRegDWORD HKLM "${KEY_UNINSTALL}" "NoModify" 1
     WriteRegDWORD HKLM "${KEY_UNINSTALL}" "NoRepair" 1
 
-!ifdef ORC_EXTENSIONS
     ; ⇨ ORC 2.0 (plan .local-docs/orc-extensions-plan.md, section 16, M8): the extensions
     ; ORC brings along, and .orcext opens in ORC (ORC.exe "<file>", OrcTray.cpp).
     File /r "${STAGE}\extensions"
@@ -121,7 +120,6 @@ Section
     WriteRegStr HKLM "Software\Classes\ORC.Extension\DefaultIcon" "" "$INSTDIR\ORC.exe,0"
     WriteRegStr HKLM "Software\Classes\ORC.Extension\shell\open\command" "" '"$INSTDIR\ORC.exe" "%1"'
     System::Call 'shell32::SHChangeNotify(i 0x08000000, i 0, p 0, p 0)'
-!endif
 SectionEnd
 
 ; ORC's own files in %APPDATA%\ORC stay, as on the Mac, and so does the USB driver:
@@ -140,7 +138,6 @@ Section "Uninstall"
     RMDir /r "$INSTDIR\moreme"
     RMDir /r "$INSTDIR\settings"
     RMDir /r "$INSTDIR\Licenses"
-!ifdef ORC_EXTENSIONS
     RMDir /r "$INSTDIR\extensions"
     ReadRegStr $0 HKLM "Software\Classes\.orcext" ""
     ${If} $0 == "ORC.Extension"
@@ -148,7 +145,6 @@ Section "Uninstall"
     ${EndIf}
     DeleteRegKey HKLM "Software\Classes\ORC.Extension"
     System::Call 'shell32::SHChangeNotify(i 0x08000000, i 0, p 0, p 0)'
-!endif
     Delete "$INSTDIR\Uninstall ORC.exe"
     RMDir "$INSTDIR"
 SectionEnd

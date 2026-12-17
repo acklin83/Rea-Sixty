@@ -350,7 +350,7 @@ std::wstring packageArgument()
 
 bool handedToRunningCopy()
 {
-    const std::wstring package = orc::ext::kShipped ? packageArgument() : std::wstring();
+    const std::wstring package = packageArgument();
     // ⇨ ONE ORC. Two would fight over the USB devices, the page port and orc.pid. A
     // second start opens the first one's settings and leaves; with an .orcext, the
     // first one shows that.

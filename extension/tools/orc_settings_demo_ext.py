@@ -3,7 +3,7 @@
 
   python3 extension/tools/orc_settings_demo_ext.py --home <scratch> --orcext <orcext binary>
 
-Then run the demo (built with -DORC_EXTENSIONS=ON) with the bundled extensions:
+Then run the demo with the bundled extensions:
 
   HOME=<scratch> <demo> extension/orc/settings 600 extension/orc/extensions
 

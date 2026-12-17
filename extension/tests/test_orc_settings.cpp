@@ -13,14 +13,11 @@
 #include "../orc/OrcMedia.h"
 #include "Bindings.h"
 #include "BindingsHost.h"
-#include "DynaMountManager.h"
 #include "ExtActions.h"
 #include "ExtHost.h"
 #include "ExtInstall.h"
 #include "ExtMarket.h"
 #include "ExtPackage.h"
-#include "HueManager.h"
-#include "ObsManager.h"
 #include "OrcConfig.h"
 #include "OrcFiles.h"
 #include "OrcHandover.h"
@@ -55,8 +52,6 @@ static int g_fail = 0;
     std::printf("FAIL %s:%d  %s\n", __FILE__, __LINE__, #cond); ++g_fail; } } while (0)
 
 namespace bnd  = uf8::bindings;
-namespace dyna = uf8::dynamount;
-namespace hue  = uf8::hue;
 namespace ph   = orc::phones;
 namespace rme  = reasixty::rme;
 namespace set  = orc::settings;
@@ -424,58 +419,12 @@ static void testSoftKeys()
 static void testModes()
 {
     set::Context c;
-    // ⛔ The password goes in, never out.
-    set::apply(R"({"t":"obsPassword","v":"s3cret-word"})", c);
-    EXPECT(reasixty::obs::manager().password() == "s3cret-word");
+    // Hue, DynaMount and OBS are extensions (Frank 17.12.2026: the C++ managers out
+    // of ORC): the page carries none of their old state and takes none of their edits.
     const std::string st = set::stateJson(c);
-    EXPECT(!has(st, "s3cret-word"));
-    EXPECT(has(st, R"("hasPassword":true)"));
-    set::apply(R"({"t":"obsPassword","v":""})", c);
-    EXPECT(has(set::stateJson(c), R"("hasPassword":false)"));
-    const int port = reasixty::obs::manager().config().port;
-    set::apply(R"({"t":"obs","f":"port","v":"99999"})", c);
-    EXPECT(reasixty::obs::manager().config().port == port);
-    EXPECT(has(c.error, "1 to 65535"));
-    set::apply(R"({"t":"obs","f":"host","v":"10.1.1.1"})", c);
-    EXPECT(reasixty::obs::manager().config().host == "10.1.1.1");
-
-    // One field of a stand changes that field.
-    auto& dm = dyna::manager();
-    set::apply(R"({"t":"dyna","i":2,"f":"name","v":"Vocal"})", c);
-    set::apply(R"({"t":"dyna","i":2,"f":"ip","v":"10.2.2.2"})", c);
-    set::apply(R"({"t":"dyna","i":2,"f":"colour","v":"3"})", c);
-    set::apply(R"({"t":"dyna","i":2,"f":"on","v":"1"})", c);
-    const auto in = dm.info(2);
-    EXPECT(in.enabled && in.name == "Vocal" && in.ip == "10.2.2.2" && in.color == 3);
-    EXPECT(has(file(orc::modes::dir() + "/dynamount_devices"), "10.2.2.2"));
-    set::apply(R"({"t":"dyna","i":2,"f":"on","v":"0"})", c);
-    EXPECT(!dm.info(2).enabled);
-    set::apply(R"({"t":"dynaFill","v":"1"})", c);
-    EXPECT(dm.fillDir() == dyna::FillDir::Right);
-    EXPECT(orc::modes::read("dynamount_fill") == "R");
-    set::apply(R"({"t":"presetName","i":1,"v":"Take"})", c);
-    EXPECT(dm.preset(1).name == "Take");
-    set::apply(R"({"t":"dyna","i":99,"f":"name","v":"x"})", c);
-
-    // Hue: the labels' lengths, the roles.
-    auto& hm = hue::manager();
-    set::apply(R"({"t":"hueSlot","i":0,"f":"label","v":"Much too long a label"})", c);
-    EXPECT(hm.slot(0).label.size() == static_cast<std::size_t>(hue::kLabelChars));
-    set::apply(R"({"t":"hueSlot","i":0,"f":"on","v":"1"})", c);
-    EXPECT(hm.slot(0).enabled);
-    set::apply(R"({"t":"hueSceneLabel","i":0,"v":"Much too long a label"})", c);
-    EXPECT(hm.sceneSlot(0).label.size() == 12);
-    set::apply(R"({"t":"hueControls","f":"pot","v":"2"})", c);
-    EXPECT(hm.controls().pot == hue::PotRole::Warmth);
-    set::apply(R"({"t":"hueControls","f":"flip","v":"3"})", c);
-    EXPECT(hm.controls().potFlip == hue::PotRole::Off);
-    set::apply(R"({"t":"hueFill","v":"1"})", c);
-    EXPECT(hm.fillDir() == hue::HueManager::FillDir::Right);
-    set::apply(R"({"t":"hueTarget","i":0,"v":""})", c);
-    set::apply(R"({"t":"hueScene","i":0,"v":""})", c);
-    // No file for REAPER: nothing imported, and it says so.
-    set::apply(R"({"t":"import"})", c);
-    EXPECT(c.importResult == "0 values imported");
+    EXPECT(!has(st, "\"hue\":{") && !has(st, "\"dyna\":{") && !has(st, "\"obs\":{"));
+    // Import from REAPER (the extensions' button): no file for REAPER, nothing comes.
+    EXPECT(orc::modes::importFromReaper() == 0);
 }
 
 static void testMoreme()
@@ -882,7 +831,6 @@ static void testServer(const std::string& res)
 // ⇨ THE EXTENSIONS (plan .local-docs/orc-extensions-plan.md, stage 2): the example
 // from the source in <supportDir>/extensions, its actions as builtins in the
 // picker's own category, a press reaching the script, its page and an edit on it.
-// This target builds with ORC_EXTENSIONS, so the page part is sent.
 static void testExtensions()
 {
     namespace ex = orc::ext;
@@ -1100,11 +1048,7 @@ static void testPageHasEverything(const std::string& res)
         "Use the UF8", "Show Main volume on change", "SEND/PLUG-IN", "Output", "Keys",
         "Banks", "Half", "Keys 1-4", "Keys 5-8", "Shows", "Name", "Label", "Action", "Active", "Inactive",
         "Factory set for this bank", "TotalMix snapshots", "TotalMix layouts", "OBS scenes", "TotalMix submixes",
-        "Channels", "Import from REAPER", "Talk to OBS", "Port", "Password",
-        "DynaMount, LAYER 3", "Fill from left", "Fill from right", "IP address", "Colour", "Detect", "Home",
-        "Calibrate", "Presets", "Stands", "Go", "Store", "Clear",
-        "Hue, LAYER 2", "Find bridge", "Pair", "Cancel", "Refresh lights + scenes", "Forget", "Scenes", "Key label",
-        "V-Pot + FLIP", "Saturation", "Warmth", "mic name", "192.168.1.50",
+        "Channels", "Import from REAPER", "Port", "Colour", "Clear", "Cancel",
         "Headphone mixes in the browser", "Address", "PIN", "Page port", "TotalMix send to port",
         "TotalMix listen on port", "Studio name", "Logo", "Choose", "Default Logo",
         "USB driver",

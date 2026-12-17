@@ -4,18 +4,14 @@
 #include "DawBridge.h"
 #include "DawMcu.h"
 #include "DawProfileStore.h"
-#include "DynaMountManager.h"
-#include "HueManager.h"
 #include "Palette.h"
 #include "Protocol.h"
 #include "RmeManager.h"
 #include "RmeSoftKeys.h"
-#include "RoomCells.h"
 #include "SelsetBank.h"
 #include "TrackName.h"
 #include "Uf1Text.h"
 #include "Uf8Fader.h"
-#include "Uf8ModeViews.h"
 
 #include <algorithm>
 
@@ -191,194 +187,6 @@ class TotalMixFace final : public Uf8Face {
 
   private:
     Uf8FaceCtx& c_;
-};
-
-// ── Hue and DynaMount ────────────────────────────────────────────────────────
-// The cells are Uf8ModeViews' (Rea-Sixty's own), the strips without a lamp or a
-// stand dark, the soft keys the scenes or presets (RoomCells). Scenes and
-// presets act on release, so a long press can mean something else.
-class RoomFace : public Uf8Face {
-  public:
-    explicit RoomFace(Uf8FaceCtx& c) : c_(c) {}
-
-    void frame(Uf8FaceFrame& out) override
-    {
-        const bool flip = c_.flip.load();
-        for (int s = 0; s < 8; ++s) {
-            uf8strips::View& v = out.views[static_cast<size_t>(s)];
-            const roomcells::Cell k = softCell(s);
-            if (k.present) {
-                v.slotLabel = utf8ToLatin1(k.label);
-                if (v.slotLabel.size() > uf8::kUf8ScribbleChars) v.slotLabel.resize(uf8::kUf8ScribbleChars);
-                v.topKey    = k.led;
-                v.topKeyRgb = k.hasRgb ? k.rgb : 0xFFFFFFu;
-            } else {
-                // An absent key: what an empty SoftCell gave before (Uf8Rme.h).
-                const u8s::SoftCell none{};
-                v.slotLabel = utf8ToLatin1(none.label);
-                v.topKey    = none.lamp;
-                v.topKeyRgb = none.rgb;
-            }
-            uf8modes::Cells c;
-            std::uint32_t rgb = 0;
-            if (!strip(s, flip, c, rgb)) { v.ringMode = 0x03; continue; }
-            v.upper     = c.upper;
-            v.csType    = c.csType;
-            v.chanNum   = c.chanNum;
-            v.faderText = c.faderText;
-            v.faderUnit = "";
-            v.valueLine = c.valueLine;
-            v.drive     = true;
-            v.faderPb   = static_cast<std::uint16_t>(std::clamp(c.fader01, 0.0, 1.0) * uf8fader::kPbMax + 0.5);
-            v.ring      = uf8::vpotPosUnipolar(c.ring);
-            v.ringMode  = 0x01;
-            out.colour[static_cast<size_t>(s)] = barIndex(rgb);
-        }
-    }
-
-    void softKey(int k, bool pressed) override
-    {
-        if (pressed) { keyDownMs_[static_cast<size_t>(k)].store(c_.nowMs()); return; }
-        const bool longPress = c_.nowMs() - keyDownMs_[static_cast<size_t>(k)].load() >= kLongPressMs;
-        released(k, longPress);
-    }
-
-  protected:
-    virtual roomcells::Cell softCell(int k) = 0;
-    // The strip's cells and colour; false = nothing on this strip (dark).
-    virtual bool strip(int s, bool flip, uf8modes::Cells& c, std::uint32_t& rgb) = 0;
-    virtual void released(int k, bool longPress) = 0;
-
-    Uf8FaceCtx& c_;
-    std::array<std::atomic<std::int64_t>, 8> keyDownMs_{};
-};
-
-class HueFace final : public RoomFace {
-  public:
-    using RoomFace::RoomFace;
-
-    void faderMoved(int s, double lin) override
-    {
-        auto& hm = uf8::hue::manager();
-        const int slot = hm.slotForStrip(s);
-        if (slot >= 0) hm.setFader(slot, lin, /*released=*/false);   // streamed, the manager paces it
-    }
-    // A lamp gets its last value as the released one, as Rea-Sixty does.
-    void faderReleased(int s) override
-    {
-        auto& hm = uf8::hue::manager();
-        const int slot = hm.slotForStrip(s);
-        if (slot >= 0) hm.setFader(slot, hm.liveBri01(slot), /*released=*/true);
-    }
-    void vpot(int pot, int delta) override
-    {
-        auto& hm = uf8::hue::manager();
-        const int slot = hm.slotForStrip(pot);
-        if (slot >= 0) hm.nudgePot(slot, delta, c_.flip.load());
-    }
-    void button(std::uint8_t id) override
-    {
-        auto& hm = uf8::hue::manager();
-        if (id >= kStripKeys && id < kStripKeys + 24) {
-            const int slot = hm.slotForStrip((id - kStripKeys) / 3);
-            if (slot < 0) return;
-            switch ((id - kStripKeys) % 3) {
-                case 0: hm.soloLight(slot); break;   // SOLO: this one on, the others dark
-                case 1: hm.toggleOn(slot);  break;   // CUT: on / off
-                default: break;                       // SEL picks the UF1's lamp in Rea-Sixty only
-            }
-            return;
-        }
-        if (id >= kVpotPush1 && id < kVpotPush1 + 8) {
-            const int slot = hm.slotForStrip(id - kVpotPush1);
-            if (slot >= 0) hm.pushPot(slot);
-        }
-    }
-
-  protected:
-    roomcells::Cell softCell(int k) override { return roomcells::hueScene(k); }
-    bool strip(int s, bool flip, uf8modes::Cells& c, std::uint32_t& rgb) override
-    {
-        auto& hm = uf8::hue::manager();
-        const int slot = hm.slotForStrip(s);
-        if (slot < 0) return false;
-        c   = uf8modes::hue(hm, slot, flip);
-        rgb = uf8modes::hueRgb(hm, slot);
-        return true;
-    }
-    // Hue: push recalls, long starts it moving (Rea-Sixty's HueScenes bank).
-    void released(int k, bool longPress) override
-    {
-        uf8::hue::manager().recallSceneSlot(k, /*dynamic=*/longPress);
-    }
-};
-
-class DynaFace final : public RoomFace {
-  public:
-    using RoomFace::RoomFace;
-
-    // A stand's fader is sent on release (Frank 2026-06-28): the position under
-    // the hand waits here.
-    void faderMoved(int s, double lin) override
-    {
-        if (uf8::dynamount::manager().mountForStrip(s) >= 0) {
-            pendingNorm_[static_cast<size_t>(s)].store(lin);
-            pending_[static_cast<size_t>(s)].store(true);
-        }
-    }
-    // Release: a stand moves once now (FLIP picks the axis).
-    void faderReleased(int s) override
-    {
-        auto& dm = uf8::dynamount::manager();
-        const int mnt = dm.mountForStrip(s);
-        if (mnt >= 0 && pending_[static_cast<size_t>(s)].exchange(false)) {
-            const double norm = pendingNorm_[static_cast<size_t>(s)].load();
-            if (c_.flip.load()) dm.setDistance(mnt, norm);
-            else                dm.setHorizontal(mnt, norm);
-        }
-    }
-    void vpot(int pot, int delta) override
-    {
-        auto& dm = uf8::dynamount::manager();
-        const int mnt = dm.mountForStrip(pot);
-        if (mnt >= 0) dm.nudgeRotation(mnt, delta);
-    }
-    void button(std::uint8_t) override {}   // a stand has no keys of its own (as in Rea-Sixty)
-    void leave() override
-    {
-        for (auto& p : pending_) p.store(false);
-    }
-
-  protected:
-    roomcells::Cell softCell(int k) override { return roomcells::dynaPreset(k); }
-    bool strip(int s, bool flip, uf8modes::Cells& c, std::uint32_t& rgb) override
-    {
-        auto& dm = uf8::dynamount::manager();
-        const int mnt = dm.mountForStrip(s);
-        if (mnt < 0) return false;
-        c   = uf8modes::dyna(dm, mnt, flip, pending_[static_cast<size_t>(s)].load(),
-                             pendingNorm_[static_cast<size_t>(s)].load());
-        rgb = uf8modes::dynaRgb(dm, mnt);
-        return true;
-    }
-    // DynaMount: the Selection Sets' gestures (selbank::op, as Rea-Sixty's
-    // DynaMountPresets bank): push recalls, long stores into an empty slot, FINE
-    // + push stores over.
-    void released(int k, bool longPress) override
-    {
-        auto& dm = uf8::dynamount::manager();
-        const int gesture = longPress ? 4 : (c_.fineHeld.load() ? 1 : 0);
-        switch (selbank::op(gesture, dm.preset(k).defined())) {
-            case selbank::Op::Recall: dm.recallPreset(k); break;
-            case selbank::Op::Save:   if (dm.definedCount() > 0) dm.storePreset(k); break;
-            case selbank::Op::Clear:  dm.clearPreset(k); break;
-            default: break;
-        }
-    }
-
-  private:
-    std::array<std::atomic<bool>, 8>   pending_{};
-    std::array<std::atomic<double>, 8> pendingNorm_{};
 };
 
 // ── the DAW ──────────────────────────────────────────────────────────────────
@@ -599,8 +407,6 @@ class DawFace final : public Uf8Face {
 } // namespace
 
 std::unique_ptr<Uf8Face> makeTotalMixFace(Uf8FaceCtx& ctx) { return std::make_unique<TotalMixFace>(ctx); }
-std::unique_ptr<Uf8Face> makeHueFace(Uf8FaceCtx& ctx)      { return std::make_unique<HueFace>(ctx); }
-std::unique_ptr<Uf8Face> makeDynaFace(Uf8FaceCtx& ctx)     { return std::make_unique<DynaFace>(ctx); }
 std::unique_ptr<Uf8Face> makeDawFace(Uf8FaceCtx& ctx)      { return std::make_unique<DawFace>(ctx); }
 
 } // namespace orc

@@ -15,7 +15,6 @@
 #include "OrcHandover.h"
 #include "OrcKeyboard.h"
 #include "OrcModes.h"
-#include "DynaMountManager.h"
 #include "Uf1SoftKeys.h"
 #include "Uf1Text.h"
 #include "RmeBuiltins.h"
@@ -691,9 +690,6 @@ void Surface::loop_()
                     rme::manager().stop();
                     // ⛔ NOT MoreMe's remote (orc/PhonesServer.h): the musicians'
                     // headphones keep their mixer while REAPER records.
-                    // Hue, OBS and the stands too: one program talks to them
-                    // at a time.
-                    orc::modes::stopWorkers();
                     // The extensions keep running and draw nothing (plan F).
                     if (auto* h = orc::ext::Host::current()) h->postEventAll("surfacesLost");
                 }
@@ -709,16 +705,12 @@ void Surface::loop_()
                     // that is newer (ModeSync.h).
                     if (const std::string back = orc::takeReturned(); !back.empty()) {
                         const std::string pos = orc_handover::returnedPositions(back);
-                        if (!pos.empty() && orc::ext::kShipped) {
+                        if (!pos.empty()) {
                             // The DynaMount extension takes them (plan section 15).
                             orc::modes::write(orc::ext::kPositionsIn, pos);
-                        } else if (!pos.empty()) {
-                            const int n = uf8::dynamount::manager().applyPositionsByIp(pos);
-                            orc::logLine("ORC: took the positions of %d stand(s) back from REAPER\n", n);
                         }
                         orc::modes::syncIn(back);
                     }
-                    orc::modes::startWorkers();
                     if (auto* h = orc::ext::Host::current()) {
                         // What came back is in the files: the extensions read it
                         // before they connect again.
@@ -751,12 +743,10 @@ void Surface::loop_()
                         // ⇨ The extensions ORC brings along close their links and
                         // write their last values first (plan section 15).
                         std::string positions;
-                        if (auto* h = orc::ext::Host::current(); h && orc::ext::kShipped) {
+                        if (auto* h = orc::ext::Host::current()) {
                             if (!h->settlePrivileged(1000))
                                 orc::logLine("ORC: an extension did not settle for the handover in 1 s\n");
                             positions = orc::modes::read(orc::ext::kPositionsOut);
-                        } else {
-                            positions = uf8::dynamount::manager().positionsByIp();
                         }
                         orc::markReleased(pid, positions, orc::modes::syncOut());
                         released = true;
@@ -769,7 +759,7 @@ void Surface::loop_()
                 // stays for the extensions' app parts (LP1), without DAW slots.
                 {
                     const orc::ext::Host* h = orc::ext::Host::current();
-                    const bool peers = orc::ext::kShipped && h && h->anyPeer();
+                    const bool peers = h && h->anyPeer();
                     orc::daw::bridge().setSlotsOpen(false);
                     orc::daw::server().keep(peers, lastDawPort);
                 }
@@ -975,7 +965,7 @@ void Surface::loop_()
         {
             const bool daw = orc::daw::kShipped && use.dawEnabled && use.uf8Enabled;
             const orc::ext::Host* h = orc::ext::Host::current();
-            const bool peers = orc::ext::kShipped && h && h->anyPeer();
+            const bool peers = h && h->anyPeer();
             orc::daw::bridge().setSlotsOpen(daw);
             lastDawPort = use.dawPort;
             orc::daw::server().keep(daw || peers, use.dawPort);
@@ -1001,14 +991,10 @@ void Surface::loop_()
             const std::uint64_t g = orc::daw::bridge().generation();
             if (g != dawGen) {
                 dawGen = g;
-                if (orc::ext::kShipped)
-                    if (auto* h = orc::ext::Host::current()) h->postEventAll("daw");
+                if (auto* h = orc::ext::Host::current()) h->postEventAll("daw");
             }
         }
 
-        // Hue, OBS and DynaMount: whatever a manager marked changed, to ORC's
-        // own files (OrcModes).
-        orc::modes::saveIfDirty();
         // rme.json too, when a key changed it (the brightness actions); the
         // settings window saves its own edits at once.
         orc::saveRmeConfigIfDirty();

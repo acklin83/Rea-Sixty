@@ -192,7 +192,7 @@ bool handedToRunningCopy()
     for (const auto& a : arguments()) {
         if (a == "--quit") say = "quit";
         else if (a == "--autostart") { g_autostart = true; say = "none"; }
-        else if (orc::ext::kShipped && a.size() > 7 && a.compare(a.size() - 7, 7, ".orcext") == 0) {
+        else if (a.size() > 7 && a.compare(a.size() - 7, 7, ".orcext") == 0) {
             char real[4096];
             say = "package " + std::string(::realpath(a.c_str(), real) ? real : a.c_str());
         }

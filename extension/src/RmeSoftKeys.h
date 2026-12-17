@@ -64,10 +64,9 @@ struct DynSlot {
 };
 DynSlot dynSlot(uf8::bindings::DynamicBankKind kind, int slot);
 
-// ⇨ WHO FILLS THE "OBS SCENES" KIND: Rea-Sixty and ORC without extensions the
-// ObsManager (roomcells::obsScene); ORC with extensions the OBS extension
-// (.local-docs/orc-extensions-plan.md section 15), set once in ORC's main before
-// the surfaces start. Unset or empty functions: the ObsManager.
+// ⇨ WHO FILLS THE "OBS SCENES" KIND: Rea-Sixty its ObsManager (main.cpp, at
+// load), ORC its OBS extension (.local-docs/orc-extensions-plan.md section 15),
+// each set once before the surfaces start. Unset: every key dark.
 struct ObsBank {
     std::function<DynSlot(int slot)> slot;
     std::function<bool(int slot)>    press;

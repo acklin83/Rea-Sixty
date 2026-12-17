@@ -2,8 +2,9 @@
 //
 // ⇨ WHO HAS THE UF8 IN ORC (ORC DAW Bridge plan, stage 1, 04.12.2026).
 //
-// Each mode the UF8 can be in is a Face: TotalMix, Hue, DynaMount, and since
-// stage 2 the DAW (the bridge's active slot). Uf8Surface keeps what is the same in every mode (the device, the touch
+// Each mode the UF8 can be in is a Face: TotalMix, the DAW (the bridge's active
+// slot), and an extension's (ExtUf8Face.h; Hue and DynaMount are extensions since
+// ORC 2.0). Uf8Surface keeps what is the same in every mode (the device, the touch
 // state, LAYER / FLIP / 360 / FINE / the user's keys, the CHANNEL encoder, the
 // cache) and asks the face of the current mode for the rest: what the strips
 // show, which lamps it lights, and what a fader, a V-Pot, a soft key or a strip
@@ -136,8 +137,6 @@ class Uf8Face {
 };
 
 std::unique_ptr<Uf8Face> makeTotalMixFace(Uf8FaceCtx& ctx);
-std::unique_ptr<Uf8Face> makeHueFace(Uf8FaceCtx& ctx);
-std::unique_ptr<Uf8Face> makeDynaFace(Uf8FaceCtx& ctx);
 // The DAW bridge's active slot (DawBridge.h). Stage 2: the strips, the meters,
 // faders, pan on the V-Pots, SOLO / CUT / SEL, BANK and PAGE. The soft keys stay
 // dark until the bindings seam (plan, block I).

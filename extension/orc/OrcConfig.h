@@ -59,7 +59,7 @@ std::string takeStartPage();
 
 // ⇨ AN .orcext OPENED FROM OUTSIDE (plan section 16, M8): a double-click, a second
 // start with the file (Windows). Kept here, taken by the app's timer, which shows
-// it on the Extensions page. Only with extensions (ExtHost.h, kShipped).
+// it on the Extensions page.
 void openPackage(const std::string& path);
 std::string takePackage();
 

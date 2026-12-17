@@ -84,8 +84,8 @@ class Uf8Surface {
     // ⇨ THE GROUND STATE (DAW Bridge plan, section 5, Frank 04.12.2026): the DAW
     // while a slot is connected, TotalMix otherwise. The same LAYER key again
     // goes back to it, so with a DAW connected LAYER 1 twice is back on the DAW.
-    enum class Mode : int { TotalMix = 0, Hue = 1, Dyna = 2, Daw = 3 };
-    static constexpr int kModeCount = 4;
+    enum class Mode : int { TotalMix = 0, Daw = 1 };
+    static constexpr int kModeCount = 2;
     // ⇨ AND THE EXTENSIONS' FACES (ExtUf8Face.h, plan stage 2): mode kExtBase + i
     // is extension face i, called up by its show action (ext_show:<id>), never by a
     // LAYER key (F1). An extension that stops gives the surface back to the ground
@@ -103,9 +103,6 @@ class Uf8Surface {
     // The mode the surface is in: the one picked, or the ground state. A Mode, or
     // kExtBase + an extension face.
     int modeNow_() const;
-    // LAYER 2 / 3 (which 0 / 1) in a build without extensions: the C++ Hue and
-    // DynaMount side-cars (plan section 15).
-    int layerMode_(int which) const;
     // ⇨ THE LAYER KEYS (Frank 17.12.2026): what place 0..5 does, as a mode to
     // pick (kGround's TotalMix / DAW choice included), kLayerDawNext, or
     // kLayerNone. An empty SHIFT place is the plain one (an empty modifier slot

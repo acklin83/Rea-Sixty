@@ -33,6 +33,29 @@ void apply(const Get& get);
 // The [section] of a REAPER ExtState file (reaper-extstate.ini): key=value
 // lines until the next [section]. Values are taken as they are, up to the end
 // of the line.
-std::map<std::string, std::string> parseIni(const std::string& text, const std::string& section);
+inline std::map<std::string, std::string> parseIni(const std::string& text, const std::string& section)
+{
+    std::map<std::string, std::string> out;
+    bool in = false;
+    std::size_t pos = 0;
+    while (pos <= text.size()) {
+        std::size_t eol = text.find('\n', pos);
+        if (eol == std::string::npos) eol = text.size();
+        std::string line = text.substr(pos, eol - pos);
+        if (!line.empty() && line.back() == '\r') line.pop_back();
+        pos = eol + 1;
+        if (!line.empty() && line.front() == '[') {
+            const auto close = line.find(']');
+            in = close != std::string::npos && line.substr(1, close - 1) == section;
+            continue;
+        }
+        if (!in) continue;
+        const auto eq = line.find('=');
+        if (eq == std::string::npos || eq == 0) continue;
+        out[line.substr(0, eq)] = line.substr(eq + 1);
+    }
+    return out;
+}
+
 
 } // namespace modesettings

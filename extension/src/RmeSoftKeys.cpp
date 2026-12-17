@@ -1,9 +1,7 @@
 #include "RmeSoftKeys.h"
 
 #include "RmeManager.h"
-#include "ObsManager.h"
 #include "RmeNames.h"
-#include "RoomCells.h"
 #include "Uf1SoftKeys.h"
 
 #include <algorithm>
@@ -87,14 +85,11 @@ DynSlot dynSlot(DK kind, int slot)
 {
     DynSlot d;
     if (slot < 0 || slot >= 8) return d;
-    if (kind == DK::ObsScenes && g_obsBank.slot) return g_obsBank.slot(slot);
     // ⇨ OBS SCENES ON A TOTALMIX BANK (Frank 29.10.2026: OBS is no mode of its
-    // own, its scenes are a bank kind). The first eight OBS reports, in its
-    // order; the one on air lit, a key past the last dark.
+    // own, its scenes are a bank kind): from whoever set the bank (setObsBank),
+    // Rea-Sixty's OBS manager or ORC's OBS extension. Unset: every key dark.
     if (kind == DK::ObsScenes) {
-        const roomcells::Cell c = roomcells::obsScene(slot);
-        d.label = c.label;
-        d.led   = c.led;
+        if (g_obsBank.slot) return g_obsBank.slot(slot);
         return d;
     }
     if (kind == DK::RmeLayouts && slot >= kLayoutSlots) return d;
@@ -122,14 +117,7 @@ DynSlot dynSlot(DK kind, int slot)
 bool loadDyn(DK kind, int slot)
 {
     if (slot < 0 || slot >= 8) return false;
-    if (kind == DK::ObsScenes && g_obsBank.press) return g_obsBank.press(slot);
-    if (kind == DK::ObsScenes) {
-        auto& om = reasixty::obs::manager();
-        const std::string nm = om.sceneAt(slot);
-        if (nm.empty()) return false;
-        om.switchScene(nm);
-        return true;
-    }
+    if (kind == DK::ObsScenes) return g_obsBank.press ? g_obsBank.press(slot) : false;
     if (kind != DK::RmeSnapshots && kind != DK::RmeLayouts) return false;
     if (kind == DK::RmeLayouts && slot >= kLayoutSlots) return false;
     auto& rm = manager();

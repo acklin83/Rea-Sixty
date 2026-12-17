@@ -7,10 +7,8 @@
 // A folder whose manifest does not read, does not fit this ORC, or does not match
 // its folder name is listed with the reason and not run.
 //
-// ⛔ NOT SHIPPED YET (Frank 10.12.2026: extensions come with ORC 2.0). kShipped is
-// true only in a build configured with -DORC_EXTENSIONS=ON; tools/orc-release.sh
-// insists on OFF. While false, ORC never creates a host. The code and its tests
-// are built either way, like the DAW bridge (DawBridge.h, kShipped).
+// ⇨ ALWAYS ON SINCE ORC 2.0 (Frank 17.12.2026: "Schalter weg"): ORC runs its
+// extensions in every build; there is no build without them any more.
 //
 // Stage 1 runs every valid extension it finds. Switching one off, installing and
 // updating come with the marketplace (stage 5).
@@ -29,12 +27,6 @@
 #include <vector>
 
 namespace orc::ext {
-
-#ifdef ORC_EXTENSIONS
-constexpr bool kShipped = true;
-#else
-constexpr bool kShipped = false;
-#endif
 
 struct Entry {
     std::string folder;     // the folder's name

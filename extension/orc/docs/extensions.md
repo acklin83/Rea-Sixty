@@ -48,12 +48,12 @@ ORC's source is in this repository, under `extension/`. On macOS (Homebrew `libu
 `pkg-config`):
 
 ```bash
-cmake -S extension -B extension/build -DORC_EXTENSIONS=ON
+cmake -S extension -B extension/build
 cmake --build extension/build --target orc ext_sim orcext -j
 ```
 
 ORC is then `extension/build/ORC.app`, with Hue, DynaMount and OBS inside. Add `-DORC_DAW_BRIDGE=ON` for the DAW
-Bridge as well. On Windows, configure with `-DORC_WINDOWS=ON -DORC_EXTENSIONS=ON` and the `LIBUSB_ROOT` and
+Bridge as well. On Windows, configure with `-DORC_WINDOWS=ON` and the `LIBUSB_ROOT` and
 `HIDAPI_ROOT` of the libusb and hidapi releases (see `.github/workflows/orc-windows.yml`), and build the target
 `orc_windows_all`.
 

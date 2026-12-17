@@ -1176,13 +1176,8 @@ option(ORC_DAW_BRIDGE "ORC with the DAW bridge (ORC 2.0)" OFF)
 if(ORC_DAW_BRIDGE)
     add_compile_definitions(ORC_DAW_BRIDGE=1)
 endif()
-# ⇨ ORC_EXTENSIONS: ORC runs extensions (orc/ExtHost.h, kShipped; plan
-# .local-docs/orc-extensions-plan.md). On in every ORC 2.0 build, as the bridge
-# above. The host and Luau are built either way, so the tests always run.
-option(ORC_EXTENSIONS "ORC runs extensions (ORC 2.0)" OFF)
-if(ORC_EXTENSIONS)
-    add_compile_definitions(ORC_EXTENSIONS=1)
-endif()
+# ⇨ ORC RUNS EXTENSIONS IN EVERY BUILD (Frank 17.12.2026: "Schalter weg"): no
+# ORC_EXTENSIONS switch any more (orc/ExtHost.h).
 if(NOT WIN32 OR ORC_WINDOWS)
 find_package(Threads REQUIRED)
 enable_testing()
@@ -1392,20 +1387,12 @@ if(APPLE OR WIN32 OR ORC_LINUX)
         src/UC1Device.cpp
         src/UC1Protocol.cpp
         orc/Uc1DeviceHooks.cpp
-        # Hue, DynaMount and OBS, the extension's managers (stage 6). No REAPER
-        # in any of them; their settings live in ORC's own files (OrcModes).
-        src/HueColor.cpp
-        src/HueClient.cpp
-        src/HueManager.cpp
+        # Hue, DynaMount and OBS are extensions since ORC 2.0 (Frank 17.12.2026:
+        # the C++ managers out of ORC; Rea-Sixty keeps them). What stays: the
+        # HTTP and WebSocket clients and SHA-256, which the extensions' network uses.
         ${ORC_HTTP_SOURCE}
-        src/DynaMountClient.cpp
-        src/DynaMountManager.cpp
-        src/ObsManager.cpp
-        src/ObsProto.cpp
         src/WsClient.cpp
-        src/Sha256.cpp
-        src/ModeBuiltins.cpp
-        src/ModeSettings.cpp)
+        src/Sha256.cpp)
     # ⇨ ORC's DAW BRIDGE (plan .local-docs/orc-daw-bridge-plan.md, stage 2): the
     # model, the protocol and the socket. ORC only, but the settings page, its
     # test and the manual's dump all need them, so they travel as one list.
@@ -1493,11 +1480,11 @@ endif()
 
 # ⇨ THE EXTENSIONS ORC BRINGS ALONG (.local-docs/orc-extensions-plan.md section 15):
 # orc/extensions/<id> into the package, where ExtHost::setBundled finds them (Mac
-# Resources/extensions, Windows next to ORC.exe). Only in a build with extensions.
+# Resources/extensions, Windows next to ORC.exe).
 set(ORC_EXT_BUNDLE_MAC "")
 set(ORC_EXT_BUNDLE_WIN "")
 set(ORC_EXT_BUNDLE_LINUX "")
-if(ORC_EXTENSIONS AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/orc/extensions")
+if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/orc/extensions")
     set(ORC_EXT_BUNDLE_MAC COMMAND ${CMAKE_COMMAND} -E copy_directory
         "${CMAKE_CURRENT_SOURCE_DIR}/orc/extensions" "$<TARGET_BUNDLE_CONTENT_DIR:orc>/Resources/extensions")
     set(ORC_EXT_BUNDLE_WIN COMMAND ${CMAKE_COMMAND} -E copy_directory
@@ -1644,9 +1631,9 @@ if(APPLE)
     # release, whatever the version string does.
     set(MACOSX_BUNDLE_BUNDLE_VERSION 20)
     # ⇨ .orcext OPENS IN ORC (plan section 16, M8): a double-click shows the
-    # package on the Extensions page. Only in a build with extensions.
+    # package on the Extensions page.
     set(ORC_DOCUMENT_TYPES "")
-    if(ORC_EXTENSIONS)
+    if(TRUE)
         set(ORC_DOCUMENT_TYPES "<key>CFBundleDocumentTypes</key>
     <array><dict>
         <key>CFBundleTypeName</key>     <string>ORC Extension</string>
@@ -1759,8 +1746,6 @@ if(APPLE)
     endforeach()
     target_compile_definitions(test_orc_settings PRIVATE
         ORC_SETTINGS_DIR="${CMAKE_CURRENT_SOURCE_DIR}/orc/settings"
-        # The extensions' page is sent only where they ship: this test sees it.
-        ORC_EXTENSIONS=1
         ORC_EXAMPLE_DIR="${CMAKE_CURRENT_SOURCE_DIR}/orc/examples/ch.stoersender.example")
     add_test(NAME orc_settings COMMAND test_orc_settings)
 
@@ -1998,8 +1983,6 @@ if(WIN32 AND ORC_WINDOWS)
     target_include_directories(test_orc_settings PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/generated")
     target_compile_definitions(test_orc_settings PRIVATE
         ORC_SETTINGS_DIR="${CMAKE_CURRENT_SOURCE_DIR}/orc/settings"
-        # The extensions' page is sent only where they ship: this test sees it.
-        ORC_EXTENSIONS=1
         ORC_EXAMPLE_DIR="${CMAKE_CURRENT_SOURCE_DIR}/orc/examples/ch.stoersender.example")
     add_test(NAME orc_settings COMMAND test_orc_settings)
 
@@ -2316,7 +2299,6 @@ if(ORC_LINUX)
     target_include_directories(test_orc_settings PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/generated")
     target_compile_definitions(test_orc_settings PRIVATE
         ORC_SETTINGS_DIR="${CMAKE_CURRENT_SOURCE_DIR}/orc/settings"
-        ORC_EXTENSIONS=1
         ORC_EXAMPLE_DIR="${CMAKE_CURRENT_SOURCE_DIR}/orc/examples/ch.stoersender.example")
     add_test(NAME orc_settings COMMAND test_orc_settings)
 

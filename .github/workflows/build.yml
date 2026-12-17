@@ -114,12 +114,12 @@ jobs:
           Expand-Archive -Path hidapi.zip -DestinationPath "${{ github.workspace }}/hidapi"
 
       # The Linux job is also where ORC 2.0 for Linux is built (plan 19, L), so
-      # there ORC runs extensions and the DAW bridge. Rea-Sixty reads neither switch.
+      # there ORC has the DAW bridge. Rea-Sixty does not read the switch.
       - name: Configure (Unix)
         if: runner.os != 'Windows'
         run: >
           cmake -S extension -B extension/build -DCMAKE_BUILD_TYPE=Release
-          ${{ matrix.container != '' && '-DORC_EXTENSIONS=ON -DORC_DAW_BRIDGE=ON' || '' }}
+          ${{ matrix.container != '' && '-DORC_DAW_BRIDGE=ON' || '' }}
 
       - name: Configure (Windows)
         if: runner.os == 'Windows'
