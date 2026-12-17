@@ -567,11 +567,18 @@ std::string dawKeysJson()
             glob += std::string(glob.empty() ? "" : ",") + jstr(id) + ":"
                   + key({ p->global[g.id], "" }, { b->global[g.id], "" }, info.own, id, info.name);
         }
+        // The UF1's own keys (Frank 17.12.2026), "u0" to "u5".
+        std::string u1;
+        for (int i = 0; i < dw::kUf1Keys; ++i) {
+            const std::string id = "u" + std::to_string(i);
+            u1 += std::string(i ? "," : "") + jstr(id) + ":"
+                + key({ p->uf1[static_cast<size_t>(i)], "" }, { b->uf1[static_cast<size_t>(i)], "" }, info.own, id, info.name);
+        }
         std::string cmds;
         for (const auto& c : p->commands)
             cmds += std::string(cmds.empty() ? "" : ",") + "{\"a\":" + jstr(c.id) + ",\"l\":" + jstr(c.name) + "}";
         keys += std::string(keys.empty() ? "" : ",") + jstr(info.name) + ":{\"soft\":[" + soft + "],\"global\":{" + glob
-              + "},\"cmds\":[" + cmds + "]}";
+              + "},\"uf1\":{" + u1 + "},\"cmds\":[" + cmds + "]}";
     }
     std::string globals;
     for (const auto& g : dw::globalKeys())
@@ -579,8 +586,11 @@ std::string dawKeysJson()
     std::string apps;
     for (const auto& a : dw::runningApps())
         apps += std::string(apps.empty() ? "" : ",") + "{\"id\":" + jstr(a.first) + ",\"n\":" + jstr(a.second) + "}";
+    std::string uf1;
+    for (int i = 0; i < dw::kUf1Keys; ++i)
+        uf1 += std::string(i ? "," : "") + "{\"k\":" + jstr("u" + std::to_string(i)) + ",\"n\":" + jstr(dw::uf1KeyName(i)) + "}";
     return "{\"profiles\":[" + profs + "],\"keys\":{" + keys + "},\"globals\":["
-         + globals + "],\"apps\":[" + apps + "]}";
+         + globals + "],\"uf1Keys\":[" + uf1 + "],\"apps\":[" + apps + "]}";
 }
 
 // ⇨ THE DAW KEYS PAGE (bridge plan step C, Frank 04.12.2026): own profiles, their

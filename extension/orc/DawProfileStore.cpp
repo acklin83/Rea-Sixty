@@ -12,10 +12,17 @@ namespace orc::daw {
 
 namespace {
 
-// A key name ("s1.3", "g84") to its place, false for one that is not.
+// A key name ("s1.3", "g84", "u2") to its place, false for one that is not. A UF1
+// key has bank kUf1Bank and its index in k.
+constexpr int kUf1Bank = -2;
 bool parseKey(const std::string& key, int& bank, int& k, int& id)
 {
     bank = k = id = -1;
+    if (key.size() == 2 && key[0] == 'u') {
+        bank = kUf1Bank;
+        k = key[1] - '0';
+        return k >= 0 && k < kUf1Keys;
+    }
     if (key.size() >= 4 && key[0] == 's' && key[2] == '.') {
         bank = key[1] - '0';
         k = std::atoi(key.c_str() + 3);
@@ -32,6 +39,7 @@ bool parseKey(const std::string& key, int& bank, int& k, int& id)
 ProfileKey keyOf(const Profile& p, int bank, int k, int id)
 {
     if (bank >= 0) return p.soft[static_cast<size_t>(bank)][static_cast<size_t>(k)];
+    if (bank == kUf1Bank) return ProfileKey{ p.uf1[static_cast<size_t>(k)], "" };
     return ProfileKey{ p.global[static_cast<size_t>(id)], "" };
 }
 
@@ -83,8 +91,9 @@ std::shared_ptr<const Profile> ProfileStore::build_(const Own& o) const
     for (const auto& [key, v] : o.keys) {
         int bank, k, id;
         if (!parseKey(key, bank, k, id)) continue;
-        if (bank >= 0) p->soft[static_cast<size_t>(bank)][static_cast<size_t>(k)] = v;
-        else           p->global[static_cast<size_t>(id)] = v.action;
+        if (bank >= 0)             p->soft[static_cast<size_t>(bank)][static_cast<size_t>(k)] = v;
+        else if (bank == kUf1Bank) p->uf1[static_cast<size_t>(k)] = v.action;
+        else                       p->global[static_cast<size_t>(id)] = v.action;
     }
     return p;
 }

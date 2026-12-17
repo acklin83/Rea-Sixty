@@ -968,11 +968,18 @@ int main()
         EXPECT(st.setAction("Logic Frank", "g84", daw::mcuId(mcu::note::Flip)).empty() && !st.changed("Logic Frank", "g84"));
         EXPECT(st.reset("Logic Frank", "s1.6").empty() && st.find("Logic Frank")->soft[1][6].action.empty());
         EXPECT(st.setApp("Logic Frank", "com.example.daw").empty());
+        // The UF1's own keys (Frank 17.12.2026): none from the factory, "u0" to "u5".
+        EXPECT(st.find("Logic")->uf1[0].empty() && std::string(daw::uf1KeyName(4)) == "MASTER");
+        EXPECT(st.setAction("Logic Frank", "u0", daw::mcuId(mcu::note::Scrub)).empty() && st.changed("Logic Frank", "u0"));
+        EXPECT(!st.setAction("Logic Frank", "u6", daw::mcuId(mcu::note::Scrub)).empty());   // there are six
+        EXPECT(!st.setLabel("Logic Frank", "u0", "x").empty());     // no label: only a soft key has one
+        EXPECT(st.find("Logic Frank")->uf1[0] == daw::mcuId(mcu::note::Scrub));
         // Kept in the file: a second store reads the same.
         daw::ProfileStore again;
         again.load(file);
         auto q = again.find("Logic Frank");
         EXPECT(q && q->app == "com.example.daw" && q->global[k::Quick1] == daw::mcuId(mcu::note::Play));
+        EXPECT(q && q->uf1[0] == daw::mcuId(mcu::note::Scrub));
         EXPECT(again.base("Logic Frank") && again.base("Logic Frank")->name == "Logic");
         EXPECT(again.rename("Logic Frank", "Mine").empty() && again.find("Mine") && !again.find("Logic Frank"));
         EXPECT(again.duplicate("Mine", "Mine 2").empty() && again.find("Mine 2")->global[k::Quick1] == daw::mcuId(mcu::note::Play));

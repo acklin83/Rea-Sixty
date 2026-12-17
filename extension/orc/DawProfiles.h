@@ -69,6 +69,17 @@ struct ProfileKey {
 
 constexpr int kSoftBanks = 6;  // V-POT, 1-5
 
+// ⇨ THE UF1's OWN KEYS IN A PROFILE (Frank 17.12.2026: "Ja, beides"): the keys
+// the UF1 has and the UF8 has not. Everything else on the UF1 is the UF8's entry
+// of the same name (its display keys the soft keys, NAV, FLIP; DawUf1.cpp).
+// Factory: none. In the profile file as "u0" to "u5".
+constexpr int kUf1Keys = 6;
+inline const char* uf1KeyName(int i)
+{
+    static const char* const kNames[kUf1Keys] = { "T1", "T2", "T LEFT", "T RIGHT", "MASTER", "CHANNEL SOFT KEY" };
+    return i >= 0 && i < kUf1Keys ? kNames[i] : nullptr;
+}
+
 // One command a profile offers, under the name its DAW gives it (SSL's
 // "Assignable DAW Commands List" of that DAW). Frank 04.12.2026: a DAW key picks
 // only from its DAW's commands, nothing of ORC's or TotalMix'. `id` is the key the
@@ -89,6 +100,8 @@ struct Profile {
     std::array<std::array<ProfileKey, 8>, kSoftBanks> soft{};
     // Every other UF8 key by its id (mcu::uf8key): its action, "" none.
     std::array<std::string, 128> global{};
+    // The UF1's own keys (uf1KeyName): their actions, "" none.
+    std::array<std::string, kUf1Keys> uf1{};
     std::vector<Command> commands;   // what a key of this profile can send
     bool offers(const std::string& action) const
     {

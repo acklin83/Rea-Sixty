@@ -326,7 +326,9 @@ profile whose keys can be changed.
 The UF1: without TotalMix in ORC, the UF1 shows the DAW while one is connected. With TotalMix, a "DAW slot" key
 on the UF1 or the menu "Show on UF1", DAW, brings it. The channel is the track the DAW has selected; the four
 pots ride the volume of four tracks from it (with SHIFT their pan, 5-8 the next four); the arrow keys step the
-profile's soft-key banks, and the four display keys are its keys 1-4 (5-8 with SHIFT).
+profile's soft-key banks, and the four display keys are its keys 1-4 (5-8 with SHIFT). Its own keys (T1, T2,
+T LEFT, T RIGHT, MASTER and the soft key over the channel) take a command each in an own profile, on DAW, Keys
+(none from the factory).
 
 The UC1: the same as the UF1, without TotalMix by itself, with it the menu "Show on UC1", DAW. It works the track
 the DAW has selected: the output pot is its fader (FINE finer), SOLO, CUT and CHANNEL IN its solo, mute and

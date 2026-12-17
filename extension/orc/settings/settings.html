@@ -286,9 +286,13 @@ const DRAW={
       return '<td class="k">'+(i+1)+'</td><td style="width:110px">'+field({t:'dawKeyLabel',p:P.n,k:id},k.l,'maxlength="8"'+(own?'':' disabled'))+'</td><td>'+actSel({t:'dawKeyAction',p:P.n,k:id},k.a)+'</td><td class="dimtext">'+esc(k.fl?k.fl+' · ':'')+esc(nameOf(k.fa))+'</td><td class="w">'+reset(id,k.c)+'</td>'});
     const glob=d.globals.map(g=>{const k=K.global[g.k];
       return '<td class="k">'+esc(g.n)+'</td><td>'+actSel({t:'dawKeyAction',p:P.n,k:g.k},k.a)+'</td><td class="dimtext">'+esc(nameOf(k.fa))+'</td><td class="w">'+reset(g.k,k.c)+'</td>'});
+    // The UF1's own keys (Frank 17.12.2026); the rest of the UF1 shares the UF8's.
+    const u1=d.uf1Keys.map(g=>{const k=K.uf1[g.k];
+      return '<td class="k">'+esc(g.n)+'</td><td>'+actSel({t:'dawKeyAction',p:P.n,k:g.k},k.a)+'</td><td class="dimtext">'+esc(nameOf(k.fa))+'</td><td class="w">'+reset(g.k,k.c)+'</td>'});
     return '<div class="cards">'+head
       +card('Soft keys','<div class="acts" style="margin-bottom:10px">'+banks+'</div>'+table(['Key','Label','Action','Factory',''],soft),true)
       +card('Global keys',table(['Key','Action','Factory',''],glob),true)
+      +card('UF1 keys','<p class="note">The UF1 uses the soft keys above: its four display keys are keys 1 to 4 of the bank, 5 to 8 with SHIFT, and its arrow keys step the banks. Its NAV cross is the cursor keys above and FLIP is FLIP. These keys are its own.</p>'+table(['Key','Action','Factory',''],u1),true)
       +'</div>'},
   soft(){
     const b=S.banks[curBank],half=halves[curBank]||0,dyn=b.kind>=1&&b.kind<=3,sub=b.kind===4;

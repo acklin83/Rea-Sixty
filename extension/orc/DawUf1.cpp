@@ -54,9 +54,24 @@ std::string fixedAction(const Slot& sl, std::uint8_t id)
     return {};
 }
 
-// The UF1 keys that are the profile's UF8 keys of the same name.
+// The UF1 keys that are the profile's UF8 keys of the same name, and the UF1's
+// own keys (Profile::uf1, Frank 17.12.2026).
+int uf1KeyIndex(std::uint8_t id)
+{
+    switch (id) {
+        case btn::kT1:             return 0;
+        case btn::kT2:             return 1;
+        case btn::kTLeft:          return 2;
+        case btn::kTRight:         return 3;
+        case btn::kMaster:         return 4;
+        case btn::kChannelSoftKey: return 5;
+        default: return -1;
+    }
+}
+
 std::string profileAction(const Profile& p, std::uint8_t id)
 {
+    if (const int i = uf1KeyIndex(id); i >= 0) return p.uf1[static_cast<size_t>(i)];
     switch (id) {
         case btn::kNavUp:     return p.global[k::ZoomUp];
         case btn::kNavDown:   return p.global[k::ZoomDown];
@@ -191,8 +206,15 @@ std::shared_ptr<const ext::Uf1Show> DawUf1::show() const
     };
     for (std::uint8_t id : { btn::kRwd, btn::kFfw, btn::kStop, btn::kPlay, btn::kRec, btn::kCycle, btn::kClick,
                              btn::kScrub, btn::kFlip, btn::kNavUp, btn::kNavDown, btn::kNavLeft, btn::kNavRight,
-                             btn::kNavCentre })
+                             btn::kNavCentre, btn::kT1, btn::kT2, btn::kTLeft, btn::kTRight, btn::kMaster,
+                             btn::kChannelSoftKey })
         lamp(id, lampOf(sl, keyAction(sl, id)));
+    // The soft key over the channel shows the command it sends, as the DAW names it.
+    if (const auto prof = profileOf(sl)) {
+        const std::string a = prof->uf1[5];
+        for (const auto& c : prof->commands)
+            if (!a.empty() && c.id == a) s.softKey = c.name.substr(0, 8);
+    }
     lamp(btn::kShift, shift ? 2 : 1);
     lamp(btn::k5to8, offset_.load() ? 2 : 1);
     lamp(btn::kArrowLeft, 1);
