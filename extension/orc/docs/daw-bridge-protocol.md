@@ -335,7 +335,7 @@ select, SOLO CLEAR clears every solo, the CHANNEL encoder selects the next or th
 it puts on them; BACK opens the list of Mackie Control's assignments (Track, Send, Pan, Plug-in, EQ, Instrument),
 the second encoder moves in it and CONFIRM picks one. A push on the second encoder is TRANSPORT, as on SSL's UC1:
 the encoder is the jog, BACK stop, CONFIRM play. A client that sends a channel strip by name (section 4) comes
-first.
+first; PRESETS then goes to it as the key `presets`. With Mackie Control alone PRESETS does nothing.
 
 Windows: the ports need Windows 11 25H2 or later and use Microsoft's Windows MIDI Services API, which ORC brings
 along as a preview until Windows includes it. A port stays until ORC quits, also while its slot is off: on a

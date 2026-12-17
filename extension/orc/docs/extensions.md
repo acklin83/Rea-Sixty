@@ -394,7 +394,7 @@ face:show {
 local face = orc.uc1.face {
     name = "Studio Lights",
     onKnob   = function(name, steps) end,   -- every pot and both encoders, by name (below)
-    onButton = function(name, down) end,    -- every key but 360 and PRESETS, by name (below)
+    onButton = function(name, down) end,    -- every key but 360, by name (below)
     onLeave  = function() end,
 }
 
@@ -427,9 +427,9 @@ face:show {
   `compRelease`, `compThreshold`, `compRatio`, `bcRatio`, `bcScHpf`, `bcAttack`, `bcRelease`, `bcThreshold`,
   `bcMakeup`, `bcMix`, and the encoders `channel` and `bcEncoder` (they count clicks and have no ring).
 - Keys: `hfBell`, `eqType`, `eqIn`, `lfBell`, `busCompIn`, `bcEncoderPush`, `back`, `confirm`, `routing`,
-  `magnifier`, `fastAttComp`, `peak`, `dynIn`, `expand`, `fastAttGate`, `polarity`, `scListen`, `soloClear`,
-  `solo`, `cut`, `channelIn`, `fine`. 360 opens ORC's settings and PRESETS TotalMix' snapshots and layouts, also
-  while your face shows; your face comes back when that menu closes.
+  `magnifier`, `presets`, `fastAttComp`, `peak`, `dynIn`, `expand`, `fastAttGate`, `polarity`, `scListen`,
+  `soloClear`, `solo`, `cut`, `channelIn`, `fine`. 360 opens ORC's settings, also while your face shows. `presets`
+  is yours while your face shows; its lamp is the dot under it.
 
 ### An overlay on the UF8
 

@@ -3,6 +3,8 @@
 // The UC1's pots and keys by name: what an extension calls them (onKnob, show{ knobs,
 // keys }) and the roles of a channel strip in the DAW bridge's protocol (plan 20,
 // U-D3, DawUc1.h). The ids are the device's (UC1Protocol.h knob:: and button::).
+// PRESETS has a name since 17.12.2026 (Frank: "Der Fläche geben"): it is the
+// face's key like any other; only 360 stays ORC's.
 // Header only, so the bridge and its tests need nothing of the extensions.
 
 #include <cstddef>
@@ -27,7 +29,8 @@ inline constexpr std::pair<std::uint8_t, const char*> kUc1Knobs[] = {
 inline constexpr std::pair<std::uint8_t, const char*> kUc1Buttons[] = {
     { 0x08, "hfBell" },     { 0x09, "eqType" },    { 0x0A, "eqIn" },      { 0x0B, "lfBell" },
     { 0x0C, "busCompIn" },  { 0x0D, "bcEncoderPush" },
-    { 0x0E, "back" },       { 0x0F, "confirm" },   { 0x10, "routing" },   { 0x13, "magnifier" },
+    { 0x0E, "back" },       { 0x0F, "confirm" },   { 0x10, "routing" },   { 0x11, "presets" },
+    { 0x13, "magnifier" },
     { 0x14, "fastAttComp" }, { 0x15, "peak" },     { 0x16, "dynIn" },     { 0x17, "expand" },
     { 0x18, "fastAttGate" }, { 0x19, "polarity" }, { 0x1A, "scListen" },  { 0x1B, "soloClear" },
     { 0x1C, "solo" },       { 0x1D, "cut" },       { 0x1E, "channelIn" }, { 0x1F, "fine" },

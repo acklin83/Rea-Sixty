@@ -133,6 +133,17 @@ void ExtUc1Face::paint(const Send& send, bool force)
         for (auto& f : uc1::buttonLedFrames(b, lamp > 0, lamp == 1)) send(std::move(f));
     }
 
+    // PRESETS' lamp is the dot under it (the face's since 17.12.2026).
+    {
+        constexpr std::uint8_t kPresets = 0x11;
+        const ext::KeyLamp& k = s.keys[kPresets];
+        const int lamp = k.set ? k.lamp : 0;
+        if (cLamp_[kPresets] != lamp) {
+            cLamp_[kPresets] = lamp;
+            for (auto& f : uc1::buildMenuDot(uc1::kCellPresetsDot, lamp == 2)) send(std::move(f));
+        }
+    }
+
     // ── every ring ───────────────────────────────────────────────────────────────
     for (int id = 0; id < 32; ++id) {
         const auto k = static_cast<std::uint8_t>(id);

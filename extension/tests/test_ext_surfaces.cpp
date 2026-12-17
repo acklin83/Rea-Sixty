@@ -683,7 +683,7 @@ int main()
         auto x = run("uc1badknob", "local f = orc.uc1.face {}\nf:show { knobs = { presets = 1 } }\n", "[\"uc1\"]");
         EXPECT(x->state() == RunState::Failed && contains(x->reason(), "no knob \"presets\""));
     }
-    EXPECT(uc1ButtonId("presets") == -1 && !uc1ButtonName(::uc1::button::k360) && uc1KnobId("level") == 0x16);
+    EXPECT(uc1ButtonId("presets") == ::uc1::button::kPresets && !uc1ButtonName(::uc1::button::k360) && uc1KnobId("level") == 0x16);
 
     EXPECT(uf1KeyId("mode") == ::uf1::btn::kMode && uf1KeyId("play") == ::uf1::btn::kPlay);
     EXPECT(!uf1KeyName(::uf1::btn::k360) && !uf1KeyName(::uf1::btn::kDisplaySoft1));

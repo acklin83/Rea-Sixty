@@ -615,8 +615,8 @@ void Uc1Surface::onButton_(const uc1::ButtonEvent& e)
     const bool woke = sleep_.wake(nowMs_(), e.pressed);
     if (wakeSwallow_.button(e.id, e.pressed, woke)) return;
     const uc1rme::Key k = uc1rme::key(e.id);
-    // ⇨ AN OVERLAY'S KEY (plan 19, F1). Never 360 and PRESETS: they have no names,
-    // so no overlay can own them.
+    // ⇨ AN OVERLAY'S KEY (plan 19, F1). Never 360: it has no name, so no overlay
+    // can own it.
     if (e.id < 32) {
         const auto om = ovMap();
         if (ext::Uc1Link* o = om->owner(om->key[e.id])) {
@@ -624,9 +624,10 @@ void Uc1Surface::onButton_(const uc1::ButtonEvent& e)
             return;
         }
     }
-    // An extension shows: every key is its own, but 360 and PRESETS (Frank 12.12.2026).
-    if (const int m = extNow_(); m >= 0 && menu_.load() == kMain
-        && k.kind != uc1rme::Kind::Settings && k.kind != uc1rme::Kind::Presets) {
+    // A face shows (an extension's or the DAW's): every key is its own but 360
+    // (Frank 12.12.2026), PRESETS too since 17.12.2026 ("Der Fläche geben"); under
+    // TotalMix PRESETS opens its snapshots and layouts, below.
+    if (const int m = extNow_(); m >= 0 && menu_.load() == kMain && k.kind != uc1rme::Kind::Settings) {
         ext_[static_cast<size_t>(m)]->button(e);
         return;
     }
