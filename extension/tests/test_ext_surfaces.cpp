@@ -6,6 +6,7 @@
 #include "ExtFace.h"
 #include "ExtRuntime.h"
 #include "ExtUc1Face.h"
+#include "ExtUc1Overlay.h"
 #include "ExtUf1Face.h"
 #include "ExtUf1Overlay.h"
 #include "Palette.h"
@@ -497,6 +498,63 @@ int main()
     {
         auto x = run("uc1badscreen", "local f = orc.uc1.face {}\nf:show { screen = 'routing' }\n", "[\"uc1\"]");
         EXPECT(x->state() == RunState::Failed && contains(x->reason(), "screen is"));
+    }
+    {
+        // F1 (plan 19): an overlay on the UC1. Its pots, keys, meters and GR; the gate
+        // keeps the painter under it off those LEDs; its own painter; its input.
+        auto x = run("uc1ov",
+            "local o = orc.uc1.overlay {\n"
+            "  onKnob = function(name, n) orc.log('ovknob ' .. name .. ' ' .. n) end,\n"
+            "  onButton = function(name, d) orc.log('ovbutton ' .. name .. ' ' .. tostring(d)) end,\n"
+            "}\n"
+            "o:show { knobs = { level = 0.5 }, keys = { solo = 'bright' }, grComp = 6, grBus = 3 }\n",
+            "[\"uc1\"]");
+        EXPECT(x->state() == RunState::Running && x->uc1Overlay() && !x->uc1());
+        const auto sh = x->uc1Overlay()->show();
+        EXPECT(sh->knobOwn[::uc1::knob::kCSFaderLevel] && !sh->knobOwn[::uc1::knob::kCSHfGain]);
+        EXPECT(sh->keyOwn[::uc1::button::kSolo] && !sh->keyOwn[::uc1::button::kCut] && sh->grComp && sh->grBus && !sh->meters);
+        const Uc1OverMap m = buildUc1OverMap({ x->uc1Overlay() }, kUnderTotalMix);
+        EXPECT(m.knob[::uc1::knob::kCSFaderLevel] == 0 && m.key[::uc1::button::kSolo] == 0 && m.grComp == 0 && m.meters == -1);
+        EXPECT(buildUc1OverMap({ x->uc1Overlay() }, 0).empty());   // PRESETS open: none
+        // The gate: the level's ring and SOLO's lamp are the overlay's, HF gain's ring and CUT's lamp not.
+        std::vector<std::uint16_t> c1, c2;
+        for (const auto& f : ::uc1::ringFrames(::uc1::knob::kCSFaderLevel, 0.3, false, c1)) EXPECT(uc1Gated(m, f));
+        for (const auto& f : ::uc1::ringFrames(::uc1::knob::kCSHfGain, 0.3, false, c2)) EXPECT(!uc1Gated(m, f));
+        for (const auto& f : ::uc1::buttonLedFrames(::uc1::button::kSolo, true, false)) EXPECT(uc1Gated(m, f));
+        for (const auto& f : ::uc1::buttonLedFrames(::uc1::button::kCut, true, false)) EXPECT(!uc1Gated(m, f));
+        EXPECT(uc1OverBusGr(m) == 3.f);
+        // Its painter: the ring and the ladder.
+        Uc1OverPainter painter;
+        Recorder rec;
+        auto send = [&](std::vector<std::uint8_t> f) { rec.frames.push_back(std::move(f)); };
+        painter.paint(m, send, true);
+        std::vector<std::uint16_t> c3;
+        const auto ring = ::uc1::ringFrames(::uc1::knob::kCSFaderLevel, 0.5, false, c3);
+        bool sawRing = false;
+        for (const auto& f : rec.frames) if (f == ring[0]) sawRing = true;
+        bool sawLadder = false;
+        for (const auto& f : rec.frames) if (f == ::uc1::buildLedWrite(0x01, 0x5C, 0x01)) sawLadder = true;
+        EXPECT(sawRing && sawLadder);
+        const std::size_t n = rec.frames.size();
+        painter.paint(m, send, false);
+        EXPECT(rec.frames.size() == n);   // nothing new: nothing sent
+        // Letting go: the ladder dark.
+        rec.frames.clear();
+        painter.letGo(Uc1OverMap{}, send);
+        bool dark = false;
+        for (const auto& f : rec.frames) if (f == ::uc1::buildLedWrite(0x01, 0x5C, 0x00)) dark = true;
+        EXPECT(dark);
+        // Its input.
+        m.owner(m.knob[::uc1::knob::kCSFaderLevel])->knob(::uc1::knob::kCSFaderLevel, 2);
+        m.owner(m.key[::uc1::button::kSolo])->button(::uc1::button::kSolo, true);
+        settle(*x);
+        const std::string l = log(*x);
+        EXPECT(contains(l, "ovknob level 2") && contains(l, "ovbutton solo true"));
+        if (g_fail) std::printf("%s", l.c_str());
+    }
+    {
+        auto x = run("uc1ovdisplay", "local o = orc.uc1.overlay {}\no:show { title = 'No' }\n", "[\"uc1\"]");
+        EXPECT(x->state() == RunState::Failed && contains(x->reason(), "stays with what is under"));
     }
     {
         auto x = run("uc1badknob", "local f = orc.uc1.face {}\nf:show { knobs = { presets = 1 } }\n", "[\"uc1\"]");

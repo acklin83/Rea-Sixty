@@ -440,6 +440,13 @@ UF1 face's fields:
   `channel = true` for the jog wheel and the channel encoder.
 - An overlay does not change the large screen's layer: `screen` and `eq` are a face's.
 
+### An overlay on the UC1
+
+`orc.uc1.overlay{ under, onKnob, onButton, onLeave }` and `overlay:show` with the UC1 face's fields for the pots
+(`knobs`, a ring and its turns each), the keys (`keys`, lamp and presses each), `meters`, `grBus`, `grComp` and
+`grGate`. The centre display stays with what is under the overlay: a script that wants it shows a face. While
+PRESETS is open, no overlay sits on the UC1.
+
 ### Calling a face up
 
 On every surface the action `Show <name>` calls your face up, and ORC's menu (the menu bar on the Mac, the

@@ -15,6 +15,7 @@
 // atomics, one small mutex for the last edit, and the TotalMix manager's lock.
 
 #include "ExtUc1Face.h"
+#include "ExtUc1Overlay.h"
 #include "RmeInput.h"
 #include "SurfaceSleep.h"
 #include "UC1Device.h"
@@ -57,6 +58,17 @@ class Uc1Surface {
     void onButton_(const uc1::ButtonEvent& e);
     void onKnob_(const uc1::KnobEvent& e);
     void paint_();
+    // What is under the overlays; true when it painted from scratch this pass.
+    bool paintBase_();
+    // ⇨ THE OVERLAYS (plan 19, F1, ExtUc1Overlay.h): this pass's map, built once the
+    // face is chosen (paintBase_), read by the gate (send_), the painter and the input.
+    void updateOverlays_(int ext);
+    void send_(std::vector<std::uint8_t> f);   // the gated sink of what is under
+    std::shared_ptr<const Uc1OverMap> ovMap() const
+    {
+        std::lock_guard<std::mutex> lk(ovMu_);
+        return ovMap_;
+    }
     void paintMain_();
     void paintMenu_();
     void setMenu_(int m);
@@ -107,6 +119,14 @@ class Uc1Surface {
     std::vector<std::unique_ptr<ExtUc1Face>> ext_;
     std::atomic<int>                         extMode_{-1};
     int                                      extPainted_ = -1;   // loop thread
+    std::vector<std::shared_ptr<ext::Uc1Overlay>> ov_;
+    mutable std::mutex                    ovMu_;
+    std::shared_ptr<const Uc1OverMap>     ovMap_ = std::make_shared<Uc1OverMap>();
+    std::string                           ovClaims_;      // loop thread
+    Uc1OverPainter                        ovPaint_;       // loop thread
+    // The two encoders count detents for an overlay too (uc1::stepDetents). Device thread.
+    int ovChAcc_ = 0, ovSecAcc_ = 0;
+    std::chrono::steady_clock::time_point ovChLast_{}, ovSecLast_{};
 
     std::chrono::steady_clock::time_point lastTry_{};
     std::string        lastErr_;

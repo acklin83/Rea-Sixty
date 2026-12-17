@@ -116,6 +116,7 @@ class Extension {
     std::shared_ptr<Uf1Link>                        uf1() const     { return uf1_; }
     std::shared_ptr<Uf1Overlay>                     uf1Overlay() const { return uf1Ov_; }
     std::shared_ptr<Uc1Link>                        uc1() const     { return uc1_; }
+    std::shared_ptr<Uc1Overlay>                     uc1Overlay() const { return uc1Ov_; }
     const std::vector<std::shared_ptr<ActionLink>>& actions() const { return actions_; }
     const std::vector<Field>&                       schema() const  { return schema_; }
     // The surfaces the extension draws on (kSurface* bits): a face was declared.
@@ -247,6 +248,7 @@ class Extension {
     std::shared_ptr<Uf1Link>                 uf1_;
     std::shared_ptr<Uf1Overlay>              uf1Ov_;   // plan 19, F1
     std::shared_ptr<Uc1Link>                 uc1_;
+    std::shared_ptr<Uc1Overlay>              uc1Ov_;   // plan 19, F1
     std::vector<std::shared_ptr<ActionLink>> actions_;
     std::vector<Field>                       schema_;
     bool                                     schemaSet_ = false;

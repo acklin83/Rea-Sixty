@@ -62,8 +62,10 @@ Here here(const rmei::State& in, const rme::State& st)
 Uc1Surface::Uc1Surface(rmei::State& in, surfsleep::Clock& sleep, std::atomic<bool>& settings)
     : in_(in), sleep_(sleep), settings_(settings)
 {
-    if (auto* h = ext::Host::current())
+    if (auto* h = ext::Host::current()) {
         for (auto& link : h->uc1Faces()) ext_.push_back(std::make_unique<ExtUc1Face>(link));
+        ov_ = h->uc1Overlays();
+    }
     cLamp_.fill(-1);
     dev_.setButtonHandler([this](const uc1::ButtonEvent& e) { onButton_(e); });
     dev_.setKnobHandler([this](const uc1::KnobEvent& e) { onKnob_(e); });
@@ -167,7 +169,7 @@ void Uc1Surface::pushLight(bool asleep, int led, int lcd)
     const auto& bl = brightness::kTable[led_.load()];
     const auto& bs = brightness::kTable[lcd_.load()];
     for (auto& f : surfsleep::uc1Frames(asleep, bl.uc1_led, bs.uc1_lcd, bs.uc1_status))
-        dev_.send(std::move(f));
+        send_(std::move(f));
 }
 
 // ── painting, on the loop thread ─────────────────────────────────────────────
@@ -179,7 +181,43 @@ int Uc1Surface::extNow_() const
     return m;
 }
 
+void Uc1Surface::send_(std::vector<std::uint8_t> f)
+{
+    if (uc1Gated(*ovMap(), f)) return;   // an overlay's LED (plan 19, F1)
+    dev_.send(std::move(f));
+}
+
+void Uc1Surface::updateOverlays_(int ext)
+{
+    // On TotalMix or a face, and only on the main screen: PRESETS is ORC's.
+    const int under = menu_.load() != kMain ? 0 : ext >= 0 ? ext::kUnderFaces : ext::kUnderTotalMix;
+    auto next = std::make_shared<const Uc1OverMap>(buildUc1OverMap(ov_, under));
+    const auto old = ovMap();
+    for (const auto& o : old->ovs) {
+        bool still = false;
+        for (const auto& n : next->ovs) still = still || n == o;
+        if (!still) o->input().leave();
+    }
+    const std::string claims = next->claims();
+    if (claims != ovClaims_) {
+        // What it let go of, dark first; then what is under paints it all again.
+        ovPaint_.letGo(*next, [this](std::vector<std::uint8_t> f) { dev_.send(std::move(f)); });
+        ovClaims_ = claims;
+        repaint_.store(true);
+    }
+    std::lock_guard<std::mutex> lk(ovMu_);
+    ovMap_ = std::move(next);
+}
+
 void Uc1Surface::paint_()
+{
+    const bool forced = paintBase_();
+    const auto m = ovMap();
+    if (!m->empty())
+        ovPaint_.paint(*m, [this](std::vector<std::uint8_t> f) { dev_.send(std::move(f)); }, forced);
+}
+
+bool Uc1Surface::paintBase_()
 {
     // ⇨ WHICH FACE: an extension's, asked for by a show action or the menu
     // (ExtFace.h requestShow); the same one again, or the menu's "TotalMix" (an
@@ -195,25 +233,30 @@ void Uc1Surface::paint_()
         const int m = extNow_();
         if (m != extPainted_) {
             if (extPainted_ >= 0) {
-                ext_[static_cast<size_t>(extPainted_)]->release([this](std::vector<std::uint8_t> f) { dev_.send(std::move(f)); });
+                ext_[static_cast<size_t>(extPainted_)]->release([this](std::vector<std::uint8_t> f) { send_(std::move(f)); });
                 ext_[static_cast<size_t>(extPainted_)]->leave();
             }
             extPainted_ = m;
             repaint_.store(true);
             ext::setShowing(ext::kSurfaceUc1, m >= 0 ? ext_[static_cast<size_t>(m)]->id() : std::string());
         }
-        // ⇨ THE BUS COMPRESSOR'S NEEDLE: only an extension moves it in ORC; the
-        // device streams the value (UC1Device's 50 Hz GR frame), at rest otherwise.
-        dev_.setGainReduction(m >= 0 ? ext_[static_cast<size_t>(m)]->busGr() : 0.f);
+        updateOverlays_(m);
+        // ⇨ THE BUS COMPRESSOR'S NEEDLE: only an extension moves it in ORC, an
+        // overlay's first; the device streams the value (UC1Device's 50 Hz GR
+        // frame), at rest otherwise.
+        const float ovGr = uc1OverBusGr(*ovMap());
+        dev_.setGainReduction(ovGr >= 0 ? ovGr : m >= 0 ? ext_[static_cast<size_t>(m)]->busGr() : 0.f);
         // The extension's glass, unless PRESETS has it (ORC's, painted below).
         if (m >= 0 && menu_.load() == kMain) {
             const bool force = repaint_.exchange(false) || shownMenu_ != kMain;
             shownMenu_ = kMain;
-            ext_[static_cast<size_t>(m)]->paint([this](std::vector<std::uint8_t> f) { dev_.send(std::move(f)); }, force);
-            return;
+            ext_[static_cast<size_t>(m)]->paint([this](std::vector<std::uint8_t> f) { send_(std::move(f)); }, force);
+            return force;
         }
     }
+    bool forced = false;
     if (repaint_.exchange(false)) {
+        forced = true;
         shownMenu_ = -1;
         cChannel_.clear();
         cLarge_.clear();
@@ -227,15 +270,15 @@ void Uc1Surface::paint_()
     // The keys that do nothing here, dark once per open.
     if (!darkSent_) {
         for (std::uint8_t id : uc1rme::kDarkKeys)
-            for (auto& f : uc1::buttonLedFrames(id, false, false)) dev_.send(std::move(f));
+            for (auto& f : uc1::buttonLedFrames(id, false, false)) send_(std::move(f));
         darkSent_ = true;
     }
     const int m = menu_.load();
     if (m != shownMenu_) {
         // The banner and the menu dots, as Rea-Sixty's UC1Surface::setMode sends them.
-        dev_.send(uc1::buildCentralMode(m == kMain ? uc1::CentralMode::Main : uc1::CentralMode::Presets));
-        dev_.send(uc1::buildBcModeDot(m == kMain));
-        for (auto& f : uc1::buildMenuDot(uc1::kCellPresetsDot, m != kMain)) dev_.send(std::move(f));
+        send_(uc1::buildCentralMode(m == kMain ? uc1::CentralMode::Main : uc1::CentralMode::Presets));
+        send_(uc1::buildBcModeDot(m == kMain));
+        for (auto& f : uc1::buildMenuDot(uc1::kCellPresetsDot, m != kMain)) send_(std::move(f));
         if (m == kMain) {
             // Back from the menu: everything of the main screen again.
             cChannel_.clear();
@@ -277,7 +320,7 @@ void Uc1Surface::paint_()
         if (cLamp_[id] == want) continue;
         cLamp_[id] = want;
         // The two-frame writes per key group: Uc1Leds.h, the rules Rea-Sixty uses.
-        for (auto& f : uc1::buttonLedFrames(id, on, false)) dev_.send(std::move(f));
+        for (auto& f : uc1::buttonLedFrames(id, on, false)) send_(std::move(f));
     }
 
     // The rings: where each mapped parameter stands, dark for the rest.
@@ -289,12 +332,12 @@ void Uc1Surface::paint_()
         if (kn.level && h.ch >= 0) {
             bool known = false;
             const double db = rmeu::levelDb(st, h.r, h.ch, rmeu::effectiveSubmix(st, in_.submix.load()), known);
-            if (known) for (auto& f : uc1::ringFrames(id, rme::dbToFaderlin(db), false, cache)) dev_.send(std::move(f));
-            else       for (auto& f : uc1::ringClearFrames(id, cache)) dev_.send(std::move(f));
+            if (known) for (auto& f : uc1::ringFrames(id, rme::dbToFaderlin(db), false, cache)) send_(std::move(f));
+            else       for (auto& f : uc1::ringClearFrames(id, cache)) send_(std::move(f));
         } else if (h.ch >= 0 && p && rmes::available(st, h.r, h.ch, *p) && rmes::value(st, h.r, h.ch, *p, v)) {
-            for (auto& f : uc1::ringFrames(id, rmes::norm(*p, h.r, v), false, cache)) dev_.send(std::move(f));
+            for (auto& f : uc1::ringFrames(id, rmes::norm(*p, h.r, v), false, cache)) send_(std::move(f));
         } else {
-            for (auto& f : uc1::ringClearFrames(id, cache)) dev_.send(std::move(f));
+            for (auto& f : uc1::ringClearFrames(id, cache)) send_(std::move(f));
         }
     }
 
@@ -314,8 +357,9 @@ void Uc1Surface::paint_()
                 if (const auto ir = lv->find(h.ch + 1); ir != lv->end()) dbR = static_cast<float>(ir->second);
         }
     }
-    for (auto& f : uc1::ioMeterFrames(false, dbL, dbR, cMeter_[0], cMeter_[1])) dev_.send(std::move(f));
-    for (auto& f : uc1::ioMeterFrames(true,  dbL, dbR, cMeter_[2], cMeter_[3])) dev_.send(std::move(f));
+    for (auto& f : uc1::ioMeterFrames(false, dbL, dbR, cMeter_[0], cMeter_[1])) send_(std::move(f));
+    for (auto& f : uc1::ioMeterFrames(true,  dbL, dbR, cMeter_[2], cMeter_[3])) send_(std::move(f));
+    return forced;
 }
 
 void Uc1Surface::paintMain_()
@@ -352,19 +396,19 @@ void Uc1Surface::paintMain_()
             || cChannel_.substr(0, cChannel_.find('|', cChannel_.find('|') + 1))
                != key.substr(0, key.find('|', key.find('|') + 1));
         cChannel_ = key;
-        dev_.send(uc1::buildCentralLabel(bar));
-        dev_.send(uc1::buildFocusedColour(static_cast<std::uint8_t>(palette)));
-        dev_.send(uc1::buildTrackNameTripleSmall(prev, curr, next));
+        send_(uc1::buildCentralLabel(bar));
+        send_(uc1::buildFocusedColour(static_cast<std::uint8_t>(palette)));
+        send_(uc1::buildTrackNameTripleSmall(prev, curr, next));
         cLarge_ = uc1::buildTrackNameTripleLarge(prev, curr, next);
-        dev_.send(std::vector<std::uint8_t>(cLarge_));
+        send_(std::vector<std::uint8_t>(cLarge_));
         for (auto& f : uc1::buildSevenSeg(h.ch >= 0 ? static_cast<unsigned>(h.ch + 1) : 0u))
-            dev_.send(std::move(f));
+            send_(std::move(f));
         // Another channel: the last readout belonged to the old one.
         if (channelMoved) {
             for (int z = 0; z < 2; ++z)
                 if (!cReadout_[z].empty()) {
                     cReadout_[z].clear();
-                    dev_.send(uc1::buildDisplayInvalidate(z == 0 ? uc1::zone::kChannelStripReadout
+                    send_(uc1::buildDisplayInvalidate(z == 0 ? uc1::zone::kChannelStripReadout
                                                                  : uc1::zone::kBusCompReadout));
                 }
         }
@@ -397,9 +441,9 @@ void Uc1Surface::paintMain_()
                 cReadout_[z] = text;
                 // SSL 360°'s burst (Rea-Sixty's pushFocusedParamReadout_):
                 // precursor, the large triple, the text.
-                dev_.send(uc1::buildReadoutPrecursor(0x00));
-                if (!cLarge_.empty()) dev_.send(std::vector<std::uint8_t>(cLarge_));
-                dev_.send(uc1::buildDisplayText(z == 0 ? uc1::zone::kChannelStripReadout
+                send_(uc1::buildReadoutPrecursor(0x00));
+                if (!cLarge_.empty()) send_(std::vector<std::uint8_t>(cLarge_));
+                send_(uc1::buildDisplayText(z == 0 ? uc1::zone::kChannelStripReadout
                                                        : uc1::zone::kBusCompReadout, text, text.size()));
             }
             readoutMs_[z] = now;
@@ -407,7 +451,7 @@ void Uc1Surface::paintMain_()
             const int o = 1 - z;
             if (!cReadout_[o].empty()) {
                 cReadout_[o].clear();
-                dev_.send(uc1::buildDisplayInvalidate(o == 0 ? uc1::zone::kChannelStripReadout
+                send_(uc1::buildDisplayInvalidate(o == 0 ? uc1::zone::kChannelStripReadout
                                                              : uc1::zone::kBusCompReadout));
             }
         }
@@ -415,7 +459,7 @@ void Uc1Surface::paintMain_()
     for (int z = 0; z < 2; ++z) {
         if (cReadout_[z].empty() || now - readoutMs_[z] < kReadoutHoldMs) continue;
         cReadout_[z].clear();
-        dev_.send(uc1::buildDisplayInvalidate(z == 0 ? uc1::zone::kChannelStripReadout
+        send_(uc1::buildDisplayInvalidate(z == 0 ? uc1::zone::kChannelStripReadout
                                                      : uc1::zone::kBusCompReadout));
     }
 }
@@ -426,10 +470,10 @@ void Uc1Surface::paintMenu_()
 {
     const int kind = presetKind_.load();
     if (menu_.load() == kPick) {
-        dev_.send(uc1::buildLcdHeader("PRESETS"));
-        dev_.send(uc1::buildTrackNameTripleLarge("", kind == 0 ? "SNAPSHOTS" : "LAYOUTS",
+        send_(uc1::buildLcdHeader("PRESETS"));
+        send_(uc1::buildTrackNameTripleLarge("", kind == 0 ? "SNAPSHOTS" : "LAYOUTS",
                                                  kind == 0 ? "LAYOUTS" : "SNAPSHOTS"));
-        dev_.send(uc1::buildMenuCommit());
+        send_(uc1::buildMenuCommit());
         return;
     }
     const int n   = countOf(kind);
@@ -441,12 +485,12 @@ void Uc1Surface::paintMenu_()
         std::string s = (d.led == 2 ? "* " : "") + utf8ToLatin1(d.label);
         return cut(s, 14);
     };
-    dev_.send(uc1::buildCentralMode(uc1::CentralMode::PresetsSub));
-    dev_.send(uc1::buildLcdHeader(kind == 0 ? "SNAPSHOTS " : "LAYOUTS "));
-    dev_.send(uc1::buildPresetListScroll(slot(sel - 2), slot(sel - 1), slot(sel), slot(sel + 1), slot(sel + 2)));
-    dev_.send(uc1::buildLcdSubHeader("PRESETS"));
-    dev_.send(uc1::buildMenuIndicator08());
-    dev_.send(uc1::buildMenuCommit());
+    send_(uc1::buildCentralMode(uc1::CentralMode::PresetsSub));
+    send_(uc1::buildLcdHeader(kind == 0 ? "SNAPSHOTS " : "LAYOUTS "));
+    send_(uc1::buildPresetListScroll(slot(sel - 2), slot(sel - 1), slot(sel), slot(sel + 1), slot(sel + 2)));
+    send_(uc1::buildLcdSubHeader("PRESETS"));
+    send_(uc1::buildMenuIndicator08());
+    send_(uc1::buildMenuCommit());
 }
 
 // ── input, on the device thread ──────────────────────────────────────────────
@@ -471,6 +515,18 @@ void Uc1Surface::onKnob_(const uc1::KnobEvent& e)
     ext::setInputSurface(ext::kSurfaceUc1);
     if (sleep_.wake(nowMs_(), true)) return;       // a turn on a dark surface only wakes
     if (e.delta == 0) return;
+    // ⇨ AN OVERLAY'S POT (plan 19, F1): its turns go to the overlay only. The two
+    // encoders count detents, as a face's (uc1::stepDetents).
+    if (e.id < 32) {
+        const auto om = ovMap();
+        if (ext::Uc1Link* o = om->owner(om->knob[e.id])) {
+            int steps = e.delta;
+            if (e.id == uc1::knob::kChannelEncoder)  steps = uc1::stepDetents(ovChAcc_, ovChLast_, e.delta);
+            else if (e.id == uc1::knob::kBcEncoder)  steps = uc1::stepDetents(ovSecAcc_, ovSecLast_, e.delta);
+            if (steps != 0) o->knob(e.id, steps);
+            return;
+        }
+    }
     // An extension shows: every pot is its own (Frank 12.12.2026), unless PRESETS is open.
     if (const int m = extNow_(); m >= 0 && menu_.load() == kMain) {
         ext_[static_cast<size_t>(m)]->knob(e);
@@ -551,6 +607,15 @@ void Uc1Surface::onButton_(const uc1::ButtonEvent& e)
     const bool woke = sleep_.wake(nowMs_(), e.pressed);
     if (wakeSwallow_.button(e.id, e.pressed, woke)) return;
     const uc1rme::Key k = uc1rme::key(e.id);
+    // ⇨ AN OVERLAY'S KEY (plan 19, F1). Never 360 and PRESETS: they have no names,
+    // so no overlay can own them.
+    if (e.id < 32) {
+        const auto om = ovMap();
+        if (ext::Uc1Link* o = om->owner(om->key[e.id])) {
+            o->button(e.id, e.pressed);
+            return;
+        }
+    }
     // An extension shows: every key is its own, but 360 and PRESETS (Frank 12.12.2026).
     if (const int m = extNow_(); m >= 0 && menu_.load() == kMain
         && k.kind != uc1rme::Kind::Settings && k.kind != uc1rme::Kind::Presets) {

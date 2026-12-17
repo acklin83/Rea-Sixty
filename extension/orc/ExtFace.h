@@ -529,6 +529,46 @@ class Uc1Link {
     std::array<std::atomic<bool>, 32> queued_{};
 };
 
+// ── the UC1's overlay (plan 19, F1) ──────────────────────────────────────────
+// The pots (ring and turns), the keys (lamp and presses), the meters, the three
+// gain-reduction displays. The centre display stays with what is under it: a script
+// that wants it shows a face.
+struct Uc1OverShow {
+    Uc1Show              s;
+    std::array<bool, 32> knobOwn{};   // by knob id: knobs.<name> named
+    std::array<bool, 32> keyOwn{};    // by button id: keys.<name> named
+    bool meters = false, grBus = false, grComp = false, grGate = false;
+};
+
+class Uc1Overlay {
+  public:
+    Uc1Overlay(std::string id, int under, std::shared_ptr<Uc1Link> input)
+        : id_(std::move(id)), under_(under), input_(std::move(input)), show_(std::make_shared<Uc1OverShow>())
+    {
+    }
+    const std::string& id() const { return id_; }
+    int  under() const            { return under_; }
+    bool alive() const            { return input_->alive(); }
+    Uc1Link& input() const        { return *input_; }
+    std::shared_ptr<const Uc1OverShow> show() const
+    {
+        std::lock_guard<std::mutex> lk(mu_);
+        return show_;
+    }
+    void setShow(std::shared_ptr<const Uc1OverShow> s)
+    {
+        std::lock_guard<std::mutex> lk(mu_);
+        show_ = std::move(s);
+    }
+
+  private:
+    const std::string              id_;
+    const int                      under_;
+    std::shared_ptr<Uc1Link>       input_;
+    mutable std::mutex             mu_;
+    std::shared_ptr<const Uc1OverShow> show_;
+};
+
 // ── actions ──────────────────────────────────────────────────────────────────
 
 // One action of one extension (orc.actions.add). ORC registers it as the builtin

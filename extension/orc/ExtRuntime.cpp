@@ -1110,13 +1110,9 @@ struct Api {
 
     // face:show{ title, left, right, info, colour, number, readout, busReadout,
     //            knobs = { name = 0..1 }, keys = {...}, meters = { inL, inR, outL, outR } }
-    static int uc1Show(lua_State* L)
+    // A UC1 show's fields (face:show and overlay:show alike).
+    static void readUc1Show(lua_State* L, int t, Uc1Show* show)
     {
-        Extension& x = ext(L);
-        if (!x.uc1_) luaL_error(L, "face:show: no face (orc.uc1.face)");
-        const int t = lua_gettop(L) >= 2 ? 2 : 1;
-        luaL_checktype(L, t, LUA_TTABLE);
-        auto show = std::make_shared<Uc1Show>();
         const char* w = "face:show";
         show->title      = optText(L, t, "title", w);
         show->left       = optText(L, t, "left", w);
@@ -1206,7 +1202,77 @@ struct Api {
         lua_pop(L, 1);
 
         readKeyLamps(L, t, &uc1ButtonId, show->keys, w);
+    }
+
+    static int uc1Show(lua_State* L)
+    {
+        Extension& x = ext(L);
+        if (!x.uc1_) luaL_error(L, "face:show: no face (orc.uc1.face)");
+        const int t = lua_gettop(L) >= 2 ? 2 : 1;
+        luaL_checktype(L, t, LUA_TTABLE);
+        auto show = std::make_shared<Uc1Show>();
+        readUc1Show(L, t, show.get());
         x.uc1_->setShow(std::move(show));
+        return 0;
+    }
+
+    // ── plan 19, F1: the UC1's overlay ─────────────────────────────────────────
+
+    // orc.uc1.overlay{ under, onKnob, onButton, onLeave }
+    static int uc1Overlay(lua_State* L)
+    {
+        Extension& x = ext(L);
+        needMain(L, "orc.uc1.overlay");
+        const char* w = "orc.uc1.overlay";
+        const auto& sf = x.manifest_.surfaces;
+        if (std::find(sf.begin(), sf.end(), "uc1") == sf.end())
+            luaL_error(L, "%s: \"uc1\" is not among the manifest's surfaces", w);
+        if (x.uc1Ov_) luaL_error(L, "%s: an extension has one UC1 overlay", w);
+        luaL_checktype(L, 1, LUA_TTABLE);
+        const int under = readUnder(L, w);
+        Uc1Refs r;
+        r.onKnob   = optFunction(L, 1, "onKnob", w);
+        r.onButton = optFunction(L, 1, "onButton", w);
+        r.onLeave  = optFunction(L, 1, "onLeave", w);
+        x.uc1Ov_ = std::make_shared<Uc1Overlay>(
+            x.manifest_.id, under, std::make_shared<Uc1Link>(x.manifest_.id, x.manifest_.name, x.port_, r));
+        lua_createtable(L, 0, 1);
+        lua_pushcfunction(L, &Api::uc1OverlayShow, "show");
+        lua_setfield(L, -2, "show");
+        lua_setreadonly(L, -1, 1);
+        return 1;
+    }
+
+    // overlay:show{ knobs, keys, meters, grBus, grComp, grGate }
+    static int uc1OverlayShow(lua_State* L)
+    {
+        Extension& x = ext(L);
+        if (!x.uc1Ov_) luaL_error(L, "overlay:show: no overlay (orc.uc1.overlay)");
+        const int t = lua_gettop(L) >= 2 ? 2 : 1;
+        luaL_checktype(L, t, LUA_TTABLE);
+        for (const char* k : { "title", "left", "right", "info", "colour", "number", "readout", "busReadout",
+                               "screen", "header", "subheader", "value", "unit", "arc", "active", "rows", "busBypass" })
+            if (has(L, t, k))
+                luaL_error(L, "overlay:show: %s is the UC1's display, which stays with what is under the overlay", k);
+        auto o = std::make_shared<Uc1OverShow>();
+        readUc1Show(L, t, &o->s);
+        lua_getfield(L, t, "knobs");
+        if (lua_istable(L, -1)) {
+            const int kt = lua_gettop(L);
+            lua_pushnil(L);
+            while (lua_next(L, kt) != 0) {
+                const int id = uc1KnobId(lua_tostring(L, -2));   // a name, readUc1Show checked it
+                if (id >= 0) o->knobOwn[static_cast<size_t>(id)] = true;
+                lua_pop(L, 1);
+            }
+        }
+        lua_pop(L, 1);
+        for (int id = 0; id < 32; ++id) o->keyOwn[static_cast<size_t>(id)] = o->s.keys[static_cast<size_t>(id)].set;
+        o->meters = has(L, t, "meters");
+        o->grBus  = has(L, t, "grBus");
+        o->grComp = has(L, t, "grComp");
+        o->grGate = has(L, t, "grGate");
+        x.uc1Ov_->setShow(std::move(o));
         return 0;
     }
 
@@ -2827,6 +2893,7 @@ bool Extension::setup_()
         close("uf1");
         sub("uc1");
         fn("face", &Api::uc1Face);
+        fn("overlay", &Api::uc1Overlay);
         close("uc1");
         sub("actions");
         fn("add", &Api::actionsAdd);

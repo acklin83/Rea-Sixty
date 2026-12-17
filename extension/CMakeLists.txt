@@ -1452,7 +1452,7 @@ if(APPLE OR WIN32)
     set(ORC_EXT_NET_DEPS src/WsClient.cpp ${ORC_HTTP_SOURCE})
     # What ties them to ORC (stage 2): the face on the UF8 and the builtins. These
     # need ORC's surfaces and the bindings, the host above does not.
-    set(ORC_EXT_ORC_SOURCES orc/ExtUf8Face.cpp orc/ExtUf1Face.cpp orc/ExtUf1Overlay.cpp orc/ExtUc1Face.cpp orc/ExtActions.cpp)
+    set(ORC_EXT_ORC_SOURCES orc/ExtUf8Face.cpp orc/ExtUf1Face.cpp orc/ExtUf1Overlay.cpp orc/ExtUc1Face.cpp orc/ExtUc1Overlay.cpp orc/ExtActions.cpp)
     # Rea-Sixty's C++ version of what moved (stage 4), for the format comparison in
     # test_ext_moved: the same text in the modes files from either side.
     set(ORC_EXT_MOVED_CPP src/ObsManager.cpp src/ObsProto.cpp src/DynaMountManager.cpp src/DynaMountClient.cpp src/HueManager.cpp src/HueClient.cpp src/HueColor.cpp)
@@ -1831,7 +1831,7 @@ if(APPLE)
     endforeach()
     # Stage 2b: an extension's UF1 face, into recorded frames. It paints with
     # TotalMix' own pieces (RmeFace), so it links what test_uf8_faces links.
-    add_executable(test_ext_surfaces tests/test_ext_surfaces.cpp orc/ExtUf1Face.cpp orc/ExtUf1Overlay.cpp orc/ExtUc1Face.cpp ${ORC_EXT_SOURCES} ${ORC_SHARED_SOURCES} ${ORC_DAW_SOURCES})
+    add_executable(test_ext_surfaces tests/test_ext_surfaces.cpp orc/ExtUf1Face.cpp orc/ExtUf1Overlay.cpp orc/ExtUc1Face.cpp orc/ExtUc1Overlay.cpp ${ORC_EXT_SOURCES} ${ORC_SHARED_SOURCES} ${ORC_DAW_SOURCES})
     add_dependencies(test_ext_surfaces orc_libusb)
     target_include_directories(test_ext_surfaces PRIVATE src orc vendor/WDL "${WDL_DIR}" tests
         "${ORC_LIBUSB_PREFIX}/install/include/libusb-1.0")
@@ -2020,7 +2020,7 @@ if(WIN32 AND ORC_WINDOWS)
             "${CMAKE_CURRENT_SOURCE_DIR}/orc/extensions/${tdir}"
             "${CMAKE_CURRENT_SOURCE_DIR}/tests/ext/${tname}.luau")
     endforeach()
-    add_executable(test_ext_surfaces tests/test_ext_surfaces.cpp orc/ExtUf1Face.cpp orc/ExtUf1Overlay.cpp orc/ExtUc1Face.cpp ${ORC_EXT_SOURCES} ${ORC_SHARED_SOURCES} ${ORC_DAW_SOURCES})
+    add_executable(test_ext_surfaces tests/test_ext_surfaces.cpp orc/ExtUf1Face.cpp orc/ExtUf1Overlay.cpp orc/ExtUc1Face.cpp orc/ExtUc1Overlay.cpp ${ORC_EXT_SOURCES} ${ORC_SHARED_SOURCES} ${ORC_DAW_SOURCES})
     orc_windows_program(test_ext_surfaces)
     target_include_directories(test_ext_surfaces PRIVATE tests)
     target_link_libraries(test_ext_surfaces PRIVATE orc_luau)

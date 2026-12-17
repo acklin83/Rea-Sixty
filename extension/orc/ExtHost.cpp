@@ -286,6 +286,16 @@ std::vector<std::shared_ptr<Uf1Overlay>> Host::uf1Overlays() const
     return out;
 }
 
+std::vector<std::shared_ptr<Uc1Overlay>> Host::uc1Overlays() const
+{
+    std::vector<std::shared_ptr<Uc1Overlay>> out;
+    for (const auto& x : running_) {
+        if (!x->waitLoaded(0)) continue;
+        if (auto o = x->uc1Overlay()) out.push_back(std::move(o));
+    }
+    return out;
+}
+
 std::vector<std::shared_ptr<Uf1Link>> Host::uf1Faces() const
 {
     std::vector<std::shared_ptr<Uf1Link>> out;

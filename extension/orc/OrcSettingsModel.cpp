@@ -942,7 +942,7 @@ std::string extJson()
                         + ",\"version\":" + jstr(e.version) + ",\"author\":" + jstr(x->manifest().author)
                         + ",\"state\":" + jstr(runStateName(e.state)) + ",\"reason\":" + jstr(e.reason)
                         + ",\"face\":" + jbool(loaded && x->faceSurfaces() != 0)
-                        + ",\"overlay\":" + jbool(loaded && (x->uf8Overlay() != nullptr || x->uf1Overlay() != nullptr))
+                        + ",\"overlay\":" + jbool(loaded && (x->uf8Overlay() != nullptr || x->uf1Overlay() != nullptr || x->uc1Overlay() != nullptr))
                         + ",\"ovRank\":" + std::to_string(ex::overlayRank(e.id))
                         + ",\"consent\":" + jstr(consent) + ",\"perms\":" + perms
                         + ",\"bundled\":" + jbool(x->privileged()) + ",\"origin\":" + originOf(e.id)
