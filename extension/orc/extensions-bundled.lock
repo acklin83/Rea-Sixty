@@ -1,0 +1,6 @@
+# The extensions ORC brings, as released: id, version, content (tools/check_ext_docs.py,
+# check_bundled). Changed content needs a new version, or ORC leaves the user's old
+# copy in place and it stops being ORC's own (17.12.2026).
+ch.stoersender.dynamount 1.0.1 2d5054e899081c84e07e6b3112cb4ae6b03100e306779e249117b867042a48c6
+ch.stoersender.hue 1.0.1 a7e83343888ef0fa5b93e9abd72ca39aeaab4ddb7a38875d81a834e76f8fd914
+ch.stoersender.obs 1.0.1 749334c27ca676800b4e62672b78a49948fb1a5b655357c3a05b0a9300840122

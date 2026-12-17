@@ -14,6 +14,8 @@ name orc.* calls that exist, and its limits must be the code's.
 Plan .local-docs/orc-extensions-plan.md section 17 (stage 6, D2/D3). Exit code 1
 with a list when something is off.
 """
+import hashlib
+import json
 import re
 import sys
 from pathlib import Path
@@ -209,6 +211,53 @@ def check_agents(api):
             problems.append(f"AGENTS.md: the {what} limit says {m.group(1)}, the code has {code}")
 
 
+
+def bundled_hash(folder):
+    """The code of one bundled extension as ORC compares it (ExtHost.cpp
+    codeFiles): every file but data/ and dot files, by relative path."""
+    h = hashlib.sha256()
+    files = []
+    for f in sorted(folder.rglob("*")):
+        rel = f.relative_to(folder)
+        if not f.is_file() or rel.parts[0] == "data" or rel.parts[0].startswith("."):
+            continue
+        files.append(rel.as_posix())
+    for rel in files:
+        h.update(rel.encode() + b"\0" + (folder / rel).read_bytes() + b"\0")
+    return h.hexdigest()
+
+
+def check_bundled():
+    """⛔ A bundled extension that changes keeps its version only at a price:
+    ORC copies its package over the user's copy only for a NEWER version
+    (Host::installBundled_), and runs the user's copy as ORC's own only while
+    every file matches (matchesBundled_). Changed files under an old version
+    leave the old copy in place, no longer ORC's: it waits for the user's Allow,
+    and Hue and DynaMount were gone from their layers (17.12.2026).
+    orc/extensions-bundled.lock pins id, version and content; a new version
+    goes there with its new content."""
+    lock_path = ORC / "extensions-bundled.lock"
+    lock = {}
+    if lock_path.is_file():
+        for line in read(lock_path).splitlines():
+            if line.strip() and not line.startswith("#"):
+                i, v, h = line.split()
+                lock[i] = (v, h)
+    for folder in sorted((ORC / "extensions").iterdir()):
+        if not folder.is_dir():
+            continue
+        m = json.loads(read(folder / "extension.json"))
+        ver, have = m.get("version", ""), bundled_hash(folder)
+        if folder.name not in lock:
+            problems.append(f"extensions-bundled.lock: no line for {folder.name} ({ver} {have})")
+            continue
+        lv, lh = lock[folder.name]
+        if lv == ver and lh != have:
+            problems.append(f"{folder.name}: changed, still version {ver}. Raise the version in its "
+                            f"extension.json, then: {folder.name} <new version> {have}")
+        elif lv != ver:
+            problems.append(f"extensions-bundled.lock: {folder.name} is {ver} now: {folder.name} {ver} {have}")
+
 def main():
     api = api_from_code()
     if len(api) < 40:
@@ -218,6 +267,7 @@ def main():
     check_guide(api)
     check_bridge(*bridge_from_code())
     check_agents(api)
+    check_bundled()
     if problems:
         print("check_ext_docs: the docs for extension authors do not match the code:")
         for p in problems:

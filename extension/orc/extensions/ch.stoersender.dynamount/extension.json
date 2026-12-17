@@ -1,7 +1,7 @@
 {
   "id": "ch.stoersender.dynamount",
   "name": "DynaMount",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "api": 1,
   "minOrc": "2.0.0",
   "author": "Störsender Studio",
