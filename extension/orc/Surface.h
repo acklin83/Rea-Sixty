@@ -30,6 +30,7 @@
 #include "UF1Device.h"
 #include "Uf1Spread.h"
 #include "ExtUf1Face.h"
+#include "ExtUf1Overlay.h"
 #include "Uc1Surface.h"
 #include "Uf8Surface.h"
 
@@ -133,6 +134,18 @@ class Surface {
     std::atomic<int>                         uf1Mode_{-1};
     // The DAW's UF1 face (DawUf1.h), the last in uf1Ext_; -1 before start().
     int                                      uf1Daw_ = -1;
+    // ⇨ THE UF1's OVERLAYS (plan 19, F1, ExtUf1Overlay.h): all of them, and who owns
+    // which cell this pass (built in loop_, read by onEvent_ as one snapshot).
+    std::vector<std::shared_ptr<orc::ext::Uf1Overlay>> uf1Ov_;
+    mutable std::mutex                    uf1OvMu_;
+    std::shared_ptr<const Uf1OverMap>     uf1OvMap_ = std::make_shared<Uf1OverMap>();
+    std::shared_ptr<const Uf1OverMap> uf1OverMap() const
+    {
+        std::lock_guard<std::mutex> lk(uf1OvMu_);
+        return uf1OvMap_;
+    }
+    // An event for an overlay's cell: handed to it, true. Device thread.
+    bool routeUf1Overlay_(const Uf1OverMap& m, const ::uf1::InputEvent& ev);
 
     std::atomic<bool>     faderTouched_{false};
     std::atomic<uint16_t> faderPos_{0};

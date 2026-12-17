@@ -194,6 +194,10 @@ void Surface::onEvent_(const ::uf1::InputEvent& ev)
         return;
     }
 
+    // ⇨ AN OVERLAY'S CELL (plan 19, F1): its input goes to the overlay, never to
+    // what is under it as well. The map is this pass's, the same the paint used.
+    if (const auto om = uf1OverMap(); !om->empty() && routeUf1Overlay_(*om, ev)) return;
+
     // ⇨ AN EXTENSION SHOWS: every control is its own (Frank 12.12.2026: "immer
     // alles"), the jog included. ORC keeps 360 and the keys with a show action.
     if (const int m = uf1ExtNow_(); m >= 0) {
@@ -265,6 +269,70 @@ void Surface::onEvent_(const ::uf1::InputEvent& ev)
     }
 
     for (const auto& [addr, val] : w) mgr.send(addr, val);
+}
+
+bool Surface::routeUf1Overlay_(const Uf1OverMap& m, const ::uf1::InputEvent& ev)
+{
+    namespace b = ::uf1::btn;
+    using C = orc::ext::Uf1Cell;
+    using T = orc::ext::Uf1Turn;
+    switch (ev.kind) {
+        case ::uf1::InputKind::FaderTouch:
+            if (auto* o = m.cellOwner(C::Fader)) {
+                faderTouched_.store(ev.pressed);
+                if (ev.pressed) dev_.sendPriority(::uf1::buildMotorEnable(false));
+                o->touch(ev.pressed);
+                return true;
+            }
+            return false;
+        case ::uf1::InputKind::FaderPosition:
+            if (auto* o = m.cellOwner(C::Fader)) {
+                faderPos_.store(ev.position);
+                faderHasPos_.store(true);
+                if (faderTouched_.load()) o->fader(::uf1::faderPosToNorm(ev.position));
+                return true;
+            }
+            return false;
+        case ::uf1::InputKind::EncoderRotate: {
+            orc::ext::Uf1Link* o = nullptr;
+            T what = T::Pot1;
+            switch (ev.id) {
+                case ::uf1::enc::kVpot1: o = m.owner(m.pot[0]); what = T::Pot1; break;
+                case ::uf1::enc::kVpot2: o = m.owner(m.pot[1]); what = T::Pot2; break;
+                case ::uf1::enc::kVpot3: o = m.owner(m.pot[2]); what = T::Pot3; break;
+                case ::uf1::enc::kVpot4: o = m.owner(m.pot[3]); what = T::Pot4; break;
+                case ::uf1::enc::kVpotAboveFader: o = m.cellOwner(C::FaderPot); what = T::FaderPot; break;
+                case ::uf1::enc::kJog:     o = m.owner(m.jog); what = T::Jog; break;
+                case ::uf1::enc::kChannel: o = m.owner(m.channel); what = T::Channel; break;
+                default: break;
+            }
+            if (!o) return false;
+            o->turn(what, ev.delta);
+            return true;
+        }
+        case ::uf1::InputKind::Button: {
+            // ORC's: 360 and a key the user put a show action on.
+            if (ev.id == b::k360 || uf1RunsShow_(ev.id)) return false;
+            if (ev.id >= b::kDisplaySoft1 && ev.id <= b::kDisplaySoft4) {
+                const int k = ev.id - b::kDisplaySoft1;
+                if (auto* o = m.owner(m.soft[static_cast<size_t>(k)])) { o->softKey(k, ev.pressed); return true; }
+                return false;
+            }
+            orc::ext::Uf1Link* o = nullptr;
+            if      (ev.id == b::kSolo) o = m.cellOwner(C::Solo);
+            else if (ev.id == b::kCut)  o = m.cellOwner(C::Cut);
+            else if (ev.id == b::kSel)  o = m.cellOwner(C::Sel);
+            else if (ev.id == b::kChannelSoftKey) o = m.cellOwner(C::ChannelSoftKey);
+            else if (ev.id == b::kVpotAboveFaderPush) o = m.cellOwner(C::FaderPot);
+            else if (ev.id >= b::kVpot1Push && ev.id <= b::kVpot4Push) o = m.owner(m.pot[static_cast<size_t>(ev.id - b::kVpot1Push)]);
+            if (!o && ev.id < 64) o = m.owner(m.key[ev.id]);
+            if (!o) return false;
+            o->button(ev.id, ev.pressed);
+            return true;
+        }
+        default:
+            return false;
+    }
 }
 
 // ⇨ THE SIDE-CAR'S SOFT-KEY BANKS, the extension's uf1SideCarSoftKeys_ minus
@@ -374,8 +442,10 @@ void Surface::start()
     if (!uf8_) uf8_ = std::make_unique<Uf8Surface>(in_, uf8ScBank_, sleep_, settingsRequest_, settingsShown_);
     if (!uc1_) uc1_ = std::make_unique<Uc1Surface>(in_, sleep_, settingsRequest_);
     if (uf1Daw_ < 0) {
-        if (auto* h = orc::ext::Host::current())
+        if (auto* h = orc::ext::Host::current()) {
             for (auto& link : h->uf1Faces()) uf1Ext_.push_back(std::make_unique<ExtUf1Face>(link));
+            uf1Ov_ = h->uf1Overlays();
+        }
         // ⇨ THE DAW ON THE UF1 (DawUf1.h): one more face for the same painter.
         uf1Ext_.push_back(std::make_unique<ExtUf1Face>(std::make_shared<orc::daw::DawUf1>()));
         uf1Daw_ = static_cast<int>(uf1Ext_.size()) - 1;
@@ -428,15 +498,31 @@ void Surface::loop_()
     // ⇨ THE HOST'S ANSWERS TO THE SHARED PAINTER. Each one is a thing the
     // extension answers from its own globals; unset ones are states (no MODE
     // menu, one soft-key bank, no flash text, no lamps of ours yet).
+    // ⇨ THE OVERLAYS (plan 19, F1): this pass's map, the gate on the painters' sink,
+    // the overlay's own painter. The hooks below read `ovMap` as they run.
+    std::shared_ptr<const Uf1OverMap> ovMap = std::make_shared<Uf1OverMap>();
+    Uf1Gate        ovGate;
+    Uf1OverPainter ovPaint;
+    std::string    ovClaims;
+    auto gated = [this, &ovMap, &ovGate](std::vector<std::uint8_t> fr, bool priority) {
+        auto g = ovGate.filter(*ovMap, std::move(fr));
+        if (g.empty()) return;
+        ++sent_;
+        if (priority) dev_.sendPriority(std::move(g));
+        else          dev_.send(std::move(g));
+    };
+
     rmef::Host host;
     host.faderTouched = [this] { return faderTouched_.load(); };
     host.faderHasPos  = [this] { return faderHasPos_.load(); };
     host.faderPos     = [this] { return faderPos_.load(); };
     // The device has ONE V-Pot row and one cache for it.
     uf1spread::VpotCache vpotCache;
-    host.emitVpotRow = [this, &vpotCache](const uf1spread::VpotRow& r, bool f) {
+    host.emitVpotRow = [this, &vpotCache, &ovMap](const uf1spread::VpotRow& r, bool f) {
         if (f) vpotCache = uf1spread::VpotCache{};
-        uf1spread::paintVpotRow(r, vpotCache,
+        uf1spread::VpotRow row = r;
+        patchVpotRow(*ovMap, row);   // an overlay's pots (plan 19, F1)
+        uf1spread::paintVpotRow(row, vpotCache,
             [this](std::vector<std::uint8_t> fr) { dev_.send(std::move(fr)); });
     };
     // ⇨ THE SOFT KEYS: the extension's own emitter and bank cell
@@ -468,7 +554,7 @@ void Surface::loop_()
     //   CYCLE, CLICK  nothing in ORC for now, dark.
     std::array<int, 9> ptCache{};
     auto ptNav = std::chrono::steady_clock::time_point{};
-    host.buttonLeds = [this, &ptCache, &ptNav](bool f, const uf1spread::BtnAvail&) {
+    host.buttonLeds = [this, &ptCache, &ptNav, &gated](bool f, const uf1spread::BtnAvail&) {
         namespace bnd = uf8::bindings;
         static constexpr std::uint8_t kKeys[9] = {
             ::uf1::btn::kShift, ::uf1::btn::kRwd, ::uf1::btn::kFfw, ::uf1::btn::kStop,
@@ -503,27 +589,31 @@ void Surface::loop_()
             l.lamp = !rgb ? rmef::Lamp::Dark : on ? rmef::Lamp::Lit : rmef::Lamp::Dim;
             l.rgb = static_cast<std::int32_t>(rgb);
         }
-        const rmef::Out o{ [this](std::vector<std::uint8_t> fr) { ++sent_; dev_.send(std::move(fr)); },
-                           [this](std::vector<std::uint8_t> fr) { ++sent_; dev_.sendPriority(std::move(fr)); } };
+        const rmef::Out o{ [&gated](std::vector<std::uint8_t> fr) { gated(std::move(fr), false); },
+                           [&gated](std::vector<std::uint8_t> fr) { gated(std::move(fr), true); } };
         rmef::emitLamps(lamps.data(), lamps.size(), ptCache.data(), ptNav, o, f);
     };
     // The overview: the RME set's current bank, the extension's cells
     // (src/RmeSoftKeys), TotalMix' snapshots and layouts included since
     // 25.09.2026. No MODE menu to yield to.
-    host.sideCarSoftKeys = [this, &skCache, skSink](bool f) {
+    host.sideCarSoftKeys = [this, &skCache, skSink, &ovMap](bool f) {
         namespace bnd = uf8::bindings;
         const int bank = bnd::uf1SideCarBankBase(bnd::kUf1SideCarSetRme) + scBank_.load();
-        const auto cells = rme::softkeys::row(bank, rme::softkeys::half(in_), &in_);
+        auto cells = rme::softkeys::row(bank, rme::softkeys::half(in_), &in_);
+        patchSoftKeys(*ovMap, cells);
         uf1sk::emitRow(cells, f, /*ledsBorrowed*/ false, /*menuOpen*/ false, skCache, skSink);
     };
     // STRIP: the page's switches, built by the shared painter.
-    host.stripSoftKeys = [&skCache, skSink](const std::array<uf1spread::SkCell, 4>& cells,
-                                            bool f, bool ledsBorrowed, bool menuOpen) {
+    host.stripSoftKeys = [&skCache, skSink, &ovMap](const std::array<uf1spread::SkCell, 4>& c,
+                                                    bool f, bool ledsBorrowed, bool menuOpen) {
+        auto cells = c;
+        patchSoftKeys(*ovMap, cells);
         uf1sk::emitRow(cells, f, ledsBorrowed, menuOpen, skCache, skSink);
     };
     // Header and meter: handed to the pacer thread below.
-    host.publishCycle = [this](std::vector<std::vector<std::uint8_t>> meters,
-                               std::vector<std::vector<std::uint8_t>> tail) {
+    host.publishCycle = [this, &ovMap](std::vector<std::vector<std::uint8_t>> meters,
+                                       std::vector<std::vector<std::uint8_t>> tail) {
+        patchCycle(*ovMap, meters, tail);   // an overlay's meter and header cells
         auto p = std::make_shared<uf1pace::Parts>();
         p->meters = std::move(meters);
         p->tail   = std::move(tail);
@@ -531,7 +621,13 @@ void Surface::loop_()
         cycle_ = std::move(p);
     };
 
+    // The painters' sink goes through the overlays' gate; the overlay's own
+    // painter writes past it (`ovOut`).
     const rmef::Out out{
+        [&gated](std::vector<std::uint8_t> f) { gated(std::move(f), false); },
+        [&gated](std::vector<std::uint8_t> f) { gated(std::move(f), true); },
+    };
+    const rmef::Out ovOut{
         [this](std::vector<std::uint8_t> f) { ++sent_; dev_.send(std::move(f)); },
         [this](std::vector<std::uint8_t> f) { ++sent_; dev_.sendPriority(std::move(f)); },
     };
@@ -540,7 +636,9 @@ void Surface::loop_()
     // soft-key row, the pacer, the fader (ExtUf1Face.h).
     Uf1ExtHooks extHooks;
     extHooks.emitVpotRow  = host.emitVpotRow;
-    extHooks.emitSoftKeys = [&skCache, skSink](const std::array<uf1spread::SkCell, 4>& cells, bool f) {
+    extHooks.emitSoftKeys = [&skCache, skSink, &ovMap](const std::array<uf1spread::SkCell, 4>& c, bool f) {
+        auto cells = c;
+        patchSoftKeys(*ovMap, cells);
         uf1sk::emitRow(cells, f, /*ledsBorrowed*/ false, /*menuOpen*/ false, skCache, skSink);
     };
     extHooks.publishCycle  = host.publishCycle;
@@ -811,9 +909,29 @@ void Surface::loop_()
                 orc::ext::setShowing(orc::ext::kSurfaceUf1, m >= 0 ? uf1Ext_[static_cast<size_t>(m)]->id() : std::string());
             }
         }
+        // ⇨ WHO OWNS WHICH CELL THIS PASS (plan 19, F1): the overlays on what shows
+        // now. A change of owned cells repaints everything under them once, so a
+        // cell let go is the painter's again on the glass.
+        {
+            const int under = extPainted < 0 ? orc::ext::kUnderTotalMix
+                            : extPainted == uf1Daw_ ? orc::ext::kUnderDaw : orc::ext::kUnderFaces;
+            auto next = std::make_shared<const Uf1OverMap>(buildUf1OverMap(uf1Ov_, under));
+            for (const auto& o : ovMap->ovs) {
+                bool still = false;
+                for (const auto& n : next->ovs) still = still || n == o;
+                if (!still) o->input().leave();
+            }
+            const std::string claims = next->claims();
+            if (claims != ovClaims) { ovClaims = claims; force = true; }
+            ovMap = next;
+            std::lock_guard<std::mutex> lk(uf1OvMu_);
+            uf1OvMap_ = ovMap;
+        }
         if (dev_.isOpen()) {
+            const bool forced = force;
             if (extPainted >= 0) uf1Ext_[static_cast<size_t>(extPainted)]->paint(out, extHooks, force);
             else                 rmef::paint(faceCache, in_, host, out, force);
+            if (!ovMap->empty() || forced) ovPaint.paint(*ovMap, ovGate, ovOut, host.faderTouched, forced);
             force = false;
             cycleActive_.store(true);
         } else {

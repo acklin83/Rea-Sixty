@@ -114,6 +114,7 @@ class Extension {
     std::shared_ptr<Uf8Link>                        uf8() const     { return uf8_; }
     std::shared_ptr<Uf8Overlay>                     uf8Overlay() const { return uf8Ov_; }
     std::shared_ptr<Uf1Link>                        uf1() const     { return uf1_; }
+    std::shared_ptr<Uf1Overlay>                     uf1Overlay() const { return uf1Ov_; }
     std::shared_ptr<Uc1Link>                        uc1() const     { return uc1_; }
     const std::vector<std::shared_ptr<ActionLink>>& actions() const { return actions_; }
     const std::vector<Field>&                       schema() const  { return schema_; }
@@ -244,6 +245,7 @@ class Extension {
     std::shared_ptr<Uf8Link>                 uf8_;
     std::shared_ptr<Uf8Overlay>              uf8Ov_;   // plan 19, F1
     std::shared_ptr<Uf1Link>                 uf1_;
+    std::shared_ptr<Uf1Overlay>              uf1Ov_;   // plan 19, F1
     std::shared_ptr<Uc1Link>                 uc1_;
     std::vector<std::shared_ptr<ActionLink>> actions_;
     std::vector<Field>                       schema_;

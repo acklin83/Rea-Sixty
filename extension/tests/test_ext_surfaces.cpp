@@ -7,6 +7,8 @@
 #include "ExtRuntime.h"
 #include "ExtUc1Face.h"
 #include "ExtUf1Face.h"
+#include "ExtUf1Overlay.h"
+#include "Palette.h"
 #include "Uc1Leds.h"
 #include "Uf1EqCurve.h"
 #include "Protocol.h"
@@ -284,6 +286,87 @@ int main()
         rec.frames.clear();
         face.paint(rec.out(), h, false);
         EXPECT(sent(::uf1::buildScreen(0x0100, to1)) && row.layout1);
+    }
+    {
+        // F1 (plan 19): an overlay on the UF1. The cells it names, the gate that keeps
+        // the painter under it off them, the hooks, its own painter, its input.
+        auto x = run("uf1ov",
+            "local o = orc.uf1.overlay {\n"
+            "  onVpot = function(p, n) orc.log('ovpot ' .. p .. ' ' .. n) end,\n"
+            "  onButton = function(name, d) orc.log('ovbutton ' .. name .. ' ' .. tostring(d)) end,\n"
+            "  onSoftKey = function(k, d) orc.log('ovsoft ' .. k .. ' ' .. tostring(d)) end,\n"
+            "}\n"
+            "o:show { strip = { name = 'Pin', meterL = 1, meterR = 0 },\n"
+            "         pots = { nil, { name = '1176', value = 'In 3', ring = 0.4, colour = 'FF0000' } },\n"
+            "         softKeys = { [4] = { label = 'Pin', lamp = 'bright' } },\n"
+            "         keys = { play = 'bright' }, page = '1/1', time = 'PIN' }\n",
+            "[\"uf1\"]");
+        EXPECT(x->state() == RunState::Running && x->uf1Overlay() && !x->uf1());
+        const auto sh = x->uf1Overlay()->show();
+        EXPECT(sh->own[static_cast<int>(Uf1Cell::Name)] && sh->own[static_cast<int>(Uf1Cell::Meter)]
+               && !sh->own[static_cast<int>(Uf1Cell::Fader)] && !sh->own[static_cast<int>(Uf1Cell::FaderPot)]);
+        EXPECT(!sh->potOwn[0] && sh->potOwn[1] && sh->softOwn[3] && !sh->softOwn[0]);
+        EXPECT(sh->keyOwn[::uf1::btn::kPlay] && sh->headerOwn[3] && !sh->headerOwn[0] && sh->timeOwn);
+        const Uf1OverMap m = buildUf1OverMap({ x->uf1Overlay() }, kUnderTotalMix);
+        EXPECT(!m.empty() && m.cell[static_cast<int>(Uf1Cell::Name)] == 0 && m.pot[1] == 0 && m.pot[0] == -1);
+        EXPECT(buildUf1OverMap({ x->uf1Overlay() }, kUnderFaces).empty());
+        // The gate: the name's cell dropped, the readout through, the bars rewritten.
+        Uf1Gate gate;
+        const std::uint8_t nm[] = { 0x00, 'B', 'a', 's', 'e' };
+        EXPECT(gate.filter(m, ::uf1::buildScreen(::uf1::scr::kTrackName, nm)).empty());
+        EXPECT(!gate.filter(m, ::uf1::buildScreen(::uf1::scr::kOutputDb, nm)).empty());
+        EXPECT(gate.filter(m, ::uf1::buildLedLevel(static_cast<std::uint8_t>(::uf1::btn::kPlay - 0x18), 0)).empty());
+        EXPECT(!gate.filter(m, ::uf1::buildLedLevel(static_cast<std::uint8_t>(::uf1::btn::kStop - 0x18), 0)).empty());
+        const std::array<std::uint8_t, 4> base{ 1, 2, 3, 4 };
+        const auto bars = gate.filter(m, ::uf1::buildScreen(::uf1::scr::kColourBars4, base));
+        std::array<std::uint8_t, 4> want = base;
+        want[1] = uf8::quantize(0xFF0000);
+        EXPECT(bars == ::uf1::buildScreen(::uf1::scr::kColourBars4, want) && gate.baseBars() == base);
+        // The hooks.
+        uf1spread::VpotRow row;
+        uf1spread::vpotCellL1(row, 1, "Base", "base", 0.5, false);
+        patchVpotRow(m, row);
+        EXPECT(row.names[1] == "1176" && row.line[1] == "In 3");
+        std::array<uf1spread::SkCell, 4> cells{};
+        cells[0].label = "Snap";
+        patchSoftKeys(m, cells);
+        EXPECT(cells[3].label == "Pin" && cells[3].on && cells[0].label == "Snap");
+        std::vector<std::vector<std::uint8_t>> meters, tail;
+        const std::uint8_t z4[] = { 0, 0, 0, 0 };
+        meters.push_back(::uf1::buildScreen(0x0009, z4));
+        auto hdr = uf1spread::pageHeader(2, 3, false);
+        tail.push_back(::uf1::buildScreen(::uf1::scr::kHeaderRow, hdr));
+        patchCycle(m, meters, tail);
+        const std::uint8_t lr[] = { 31, 0, 0, 0 };
+        EXPECT(meters[0] == ::uf1::buildScreen(0x0009, lr));
+        hdr = uf1spread::pageHeader(2, 3, false);
+        for (std::size_t k = 0; k < 25; ++k) hdr[75 + k] = k < 3 ? static_cast<std::uint8_t>("1/1"[k]) : 0;
+        EXPECT(tail[0] == ::uf1::buildScreen(::uf1::scr::kHeaderRow, hdr));
+        // Its own painter: the name and the time go out past the gate.
+        Uf1OverPainter painter;
+        Recorder rec;
+        painter.paint(m, gate, rec.out(), [] { return false; }, true);
+        EXPECT(rec.hasText("Pin"));
+        std::array<std::uint8_t, 11> tc{};
+        ::uf1::encodeSeg7Text("PIN", tc.data());
+        bool time = false;
+        for (const auto& f : rec.frames) if (f == ::uf1::buildScreen(::uf1::scr::kTimecode, tc)) time = true;
+        EXPECT(time);
+        const std::size_t n = rec.frames.size();
+        painter.paint(m, gate, rec.out(), [] { return false; }, false);
+        EXPECT(rec.frames.size() == n);   // nothing new: nothing sent
+        // Its input.
+        m.owner(m.pot[1])->turn(Uf1Turn::Pot2, 2);
+        m.owner(m.key[::uf1::btn::kPlay])->button(::uf1::btn::kPlay, true);
+        m.owner(m.soft[3])->softKey(3, true);
+        settle(*x);
+        const std::string l = log(*x);
+        EXPECT(contains(l, "ovpot 2 2") && contains(l, "ovbutton play true") && contains(l, "ovsoft 4 true"));
+        if (g_fail) std::printf("%s", l.c_str());
+    }
+    {
+        auto x = run("uf1ovscreen", "local o = orc.uf1.overlay {}\no:show { screen = 'eq' }\n", "[\"uf1\"]");
+        EXPECT(x->state() == RunState::Failed && contains(x->reason(), "does not change the screen"));
     }
     {
         auto x = run("badunit", "local f = orc.uf1.face {}\nf:show { strip = { unit = 'Hz' } }\n", "[\"uf1\"]");

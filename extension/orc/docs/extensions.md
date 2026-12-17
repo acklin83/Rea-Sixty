@@ -427,6 +427,19 @@ overlay:show {
 - `onLeave` comes when the overlay stops sitting on the surface, because what is under it changed to something
   not in `under`.
 
+### An overlay on the UF1
+
+The same on the UF1, `orc.uf1.overlay{ under, ... }` with the UF1 face's callbacks, and `overlay:show` with the
+UF1 face's fields:
+
+- **The channel's cells:** the name (`name`, `number`, `info`, `colour`), the fader (`fader`, `readout`, `unit`),
+  the pot above the fader (`ring`, `ringStyle`, `value`; its turn and push), the soft key over the channel
+  (`softKey`), SOLO, CUT, SEL (`sel`, `selColour`), the meter (`meter`, `meterL`, `meterR`, `grComp`, `grGate`).
+- **The rest:** each of the four pots you put in `pots` (name, value, ring, colour; its turn and push), each soft
+  key, each key in `keys`, each of `title`, `subtitle`, `subtitle2`, `page` and `fine`, `time`, and `jog = true`,
+  `channel = true` for the jog wheel and the channel encoder.
+- An overlay does not change the large screen's layer: `screen` and `eq` are a face's.
+
 ### Calling a face up
 
 On every surface the action `Show <name>` calls your face up, and ORC's menu (the menu bar on the Mac, the

@@ -668,25 +668,7 @@ struct Api {
             luaL_error(L, "%s: \"uf8\" is not among the manifest's surfaces", w);
         if (x.uf8Ov_) luaL_error(L, "%s: an extension has one UF8 overlay", w);
         luaL_checktype(L, 1, LUA_TTABLE);
-        int under = 0;
-        lua_getfield(L, 1, "under");
-        if (lua_istable(L, -1)) {
-            const int ut = lua_gettop(L);
-            const int n = static_cast<int>(lua_objlen(L, ut));
-            for (int i = 1; i <= n; ++i) {
-                lua_rawgeti(L, ut, i);
-                const char* u = lua_isstring(L, -1) ? lua_tostring(L, -1) : "";
-                if      (std::string(u) == "totalmix") under |= kUnderTotalMix;
-                else if (std::string(u) == "daw")      under |= kUnderDaw;
-                else if (std::string(u) == "faces")    under |= kUnderFaces;
-                else luaL_error(L, "%s: under lists \"totalmix\", \"daw\" or \"faces\"", w);
-                lua_pop(L, 1);
-            }
-        } else if (!lua_isnil(L, -1)) {
-            luaL_error(L, "%s: under is a list", w);
-        }
-        lua_pop(L, 1);
-        if (under == 0) under = kUnderTotalMix | kUnderDaw;
+        const int under = readUnder(L, w);
         Uf8Refs r;
         r.onFader   = optFunction(L, 1, "onFader", w);
         r.onTouch   = optFunction(L, 1, "onTouch", w);
@@ -816,13 +798,9 @@ struct Api {
     }
 
     // face:show{ strip = {...}, pots = {...}, softKeys = {...}, title, subtitle, time, keys = {...} }
-    static int uf1Show(lua_State* L)
+    // A UF1 show's fields (face:show and overlay:show alike).
+    static void readUf1Show(lua_State* L, int t, Uf1Show* show)
     {
-        Extension& x = ext(L);
-        if (!x.uf1_) luaL_error(L, "face:show: no face (orc.uf1.face)");
-        const int t = lua_gettop(L) >= 2 ? 2 : 1;
-        luaL_checktype(L, t, LUA_TTABLE);
-        auto show = std::make_shared<Uf1Show>();
         const char* w = "face:show";
         show->title     = optText(L, t, "title", w);
         show->subtitle  = optText(L, t, "subtitle", w);
@@ -972,7 +950,134 @@ struct Api {
         lua_pop(L, 1);
 
         readKeyLamps(L, t, &uf1KeyId, show->keys, w);
+    }
+
+    static int uf1Show(lua_State* L)
+    {
+        Extension& x = ext(L);
+        if (!x.uf1_) luaL_error(L, "face:show: no face (orc.uf1.face)");
+        const int t = lua_gettop(L) >= 2 ? 2 : 1;
+        luaL_checktype(L, t, LUA_TTABLE);
+        auto show = std::make_shared<Uf1Show>();
+        readUf1Show(L, t, show.get());
         x.uf1_->setShow(std::move(show));
+        return 0;
+    }
+
+    // ── plan 19, F1: the UF1's overlay ─────────────────────────────────────────
+
+    // `under` of an overlay: "totalmix", "daw", "faces"; default the first two.
+    static int readUnder(lua_State* L, const char* w)
+    {
+        int under = 0;
+        lua_getfield(L, 1, "under");
+        if (lua_istable(L, -1)) {
+            const int ut = lua_gettop(L);
+            const int n = static_cast<int>(lua_objlen(L, ut));
+            for (int i = 1; i <= n; ++i) {
+                lua_rawgeti(L, ut, i);
+                const std::string u = lua_isstring(L, -1) ? lua_tostring(L, -1) : "";
+                if      (u == "totalmix") under |= kUnderTotalMix;
+                else if (u == "daw")      under |= kUnderDaw;
+                else if (u == "faces")    under |= kUnderFaces;
+                else luaL_error(L, "%s: under lists \"totalmix\", \"daw\" or \"faces\"", w);
+                lua_pop(L, 1);
+            }
+        } else if (!lua_isnil(L, -1)) {
+            luaL_error(L, "%s: under is a list", w);
+        }
+        lua_pop(L, 1);
+        return under ? under : (kUnderTotalMix | kUnderDaw);
+    }
+
+    // orc.uf1.overlay{ under, onFader, onTouch, onVpot, onFaderPot, onJog, onChannel,
+    //                  onSoftKey, onButton, onLeave }
+    static int uf1Overlay(lua_State* L)
+    {
+        Extension& x = ext(L);
+        needMain(L, "orc.uf1.overlay");
+        const char* w = "orc.uf1.overlay";
+        const auto& sf = x.manifest_.surfaces;
+        if (std::find(sf.begin(), sf.end(), "uf1") == sf.end())
+            luaL_error(L, "%s: \"uf1\" is not among the manifest's surfaces", w);
+        if (x.uf1Ov_) luaL_error(L, "%s: an extension has one UF1 overlay", w);
+        luaL_checktype(L, 1, LUA_TTABLE);
+        const int under = readUnder(L, w);
+        Uf1Refs r;
+        r.onFader    = optFunction(L, 1, "onFader", w);
+        r.onTouch    = optFunction(L, 1, "onTouch", w);
+        r.onVpot     = optFunction(L, 1, "onVpot", w);
+        r.onFaderPot = optFunction(L, 1, "onFaderPot", w);
+        r.onJog      = optFunction(L, 1, "onJog", w);
+        r.onChannel  = optFunction(L, 1, "onChannel", w);
+        r.onSoftKey  = optFunction(L, 1, "onSoftKey", w);
+        r.onButton   = optFunction(L, 1, "onButton", w);
+        r.onLeave    = optFunction(L, 1, "onLeave", w);
+        x.uf1Ov_ = std::make_shared<Uf1Overlay>(
+            x.manifest_.id, under, std::make_shared<Uf1Link>(x.manifest_.id, x.manifest_.name, x.port_, r));
+        lua_createtable(L, 0, 1);
+        lua_pushcfunction(L, &Api::uf1OverlayShow, "show");
+        lua_setfield(L, -2, "show");
+        lua_setreadonly(L, -1, 1);
+        return 1;
+    }
+
+    // overlay:show{ strip, pots, softKeys, keys, title ... time, jog = true, channel = true }
+    static int uf1OverlayShow(lua_State* L)
+    {
+        Extension& x = ext(L);
+        if (!x.uf1Ov_) luaL_error(L, "overlay:show: no overlay (orc.uf1.overlay)");
+        const int t = lua_gettop(L) >= 2 ? 2 : 1;
+        luaL_checktype(L, t, LUA_TTABLE);
+        if (has(L, t, "screen") || has(L, t, "eq"))
+            luaL_error(L, "overlay:show: an overlay does not change the screen; screen and eq are a face's");
+        auto o = std::make_shared<Uf1OverShow>();
+        readUf1Show(L, t, &o->s);
+        auto any = [&](int tbl, std::initializer_list<const char*> keys) {
+            for (const char* k : keys) if (has(L, tbl, k)) return true;
+            return false;
+        };
+        lua_getfield(L, t, "strip");
+        if (lua_istable(L, -1)) {
+            const int e = lua_gettop(L);
+            auto& own = o->own;
+            own[static_cast<int>(Uf1Cell::Name)]           = any(e, { "name", "number", "info", "colour" });
+            own[static_cast<int>(Uf1Cell::Fader)]          = any(e, { "fader", "readout", "unit" });
+            own[static_cast<int>(Uf1Cell::FaderPot)]       = any(e, { "ring", "ringStyle", "value" });
+            own[static_cast<int>(Uf1Cell::ChannelSoftKey)] = any(e, { "softKey" });
+            own[static_cast<int>(Uf1Cell::Solo)]           = any(e, { "solo" });
+            own[static_cast<int>(Uf1Cell::Cut)]            = any(e, { "cut" });
+            own[static_cast<int>(Uf1Cell::Sel)]            = any(e, { "sel", "selColour" });
+            own[static_cast<int>(Uf1Cell::Meter)]          = any(e, { "meter", "meterL", "meterR", "grComp", "grGate" });
+        }
+        lua_pop(L, 1);
+        lua_getfield(L, t, "pots");
+        if (lua_istable(L, -1)) {
+            const int pt = lua_gettop(L);
+            for (int i = 0; i < 4; ++i) {
+                lua_rawgeti(L, pt, i + 1);
+                o->potOwn[static_cast<size_t>(i)] = lua_istable(L, -1);
+                lua_pop(L, 1);
+            }
+        }
+        lua_pop(L, 1);
+        lua_getfield(L, t, "softKeys");
+        if (lua_istable(L, -1)) {
+            const int st = lua_gettop(L);
+            for (int i = 0; i < 4; ++i) {
+                lua_rawgeti(L, st, i + 1);
+                o->softOwn[static_cast<size_t>(i)] = lua_istable(L, -1);
+                lua_pop(L, 1);
+            }
+        }
+        lua_pop(L, 1);
+        for (int id = 0; id < 64; ++id) o->keyOwn[static_cast<size_t>(id)] = o->s.keys[static_cast<size_t>(id)].set;
+        const char* hdr[kUf1HeaderCells] = { "title", "subtitle", "subtitle2", "page", "fine" };
+        for (int i = 0; i < kUf1HeaderCells; ++i) o->headerOwn[static_cast<size_t>(i)] = has(L, t, hdr[i]);
+        o->timeOwn = has(L, t, "time");
+        o->jog     = optBool(L, t, "jog", "overlay:show");
+        o->channel = optBool(L, t, "channel", "overlay:show");
+        x.uf1Ov_->setShow(std::move(o));
         return 0;
     }
 
@@ -2718,6 +2823,7 @@ bool Extension::setup_()
         close("uf8");
         sub("uf1");
         fn("face", &Api::uf1Face);
+        fn("overlay", &Api::uf1Overlay);
         close("uf1");
         sub("uc1");
         fn("face", &Api::uc1Face);

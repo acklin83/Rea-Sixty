@@ -395,6 +395,63 @@ class Uf1Link : public Uf1Source {
     std::array<std::atomic<bool>, static_cast<size_t>(Uf1Turn::Count)> queued_{};
 };
 
+// ── the UF1's overlay (plan 19, F1) ──────────────────────────────────────────
+// As the UF8's: the cells the show names, nothing else. The small display's cells,
+// the four pots, the four soft keys, the keys, the jog, the channel encoder, the
+// header's five cells and the time field. Never the large screen's layer.
+enum class Uf1Cell : int {
+    Name = 0,     // name, number, info (the colour bar's text), colour
+    Fader,        // motor, readout, unit; touch and move
+    FaderPot,     // the pot above the fader: its bar (ring, ringStyle), the value line; turn and push
+    ChannelSoftKey,   // its label (softKey) and the key
+    Solo, Cut, Sel,
+    Meter,        // meter, meterL, meterR, grComp, grGate
+    Count
+};
+constexpr int kUf1Cells = static_cast<int>(Uf1Cell::Count);
+// The header's cells: title, subtitle, subtitle2, page, fine.
+constexpr int kUf1HeaderCells = 5;
+
+struct Uf1OverShow {
+    Uf1Show                          s;               // the values, as a face's
+    std::array<bool, kUf1Cells>      own{};
+    std::array<bool, 4>              potOwn{};        // pots[i] named: name, value, ring, colour, its turn and push
+    std::array<bool, 4>              softOwn{};
+    std::array<bool, 64>             keyOwn{};        // by UF1 key id
+    std::array<bool, kUf1HeaderCells> headerOwn{};
+    bool                             timeOwn = false;
+    bool                             jog = false, channel = false;
+};
+
+class Uf1Overlay {
+  public:
+    Uf1Overlay(std::string id, int under, std::shared_ptr<Uf1Link> input)
+        : id_(std::move(id)), under_(under), input_(std::move(input)), show_(std::make_shared<Uf1OverShow>())
+    {
+    }
+    const std::string& id() const { return id_; }
+    int  under() const            { return under_; }
+    bool alive() const            { return input_->alive(); }
+    Uf1Link& input() const        { return *input_; }
+    std::shared_ptr<const Uf1OverShow> show() const
+    {
+        std::lock_guard<std::mutex> lk(mu_);
+        return show_;
+    }
+    void setShow(std::shared_ptr<const Uf1OverShow> s)
+    {
+        std::lock_guard<std::mutex> lk(mu_);
+        show_ = std::move(s);
+    }
+
+  private:
+    const std::string              id_;
+    const int                      under_;
+    std::shared_ptr<Uf1Link>       input_;
+    mutable std::mutex             mu_;
+    std::shared_ptr<const Uf1OverShow> show_;
+};
+
 // ── the UC1 (stage 2b) ───────────────────────────────────────────────────────
 // A channel strip: the centre display (three names, the colour bar's text, a
 // number, two readout lines), a ring on every pot, the keys' lamps, the input and
