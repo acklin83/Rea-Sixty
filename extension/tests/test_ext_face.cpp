@@ -492,6 +492,25 @@ int main()
         EXPECT(r.x->state() == RunState::Failed && contains(r.x->reason(), "no daw permission"));
     }
     {
+        // orc.run (plan 19, F4): ORC's actions by name, both edges.
+        std::vector<std::string> ran;
+        setActionRunner([&ran](const std::string& n, bool firing, bool pressed) {
+            if (n == "nope") return false;
+            ran.push_back(n + " " + std::to_string(firing) + std::to_string(pressed));
+            return true;
+        });
+        Run r("run", "orc.log('a ' .. tostring(orc.run('sleep_now')))\n"
+                     "orc.log('b ' .. tostring(orc.run('mod_shift', true)))\n"
+                     "orc.log('c ' .. tostring(orc.run('nope')))\n"
+                     "local ok = pcall(orc.run, 'ext_show:ch.x')\n"
+                     "orc.log('d ' .. tostring(ok))\n");
+        const std::string log = r.log();
+        EXPECT(contains(log, "a true") && contains(log, "b true") && contains(log, "c false") && contains(log, "d false"));
+        EXPECT(ran.size() == 3 && ran[0] == "sleep_now 11" && ran[1] == "sleep_now 00" && ran[2] == "mod_shift 11");
+        EXPECT(!runAction("ext_show_all:ch.x", true, true));
+        setActionRunner(nullptr);
+    }
+    {
         // orc.modifiers(): what ORC's source says, read at the call; nothing without one.
         setModifiersSource([] { Modifiers m; m.shift = true; m.alt = true; m.surfaceShift = true; return m; });
         Run r("mods", "local m = orc.modifiers()\n"

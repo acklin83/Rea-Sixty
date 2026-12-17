@@ -673,6 +673,12 @@ struct DawAccess {
 void      setDawAccess(DawAccess a);
 DawAccess dawAccess();
 
+// ⇨ orc.run (plan 19, F4): an ORC action by its name, both edges as a key gives
+// them. ORC sets the runner at start (main.cpp, uf8::bindings::runBuiltin); none:
+// nothing runs. Never the show actions: the way back is the user's. Any thread.
+void setActionRunner(std::function<bool(const std::string& name, bool firing, bool pressed)> f);
+bool runAction(const std::string& name, bool firing, bool pressed);
+
 // What calls up an extension's face: ext_show:<id> switches the surface the key is
 // on (every surface the extension has a face on, if it has none there),
 // ext_show_all:<id> every surface the extension has a face on (LP11).

@@ -108,6 +108,7 @@ void closeDown()
     g_surface->stop();
     orc::daw::setPeerRouter(nullptr);
     orc::daw::setExtRouter(nullptr);
+    orc::ext::setActionRunner(nullptr);
     orc::ext::setDawAccess({});
     orc::ext::Host::setCurrent(nullptr);
     orc::ext::Market::setCurrent(nullptr);
@@ -294,6 +295,10 @@ int main()
         // ⇨ orc.daw (plan 19, F2/F3): the bridge as the scripts see it, and a DAW
         // client's "ext" lines to them.
         orc::daw::setExtRouter(orc::ext::Host::dawRouter());
+        // orc.run (plan 19, F4): ORC's actions by name, as a key fires them.
+        orc::ext::setActionRunner([](const std::string& name, bool firing, bool pressed) {
+            return uf8::bindings::runBuiltin(name, firing, pressed);
+        });
         orc::ext::setDawAccess({
             [] { return orc::daw::slotsJson(orc::daw::bridge()); },
             [](int slot) { return orc::daw::slotJson(orc::daw::bridge(), slot); },

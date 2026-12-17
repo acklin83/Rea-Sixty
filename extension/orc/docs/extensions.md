@@ -477,6 +477,9 @@ orc.actions.add {
 
 ---
 
+ORC's own actions are there for a script too: `orc.run("sleep_now")` runs one by its name as a key would, and
+`orc.run("mod_shift", true)` then `false` holds one down and lets it go.
+
 ## 9. The settings page
 
 Your extension gets a page in ORC's settings, in the group Extensions. You describe its fields, and ORC draws them.

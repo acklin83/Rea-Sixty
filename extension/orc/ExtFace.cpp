@@ -393,6 +393,28 @@ ModesStore g_modes;
 } // namespace
 
 namespace {
+std::mutex g_runMu;
+std::function<bool(const std::string&, bool, bool)> g_run;
+} // namespace
+
+void setActionRunner(std::function<bool(const std::string& name, bool firing, bool pressed)> f)
+{
+    std::lock_guard<std::mutex> lk(g_runMu);
+    g_run = std::move(f);
+}
+
+bool runAction(const std::string& name, bool firing, bool pressed)
+{
+    if (name.rfind("ext_show", 0) == 0) return false;   // the way back is the user's
+    std::function<bool(const std::string&, bool, bool)> f;
+    {
+        std::lock_guard<std::mutex> lk(g_runMu);
+        f = g_run;
+    }
+    return f && f(name, firing, pressed);
+}
+
+namespace {
 std::mutex g_dawMu;
 DawAccess  g_daw;
 } // namespace

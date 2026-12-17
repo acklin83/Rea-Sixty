@@ -41,6 +41,7 @@ Strips, keys, pots and rows count from 1. Colours are `"RRGGBB"` (or `"#RRGGBB"`
 | `orc.extension.name` | Any | text | From the manifest. |
 | `orc.extension.version` | Any | text | From the manifest. |
 | `orc.extension.api` | Any | number | From the manifest. |
+| `orc.run(name [, down])` | Run | true or false | Runs one of ORC's actions by its name, as a key would: without `down` a press and its release, with it that edge only. False when ORC has no action of that name. Never the "Show …" actions. |
 | `orc.modifiers()` | Any | `{ shift, cmd, ctrl, alt, surfaceShift }` | The computer's modifier keys as they are now (`cmd` is the Windows key on Windows), and `surfaceShift`: a surface key bound to Shift is held. |
 | `orc.palette()` | Any | `{ 0xRRGGBB, ... }` | The colours ORC's pages offer, from 1. A `colour` field on the settings page stores a position in it, from 0. |
 

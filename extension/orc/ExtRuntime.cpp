@@ -1602,6 +1602,25 @@ struct Api {
         return 1;
     }
 
+    // orc.run(name [, down]): an ORC action by name. Without `down`: one press and
+    // its release. With it: that edge only, for an action held down. False when ORC
+    // has no action of that name.
+    static int run(lua_State* L)
+    {
+        const std::string name = luaL_checkstring(L, 1);
+        if (name.rfind("ext_show", 0) == 0) luaL_error(L, "orc.run: the show actions are the user's");
+        bool ok = false;
+        if (lua_isnoneornil(L, 2)) {
+            ok = orc::ext::runAction(name, true, true);
+            if (ok) orc::ext::runAction(name, false, false);
+        } else {
+            const bool down = lua_toboolean(L, 2);
+            ok = orc::ext::runAction(name, down, down);
+        }
+        lua_pushboolean(L, ok);
+        return 1;
+    }
+
     // orc.modifiers(): { shift, cmd, ctrl, alt, surfaceShift }, read at the call.
     static int modifiers(lua_State* L)
     {
@@ -2990,6 +3009,7 @@ bool Extension::setup_()
         fn("now", &Api::now);
         fn("palette", &Api::palette);
         fn("modifiers", &Api::modifiers);
+        fn("run", &Api::run);
         fn("sha256", &Api::sha256);
         sub("timer");
         fn("after", &Api::timerAfter);

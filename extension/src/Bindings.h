@@ -1181,6 +1181,10 @@ void registerModifierBuiltins(std::atomic<bool>* shiftMirror);
 // into REAPER + surface state exactly like a hardware dispatch. Used by the
 // Stream Deck bridge to invoke actions coming over the localhost socket.
 bool invokeBuiltin(const std::string& name, int param);
+// The same with both edges, as dispatch() hands them to a builtin: `firing` the
+// edge that acts, `pressed` the key's state. For ORC's orc.run (plan 19, F4). The
+// caller's thread: in ORC a surface's, as every dispatch there.
+bool runBuiltin(const std::string& name, bool firing, bool pressed);
 
 // Look up a builtin's display name. Falls back to the canonical name
 // if the builtin isn't registered (UI then shows the snake_case name).

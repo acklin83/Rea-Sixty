@@ -3768,6 +3768,23 @@ bool offersPressChoice(const Binding& bd,
     return any && bd.behavior == Behavior::Hold;
 }
 
+bool runBuiltin(const std::string& name, bool firing, bool pressed)
+{
+    if (name.empty()) return false;
+    auto it = g_builtins.find(name);
+    if (it == g_builtins.end()) return false;
+    if (it->second.runWithStep) {
+        ActionStep a;
+        a.type   = ActionType::Builtin;
+        a.action = name;
+        it->second.runWithStep(firing, pressed, a);
+        return true;
+    }
+    if (!it->second.run) return false;
+    it->second.run(firing, pressed, 0);
+    return true;
+}
+
 bool invokeBuiltin(const std::string& name, int param)
 {
     if (name.empty()) return false;
