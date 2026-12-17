@@ -8,6 +8,7 @@
 #include "ExtUc1Face.h"
 #include "ExtUf1Face.h"
 #include "Uc1Leds.h"
+#include "Uf1EqCurve.h"
 #include "Protocol.h"
 
 #include "lua.h"
@@ -229,6 +230,60 @@ int main()
             if (f == ::uf1::buildColourRgb(::uf1::led::kSel, 0xFF0000u)) selRed = true;
         EXPECT(selRed);
         EXPECT(rec.hasText("Row three") && rec.hasText("2/3") && rec.hasText("ON"));
+    }
+    {
+        // F5: the EQ screen, Layout 3, the graph through the one renderer.
+        auto x = run("eqscreen",
+            "local face = orc.uf1.face {}\n"
+            "face:show { screen = 'eq', eq = { on = true, bands = {\n"
+            "  { type = 'bell', freq = 1000, gain = 6, q = 1 },\n"
+            "  { type = 'highPass', freq = 80, order = 4 },\n"
+            "  { type = 'lowShelf', freq = 200, gain = -3, q = 2, shape = 'rbj' } } },\n"
+            "  pots = { { name = 'Gain', value = '+6.0', ring = 0.7, ringStyle = 'bi' } } }\n",
+            "[\"uf1\"]");
+        EXPECT(x->state() == RunState::Running);
+        const auto s = x->uf1()->show();
+        EXPECT(s->eqScreen && s->eqOn && s->eqBands.size() == 3 && s->eqBands[1].order == 4 && s->eqBands[2].rbj);
+        EXPECT(s->pots[0].bipolar);
+        ExtUf1Face face(x->uf1());
+        Recorder rec;
+        uf1spread::VpotRow row;
+        Uf1ExtHooks h;
+        h.emitVpotRow  = [&](const uf1spread::VpotRow& r, bool) { row = r; };
+        h.faderTouched = [] { return false; };
+        h.faderPos     = [] { return std::uint16_t(0); };
+        face.paint(rec.out(), h, true);
+        auto sent = [&](const std::vector<std::uint8_t>& want) {
+            for (const auto& f : rec.frames) if (f == want) return true;
+            return false;
+        };
+        const std::uint8_t to3[2] = { 0x03, 0x00 }, to1[2] = { 0x01, 0x00 };
+        EXPECT(sent(::uf1::buildScreen(0x0100, to3)));
+        // The same picture the renderer draws from the same bands.
+        uf1eq::Model m;
+        m.on = true;
+        uf1eq::Band b1; b1.kind = uf1eq::Band::Kind::Bell; b1.freq = 1000; b1.gainDb = 6; b1.q = 1;
+        uf1eq::Band b2; b2.kind = uf1eq::Band::Kind::HighPass; b2.freq = 80; b2.order = 4;
+        uf1eq::Band b3; b3.kind = uf1eq::Band::Kind::LowShelf; b3.freq = 200; b3.gainDb = -3; b3.q = 2; b3.totalMix = true;
+        m.bands = { b1, b2, b3 };
+        std::array<std::uint8_t, 251> col{};
+        std::uint8_t tail = 0;
+        uf1eq::render(m, col, tail);
+        EXPECT(sent(::uf1::buildScreen(0x0122, std::span<const std::uint8_t>(col.data(), col.size()))));
+        EXPECT(row.styles[0] == 0x08 && !row.layout1);   // from the centre, Layout 3's row
+        // Nothing new: no graph again.
+        rec.frames.clear();
+        face.paint(rec.out(), h, false);
+        bool graph = false;
+        for (const auto& f : rec.frames) if (f.size() > 300) graph = true;
+        EXPECT(!graph);
+        // Back to the overview: Layout 1 again.
+        auto ov = std::make_shared<Uf1Show>(*s);
+        ov->eqScreen = false;
+        x->uf1()->setShow(ov);
+        rec.frames.clear();
+        face.paint(rec.out(), h, false);
+        EXPECT(sent(::uf1::buildScreen(0x0100, to1)) && row.layout1);
     }
     {
         auto x = run("badunit", "local f = orc.uf1.face {}\nf:show { strip = { unit = 'Hz' } }\n", "[\"uf1\"]");

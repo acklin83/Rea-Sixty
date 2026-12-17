@@ -50,10 +50,16 @@ void ExtUf1Face::paint(const rmef::Out& o, const Uf1ExtHooks& h, bool force)
     const auto show = link_->show();
     const ext::Uf1Show& s = *show;
 
+    // ⇨ THE LAYER (plan 19, F5): the overview (Layout 1) or the EQ graph (Layout 3,
+    // the only layer the graph exists in). A change of layer is a full repaint,
+    // as uf1spread::enterLayout says.
+    const std::uint8_t layout = s.eqScreen ? uf1spread::kLayoutGraph : uf1spread::kLayoutOverview;
+    if (layout != layout_) force = true;
     if (force) {
-        // The overview layout, entered as TotalMix enters it (uf1spread::enterLayout,
-        // two steps as SSL does), with the header row's state bytes for no list.
-        uf1spread::enterLayout(uf1spread::kLayoutOverview, o.send);
+        // Entered as TotalMix enters it (uf1spread::enterLayout, two steps as SSL
+        // does), with the header row's state bytes for no list.
+        uf1spread::enterLayout(layout, o.send);
+        layout_ = layout;
         const std::uint8_t s0110 = 0x0f, s011a = 0x02, s011e = 0x19;
         o.send(::uf1::buildScreen(0x0110, std::span<const std::uint8_t>(&s0110, 1)));
         o.send(::uf1::buildScreen(0x011a, std::span<const std::uint8_t>(&s011a, 1)));
@@ -62,6 +68,8 @@ void ExtUf1Face::paint(const rmef::Out& o, const Uf1ExtHooks& h, bool force)
         lampCache_.fill(0);
         bars4_.fill(0xFF);
         tc_.fill(0xFF);
+        eqTail_ = 0xFF;
+        eqCol_.fill(0xFF);
     }
 
     // ── the fader: never against the hand (the 150 ms hold as RmeFace's) ────────
@@ -101,20 +109,56 @@ void ExtUf1Face::paint(const rmef::Out& o, const Uf1ExtHooks& h, bool force)
                              s.hasSelRgb ? s.selRgb : 0xFFFFFFu);   // white unless selColour, as before F5
     }
 
-    // ── the V-Pot row and the colour bars over it (Layout 1) ────────────────────
+    // ── the V-Pot row and the colour bars over it ───────────────────────────────
+    // Layout 1: name and value apart, filled from the left (a centre style would
+    // hide the row there, Uf1Spread.h). Layout 3: one line, label and value, and
+    // the bar from the centre where the script asks.
     {
         uf1spread::VpotRow vr;
         std::array<std::uint8_t, 4> bars{};
         for (int i = 0; i < 4; ++i) {
             const ext::Uf1Pot& p = s.pots[static_cast<size_t>(i)];
             const bool empty = p.ring < 0;
-            uf1spread::vpotCellL1(vr, i, p.name, p.value, empty ? 0.0 : p.ring, empty);
+            if (layout == uf1spread::kLayoutGraph) {
+                uf1spread::vpotCell(vr, i, p.name, p.value);
+                uf1spread::vpotBar(vr, i, empty ? 0.0 : p.ring, p.bipolar, empty);
+            } else {
+                uf1spread::vpotCellL1(vr, i, p.name, p.value, empty ? 0.0 : p.ring, empty);
+            }
             bars[static_cast<size_t>(i)] = palette(p.hasRgb, p.rgb);
         }
         if (h.emitVpotRow) h.emitVpotRow(vr, force);
         if (force || bars != bars4_) {
             bars4_ = bars;
             o.send(::uf1::buildScreen(::uf1::scr::kColourBars4, bars));
+        }
+    }
+
+    // ── the EQ graph (Layout 3), through the one renderer (Uf1EqCurve.h) ────────
+    // Compared as drawn, as uf1spread::paintStrip does: two models can draw the
+    // same picture.
+    if (layout == uf1spread::kLayoutGraph) {
+        uf1eq::Model m;
+        m.on = s.eqOn;
+        for (const ext::EqBand& b : s.eqBands) {
+            uf1eq::Band e;
+            switch (b.kind) {
+                case ext::EqBand::Kind::Bell:      e.kind = uf1eq::Band::Kind::Bell; break;
+                case ext::EqBand::Kind::LowShelf:  e.kind = uf1eq::Band::Kind::LowShelf; break;
+                case ext::EqBand::Kind::HighShelf: e.kind = uf1eq::Band::Kind::HighShelf; break;
+                case ext::EqBand::Kind::HighPass:  e.kind = uf1eq::Band::Kind::HighPass; break;
+                case ext::EqBand::Kind::LowPass:   e.kind = uf1eq::Band::Kind::LowPass; break;
+            }
+            e.freq = b.freq; e.gainDb = b.gainDb; e.q = b.q; e.order = b.order; e.totalMix = b.rbj;
+            m.bands.push_back(e);
+        }
+        std::array<std::uint8_t, 251> col{};
+        std::uint8_t tail = 0;
+        uf1eq::render(m, col, tail);
+        if (col != eqCol_ || tail != eqTail_) {
+            eqCol_  = col;
+            eqTail_ = tail;
+            uf1spread::eqFrames(col, tail, o.send);
         }
     }
 

@@ -688,6 +688,54 @@ struct Api {
         show->page      = optText(L, t, "page", w);
         show->fine      = optText(L, t, "fine", w);
         show->time      = optText(L, t, "time", w);
+        {
+            const std::string screen = optText(L, t, "screen", w);
+            if (!screen.empty() && screen != "overview" && screen != "eq")
+                luaL_error(L, "face:show: screen is \"overview\" or \"eq\"");
+            show->eqScreen = screen == "eq";
+        }
+        lua_getfield(L, t, "eq");
+        if (lua_istable(L, -1)) {
+            const int et = lua_gettop(L);
+            show->eqOn = optBool(L, et, "on", "eq");
+            lua_getfield(L, et, "bands");
+            if (lua_istable(L, -1)) {
+                const int bt = lua_gettop(L);
+                const int n = static_cast<int>(lua_objlen(L, bt));
+                if (n > kEqBands) luaL_error(L, "face:show: eq.bands has at most %d bands", kEqBands);
+                char wb[32];
+                for (int i = 1; i <= n; ++i) {
+                    lua_rawgeti(L, bt, i);
+                    if (!lua_istable(L, -1)) luaL_error(L, "face:show: eq.bands[%d] is not a table", i);
+                    const int e = lua_gettop(L);
+                    snprintf(wb, sizeof wb, "eq.bands[%d]", i);
+                    EqBand b;
+                    const std::string type = optText(L, e, "type", wb);
+                    if (type.empty() || type == "bell")  b.kind = EqBand::Kind::Bell;
+                    else if (type == "lowShelf")         b.kind = EqBand::Kind::LowShelf;
+                    else if (type == "highShelf")        b.kind = EqBand::Kind::HighShelf;
+                    else if (type == "highPass")         b.kind = EqBand::Kind::HighPass;
+                    else if (type == "lowPass")          b.kind = EqBand::Kind::LowPass;
+                    else luaL_error(L, "face:show: %s.type is bell, lowShelf, highShelf, highPass or lowPass", wb);
+                    b.freq   = std::clamp(optNumber(L, e, "freq", 1000, wb), 10.0, 30000.0);
+                    b.gainDb = std::clamp(optNumber(L, e, "gain", 0, wb), -30.0, 30.0);
+                    b.q      = std::clamp(optNumber(L, e, "q", 0.7, wb), 0.05, 40.0);
+                    b.order  = std::clamp(static_cast<int>(optNumber(L, e, "order", 2, wb)), 1, 8);
+                    const std::string shape = optText(L, e, "shape", wb);
+                    if (!shape.empty() && shape != "ssl" && shape != "rbj")
+                        luaL_error(L, "face:show: %s.shape is \"ssl\" or \"rbj\"", wb);
+                    b.rbj = shape == "rbj";
+                    show->eqBands.push_back(b);
+                    lua_pop(L, 1);
+                }
+            } else if (!lua_isnil(L, -1)) {
+                luaL_error(L, "face:show: eq.bands is not a table");
+            }
+            lua_pop(L, 1);
+        } else if (!lua_isnil(L, -1)) {
+            luaL_error(L, "face:show: eq is not a table");
+        }
+        lua_pop(L, 1);
 
         lua_getfield(L, t, "strip");
         if (lua_istable(L, -1)) {
@@ -743,6 +791,10 @@ struct Api {
                     p.value  = optText(L, e, "value", where);
                     const double r = optNumber(L, e, "ring", -1, where);
                     p.ring   = r < 0 ? -1 : std::min(r, 1.0);
+                    const std::string style = optText(L, e, "ringStyle", where);
+                    if (!style.empty() && style != "uni" && style != "bi")
+                        luaL_error(L, "face:show: %s.ringStyle is \"uni\" or \"bi\"", where);
+                    p.bipolar = style == "bi";
                     p.hasRgb = optRgb(L, e, "colour", p.rgb, where);
                 } else if (!lua_isnil(L, -1)) {
                     luaL_error(L, "face:show: pots[%d] is not a table", i + 1);

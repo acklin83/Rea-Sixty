@@ -206,9 +206,21 @@ struct Uf1Pot {
     std::string name;    // over the pot, 8 characters
     std::string value;   // under it, about 14
     double      ring = -1;           // 0..1 on its bar, -1: empty
+    bool        bipolar = false;     // ringStyle "bi": from the centre (the EQ screen only)
     bool        hasRgb = false;      // the colour bar over the pot
     std::uint32_t rgb = 0;
 };
+
+// One band of the UF1's EQ graph (screen "eq"), as the script gives it. The face
+// turns it into uf1eq::Band (Uf1EqCurve.h); here no device type.
+struct EqBand {
+    enum class Kind : std::uint8_t { Bell, LowShelf, HighShelf, HighPass, LowPass };
+    Kind   kind = Kind::Bell;
+    double freq = 1000.0, gainDb = 0.0, q = 0.7;
+    int    order = 2;          // the filters: n x 6 dB/oct
+    bool   rbj = false;        // shape "rbj": shelves and filters with Q (TotalMix' shapes)
+};
+constexpr int kEqBands = 16;
 
 struct Uf1Show {
     // The channel on the left.
@@ -234,6 +246,11 @@ struct Uf1Show {
     std::string               page;              // the page counter cell, "2/3" (24)
     std::string               fine;              // the FINE cell (3)
     std::string               time;              // the segment field, 10 characters
+    // ⇨ THE LARGE SCREEN'S LAYER (plan 19, F5): false = the overview (Layout 1),
+    // true = the EQ graph (Layout 3, the only one with the graph).
+    bool                      eqScreen = false;
+    bool                      eqOn = false;      // false: a flat line, the EQ is out
+    std::vector<EqBand>       eqBands;
     std::array<KeyLamp, 64>   keys{};            // by UF1 key id
 };
 

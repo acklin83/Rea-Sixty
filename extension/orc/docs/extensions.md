@@ -321,7 +321,27 @@ face:show {
   meter (`meter`, or `meterL` and `meterR`), the two gain-reduction rows (`grComp`, `grGate`, dB from 0 to 20),
   SOLO, CUT and SEL (`selColour`, white without it).
 - **The right half:** four pots with `name` (8 characters), `value` (about 14) and `ring`; a pot without `ring`
-  shows as empty. The colour bar over each pot takes its `colour`.
+  shows as empty. The colour bar over each pot takes its `colour`. On the EQ screen a pot's `ringStyle = "bi"`
+  fills its bar from the centre.
+- **`screen`:** `"overview"` (the default) or `"eq"`. The EQ screen draws the graph from `eq`, and the pots show
+  name and value on one line:
+
+```lua
+face:show {
+    screen = "eq",
+    eq = { on = true, bands = {                                   -- up to 16, summed in order
+        { type = "highPass", freq = 80, order = 4 },              -- order: n x 6 dB/oct
+        { type = "lowShelf", freq = 200, gain = -3, q = 0.7 },
+        { type = "bell", freq = 2500, gain = 4.5, q = 1.4 },
+        { type = "highShelf", freq = 8000, gain = 2, shape = "rbj" },
+    } },
+}
+```
+
+  `type` is `bell`, `lowShelf`, `highShelf`, `highPass` or `lowPass`; `freq` in Hz, `gain` in dB, `q`. `shape`
+  `"ssl"` (the default) draws shelves and filters as SSL's channel strips do, `"rbj"` with Q, as TotalMix does.
+  `on = false` draws a flat line: the EQ is out. A high-pass at 9 Hz or below and a low-pass at 19 kHz or above
+  draw nothing.
 - **The large screen** shows `title`, `subtitle` and `subtitle2` at the top in capitals (cut at 25 characters),
   `page` in the page counter ("2/3"), `fine` in the FINE cell (3 characters), `time` in the
   segment field (10 characters; segments cannot draw every letter: K and X look like H, V and W like U, M is

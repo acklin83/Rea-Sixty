@@ -63,6 +63,9 @@ class ExtUf1Face {
     std::chrono::steady_clock::time_point navSent_{};
     std::array<std::uint8_t, 4>    bars4_{ 0xFF, 0xFF, 0xFF, 0xFF };
     std::array<std::uint8_t, 11>   tc_{};
+    std::uint8_t                   layout_ = 0;            // the large screen's layer as painted, 0 = none yet
+    std::array<std::uint8_t, 251>  eqCol_{};               // the graph as drawn
+    std::uint8_t                   eqTail_ = 0xFF;
     std::atomic<bool>              touched_{false};
     std::atomic<bool>              shown_{false};
 };
