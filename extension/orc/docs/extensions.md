@@ -315,12 +315,15 @@ face:show {
 }
 ```
 
-- **The left half is one channel:** `strip` fills the small display (`name` 8 characters, `readout` 6, `value`,
-  `number`, `info` the text in its colour bar, 12), the soft key over the channel (`softKey`), the fader, the bar of
-  the pot above the fader (`ring`), the meter, SOLO, CUT and SEL.
+- **The left half is one channel:** `strip` fills the small display (`name` 8 characters, `readout` 6, `unit`
+  `"dB"` or left out, `value`, `number`, `info` the text in its colour bar, 12), the soft key over the channel
+  (`softKey`), the fader, the bar of the pot above the fader (`ring`; `ringStyle = "bi"` marks its centre), the
+  meter (`meter`, or `meterL` and `meterR`), the two gain-reduction rows (`grComp`, `grGate`, dB from 0 to 20),
+  SOLO, CUT and SEL (`selColour`, white without it).
 - **The right half:** four pots with `name` (8 characters), `value` (about 14) and `ring`; a pot without `ring`
   shows as empty. The colour bar over each pot takes its `colour`.
-- **The large screen** shows `title` and `subtitle` at the top in capitals (cut at 25 characters), `time` in the
+- **The large screen** shows `title`, `subtitle` and `subtitle2` at the top in capitals (cut at 25 characters),
+  `page` in the page counter ("2/3"), `fine` in the FINE cell (3 characters), `time` in the
   segment field (10 characters; segments cannot draw every letter: K and X look like H, V and W like U, M is
   an open box).
 - **Everything is yours**, the jog too, except 360 and a key the user put a "Show …" action on. Keys by name:
@@ -343,11 +346,19 @@ face:show {
     title = "Lamp 2", left = "Lamp 1", right = "Lamp 3",   -- the three names, 12 characters each
     info = "Living room", colour = "FFC040", number = 2,  -- the colour bar, its text, the segment number
     readout = "Bri 80%", busReadout = "",                 -- the two readout lines (32); empty clears one
-    knobs = { level = 0.8, hfGain = 0.5 },                 -- rings, 0 to 1; a pot left out is dark
+    knobs = { level = 0.8, hfGain = { value = 0.5, dim = true } },   -- rings, 0 to 1; a pot left out is dark
     keys = { solo = "bright", eqIn = "dim" },
     meters = { inL = 0.5, inR = 0.5, outL = 0.7, outR = 0.7 },   -- 0 to 1, 1 is 0 dB
+    grBus = 4, grComp = 6, grGate = 0,                     -- gain reduction in dB, 0 to 20
+    busBypass = false,
 }
 ```
+
+- **Rings:** a number from 0 to 1, or `{ value, dim = true }` for a ring dimmed as on a bypassed section.
+- **Gain reduction:** `grBus` moves the bus compressor's needle, `grComp` and `grGate` light the channel strip's
+  two LED ladders, each in dB from 0 to 20 (0 = at rest). They go back to rest when another face takes the UC1.
+- **`busBypass`:** `true` or `false`. When it changes, the needle swings as on the hardware's own bypass; the
+  first value you send does not swing it.
 
 - Pots: `lowPass`, `highPass`, `hfGain`, `hfFreq`, `hmfGain`, `hmfFreq`, `hmfQ`, `lmfGain`, `lmfFreq`, `lmfQ`,
   `lfFreq`, `lfGain`, `inputTrim`, `level`, `gateRelease`, `gateHold`, `gateThreshold`, `gateRange`,

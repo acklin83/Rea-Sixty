@@ -1,6 +1,7 @@
 #include "ExtUf1Face.h"
 
 #include "Palette.h"
+#include "Protocol.h"
 #include "TrackName.h"
 #include "Uf1Text.h"
 
@@ -94,9 +95,10 @@ void ExtUf1Face::paint(const rmef::Out& o, const Uf1ExtHooks& h, bool force)
         const int number = std::atoi(s.number.c_str());
         const int barPos = s.ring >= 0 ? std::clamp(static_cast<int>(std::lround(s.ring * 100.0)), 0, 100) : -1;
         rmef::paintSmallZone(cache_, o, s.name, upperLatin1(s.readout, 6), s.value, number > 0 ? number : 0,
-                             palette(s.hasRgb, s.rgb), barPos, false, s.softKey, s.info, force,
-                             /*dbUnit*/ false);
-        rmef::paintStripKeys(cache_, o, s.solo, s.cut, s.sel, force);
+                             palette(s.hasRgb, s.rgb), barPos, s.ringCentre, s.softKey, s.info, force,
+                             s.dbUnit);
+        rmef::paintStripKeys(cache_, o, s.solo, s.cut, s.sel, force,
+                             s.hasSelRgb ? s.selRgb : 0xFFFFFFu);   // white unless selColour, as before F5
     }
 
     // ── the V-Pot row and the colour bars over it (Layout 1) ────────────────────
@@ -176,17 +178,21 @@ void ExtUf1Face::paint(const rmef::Out& o, const Uf1ExtHooks& h, bool force)
         };
         putCell(0, upperLatin1(s.title, 25));
         putCell(1, upperLatin1(s.subtitle, 25));
-        putCell(3, std::string());
-        putCell(4, std::string());
-        const auto vu = static_cast<std::uint8_t>(std::lround(s.meter * 31.0));
-        const std::uint8_t k0009[] = { vu, vu, 0x00, 0x00 };
+        putCell(2, upperLatin1(s.subtitle2, 25));
+        putCell(3, upperLatin1(s.page, 24));
+        putCell(4, upperLatin1(s.fine, 3));
+        const auto vuL = static_cast<std::uint8_t>(std::lround(s.meterL * 31.0));
+        const auto vuR = static_cast<std::uint8_t>(std::lround(s.meterR * 31.0));
+        const std::uint8_t k0009[] = { vuL, vuR, 0x00, 0x00 };
         const std::uint8_t z4[]    = { 0x00, 0x00, 0x00, 0x00 };
         const std::uint8_t z1      = 0x00;
+        // The small display's GR rows, the UF8's ladder (main.cpp uf1ChannelMeterBytes_).
+        const std::uint8_t grC = uf8::grByteFromDb(s.grComp), grG = uf8::grByteFromDb(s.grGate);
         std::vector<std::vector<std::uint8_t>> meters, tail;
         meters.push_back(::uf1::buildScreen(0x0009, k0009));
         meters.push_back(::uf1::buildScreen(0x000a, z4));
-        meters.push_back(::uf1::buildScreen(0x0015, std::span<const std::uint8_t>(&z1, 1)));
-        meters.push_back(::uf1::buildScreen(0x0016, std::span<const std::uint8_t>(&z1, 1)));
+        meters.push_back(::uf1::buildScreen(0x0015, std::span<const std::uint8_t>(&grC, 1)));
+        meters.push_back(::uf1::buildScreen(0x0016, std::span<const std::uint8_t>(&grG, 1)));
         tail.push_back(::uf1::buildScreen(::uf1::scr::kHeaderRow, std::span<const std::uint8_t>(hdr.data(), hdr.size())));
         tail.push_back(::uf1::buildScreen(0x011d, std::span<const std::uint8_t>(&z1, 1)));
         if (h.publishCycle) h.publishCycle(std::move(meters), std::move(tail));

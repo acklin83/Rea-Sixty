@@ -5317,112 +5317,16 @@ void UC1Surface::pushGainReduction(float bcGrDb, float csCompGrDb, float csGateG
     // 0x18 ↔ LED 4 sub 3 — the byte mapping in main.cpp is now
     // derived from this 30-step sub-step rather than redundantly
     // computed from dB).
-    static const uint8_t kLevels[6] = {0x03, 0x19, 0x2D, 0x54, 0x99, 0xFF};
-    constexpr int   kSubsPerLed = 6;
-    constexpr int   kSubsTotal  = 5 * kSubsPerLed;     // 30
-    constexpr float kDbPerSub   = 20.0f / kSubsTotal;  // 0.667 dB
-
-    // Piecewise dB → sub-step matching the SSL Native plug-in's GR
-    // meter scale. Plug-in segments are at 3 / 6 / 10 / 14 / 20 dB —
-    // so each LED covers a non-uniform dB range. Each LED still has
-    // 6 sub-steps; the dB-per-sub varies per band.
-    //   LED 0  0..3 dB    sub 0..6    (0.5 dB/sub)
-    //   LED 1  3..6 dB    sub 6..12   (0.5 dB/sub)
-    //   LED 2  6..10 dB   sub 12..18  (0.667 dB/sub)
-    //   LED 3  10..14 dB  sub 18..24  (0.667 dB/sub)
-    //   LED 4  14..20 dB  sub 24..30  (1.0 dB/sub)
-    // At exactly 6 dB sub == 12 → LED 1 full + LED 2 entering, which
-    // matches the plug-in's "6 dB full, 10 dB first step" Frank
-    // 2026-05-07. Identical formula in main.cpp drives the UF8 byte.
-    auto subStepFromDb = [&](float dB) -> int {
-        if (dB <= 0) return 0;
-        double s;
-        if      (dB <=  3.0) s =       (dB        ) * (6.0 / 3.0);
-        else if (dB <=  6.0) s =  6.0 + (dB -  3.0) * (6.0 / 3.0);
-        else if (dB <= 10.0) s = 12.0 + (dB -  6.0) * (6.0 / 4.0);
-        else if (dB <= 14.0) s = 18.0 + (dB - 10.0) * (6.0 / 4.0);
-        else if (dB <= 20.0) s = 24.0 + (dB - 14.0) * (6.0 / 6.0);
-        else                  s = static_cast<double>(kSubsTotal);
-        int r = static_cast<int>(std::lround(s));
-        if (r < 0)            r = 0;
-        if (r > kSubsTotal)   r = kSubsTotal;
-        return r;
-    };
-    auto stripTargets = [&](int subStep, uint8_t (&out)[5]) {
-        if (subStep < 0) subStep = 0;
-        if (subStep >= kSubsTotal) {
-            for (auto& o : out) o = 0xFF;
-            return;
-        }
-        const int active = subStep / kSubsPerLed;        // 0..4
-        const int sub    = subStep % kSubsPerLed;        // 0..5
-        for (int i = 0; i < 5; ++i) out[i] = 0;
-        for (int i = 0; i < active; ++i) out[i] = 0xFF;
-        out[active] = (subStep == 0) ? 0x00 : kLevels[sub];
-    };
-
-    // Match SSL360's exact pattern from dual_35 — counted across the
-    // whole capture: bank=0x01 fires EXACTLY twice per cell (once at
-    // activation, once at deactivation), never on brightness updates.
-    // Repeated bank=0x01 state=0x01 emissions on every change destabilise
-    // neighbour rings (Comp Release / Gate Range / Dyn In / Gate Hold
-    // first-CCW LEDs flicker — user-observed 2026-04-28). Track selection
-    // separately from brightness; emit bank=0x01 only on selection edge.
-    //
-    // Activation order matches dual_35:
-    //   1. bank=0x02 cell <new> state=0x00   (preset to dark)
-    //   2. bank=0x01 cell <new> state=0x01   (activate)
-    //   3. bank=0x02 cell <previous> state=0xFF (lock previous to full)
-    //   then ramping bank=0x02 brightness for the active edge.
-    auto pushStrip = [&](uint8_t baseCell, const uint8_t (&target)[5],
-                         uint8_t (&briCache)[5], uint8_t (&selCache)[5]) {
-        bool anyChanged = false;
-        for (int i = 0; i < 5; ++i) {
-            if (target[i] != briCache[i]) { anyChanged = true; break; }
-        }
-        if (!anyChanged) return;
-
-        // 1. Emit bank=0x01 ONLY for cells whose activation state changed.
-        //    Activation: preset bank=0x02 to 0 first, then bank=0x01 to 1.
-        //    Deactivation: just bank=0x01 to 0.
-        for (int i = 0; i < 5; ++i) {
-            const uint8_t cell = static_cast<uint8_t>(baseCell + i);
-            const uint8_t newSel = target[i] ? 0x01 : 0x00;
-            if (newSel != selCache[i]) {
-                if (newSel == 0x01) {
-                    device_->send(buildLedWrite(0x02, cell, 0x00));
-                    device_->send(buildLedWrite(0x01, cell, 0x01));
-                } else {
-                    device_->send(buildLedWrite(0x01, cell, 0x00));
-                }
-                selCache[i] = newSel;
-            }
-        }
-        // 2. Emit bank=0x02 brightness for every cell whose brightness
-        //    changed AND every active cell that needs re-asserting after
-        //    a sibling's activation. Simpler: re-emit brightness for all
-        //    active cells on any change (matches SSL360's "lock previous
-        //    to 0xFF" behaviour for free).
-        for (int i = 0; i < 5; ++i) {
-            const uint8_t cell = static_cast<uint8_t>(baseCell + i);
-            if (target[i] != 0 || briCache[i] != target[i]) {
-                device_->send(buildLedWrite(0x02, cell, target[i]));
-            }
-            briCache[i] = target[i];
-        }
-    };
-
-    static uint8_t lastCompBri[5] = {0xFE, 0xFE, 0xFE, 0xFE, 0xFE};
-    static uint8_t lastGateBri[5] = {0xFE, 0xFE, 0xFE, 0xFE, 0xFE};
-    static uint8_t lastCompSel[5] = {0, 0, 0, 0, 0};
-    static uint8_t lastGateSel[5] = {0, 0, 0, 0, 0};
+    // The sub-steps, the LED targets and SSL 360°'s write order (activation edge
+    // on bank 0x01, brightness on bank 0x02) are uc1::grSubStep, grLadderTargets
+    // and grLadderFrames (Uc1Leds.h, 17.12.2026), shared with ORC's extensions.
+    static uc1::GrLadder compLadder, gateLadder;
     uint8_t compTarget[5];
     uint8_t gateTarget[5];
-    stripTargets(subStepFromDb(csCompGrDb), compTarget);
-    stripTargets(subStepFromDb(csGateGrDb), gateTarget);
-
-    pushStrip(0x5C, compTarget, lastCompBri, lastCompSel);
-    pushStrip(0x61, gateTarget, lastGateBri, lastGateSel);
+    uc1::grLadderTargets(uc1::grSubStep(csCompGrDb), compTarget);
+    uc1::grLadderTargets(uc1::grSubStep(csGateGrDb), gateTarget);
+    for (auto& f : uc1::grLadderFrames(uc1::kGrCompCell, compTarget, compLadder)) device_->send(std::move(f));
+    for (auto& f : uc1::grLadderFrames(uc1::kGrGateCell, gateTarget, gateLadder)) device_->send(std::move(f));
 }
 
 void UC1Surface::pushVu(uint8_t meter, uint8_t level)

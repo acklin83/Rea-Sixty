@@ -12,6 +12,7 @@
 
 #include "ExtFace.h"
 #include "UC1Protocol.h"
+#include "Uc1Leds.h"
 
 #include <array>
 #include <atomic>
@@ -39,6 +40,10 @@ class ExtUc1Face {
     void knob(const ::uc1::KnobEvent& e);
     void button(const ::uc1::ButtonEvent& e);
     void leave();
+    // Loop thread, when another face takes the glass: the GR ladders dark.
+    void release(const Send& send);
+    // The bus compressor's needle in dB, for the surface's device (any thread).
+    float busGr() const { return busGr_.load(); }
 
   private:
     std::shared_ptr<ext::Uc1Link> link_;
@@ -48,6 +53,9 @@ class ExtUc1Face {
     std::array<int, 32>       cLamp_{};
     std::array<std::vector<std::uint16_t>, 32> cRing_;
     std::uint8_t              cMeter_[4][16] = {};
+    uc1::GrLadder             grComp_, grGate_;
+    std::atomic<float>        busGr_{0.f};
+    int                       cBypass_ = -1;
     // The two encoders send counts, not detents (uc1::stepDetents). Device thread.
     int chAcc_ = 0, secAcc_ = 0;
     std::chrono::steady_clock::time_point chLast_{}, secLast_{};

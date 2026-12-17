@@ -15,6 +15,27 @@
 
 namespace orc {
 
+// Shift, Cmd (the Windows key on Windows), Ctrl and Alt/Option, read now. For
+// orc.modifiers(), at the moment a script asks.
+struct KeyboardMods { bool shift = false, cmd = false, ctrl = false, alt = false; };
+inline KeyboardMods keyboardModifiers()
+{
+    KeyboardMods m;
+#if defined(_WIN32)
+    m.shift = (::GetAsyncKeyState(VK_SHIFT) & 0x8000) != 0;
+    m.cmd   = (::GetAsyncKeyState(VK_LWIN) & 0x8000) != 0 || (::GetAsyncKeyState(VK_RWIN) & 0x8000) != 0;
+    m.ctrl  = (::GetAsyncKeyState(VK_CONTROL) & 0x8000) != 0;
+    m.alt   = (::GetAsyncKeyState(VK_MENU) & 0x8000) != 0;
+#else
+    const CGEventFlags f = CGEventSourceFlagsState(kCGEventSourceStateCombinedSessionState);
+    m.shift = (f & kCGEventFlagMaskShift) != 0;
+    m.cmd   = (f & kCGEventFlagMaskCommand) != 0;
+    m.ctrl  = (f & kCGEventFlagMaskControl) != 0;
+    m.alt   = (f & kCGEventFlagMaskAlternate) != 0;
+#endif
+    return m;
+}
+
 inline bool keyboardShiftHeld()
 {
 #if defined(_WIN32)

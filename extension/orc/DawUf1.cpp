@@ -150,7 +150,7 @@ std::shared_ptr<const ext::Uf1Show> DawUf1::show() const
     s.rgb     = c.rgb;
     s.fader   = c.present ? c.fader : -1;
     s.ring    = c.present ? c.pan : -1;
-    s.meter   = meterOf(c);
+    s.meterL  = s.meterR = meterOf(c);   // one level on both halves, as before F5
     s.solo    = c.solo;
     s.cut     = c.mute;
     s.sel     = c.sel;

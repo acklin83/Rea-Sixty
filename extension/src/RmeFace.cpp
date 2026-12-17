@@ -159,11 +159,13 @@ void paintSmallZone(Cache& c, const Out& o, const std::string& name, const std::
     paintSmall(c, o, name, readout, line, chNo, palette, barPos, barCentre, chSoft, barText, force, dbUnit);
 }
 
-void paintStripKeys(Cache& cc, const Out& o, bool soloOn, bool muted, bool selOn, bool force)
+void paintStripKeys(Cache& cc, const Out& o, bool soloOn, bool muted, bool selOn, bool force,
+                    std::uint32_t selRgb)
 {
     // Dieselben Bytes wie im Kanalmaler (uf1PaintChannelStrip_): SOLO/CUT hell
-    // oder gedimmt, SEL weiss oder dunkel.
-    const int packed = (muted ? 1 : 0) | (soloOn ? 2 : 0) | (selOn ? 4 : 0);
+    // oder gedimmt, SEL weiss (oder in der Farbe einer Extension) oder dunkel.
+    selRgb &= 0xFFFFFFu;
+    const int packed = (muted ? 1 : 0) | (soloOn ? 2 : 0) | (selOn ? 4 : 0) | static_cast<int>(selRgb << 3);
     if (!force && packed == cc.sPacked) return;
     cc.sPacked = packed;
     auto led = [&](uint8_t id, bool on, uint8_t litPrim, uint8_t dim) {
@@ -174,7 +176,7 @@ void paintStripKeys(Cache& cc, const Out& o, bool soloOn, bool muted, bool selOn
     led(::uf1::led::kSolo, soloOn, ::uf1::led::kPrimSoloLit, ::uf1::led::kDimSolo);
     led(::uf1::led::kCut,  muted,  ::uf1::led::kPrimCutLit,  ::uf1::led::kDimCut);
     if (force) o.send(::uf1::buildLed(::uf1::led::kSel, true));
-    o.send(::uf1::buildColourRgb(::uf1::led::kSel, selOn ? 0xFFFFFFu : 0x000000u));
+    o.send(::uf1::buildColourRgb(::uf1::led::kSel, selOn ? selRgb : 0x000000u));
     o.send(::uf1::buildLedLevel(::uf1::led::kSel, ::uf1::led::kFf39Lit));
 }
 

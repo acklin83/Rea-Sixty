@@ -682,9 +682,12 @@ struct Api {
         luaL_checktype(L, t, LUA_TTABLE);
         auto show = std::make_shared<Uf1Show>();
         const char* w = "face:show";
-        show->title    = optText(L, t, "title", w);
-        show->subtitle = optText(L, t, "subtitle", w);
-        show->time     = optText(L, t, "time", w);
+        show->title     = optText(L, t, "title", w);
+        show->subtitle  = optText(L, t, "subtitle", w);
+        show->subtitle2 = optText(L, t, "subtitle2", w);
+        show->page      = optText(L, t, "page", w);
+        show->fine      = optText(L, t, "fine", w);
+        show->time      = optText(L, t, "time", w);
 
         lua_getfield(L, t, "strip");
         if (lua_istable(L, -1)) {
@@ -693,6 +696,11 @@ struct Api {
             show->name    = optText(L, e, "name", ws);
             show->value   = optText(L, e, "value", ws);
             show->readout = optText(L, e, "readout", ws);
+            {
+                const std::string unit = optText(L, e, "unit", ws);
+                if (!unit.empty() && unit != "dB") luaL_error(L, "face:show: strip.unit is \"dB\" or left out");
+                show->dbUnit = !unit.empty();
+            }
             show->number  = optText(L, e, "number", ws);
             show->info    = optText(L, e, "info", ws);
             show->softKey = optText(L, e, "softKey", ws);
@@ -701,10 +709,21 @@ struct Api {
             const double r = optNumber(L, e, "ring", -1, ws);
             show->fader = f < 0 ? -1 : std::min(f, 1.0);
             show->ring  = r < 0 ? -1 : std::min(r, 1.0);
-            show->meter = std::clamp(optNumber(L, e, "meter", 0, ws), 0.0, 1.0);
+            {
+                const std::string style = optText(L, e, "ringStyle", ws);
+                if (!style.empty() && style != "uni" && style != "bi")
+                    luaL_error(L, "face:show: strip.ringStyle is \"uni\" or \"bi\"");
+                show->ringCentre = style == "bi";
+            }
+            const double m = std::clamp(optNumber(L, e, "meter", 0, ws), 0.0, 1.0);
+            show->meterL = std::clamp(optNumber(L, e, "meterL", m, ws), 0.0, 1.0);
+            show->meterR = std::clamp(optNumber(L, e, "meterR", m, ws), 0.0, 1.0);
+            show->grComp = std::clamp(optNumber(L, e, "grComp", 0, ws), 0.0, 20.0);
+            show->grGate = std::clamp(optNumber(L, e, "grGate", 0, ws), 0.0, 20.0);
             show->solo  = optBool(L, e, "solo", ws);
             show->cut   = optBool(L, e, "cut", ws);
             show->sel   = optBool(L, e, "sel", ws);
+            show->hasSelRgb = optRgb(L, e, "selColour", show->selRgb, ws);
         } else if (!lua_isnil(L, -1)) {
             luaL_error(L, "face:show: strip is not a table");
         }
@@ -818,8 +837,18 @@ struct Api {
                 const std::string name = lua_tostring(L, -2);
                 const int id = uc1KnobId(name);
                 if (id < 0) luaL_error(L, "face:show: no knob \"%s\"", name.c_str());
-                if (lua_type(L, -1) != LUA_TNUMBER) luaL_error(L, "face:show: knobs.%s is a number from 0 to 1", name.c_str());
-                const double v = lua_tonumber(L, -1);
+                double v = 0;
+                if (lua_type(L, -1) == LUA_TNUMBER) {
+                    v = lua_tonumber(L, -1);
+                } else if (lua_istable(L, -1)) {
+                    // { value = 0..1, dim = true }: a ring of a bypassed section
+                    const int e = lua_gettop(L);
+                    const std::string where = "knobs." + name;
+                    v = optNumber(L, e, "value", -1, where.c_str());
+                    show->dim[static_cast<size_t>(id)] = optBool(L, e, "dim", where.c_str());
+                } else {
+                    luaL_error(L, "face:show: knobs.%s is a number from 0 to 1 or { value, dim }", name.c_str());
+                }
                 show->rings[static_cast<size_t>(id)] = v < 0 ? -1 : std::min(v, 1.0);
                 lua_pop(L, 1);
             }
@@ -838,6 +867,14 @@ struct Api {
         } else if (!lua_isnil(L, -1)) {
             luaL_error(L, "face:show: meters is not a table");
         }
+        lua_pop(L, 1);
+
+        show->grBus  = std::clamp(optNumber(L, t, "grBus", 0, w), 0.0, 20.0);
+        show->grComp = std::clamp(optNumber(L, t, "grComp", 0, w), 0.0, 20.0);
+        show->grGate = std::clamp(optNumber(L, t, "grGate", 0, w), 0.0, 20.0);
+        lua_getfield(L, t, "busBypass");
+        if (lua_isboolean(L, -1)) show->busBypass = lua_toboolean(L, -1) ? 1 : 0;
+        else if (!lua_isnil(L, -1)) luaL_error(L, "face:show: busBypass is true or false");
         lua_pop(L, 1);
 
         readKeyLamps(L, t, &uc1ButtonId, show->keys, w);
@@ -1166,6 +1203,19 @@ struct Api {
             lua_pushinteger(L, static_cast<int>(pal[i]));
             lua_rawseti(L, -2, static_cast<int>(i + 1));
         }
+        return 1;
+    }
+
+    // orc.modifiers(): { shift, cmd, ctrl, alt, surfaceShift }, read at the call.
+    static int modifiers(lua_State* L)
+    {
+        const Modifiers m = orc::ext::modifiers();
+        lua_createtable(L, 0, 5);
+        lua_pushboolean(L, m.shift);        lua_setfield(L, -2, "shift");
+        lua_pushboolean(L, m.cmd);          lua_setfield(L, -2, "cmd");
+        lua_pushboolean(L, m.ctrl);         lua_setfield(L, -2, "ctrl");
+        lua_pushboolean(L, m.alt);          lua_setfield(L, -2, "alt");
+        lua_pushboolean(L, m.surfaceShift); lua_setfield(L, -2, "surfaceShift");
         return 1;
     }
 
@@ -2420,6 +2470,7 @@ bool Extension::setup_()
         fn("on", &Api::on);
         fn("now", &Api::now);
         fn("palette", &Api::palette);
+        fn("modifiers", &Api::modifiers);
         fn("sha256", &Api::sha256);
         sub("timer");
         fn("after", &Api::timerAfter);

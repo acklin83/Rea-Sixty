@@ -219,12 +219,20 @@ struct Uf1Show {
     std::uint32_t rgb = 0;
     double        fader = -1;        // 0..1, -1: the motor stays
     double        ring  = -1;        // the pot above the fader, 0..1, -1: empty
-    double        meter = 0;
+    bool          ringCentre = false; // ringStyle "bi": the bar's centre mark
+    bool          dbUnit = false;    // unit "dB" after the readout
+    double        meterL = 0, meterR = 0;   // 0..1, "meter" sets both
+    double        grComp = 0, grGate = 0;   // gain reduction in dB, 0..20
     bool          solo = false, cut = false, sel = false;
+    bool          hasSelRgb = false;
+    std::uint32_t selRgb = 0xFFFFFF;  // SEL's colour while lit
     // The right half and the large screen.
     std::array<Uf1Pot, 4>     pots{};
     std::array<Uf8SoftKey, 4> soft{};
-    std::string               title, subtitle;   // CELL1 (10), CELL2 (5)
+    std::string               title, subtitle;   // the header's first two rows (25)
+    std::string               subtitle2;         // its third row (25)
+    std::string               page;              // the page counter cell, "2/3" (24)
+    std::string               fine;              // the FINE cell (3)
     std::string               time;              // the segment field, 10 characters
     std::array<KeyLamp, 64>   keys{};            // by UF1 key id
 };
@@ -314,8 +322,13 @@ struct Uc1Show {
     int           number = 0;           // the segment number, 0 = none
     std::string   readout, busReadout;  // the channel strip's and the bus compressor's line
     std::array<double, 32>  rings{};    // by knob id, 0..1; < 0 dark
+    std::array<bool, 32>    dim{};      // by knob id: the ring dimmed (a bypassed section)
     std::array<KeyLamp, 32> keys{};     // by button id
     double meterInL = 0, meterInR = 0, meterOutL = 0, meterOutR = 0;   // 0..1, 1 = 0 dB
+    // Gain reduction in dB, 0..20: the bus compressor's needle, the channel strip's
+    // comp and gate ladders. 0 = at rest / dark.
+    double grBus = 0, grComp = 0, grGate = 0;
+    int    busBypass = -1;              // -1 not said, 0 in, 1 bypassed: the needle's pose on a change
     Uc1Show() { rings.fill(-1); }
 };
 
@@ -445,6 +458,16 @@ ModesStore modesStore();
 bool modesKeyAllowed(const std::string& key);
 constexpr const char* kPositionsOut = "dynamount_positions";
 constexpr const char* kPositionsIn  = "dynamount_positions_in";
+
+// ⇨ orc.modifiers() (plan 19, F5): the computer's modifier keys and the surfaces'
+// Shift (a key bound to mod_shift). ORC sets the source at start (main.cpp); without
+// one, everything reads false (a test, ext_sim, Rea-Sixty later). Any thread.
+struct Modifiers {
+    bool shift = false, cmd = false, ctrl = false, alt = false;   // the keyboard; cmd = the Windows key there
+    bool surfaceShift = false;
+};
+void      setModifiersSource(std::function<Modifiers()> f);
+Modifiers modifiers();
 
 // What calls up an extension's face: ext_show:<id> switches the surface the key is
 // on (every surface the extension has a face on, if it has none there),

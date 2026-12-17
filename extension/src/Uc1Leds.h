@@ -10,6 +10,7 @@
 
 #include "UC1Protocol.h"
 
+#include <cmath>
 #include <cstdint>
 #include <vector>
 
@@ -391,6 +392,83 @@ inline std::vector<std::vector<uint8_t>> ioMeterFrames(bool output, float dbL, f
             lastR[i] = targetR;
             out.push_back(ledFrame(0x01, static_cast<uint8_t>(base + 2 * i + 1), byte5, targetR));
         }
+    }
+    return out;
+}
+
+// ⇨ THE CHANNEL STRIP'S GAIN-REDUCTION LADDERS (comp 0x5C..0x60, gate 0x61..0x65),
+// out of UC1Surface::pushGainReduction (17.12.2026) so ORC's extensions draw them
+// with the same bytes. Five LEDs, six steps each, over SSL's 3/6/10/14/20 dB
+// segments: the same sub-step as the UF8's GR byte (uf8::grByteFromDb).
+constexpr uint8_t kGrCompCell = 0x5C, kGrGateCell = 0x61;
+
+inline int grSubStep(float dB)
+{
+    constexpr int kSubsTotal = 30;
+    if (dB <= 0) return 0;
+    double s;
+    if      (dB <=  3.0) s =       (dB        ) * (6.0 / 3.0);
+    else if (dB <=  6.0) s =  6.0 + (dB -  3.0) * (6.0 / 3.0);
+    else if (dB <= 10.0) s = 12.0 + (dB -  6.0) * (6.0 / 4.0);
+    else if (dB <= 14.0) s = 18.0 + (dB - 10.0) * (6.0 / 4.0);
+    else if (dB <= 20.0) s = 24.0 + (dB - 14.0) * (6.0 / 6.0);
+    else                  s = static_cast<double>(kSubsTotal);
+    int r = static_cast<int>(std::lround(s));
+    if (r < 0)          r = 0;
+    if (r > kSubsTotal) r = kSubsTotal;
+    return r;
+}
+
+// The five LEDs' brightness for a sub-step: full below, the active one at its step.
+inline void grLadderTargets(int subStep, uint8_t (&out)[5])
+{
+    static const uint8_t kLevels[6] = {0x03, 0x19, 0x2D, 0x54, 0x99, 0xFF};
+    constexpr int kSubsPerLed = 6, kSubsTotal = 30;
+    if (subStep < 0) subStep = 0;
+    if (subStep >= kSubsTotal) {
+        for (auto& o : out) o = 0xFF;
+        return;
+    }
+    const int active = subStep / kSubsPerLed;   // 0..4
+    const int sub    = subStep % kSubsPerLed;   // 0..5
+    for (int i = 0; i < 5; ++i) out[i] = 0;
+    for (int i = 0; i < active; ++i) out[i] = 0xFF;
+    out[active] = (subStep == 0) ? 0x00 : kLevels[sub];
+}
+
+// What one ladder showed last: brightness (0xFE = unknown) and selection.
+struct GrLadder {
+    uint8_t bri[5] = {0xFE, 0xFE, 0xFE, 0xFE, 0xFE};
+    uint8_t sel[5] = {0, 0, 0, 0, 0};
+};
+
+// The frames for one ladder, as SSL 360° sends them (dual_35): bank 0x01 only on a
+// cell's activation edge (preset bank 0x02 to dark first), then bank 0x02 for every
+// lit cell and every cell that changed. Nothing when no brightness changed.
+inline std::vector<std::vector<uint8_t>> grLadderFrames(uint8_t baseCell, const uint8_t (&target)[5], GrLadder& c)
+{
+    std::vector<std::vector<uint8_t>> out;
+    bool anyChanged = false;
+    for (int i = 0; i < 5; ++i)
+        if (target[i] != c.bri[i]) { anyChanged = true; break; }
+    if (!anyChanged) return out;
+    for (int i = 0; i < 5; ++i) {
+        const uint8_t cell = static_cast<uint8_t>(baseCell + i);
+        const uint8_t newSel = target[i] ? 0x01 : 0x00;
+        if (newSel != c.sel[i]) {
+            if (newSel == 0x01) {
+                out.push_back(buildLedWrite(0x02, cell, 0x00));
+                out.push_back(buildLedWrite(0x01, cell, 0x01));
+            } else {
+                out.push_back(buildLedWrite(0x01, cell, 0x00));
+            }
+            c.sel[i] = newSel;
+        }
+    }
+    for (int i = 0; i < 5; ++i) {
+        const uint8_t cell = static_cast<uint8_t>(baseCell + i);
+        if (target[i] != 0 || c.bri[i] != target[i]) out.push_back(buildLedWrite(0x02, cell, target[i]));
+        c.bri[i] = target[i];
     }
     return out;
 }

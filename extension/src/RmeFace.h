@@ -153,7 +153,9 @@ void emitLamps(const KeyLamp* lamps, std::size_t n, int* cache,
 void paintSmallZone(Cache& c, const Out& o, const std::string& name, const std::string& readout,
                     const std::string& line, int chNo, int palette, int barPos, bool barCentre,
                     const std::string& chSoft, const std::string& barText, bool force, bool dbUnit);
-void paintStripKeys(Cache& c, const Out& o, bool solo, bool cut, bool sel, bool force);
+// `selRgb`: SEL's colour while lit, white unless an ORC extension says otherwise.
+void paintStripKeys(Cache& c, const Out& o, bool solo, bool cut, bool sel, bool force,
+                    std::uint32_t selRgb = 0xFFFFFFu);
 
 // A level as the side-car writes it: TotalMix' own readout, off as "-".
 std::string dbText(double db);

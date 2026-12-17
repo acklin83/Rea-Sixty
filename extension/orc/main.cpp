@@ -49,6 +49,7 @@
 #endif
 
 #include "Bindings.h"
+#include "OrcKeyboard.h"
 #include "BindingsHost.h"
 #include "DawProfileStore.h"
 #include "LogPath.h"
@@ -225,6 +226,13 @@ int main()
                 rgb.push_back((std::uint32_t(pal[i].r) << 16) | (std::uint32_t(pal[i].g) << 8) | pal[i].b);
             orc::ext::setPalette(std::move(rgb));
         }
+        orc::ext::setModifiersSource([] {
+            const orc::KeyboardMods k = orc::keyboardModifiers();
+            orc::ext::Modifiers m;
+            m.shift = k.shift; m.cmd = k.cmd; m.ctrl = k.ctrl; m.alt = k.alt;
+            m.surfaceShift = uf8::bindings::modifierHeld(uf8::bindings::Modifier::Shift);
+            return m;
+        });
         orc::ext::setModesStore({
             [](const std::string& k) { return orc::modes::read(k.c_str()); },
             [](const std::string& k, const std::string& v) { orc::modes::write(k.c_str(), v); },

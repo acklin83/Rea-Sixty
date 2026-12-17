@@ -392,6 +392,27 @@ std::mutex g_modesMu;
 ModesStore g_modes;
 } // namespace
 
+namespace {
+std::mutex                    g_modsMu;
+std::function<Modifiers()>    g_mods;
+} // namespace
+
+void setModifiersSource(std::function<Modifiers()> f)
+{
+    std::lock_guard<std::mutex> lk(g_modsMu);
+    g_mods = std::move(f);
+}
+
+Modifiers modifiers()
+{
+    std::function<Modifiers()> f;
+    {
+        std::lock_guard<std::mutex> lk(g_modsMu);
+        f = g_mods;
+    }
+    return f ? f() : Modifiers{};
+}
+
 void setModesStore(ModesStore m)
 {
     std::lock_guard<std::mutex> lk(g_modesMu);

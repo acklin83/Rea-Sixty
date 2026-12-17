@@ -7,6 +7,8 @@
 #include "ExtRuntime.h"
 #include "ExtUc1Face.h"
 #include "ExtUf1Face.h"
+#include "Uc1Leds.h"
+#include "Protocol.h"
 
 #include "lua.h"
 
@@ -192,6 +194,47 @@ int main()
         if (g_fail) std::printf("%s", l.c_str());
     }
     {
+        // F5 (plan section 19): GR, L/R level, SEL's colour, the header's other cells.
+        auto x = run("vocab1",
+            "local face = orc.uf1.face {}\n"
+            "face:show {\n"
+            "  strip = { readout = '-3.0', unit = 'dB', ring = 0.5, ringStyle = 'bi', meterL = 1, meterR = 0,\n"
+            "            grComp = 6, grGate = 20, sel = true, selColour = 'FF0000' },\n"
+            "  title = 'Plug', subtitle = 'Row two', subtitle2 = 'Row three', page = '2/3', fine = 'ON',\n"
+            "}\n",
+            "[\"uf1\"]");
+        EXPECT(x->state() == RunState::Running);
+        ExtUf1Face face(x->uf1());
+        Recorder rec;
+        std::vector<std::vector<std::uint8_t>> meters;
+        Uf1ExtHooks h;
+        h.publishCycle = [&](std::vector<std::vector<std::uint8_t>> m, std::vector<std::vector<std::uint8_t>> tail) {
+            meters = std::move(m);
+            for (auto& f : tail) rec.frames.push_back(std::move(f));
+        };
+        h.faderTouched = [] { return false; };
+        h.faderPos     = [] { return std::uint16_t(0); };
+        face.paint(rec.out(), h, true);
+        auto has = [&](const std::vector<std::uint8_t>& want) {
+            for (const auto& f : meters) if (f == want) return true;
+            return false;
+        };
+        const std::uint8_t lr[] = { 31, 0, 0, 0 };
+        const std::uint8_t gc = uf8::grByteFromDb(6), gg = uf8::grByteFromDb(20);
+        EXPECT(has(::uf1::buildScreen(0x0009, lr)));
+        EXPECT(has(::uf1::buildScreen(0x0015, std::span<const std::uint8_t>(&gc, 1))) && gc > 0);
+        EXPECT(has(::uf1::buildScreen(0x0016, std::span<const std::uint8_t>(&gg, 1))));
+        bool selRed = false;
+        for (const auto& f : rec.frames)
+            if (f == ::uf1::buildColourRgb(::uf1::led::kSel, 0xFF0000u)) selRed = true;
+        EXPECT(selRed);
+        EXPECT(rec.hasText("Row three") && rec.hasText("2/3") && rec.hasText("ON"));
+    }
+    {
+        auto x = run("badunit", "local f = orc.uf1.face {}\nf:show { strip = { unit = 'Hz' } }\n", "[\"uf1\"]");
+        EXPECT(x->state() == RunState::Failed && contains(x->reason(), "strip.unit"));
+    }
+    {
         auto x = run("nouf1", "orc.uf1.face {}\n", "[\"uf8\"]");
         EXPECT(x->state() == RunState::Failed && contains(x->reason(), "\"uf1\" is not among"));
     }
@@ -235,6 +278,43 @@ int main()
         for (std::size_t p = l.find("left"); p != std::string::npos; p = l.find("left", p + 1)) ++left;
         EXPECT(left == 1);
         if (g_fail) std::printf("%s", l.c_str());
+    }
+    {
+        // F5 (plan section 19): gain reduction, dimmed rings, the needle's pose.
+        auto x = run("uc1vocab",
+            "local face = orc.uc1.face {}\n"
+            "face:show { grBus = 4, grComp = 6, grGate = 0, busBypass = false,\n"
+            "            knobs = { level = { value = 0.5, dim = true }, hfGain = 0.5 } }\n",
+            "[\"uc1\"]");
+        EXPECT(x->state() == RunState::Running);
+        const auto s = x->uc1()->show();
+        EXPECT(s->grBus == 4 && s->grComp == 6 && s->busBypass == 0);
+        EXPECT(s->dim[0x16] && s->rings[0x16] == 0.5 && !s->dim[::uc1::knob::kCSHfGain]);
+        // 6 dB = sub-step 12: LEDs 1 and 2 full, LED 3 at its first step.
+        std::uint8_t t[5];
+        ::uc1::grLadderTargets(::uc1::grSubStep(6.f), t);
+        EXPECT(t[0] == 0xFF && t[1] == 0xFF && t[2] == 0x03 && t[3] == 0 && t[4] == 0);
+        ExtUc1Face face(x->uc1());
+        Recorder rec;
+        auto send = [&](std::vector<std::uint8_t> f) { rec.frames.push_back(std::move(f)); };
+        auto sent = [&](const std::vector<std::uint8_t>& want) {
+            for (const auto& f : rec.frames) if (f == want) return true;
+            return false;
+        };
+        face.paint(send, true);
+        EXPECT(sent(::uc1::buildLedWrite(0x01, 0x5C, 0x01)) && sent(::uc1::buildLedWrite(0x02, 0x5E, 0x03)));
+        EXPECT(!sent(::uc1::buildLedWrite(0x01, 0x61, 0x01)));   // the gate: dark
+        EXPECT(face.busGr() == 4.f);
+        EXPECT(!sent(::uc1::buildBcBypassPose(true)) && !sent(::uc1::buildBcBypassPose(false)));   // no pose at the first word
+        auto bypassed = std::make_shared<Uc1Show>(*s);
+        bypassed->busBypass = 1;
+        x->uc1()->setShow(bypassed);
+        rec.frames.clear();
+        face.paint(send, false);
+        EXPECT(sent(::uc1::buildBcBypassPose(true)));
+        rec.frames.clear();
+        face.release(send);
+        EXPECT(sent(::uc1::buildLedWrite(0x01, 0x5C, 0x00)) && face.busGr() == 0.f);
     }
     {
         auto x = run("uc1badknob", "local f = orc.uc1.face {}\nf:show { knobs = { presets = 1 } }\n", "[\"uc1\"]");

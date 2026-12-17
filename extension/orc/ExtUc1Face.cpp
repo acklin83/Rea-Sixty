@@ -38,6 +38,8 @@ void ExtUc1Face::paint(const Send& send, bool force)
         cLamp_.fill(-1);
         for (auto& r : cRing_) r.clear();
         for (auto& m : cMeter_) for (auto& c : m) c = uc1::kIoMeterUnknown;
+        grComp_ = uc1::GrLadder{};
+        grGate_ = uc1::GrLadder{};
         // The main screen, as Uc1Surface enters it.
         send(uc1::buildCentralMode(uc1::CentralMode::Main));
         send(uc1::buildBcModeDot(true));
@@ -96,7 +98,7 @@ void ExtUc1Face::paint(const Send& send, bool force)
         if (!ext::uc1KnobName(k) || k == uc1::knob::kChannelEncoder || k == uc1::knob::kBcEncoder) continue;
         const double v = s.rings[static_cast<size_t>(id)];
         auto& cache = cRing_[static_cast<size_t>(id)];
-        if (v >= 0) for (auto& f : uc1::ringFrames(k, v, false, cache)) send(std::move(f));
+        if (v >= 0) for (auto& f : uc1::ringFrames(k, v, s.dim[static_cast<size_t>(id)], cache)) send(std::move(f));
         else        for (auto& f : uc1::ringClearFrames(k, cache)) send(std::move(f));
     }
 
@@ -105,6 +107,32 @@ void ExtUc1Face::paint(const Send& send, bool force)
         send(std::move(f));
     for (auto& f : uc1::ioMeterFrames(true, meterDb(s.meterOutL), meterDb(s.meterOutR), cMeter_[2], cMeter_[3]))
         send(std::move(f));
+
+    // ── gain reduction: the two ladders here, the needle through the surface ────
+    {
+        std::uint8_t comp[5], gate[5];
+        uc1::grLadderTargets(uc1::grSubStep(static_cast<float>(s.grComp)), comp);
+        uc1::grLadderTargets(uc1::grSubStep(static_cast<float>(s.grGate)), gate);
+        for (auto& f : uc1::grLadderFrames(uc1::kGrCompCell, comp, grComp_)) send(std::move(f));
+        for (auto& f : uc1::grLadderFrames(uc1::kGrGateCell, gate, grGate_)) send(std::move(f));
+        busGr_.store(static_cast<float>(s.grBus));
+        // The needle's pose on a real change only, never at the first word (as
+        // Rea-Sixty's UC1Surface: no phantom "you just toggled").
+        if (s.busBypass >= 0) {
+            if (cBypass_ >= 0 && cBypass_ != s.busBypass) send(uc1::buildBcBypassPose(s.busBypass == 1));
+            cBypass_ = s.busBypass;
+        }
+    }
+}
+
+void ExtUc1Face::release(const Send& send)
+{
+    // The ladders dark and the needle at rest: no other face of ORC draws them.
+    const std::uint8_t dark[5] = {0, 0, 0, 0, 0};
+    for (auto& f : uc1::grLadderFrames(uc1::kGrCompCell, dark, grComp_)) send(std::move(f));
+    for (auto& f : uc1::grLadderFrames(uc1::kGrGateCell, dark, grGate_)) send(std::move(f));
+    busGr_.store(0.f);
+    cBypass_ = -1;
 }
 
 void ExtUc1Face::knob(const ::uc1::KnobEvent& e)

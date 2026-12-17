@@ -353,6 +353,15 @@ int main()
         EXPECT(uf8::grByteFromDb(0) == 0 && uf8::grByteFromDb(-3) == 0 && uf8::grByteFromDb(20) == 0x18);
     }
     {
+        // orc.modifiers(): what ORC's source says, read at the call; nothing without one.
+        setModifiersSource([] { Modifiers m; m.shift = true; m.alt = true; m.surfaceShift = true; return m; });
+        Run r("mods", "local m = orc.modifiers()\n"
+                      "orc.log('mods ' .. tostring(m.shift) .. tostring(m.cmd) .. tostring(m.ctrl) .. tostring(m.alt) .. tostring(m.surfaceShift))\n");
+        EXPECT(contains(r.log(), "mods truefalsefalsetruetrue"));
+        setModifiersSource(nullptr);
+        EXPECT(!modifiers().shift);
+    }
+    {
         Run r("badstyle", "local f = orc.uf8.face {}\nf:show { strips = { { ring = 0.5, ringStyle = 'pan' } } }\n");
         EXPECT(r.x->state() == RunState::Failed && contains(r.x->reason(), "strips[1].ringStyle"));
     }

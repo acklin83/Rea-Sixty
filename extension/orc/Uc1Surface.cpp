@@ -194,11 +194,17 @@ void Uc1Surface::paint_()
         }
         const int m = extNow_();
         if (m != extPainted_) {
-            if (extPainted_ >= 0) ext_[static_cast<size_t>(extPainted_)]->leave();
+            if (extPainted_ >= 0) {
+                ext_[static_cast<size_t>(extPainted_)]->release([this](std::vector<std::uint8_t> f) { dev_.send(std::move(f)); });
+                ext_[static_cast<size_t>(extPainted_)]->leave();
+            }
             extPainted_ = m;
             repaint_.store(true);
             ext::setShowing(ext::kSurfaceUc1, m >= 0 ? ext_[static_cast<size_t>(m)]->id() : std::string());
         }
+        // ⇨ THE BUS COMPRESSOR'S NEEDLE: only an extension moves it in ORC; the
+        // device streams the value (UC1Device's 50 Hz GR frame), at rest otherwise.
+        dev_.setGainReduction(m >= 0 ? ext_[static_cast<size_t>(m)]->busGr() : 0.f);
         // The extension's glass, unless PRESETS has it (ORC's, painted below).
         if (m >= 0 && menu_.load() == kMain) {
             const bool force = repaint_.exchange(false) || shownMenu_ != kMain;
