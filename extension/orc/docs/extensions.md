@@ -765,6 +765,9 @@ expect daw sent "turn"                                  # a line the bridge sent
 expect daw pan 1 53    expect daw fader 1 70    expect daw solo 1 off
 ```
 
+An overlay on the UF1 or the UC1 takes the `uf1` and `uc1` commands too; a control it does not own is reported
+and goes nowhere (in ORC it stays with what is under it).
+
 The example `orc/examples/ch.stoersender.stickypot` with `tests/ext_stickypot.sim` shows all of it: an overlay
 on the DAW, `orc.daw`, and `ext` lines both ways.
 

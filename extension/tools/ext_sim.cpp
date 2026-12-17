@@ -37,6 +37,9 @@
 //   expect uf1 potname|potvalue|softlabel <n> <text>
 //   expect uf1 fader <percent>    expect uf1 solo|cut|sel on|off
 //   expect uf1 softlamp <n> on|dim|off     expect uf1 lamp <key name> on|dim|off
+// An extension with an overlay there instead of a face takes the same commands; a
+// control its overlay does not own is reported and goes nowhere (in ORC it would go
+// to what is under the overlay).
 // The UC1 likewise:
 //   uc1 knob <name> <steps>   uc1 button <name>   uc1 show
 //   expect uc1 title|left|right|info|readout|busreadout <text>   expect uc1 number <n>
@@ -322,6 +325,58 @@ int main(int argc, char** argv)
     auto paint = [&] { remap(); if (face) glass.paint(*face, &ovMap); };
     std::uint64_t dawGen = daw::bridge().generation();
     int simSlot = -1;   // the DAW in software's connection
+
+    // ⇨ THE UF1 AND THE UC1: a face, or an overlay (plan 19, F1/F6). There is no UF1
+    // or UC1 in software, so the commands go to the script and `expect` reads what it
+    // showed. An overlay gets only what it owns; the rest would be what is under it.
+    auto uf1Link = [&]() -> ext::Uf1Link* {
+        if (auto f = x.uf1()) return f.get();
+        if (auto o = x.uf1Overlay()) return &o->input();
+        return nullptr;
+    };
+    auto uf1Show = [&]() -> std::shared_ptr<const ext::Uf1Show> {
+        if (auto f = x.uf1()) return f->show();
+        if (auto o = x.uf1Overlay()) { auto sh = o->show(); return std::shared_ptr<const ext::Uf1Show>(sh, &sh->s); }
+        return nullptr;
+    };
+    // Is this UF1 control the overlay's? Always for a face.
+    auto uf1Mine = [&](const std::string& sub, int nn, int keyId) {
+        auto o = x.uf1() ? nullptr : x.uf1Overlay();
+        if (!o) return true;
+        const auto sh = o->show();
+        using C = ext::Uf1Cell;
+        auto cell = [&](C c) { return sh->own[static_cast<size_t>(c)]; };
+        if (sub == "fader")    return cell(C::Fader);
+        if (sub == "vpot")     return nn >= 1 && nn <= 4 && sh->potOwn[static_cast<size_t>(nn - 1)];
+        if (sub == "faderpot") return cell(C::FaderPot);
+        if (sub == "jog")      return sh->jog;
+        if (sub == "channel")  return sh->channel;
+        if (sub == "soft")     return nn >= 1 && nn <= 4 && sh->softOwn[static_cast<size_t>(nn - 1)];
+        if (keyId == ::uf1::btn::kSolo) return cell(C::Solo);
+        if (keyId == ::uf1::btn::kCut)  return cell(C::Cut);
+        if (keyId == ::uf1::btn::kSel)  return cell(C::Sel);
+        if (keyId == ::uf1::btn::kChannelSoftKey) return cell(C::ChannelSoftKey);
+        if (keyId == ::uf1::btn::kVpotAboveFaderPush) return cell(C::FaderPot);
+        if (keyId >= ::uf1::btn::kVpot1Push && keyId <= ::uf1::btn::kVpot4Push) return sh->potOwn[static_cast<size_t>(keyId - ::uf1::btn::kVpot1Push)];
+        return keyId >= 0 && keyId < 64 && sh->keyOwn[static_cast<size_t>(keyId)];
+    };
+    auto uc1Link = [&]() -> ext::Uc1Link* {
+        if (auto f = x.uc1()) return f.get();
+        if (auto o = x.uc1Overlay()) return &o->input();
+        return nullptr;
+    };
+    auto uc1Show = [&]() -> std::shared_ptr<const ext::Uc1Show> {
+        if (auto f = x.uc1()) return f->show();
+        if (auto o = x.uc1Overlay()) { auto sh = o->show(); return std::shared_ptr<const ext::Uc1Show>(sh, &sh->s); }
+        return nullptr;
+    };
+    auto uc1Mine = [&](bool knob, int id) {
+        auto o = x.uc1() ? nullptr : x.uc1Overlay();
+        if (!o) return true;
+        const auto sh = o->show();
+        return id >= 0 && id < 32 && (knob ? sh->knobOwn[static_cast<size_t>(id)] : sh->keyOwn[static_cast<size_t>(id)]);
+    };
+    auto notMine = [](const std::string& what) { std::printf("  (%s is not the overlay's: it stays with what is under it)\n", what.c_str()); };
     auto render = [&] {
         if (!face) { std::printf("(no UF8 face)\n"); return; }
         std::printf("%s", glass.sim.render().c_str());
@@ -367,36 +422,38 @@ int main(int argc, char** argv)
         std::string w;
 
         if (cmd == "uf1") {
-            auto u = x.uf1();
+            ext::Uf1Link* u = uf1Link();
             std::string sub;
             ss >> sub;
-            if (!u) { fail(lineNo, "the extension has no UF1 face"); continue; }
+            if (!u) { fail(lineNo, "the extension has no UF1 face or overlay"); continue; }
             if (sub == "fader") {
                 ss >> v;
-                u->touch(true);
-                u->fader(v);
-                u->touch(false);
+                if (!uf1Mine(sub, 0, -1)) notMine("the fader");
+                else { u->touch(true); u->fader(v); u->touch(false); }
             } else if (sub == "vpot") {
                 ss >> n >> v;
-                if (n >= 1 && n <= 4) u->turn(static_cast<ext::Uf1Turn>(n - 1), static_cast<int>(v));
+                if (!uf1Mine(sub, n, -1)) notMine("pot " + std::to_string(n));
+                else if (n >= 1 && n <= 4) u->turn(static_cast<ext::Uf1Turn>(n - 1), static_cast<int>(v));
             } else if (sub == "faderpot" || sub == "jog" || sub == "channel") {
                 ss >> n;
-                u->turn(sub == "faderpot" ? ext::Uf1Turn::FaderPot : sub == "jog" ? ext::Uf1Turn::Jog
-                                                                    : ext::Uf1Turn::Channel, n);
+                if (!uf1Mine(sub, 0, -1)) notMine(sub);
+                else u->turn(sub == "faderpot" ? ext::Uf1Turn::FaderPot : sub == "jog" ? ext::Uf1Turn::Jog
+                                                                         : ext::Uf1Turn::Channel, n);
             } else if (sub == "soft") {
                 ss >> n;
-                u->softKey(n - 1, true);
-                u->softKey(n - 1, false);
+                if (!uf1Mine(sub, n, -1)) notMine("soft key " + std::to_string(n));
+                else { u->softKey(n - 1, true); u->softKey(n - 1, false); }
             } else if (sub == "button") {
                 ss >> w;
                 const int id = ext::uf1KeyId(w);
                 if (id < 0) fail(lineNo, "no UF1 key " + w);
+                else if (!uf1Mine(sub, 0, id)) notMine(w);
                 else { u->button(static_cast<std::uint8_t>(id), true); u->button(static_cast<std::uint8_t>(id), false); }
             } else if (sub != "show") {
                 fail(lineNo, "uf1 what? " + sub);
             }
             settle(x);
-            const auto s = u->show();
+            const auto s = uf1Show();
             std::printf("UF1   | %s  %s  %s  %s | %s %s | time %s\n", s->name.c_str(), s->value.c_str(), s->readout.c_str(),
                         s->fader < 0 ? "-" : (std::to_string(static_cast<int>(s->fader * 100 + 0.5)) + "%").c_str(),
                         s->title.c_str(), s->subtitle.c_str(), s->time.c_str());
@@ -407,25 +464,27 @@ int main(int argc, char** argv)
             continue;
         }
         if (cmd == "uc1") {
-            auto u = x.uc1();
+            ext::Uc1Link* u = uc1Link();
             std::string sub;
             ss >> sub;
-            if (!u) { fail(lineNo, "the extension has no UC1 face"); continue; }
+            if (!u) { fail(lineNo, "the extension has no UC1 face or overlay"); continue; }
             if (sub == "knob") {
                 ss >> w >> n;
                 const int id = ext::uc1KnobId(w);
                 if (id < 0) fail(lineNo, "no UC1 knob " + w);
+                else if (!uc1Mine(true, id)) notMine(w);
                 else u->knob(static_cast<std::uint8_t>(id), n);
             } else if (sub == "button") {
                 ss >> w;
                 const int id = ext::uc1ButtonId(w);
                 if (id < 0) fail(lineNo, "no UC1 key " + w);
+                else if (!uc1Mine(false, id)) notMine(w);
                 else { u->button(static_cast<std::uint8_t>(id), true); u->button(static_cast<std::uint8_t>(id), false); }
             } else if (sub != "show") {
                 fail(lineNo, "uc1 what? " + sub);
             }
             settle(x);
-            const auto s = u->show();
+            const auto s = uc1Show();
             std::printf("UC1   | %s < %s > %s | %s | %d | %s | %s\n", s->left.c_str(), s->title.c_str(), s->right.c_str(),
                         s->info.c_str(), s->number, s->readout.c_str(), s->busReadout.c_str());
             continue;
@@ -559,9 +618,8 @@ int main(int argc, char** argv)
             ss >> what;
             const auto& g = glass.sim;
             if (what == "uf1") {
-                auto u = x.uf1();
-                if (!u) { fail(lineNo, "the extension has no UF1 face"); continue; }
-                const auto s = u->show();
+                const auto s = uf1Show();
+                if (!s) { fail(lineNo, "the extension has no UF1 face or overlay"); continue; }
                 std::string f;
                 ss >> f;
                 auto lampWordOf = [](int l) { return l == 2 ? "on" : l == 1 ? "dim" : "off"; };
@@ -594,9 +652,8 @@ int main(int argc, char** argv)
                 }
                 if (got != want) fail(lineNo, "uf1 " + f + " is \"" + got + "\", not \"" + want + "\"");
             } else if (what == "uc1") {
-                auto u = x.uc1();
-                if (!u) { fail(lineNo, "the extension has no UC1 face"); continue; }
-                const auto s = u->show();
+                const auto s = uc1Show();
+                if (!s) { fail(lineNo, "the extension has no UC1 face or overlay"); continue; }
                 std::string f, got, want;
                 ss >> f;
                 if (f == "ring") {

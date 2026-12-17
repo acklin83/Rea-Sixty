@@ -1824,6 +1824,9 @@ if(APPLE)
     add_test(NAME ext_stickypot COMMAND ext_sim
         "${CMAKE_CURRENT_SOURCE_DIR}/orc/examples/ch.stoersender.stickypot"
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/ext_stickypot.sim")
+    add_test(NAME ext_overlays COMMAND ext_sim
+        "${CMAKE_CURRENT_SOURCE_DIR}/tests/ext_fixtures/ch.test.overlays"
+        "${CMAKE_CURRENT_SOURCE_DIR}/tests/ext_overlays.sim")
     # The pure modules of the extensions ORC brings along, in Luau (stage 4).
     foreach(pair "obs_proto:ch.stoersender.obs" "dyna:ch.stoersender.dynamount" "hue:ch.stoersender.hue")
         string(REPLACE ":" ";" pv "${pair}")
@@ -2019,6 +2022,9 @@ if(WIN32 AND ORC_WINDOWS)
     add_test(NAME ext_stickypot COMMAND ext_sim
         "${CMAKE_CURRENT_SOURCE_DIR}/orc/examples/ch.stoersender.stickypot"
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/ext_stickypot.sim")
+    add_test(NAME ext_overlays COMMAND ext_sim
+        "${CMAKE_CURRENT_SOURCE_DIR}/tests/ext_fixtures/ch.test.overlays"
+        "${CMAKE_CURRENT_SOURCE_DIR}/tests/ext_overlays.sim")
     # The pure modules of the extensions ORC brings along, in Luau (stage 4).
     foreach(pair "obs_proto:ch.stoersender.obs" "dyna:ch.stoersender.dynamount" "hue:ch.stoersender.hue")
         string(REPLACE ":" ";" pv "${pair}")

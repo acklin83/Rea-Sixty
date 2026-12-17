@@ -1,0 +1,16 @@
+# Overlays on the UF1 and the UC1 in ext_sim (tests/ext_fixtures/ch.test.overlays).
+expect running
+uf1 vpot 2 3
+expect uf1 potvalue 2 3
+expect uf1 potname 2 Pin
+uf1 vpot 1 5
+expect uf1 potvalue 2 3
+uf1 button play
+expect log uf1 play
+uf1 button stop
+uc1 knob level 2
+expect log uc1 level 2
+uc1 knob hfGain 1
+uc1 button solo
+expect log uc1 solo
+expect uc1 ring level 25
