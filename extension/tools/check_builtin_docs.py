@@ -121,13 +121,15 @@ def main() -> int:
     # unread here, its names would have counted as stale doc entries.
     # Bindings.cpp too since 2026-09-27: mod_shift / mod_cmd / mod_ctrl
     # (registerModifierBuiltins), so ORC registers the same three.
+    # orc/DawBuiltins.cpp since 2026-12-17: the daw_slot builtins, out of DawBridge.cpp.
     # ModeBuiltins.cpp since 2026-10-29: the Hue, DynaMount and OBS actions,
     # registered by both programs.
     bindings = (SRC / "Bindings.cpp").read_text()
     # orc/OrcMedia.h since 2026-11-15: the media keys, which only ORC registers.
     main_cpp = "\n".join((SRC / f).read_text()
                          for f in ("main.cpp", "RmeBuiltins.cpp", "ModeBuiltins.cpp",
-                                   "../orc/OrcMedia.h", "../orc/DawBridge.cpp")) + "\n" + bindings
+                                   "../orc/OrcMedia.h", "../orc/DawBridge.cpp",
+                                   "../orc/DawBuiltins.cpp")) + "\n" + bindings
 
     names = registered_names(main_cpp)
     exact, prefixes = doc_tables(bindings)
