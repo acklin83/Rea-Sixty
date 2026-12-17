@@ -79,6 +79,22 @@ struct StripParam {
     double      value = -1.0;   // 0..1; -1 = the role has none (its pot dark)
     std::string text;           // as the plug-in prints it, "+3.0 dB"
     std::string name;           // as the plug-in names it, "HF Gain"
+    double      notch = -1.0;   // the ring position that is 0 dB, -1 none (ORC Link plan 4.4)
+};
+// One entry of the menu behind BACK (Extended Functions / Quick Controls, ORC Link
+// plan 4.5): set with the second encoder, sent back as sturn role "x:<id>".
+struct StripExtra {
+    std::string id, name, text;
+    double      value = -1.0;
+};
+// A plug-in instance a client announced (ORC Link plan 4.2, section 18): ORC keeps
+// the list and the selection; the connection that announced it owns it.
+struct StripInst {
+    std::string   id, part, track, plugin;
+    bool          hasRgb = false;
+    std::uint32_t rgb = 0;
+    int           order = 0;
+    int           conn = -1;
 };
 struct StripPart {
     bool          present = false;
@@ -89,6 +105,10 @@ struct StripPart {
     bool          bypass = false;
     std::map<std::string, StripParam> params;   // by knob role
     std::map<std::string, int>        keys;     // by key role: 0 off, 1 on
+    // The instance's own meters in dBFS (sm, ORC Link plan 4.3), -150 = none.
+    double        inL = -150, inR = -150, outL = -150, outR = -150;
+    std::vector<StripExtra> extra;              // the menu behind BACK (sx)
+    int           dawFader = -1;               // the output pot: 1 the DAW's fader, 0 the plug-in's, -1 not offered
 };
 struct Send   { std::string name, text; double level = 0.0; bool on = false; };
 struct Action { std::string id, name; bool toggle = false, on = false; };
@@ -116,6 +136,12 @@ struct Slot {
     std::string   timecode;
     // The channel strip by name (Field::Strip, plan 20, U-D3).
     StripPart     cs, bc;
+    // ⇨ ONE DAW, ONE SLOT (ORC Link plan section 3, Frank 17.12.2026): the hubs
+    // of a DAW join its slot; the instances they announce and which one each part
+    // works (section 18).
+    std::string   group, host;
+    std::vector<StripInst> insts;
+    std::string   selCs, selBc;
     double        grComp = 0, grGate = 0, grBus = 0;   // dB, 0..20
     int           dropped = 0;       // values for fields the client does not own
     int           errors  = 0;       // "error" answers to its lines (daw_check counts them)
@@ -143,7 +169,9 @@ std::string pongLine();
 
 class Bridge {
   public:
-    // A new connection: no slot until its "hello".
+    // A new connection: no slot until its "hello". The handle a hello gives back is
+    // the slot (0-2) for the first connection of a slot, or kJoinBase and up for a
+    // connection that joined a slot (ORC Link plan section 3); slotOf says which.
     // The answer to one line from a client. `slot` is -1 before "hello"; a
     // "hello" sets it (or refuses). `reply` collects lines for this client only;
     // `close` = drop the connection after sending them.
@@ -164,11 +192,14 @@ class Bridge {
     std::atomic<bool> slotsOpen_{true};
   public:
 
-    // The connection on `slot` went away: the slot empties, and if it was the
-    // active one, the next connected slot takes over.
+    // The connection `slot` (a handle) went away. A slot's first connection: the
+    // slot empties unless others joined it, and if it was the active one the next
+    // connected slot takes over. A joined one: its fields go back, its instances go.
     void detach(int slot);
+    static constexpr int kJoinBase = 100;
+    int slotOf(int conn) const;
 
-    // What the server sends to the client of `slot`, taken in order.
+    // What the server sends to the client of `slot` (a handle), taken in order.
     std::vector<std::string> takeOutgoing(int slot);
 
     // ── the surface ──────────────────────────────────────────────────────────
@@ -229,6 +260,23 @@ class Bridge {
     Slot&       s_(int slot) { return slots_[static_cast<size_t>(slot)]; }
     void        queue_(int slot, std::string line);
     bool        owns_(int slot, Field f) const;
+    // ⇨ CONNECTIONS THAT JOINED A SLOT (ORC Link plan section 3).
+    struct Join {
+        int           slot = -1;
+        std::uint32_t owns = 0, taken = 0;   // its fields, and those it took from the slot's first connection
+        std::string   group, host;
+        std::deque<std::string> out;
+    };
+    int           slotOf_(int conn) const;
+    std::uint32_t ownsOf_(int conn) const;
+    int           ownerOf_(int slot, Field f) const;   // the connection that owns f, -1 none
+    void          queueTo_(int conn, std::string line);
+    void          queueField_(int slot, Field f, std::string line);
+    void          select_(int slot, const std::string& part, const std::string& id);
+    void          dropInsts_(int slot, int conn);
+    int           stripConn_(int slot, const std::string& part) const;
+    std::map<int, Join> joins_;
+    int                 nextJoin_ = kJoinBase;
     int         clampFirst_(const Slot& s, int first) const;
 
     mutable std::mutex                       mx_;

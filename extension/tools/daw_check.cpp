@@ -99,6 +99,33 @@ int main(int argc, char** argv)
     if (s.lastError.rfind("unknown field in owns", 0) == 0) fail(s.lastError);
     else ok("owns: " + list);
 
+    // ── a channel strip by name (ORC Link: strip, inst, sp ...) ─────────────────
+    if (owns(s, daw::Field::Strip) && !owns(s, daw::Field::Name)) {
+        // A hub that only speaks for plug-ins: its instances or a part, not strips.
+        auto anyPart = [&] {
+            const daw::Slot x = br.snapshot(slot);
+            return !x.insts.empty() || x.cs.present || x.bc.present;
+        };
+        if (waitFor(anyPart, 3000)) {
+            s = br.snapshot(slot);
+            ok(std::to_string(s.insts.size()) + " instance(s) announced, cs " + (s.cs.present ? "sent" : "not sent")
+               + ", bc " + (s.bc.present ? "sent" : "not sent"));
+            if (!s.insts.empty() && !s.cs.present && !s.bc.present)
+                warn("ORC selected an instance (ssel) and its part did not come within 3 s");
+        } else {
+            warn("no instance and no part within 3 s of the hello: the UC1 stays dark");
+        }
+        std::this_thread::sleep_for(std::chrono::milliseconds(300));
+        s = br.snapshot(slot);
+        if (s.errors) fail(std::to_string(s.errors) + " line(s) answered with \"error\"");
+        else ok("no line answered with \"error\"");
+        if (s.dropped) fail(std::to_string(s.dropped) + " value(s) for fields not in owns, last: " + s.lastError);
+        srv.stop();
+        br.reset();
+        std::printf("daw_check: %d FAIL, %d WARN\n", g_fail, g_warn);
+        return g_fail ? 1 : 0;
+    }
+
     // ── the strips ────────────────────────────────────────────────────────────
     auto anyStrip = [&] {
         const daw::Slot x = br.snapshot(slot);

@@ -4,6 +4,7 @@
 #include "JsonTree.h"
 
 #include <algorithm>
+#include <cctype>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -153,7 +154,108 @@ Bridge& bridge()
 
 bool Bridge::owns_(int slot, Field f) const
 {
-    return (slots_[static_cast<size_t>(slot)].owns & bit(f)) != 0;
+    return ownerOf_(slot, f) >= 0;
+}
+
+int Bridge::slotOf_(int conn) const
+{
+    if (conn >= 0 && conn < kSlots) return conn;
+    const auto it = joins_.find(conn);
+    return it == joins_.end() ? -1 : it->second.slot;
+}
+
+int Bridge::slotOf(int conn) const
+{
+    std::lock_guard<std::mutex> lk(mx_);
+    return slotOf_(conn);
+}
+
+std::uint32_t Bridge::ownsOf_(int conn) const
+{
+    if (conn >= 0 && conn < kSlots) return slots_[static_cast<size_t>(conn)].owns;
+    const auto it = joins_.find(conn);
+    return it == joins_.end() ? 0u : it->second.owns;
+}
+
+int Bridge::ownerOf_(int slot, Field f) const
+{
+    if (slot < 0 || slot >= kSlots) return -1;
+    for (const auto& [h, j] : joins_)
+        if (j.slot == slot && (j.owns & bit(f))) return h;
+    return (slots_[static_cast<size_t>(slot)].owns & bit(f)) ? slot : -1;
+}
+
+void Bridge::queueTo_(int conn, std::string line)
+{
+    if (conn < 0) return;
+    if (conn < kSlots) { queue_(conn, std::move(line)); return; }
+    const auto it = joins_.find(conn);
+    if (it == joins_.end()) return;
+    auto& q = it->second.out;
+    if (q.size() >= 4096) q.pop_front();
+    q.push_back(std::move(line));
+}
+
+void Bridge::queueField_(int slot, Field f, std::string line)
+{
+    queueTo_(ownerOf_(slot, f), std::move(line));
+}
+
+// The connection a part's lines go to: the one holding its selected instance, or
+// (no instances announced) the owner of "strip".
+int Bridge::stripConn_(int slot, const std::string& part) const
+{
+    const Slot& s = slots_[static_cast<size_t>(slot)];
+    const std::string& sel = part == "cs" ? s.selCs : s.selBc;
+    bool any = false;
+    for (const auto& in : s.insts)
+        if (in.part == part) { any = true; if (in.id == sel) return in.conn; }
+    return any ? -1 : ownerOf_(slot, Field::Strip);
+}
+
+// ⇨ THE SELECTION OF A PART (ORC Link plan section 18): ORC blanks the part on
+// every change, tells the old owner it is no longer its (id ""), and the new one
+// its id; the new owner then sends the part whole.
+void Bridge::select_(int slot, const std::string& part, const std::string& id)
+{
+    Slot& s = s_(slot);
+    std::string& sel = part == "cs" ? s.selCs : s.selBc;
+    if (sel == id) return;
+    auto connOf = [&](const std::string& i) {
+        for (const auto& in : s.insts) if (in.part == part && in.id == i) return in.conn;
+        return -1;
+    };
+    const int oldConn = sel.empty() ? -1 : connOf(sel);
+    const int newConn = id.empty() ? -1 : connOf(id);
+    if (oldConn >= 0 && oldConn != newConn)
+        queueTo_(oldConn, "{\"ev\":\"ssel\",\"part\":" + jsonString(part) + ",\"id\":\"\"}");
+    sel = id;
+    (part == "cs" ? s.cs : s.bc) = StripPart{};
+    if (newConn >= 0)
+        queueTo_(newConn, "{\"ev\":\"ssel\",\"part\":" + jsonString(part) + ",\"id\":" + jsonString(id) + "}");
+}
+
+// A connection's instances go (it closed): a part whose selection went selects
+// the next one of that part, by order.
+void Bridge::dropInsts_(int slot, int conn)
+{
+    Slot& s = s_(slot);
+    for (const std::string part : { "cs", "bc" }) {
+        const std::string sel = part == "cs" ? s.selCs : s.selBc;
+        bool selGone = false;
+        for (const auto& in : s.insts) selGone = selGone || (in.part == part && in.id == sel && in.conn == conn);
+        if (selGone) (part == "cs" ? s.selCs : s.selBc).clear();
+        s.insts.erase(std::remove_if(s.insts.begin(), s.insts.end(),
+                                     [&](const StripInst& in) { return in.part == part && in.conn == conn; }),
+                      s.insts.end());
+        if (selGone) {
+            (part == "cs" ? s.cs : s.bc) = StripPart{};
+            const StripInst* next = nullptr;
+            for (const auto& in : s.insts)
+                if (in.part == part && (!next || in.order < next->order)) next = &in;
+            if (next) select_(slot, part, next->id);
+        }
+    }
 }
 
 void Bridge::queue_(int slot, std::string line)
@@ -175,11 +277,16 @@ int Bridge::clampFirst_(const Slot& s, int first) const
 Bridge::Result Bridge::line(int slot, const std::string& text)
 {
     Result r = line_(slot, text);
-    if (slot < 0 || slot >= kSlots) return r;
+    int si;
+    {
+        std::lock_guard<std::mutex> lk(mx_);
+        si = slotOf_(slot);
+    }
+    if (si < 0 || si >= kSlots) return r;
     for (const std::string& rep : r.reply) {
         if (rep.rfind("{\"ev\":\"error\"", 0) != 0) continue;
         std::lock_guard<std::mutex> lk(mx_);
-        Slot& s = s_(slot);
+        Slot& s = s_(si);
         if (!s.connected) break;
         ++s.errors;
     }
@@ -230,6 +337,61 @@ Bridge::Result Bridge::line_(int slot, const std::string& text)
             r.close = true;
             return r;
         }
+        // ⇨ A HUB THAT JOINS ITS DAW'S SLOT (ORC Link plan section 3): by "join"
+        // (a slot 1-3, or "auto"), by a "group" already there, or with "auto" by
+        // the DAW's name (the slot's "daw", the hub's "host"). Its fields move to it.
+        {
+            const std::string group = strOf(root, "group"), host = strOf(root, "host");
+            const std::string join  = strOf(root, "join");
+            int into = -1;
+            if (has(root, "join") && join != "auto") {
+                const int n = std::atoi(raw(root, "join")) - 1;
+                if (n >= 0 && n < kSlots && slots_[static_cast<size_t>(n)].connected) into = n;
+            }
+            if (into < 0 && !group.empty())
+                for (int i = 0; i < kSlots && into < 0; ++i) {
+                    if (!slots_[static_cast<size_t>(i)].connected) continue;
+                    if (slots_[static_cast<size_t>(i)].group == group) into = i;
+                    for (const auto& [h, j] : joins_) if (j.slot == i && j.group == group) into = i;
+                }
+            if (into < 0 && join == "auto" && !host.empty()) {
+                auto lower = [](std::string v) { for (char& c : v) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c))); return v; };
+                const std::string h = lower(host);
+                for (int i = 0; i < kSlots && into < 0; ++i) {
+                    const Slot& c = slots_[static_cast<size_t>(i)];
+                    const std::string d = lower(c.daw);
+                    if (c.connected && !d.empty() && (h.find(d) != std::string::npos || d.find(h) != std::string::npos))
+                        into = i;
+                }
+            }
+            if (into >= 0) {
+                Join j;
+                j.slot = into;
+                j.group = group;
+                j.host = host;
+                j.owns = bit(Field::Strip);   // a hub without "owns": the channel strip
+                if (const wdl_json_element* o = root->get_item_by_name("owns"); o && o->is_array()) {
+                    j.owns = 0;
+                    for (int i = 0; const wdl_json_element* e = o->enum_item(i); ++i) {
+                        const char* n = e->get_string_value();
+                        for (int f = 0; n && f < static_cast<int>(Field::Count); ++f)
+                            if (std::strcmp(n, kFieldNames[f]) == 0) j.owns |= 1u << f;
+                    }
+                }
+                // Every field one owner: what it names leaves the others. ⛔ But
+                // "strip" is held by every hub of the DAW at once (ORC Link and ORC
+                // Link Bus): which hub a part goes to is the selected instance's.
+                Slot& s = s_(into);
+                j.taken = s.owns & j.owns;
+                s.owns &= ~j.owns;
+                for (auto& [h, o] : joins_) if (o.slot == into) o.owns &= ~(j.owns & ~bit(Field::Strip));
+                const int handle = nextJoin_++;
+                joins_[handle] = std::move(j);
+                r.slot = handle;
+                r.reply.push_back(helloLine(into, s.first, kStrips));
+                return r;
+            }
+        }
         // The slot asked for (1-3) if it is free, else the first free one.
         int want = has(root, "slot") ? std::atoi(raw(root, "slot")) - 1 : -1;
         if (want < 0 || want >= kSlots || slots_[static_cast<size_t>(want)].connected) {
@@ -249,6 +411,8 @@ Bridge::Result Bridge::line_(int slot, const std::string& text)
         s.ver = strOf(root, "ver");
         s.dawBanks = strOf(root, "banks") == "daw";
         s.dialect  = strOf(root, "dialect");
+        s.group    = strOf(root, "group");
+        s.host     = strOf(root, "host");
         s.owns = kAllFields;
         if (const wdl_json_element* o = root->get_item_by_name("owns"); o && o->is_array()) {
             s.owns = 0;
@@ -266,15 +430,18 @@ Bridge::Result Bridge::line_(int slot, const std::string& text)
         r.reply.push_back(helloLine(want, s.first, kStrips));
         return r;
     }
+    const int conn = slot;
+    slot = slotOf_(conn);
     if (slot < 0 || slot >= kSlots || !slots_[static_cast<size_t>(slot)].connected) {
         r.reply.push_back(errorLine("say hello first"));
         return r;
     }
     Slot& s = s_(slot);
+    const std::uint32_t myOwns = ownsOf_(conn);
     // A value for a field this client does not own: dropped, counted.
     auto mine = [&](Field f, const wdl_json_element* e, const char* key) {
         if (!has(e, key)) return false;
-        if (s.owns & bit(f)) return true;
+        if (myOwns & bit(f)) return true;
         ++s.dropped;
         s.lastError = std::string("not owned: ") + fieldName(f);
         return false;
@@ -311,13 +478,86 @@ Bridge::Result Bridge::line_(int slot, const std::string& text)
         return r;
     }
     // ⇨ THE CHANNEL STRIP BY NAME (plan 20, U-D3).
-    if (ev == "strip" || ev == "sp" || ev == "sk") {
-        if (!(s.owns & bit(Field::Strip))) { ++s.dropped; s.lastError = "not owned: strip"; return r; }
+    if (ev == "strip" || ev == "sp" || ev == "sk" || ev == "sm" || ev == "sx" || ev == "inst") {
+        if (!(myOwns & bit(Field::Strip))) { ++s.dropped; s.lastError = "not owned: strip"; return r; }
         const std::string part = strOf(root, "part");
         if (part != "cs" && part != "bc") { r.reply.push_back(errorLine("part is cs or bc")); return r; }
         StripPart& p = part == "cs" ? s.cs : s.bc;
+        // ⇨ THE INSTANCES (ORC Link plan section 18): announced, gone, selected by ORC.
+        if (ev == "inst") {
+            const std::string id = strOf(root, "id");
+            if (id.empty()) { r.reply.push_back(errorLine("id is missing")); return r; }
+            if (flagOf(root, "gone")) {
+                const std::string& sel = part == "cs" ? s.selCs : s.selBc;
+                const bool wasSel = sel == id;
+                s.insts.erase(std::remove_if(s.insts.begin(), s.insts.end(),
+                                             [&](const StripInst& in) { return in.part == part && in.id == id; }),
+                              s.insts.end());
+                if (wasSel) {
+                    (part == "cs" ? s.selCs : s.selBc).clear();
+                    p = StripPart{};
+                    const StripInst* next = nullptr;
+                    for (const auto& in : s.insts)
+                        if (in.part == part && (!next || in.order < next->order)) next = &in;
+                    if (next) select_(slot, part, next->id);
+                }
+                return r;
+            }
+            StripInst* in = nullptr;
+            for (auto& x : s.insts) if (x.part == part && x.id == id) in = &x;
+            if (!in) { s.insts.push_back(StripInst{}); in = &s.insts.back(); in->id = id; in->part = part; }
+            in->conn = conn;
+            if (has(root, "track"))  in->track  = strOf(root, "track");
+            if (has(root, "plugin")) in->plugin = strOf(root, "plugin");
+            if (has(root, "order"))  in->order  = std::atoi(raw(root, "order"));
+            if (has(root, "rgb")) {
+                const std::string v = strOf(root, "rgb");
+                in->hasRgb = !v.empty();
+                in->rgb = in->hasRgb ? static_cast<std::uint32_t>(std::strtoul(v.c_str(), nullptr, 16)) & 0xFFFFFFu : 0;
+            }
+            if ((part == "cs" ? s.selCs : s.selBc).empty()) select_(slot, part, id);
+            return r;
+        }
+        // A part with announced instances: only the connection holding the selection
+        // speaks for it, so a late line from the old owner cannot blank the new one.
+        {
+            bool any = false;
+            int selConn = -1;
+            const std::string& sel = part == "cs" ? s.selCs : s.selBc;
+            for (const auto& in : s.insts)
+                if (in.part == part) { any = true; if (in.id == sel) selConn = in.conn; }
+            if (any && selConn != conn) return r;
+        }
+        if (ev == "sm") {
+            auto pair = [&](const char* k, double& l, double& rr) {
+                const wdl_json_element* a = root->get_item_by_name(k);
+                if (!a || !a->is_array()) return;
+                if (const wdl_json_element* e = a->enum_item(0)) if (const char* v = e->get_string_value(true)) l = std::atof(v);
+                if (const wdl_json_element* e = a->enum_item(1)) if (const char* v = e->get_string_value(true)) rr = std::atof(v);
+            };
+            pair("in", p.inL, p.inR);
+            pair("out", p.outL, p.outR);
+            return r;
+        }
+        if (ev == "sx") {
+            p.extra.clear();
+            if (const wdl_json_element* a = root->get_item_by_name("list"); a && a->is_array())
+                for (int i = 0; const wdl_json_element* e = a->enum_item(i); ++i) {
+                    StripExtra x;
+                    x.id = strOf(e, "id");
+                    x.name = strOf(e, "name");
+                    x.text = strOf(e, "x");
+                    x.value = has(e, "v") ? std::clamp(numOf(e, "v"), 0.0, 1.0) : -1.0;
+                    if (!x.id.empty()) p.extra.push_back(std::move(x));
+                }
+            return r;
+        }
         if (ev == "strip") {
             if (flagOf(root, "none")) { p = StripPart{}; return r; }
+            if (has(root, "daw_fader")) {
+                const char* v = raw(root, "daw_fader");
+                p.dawFader = !v || std::strcmp(v, "null") == 0 ? -1 : flagOf(root, "daw_fader") ? 1 : 0;
+            }
             p.present = true;
             if (has(root, "track"))  p.track  = strOf(root, "track");
             if (has(root, "plugin")) p.plugin = strOf(root, "plugin");
@@ -337,13 +577,14 @@ Bridge::Result Bridge::line_(int slot, const std::string& text)
             q.value = has(root, "v") ? std::clamp(numOf(root, "v"), 0.0, 1.0) : -1.0;
             if (has(root, "x"))    q.text = strOf(root, "x");
             if (has(root, "name")) q.name = strOf(root, "name");
+            if (has(root, "notch")) q.notch = std::clamp(numOf(root, "notch"), 0.0, 1.0);
         } else {
             p.keys[role] = flagOf(root, "on") ? 1 : 0;
         }
         return r;
     }
     if (ev == "gr") {
-        if (!(s.owns & bit(Field::Strip))) { ++s.dropped; s.lastError = "not owned: strip"; return r; }
+        if (!(myOwns & bit(Field::Strip))) { ++s.dropped; s.lastError = "not owned: strip"; return r; }
         if (has(root, "comp")) s.grComp = std::clamp(numOf(root, "comp"), 0.0, 20.0);
         if (has(root, "gate")) s.grGate = std::clamp(numOf(root, "gate"), 0.0, 20.0);
         if (has(root, "bus"))  s.grBus  = std::clamp(numOf(root, "bus"), 0.0, 20.0);
@@ -438,9 +679,43 @@ bool Bridge::sendExt(int slot, const std::string& extId, const std::string& json
 
 void Bridge::detach(int slot)
 {
-    if (slot < 0 || slot >= kSlots) return;
     gen_.fetch_add(1);
     std::lock_guard<std::mutex> lk(mx_);
+    // A connection that joined a slot: its fields go back to the slot's first
+    // connection, its instances go (ORC Link plan section 3).
+    if (const auto jt = joins_.find(slot); jt != joins_.end()) {
+        const int si = jt->second.slot;
+        Slot& s = s_(si);
+        s.owns |= jt->second.taken;
+        joins_.erase(jt);
+        if (si >= 0 && si < kSlots) {
+            dropInsts_(si, slot);
+            bool owned = false;
+            for (const auto& [h, j] : joins_) owned = owned || (j.slot == si && (j.owns & bit(Field::Strip)));
+            if (!owned && !(s.owns & bit(Field::Strip))) { s.cs = StripPart{}; s.bc = StripPart{}; }
+        }
+        return;
+    }
+    if (slot < 0 || slot >= kSlots) return;
+    // The first connection of a slot others joined: the slot stays theirs, with
+    // what they own; what the first connection said goes.
+    bool joined = false;
+    for (const auto& [h, j] : joins_) joined = joined || j.slot == slot;
+    if (joined) {
+        Slot& s = s_(slot);
+        dropInsts_(slot, slot);
+        Slot keep;
+        keep.connected = true;
+        keep.group = s.group;
+        keep.cs = s.cs; keep.bc = s.bc;
+        keep.insts = s.insts; keep.selCs = s.selCs; keep.selBc = s.selBc;
+        keep.grComp = s.grComp; keep.grGate = s.grGate; keep.grBus = s.grBus;
+        for (const auto& [h, j] : joins_) if (j.slot == slot && keep.daw.empty()) keep.daw = j.host;
+        keep.owns = 0;
+        s = std::move(keep);
+        out_[static_cast<size_t>(slot)].clear();
+        return;
+    }
     s_(slot) = Slot{};
     out_[static_cast<size_t>(slot)].clear();
     if (active_ == slot)
@@ -453,8 +728,14 @@ void Bridge::detach(int slot)
 std::vector<std::string> Bridge::takeOutgoing(int slot)
 {
     std::vector<std::string> v;
-    if (slot < 0 || slot >= kSlots) return v;
     std::lock_guard<std::mutex> lk(mx_);
+    if (const auto jt = joins_.find(slot); jt != joins_.end()) {
+        auto& q = jt->second.out;
+        v.assign(std::make_move_iterator(q.begin()), std::make_move_iterator(q.end()));
+        q.clear();
+        return v;
+    }
+    if (slot < 0 || slot >= kSlots) return v;
     auto& q = out_[static_cast<size_t>(slot)];
     v.assign(std::make_move_iterator(q.begin()), std::make_move_iterator(q.end()));
     q.clear();
@@ -519,7 +800,7 @@ void Bridge::setFader(int strip, double v)
     Slot& s = s_(active_);
     if (!s.connected || !owns_(active_, Field::Fader)) return;
     s.ch[static_cast<size_t>(strip)].fader = clamp01(v);
-    queue_(active_, setLine(strip, Field::Fader, clamp01(v)));
+    queueField_(active_, Field::Fader, setLine(strip, Field::Fader, clamp01(v)));
 }
 
 void Bridge::setPan(int strip, double v)
@@ -530,7 +811,7 @@ void Bridge::setPan(int strip, double v)
     Slot& s = s_(active_);
     if (!s.connected || !owns_(active_, Field::Pan)) return;
     s.ch[static_cast<size_t>(strip)].pan = clamp01(v);
-    queue_(active_, setLine(strip, Field::Pan, clamp01(v)));
+    queueField_(active_, Field::Pan, setLine(strip, Field::Pan, clamp01(v)));
 }
 
 void Bridge::touch(int strip, bool on)
@@ -539,7 +820,7 @@ void Bridge::touch(int strip, bool on)
     if (strip < 0 || strip >= kStrips) return;
     std::lock_guard<std::mutex> lk(mx_);
     if (!slots_[static_cast<size_t>(active_)].connected || !owns_(active_, Field::Fader)) return;
-    queue_(active_, touchLine(strip, on));
+    queueField_(active_, Field::Fader, touchLine(strip, on));
 }
 
 void Bridge::key(int strip, Field f)
@@ -554,7 +835,7 @@ void Bridge::key(int strip, Field f)
     Channel& c = s.ch[static_cast<size_t>(strip)];
     bool& b = f == Field::Mute ? c.mute : f == Field::Solo ? c.solo : f == Field::Sel ? c.sel : c.arm;
     b = !b;
-    queue_(active_, keyLine(strip, fieldName(f)));
+    queueField_(active_, f, keyLine(strip, fieldName(f)));
 }
 
 void Bridge::moveWindow(int delta)
@@ -577,7 +858,7 @@ void Bridge::press(const std::string& id, bool down)
 {
     std::lock_guard<std::mutex> lk(mx_);
     if (!slots_[static_cast<size_t>(active_)].connected || !owns_(active_, Field::Actions)) return;
-    queue_(active_, pressLine(id, down));
+    queueField_(active_, Field::Actions, pressLine(id, down));
 }
 
 void Bridge::jog(int delta)
@@ -585,7 +866,7 @@ void Bridge::jog(int delta)
     if (delta == 0) return;
     std::lock_guard<std::mutex> lk(mx_);
     if (!slots_[static_cast<size_t>(active_)].connected || !owns_(active_, Field::Transport)) return;
-    queue_(active_, jogLine(delta));
+    queueField_(active_, Field::Transport, jogLine(delta));
 }
 
 void Bridge::vpot(int strip, int detents)
@@ -594,7 +875,7 @@ void Bridge::vpot(int strip, int detents)
     gen_.fetch_add(1);
     std::lock_guard<std::mutex> lk(mx_);
     if (!slots_[static_cast<size_t>(active_)].connected || !owns_(active_, Field::Pan)) return;
-    queue_(active_, "{\"ev\":\"vpot\",\"strip\":" + std::to_string(strip) + ",\"n\":" + std::to_string(detents) + "}");
+    queueField_(active_, Field::Pan, "{\"ev\":\"vpot\",\"strip\":" + std::to_string(strip) + ",\"n\":" + std::to_string(detents) + "}");
 }
 
 void Bridge::stripTurn(const std::string& part, const std::string& role, int detents, bool fine)
@@ -603,7 +884,7 @@ void Bridge::stripTurn(const std::string& part, const std::string& role, int det
     gen_.fetch_add(1);
     std::lock_guard<std::mutex> lk(mx_);
     if (!slots_[static_cast<size_t>(active_)].connected || !owns_(active_, Field::Strip)) return;
-    queue_(active_, "{\"ev\":\"sturn\",\"part\":" + jsonString(part) + ",\"role\":" + jsonString(role)
+    queueTo_(stripConn_(active_, part), "{\"ev\":\"sturn\",\"part\":" + jsonString(part) + ",\"role\":" + jsonString(role)
                     + ",\"n\":" + std::to_string(detents) + ",\"fine\":" + (fine ? "true" : "false") + "}");
 }
 
@@ -612,7 +893,7 @@ void Bridge::stripPress(const std::string& part, const std::string& role, bool d
     gen_.fetch_add(1);
     std::lock_guard<std::mutex> lk(mx_);
     if (!slots_[static_cast<size_t>(active_)].connected || !owns_(active_, Field::Strip)) return;
-    queue_(active_, "{\"ev\":\"spress\",\"part\":" + jsonString(part) + ",\"role\":" + jsonString(role)
+    queueTo_(stripConn_(active_, part), "{\"ev\":\"spress\",\"part\":" + jsonString(part) + ",\"role\":" + jsonString(role)
                     + ",\"down\":" + (down ? "true" : "false") + "}");
 }
 
@@ -622,14 +903,29 @@ void Bridge::stripPick(const std::string& part, int delta)
     gen_.fetch_add(1);
     std::lock_guard<std::mutex> lk(mx_);
     if (!slots_[static_cast<size_t>(active_)].connected || !owns_(active_, Field::Strip)) return;
-    queue_(active_, "{\"ev\":\"spick\",\"part\":" + jsonString(part) + ",\"d\":" + std::to_string(delta) + "}");
+    // ⇨ A PART WITH ANNOUNCED INSTANCES: ORC selects (ORC Link plan section 18),
+    // in their order, round; a client without "inst" picks itself (spick).
+    Slot& s = s_(active_);
+    std::vector<const StripInst*> list;
+    for (const auto& in : s.insts) if (in.part == part) list.push_back(&in);
+    if (!list.empty()) {
+        std::stable_sort(list.begin(), list.end(), [](const StripInst* a, const StripInst* b) { return a->order < b->order; });
+        const std::string& sel = part == "cs" ? s.selCs : s.selBc;
+        int at = 0;
+        for (size_t i = 0; i < list.size(); ++i) if (list[i]->id == sel) at = static_cast<int>(i);
+        const int n = static_cast<int>(list.size());
+        const int to = ((at + (delta > 0 ? 1 : -1)) % n + n) % n;
+        select_(active_, part, list[static_cast<size_t>(to)]->id);
+        return;
+    }
+    queueTo_(stripConn_(active_, part), "{\"ev\":\"spick\",\"part\":" + jsonString(part) + ",\"d\":" + std::to_string(delta) + "}");
 }
 
 void Bridge::runAction(const std::string& id)
 {
     std::lock_guard<std::mutex> lk(mx_);
     if (!slots_[static_cast<size_t>(active_)].connected || !owns_(active_, Field::Actions)) return;
-    queue_(active_, actionLine(id));
+    queueField_(active_, Field::Actions, actionLine(id));
 }
 
 void Bridge::reset()
@@ -638,6 +934,8 @@ void Bridge::reset()
     std::lock_guard<std::mutex> lk(mx_);
     for (auto& s : slots_) s = Slot{};
     for (auto& q : out_) q.clear();
+    joins_.clear();
+    nextJoin_ = kJoinBase;
     active_ = 0;
 }
 

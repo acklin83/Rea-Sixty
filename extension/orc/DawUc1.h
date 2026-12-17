@@ -28,6 +28,7 @@
 #include <atomic>
 #include <chrono>
 #include <cstdint>
+#include <map>
 #include <memory>
 #include <mutex>
 #include <string>
@@ -61,6 +62,15 @@ class DawUc1 : public ext::Uc1Source {
     mutable std::mutex mx_;
     int                lastPot_ = -1;    // a V-Pot 0..7, 8 the level
     std::string        lastRole_;        // U-D3: the role last turned
+    // ⇨ ORC LINK (plan .local-docs/orc-link-plan.md, sections 4 and 18): the menu
+    // behind BACK (the plug-in's extra parameters, the output pot's PLUG-IN / DAW),
+    // its row and whether the second encoder sets the value; the 0 dB notch's
+    // count per role. Device thread writes, loop thread reads.
+    std::atomic<bool>  xMenu_{false};
+    std::atomic<int>   xSel_{0};
+    std::atomic<bool>  xArmed_{false};
+    std::map<std::string, int> notchAcc_;   // device thread only
+    std::map<std::string, std::chrono::steady_clock::time_point> notchAt_;
     std::chrono::steady_clock::time_point lastAt_{};
 };
 

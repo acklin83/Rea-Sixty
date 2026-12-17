@@ -921,12 +921,107 @@ int main()
         EXPECT(has("\"ev\":\"sturn\",\"part\":\"bc\",\"role\":\"bcThreshold\",\"n\":-1"));
         EXPECT(has("\"ev\":\"spress\",\"part\":\"cs\",\"role\":\"eqIn\",\"down\":true"));
         EXPECT(has("\"ev\":\"spick\",\"part\":\"cs\",\"d\":1") && has("\"ev\":\"spick\",\"part\":\"bc\",\"d\":-1"));
-        EXPECT(has("\"ev\":\"key\",\"strip\":0"));      // SOLO: the DAW's track
+        EXPECT(has("\"ev\":\"spress\",\"part\":\"cs\",\"role\":\"solo\",\"down\":true"));   // SOLO: the plug-in's instance (ORC Link plan 3)
         (void)out;
         // The strip gone: back to the V-Pots.
         br.line(s, "{\"ev\":\"strip\",\"part\":\"cs\",\"none\":true}");
         br.line(s, "{\"ev\":\"strip\",\"part\":\"bc\",\"none\":true}");
         EXPECT(d.show()->title == "Sim");
+        br.reset();
+    }
+
+    // ── 4f. ORC Link (plan .local-docs/orc-link-plan.md, sections 3, 4, 18): a hub
+    //       joins its DAW's slot, ORC keeps the instances and the selection ───
+    {
+        auto& br = daw::bridge();
+        br.reset();
+        namespace kb = ::uc1::knob;
+        namespace kk = ::uc1::button;
+        auto has = [](const std::vector<std::string>& v, const std::string& w) {
+            for (const auto& l : v) if (l.find(w) != std::string::npos) return true;
+            return false;
+        };
+        // Mackie Control first: Logic, everything owned.
+        auto r = br.line(-1, "{\"ev\":\"hello\",\"proto\":1,\"daw\":\"Logic\"}");
+        const int mcu = r.slot;
+        EXPECT(mcu == 0);
+        // The hub: joins by the DAW's name, takes the strip; MCU keeps the rest.
+        r = br.line(-1, "{\"ev\":\"hello\",\"proto\":1,\"daw\":\"ORC Link\",\"host\":\"Logic Pro\",\"group\":\"Logic Pro:4711\",\"join\":\"auto\",\"owns\":[\"strip\"]}");
+        const int hub = r.slot;
+        EXPECT(hub >= daw::Bridge::kJoinBase && br.slotOf(hub) == 0 && anyContains(r.reply, "\"slot\":1"));
+        // The bus hub of the same process: same group, same slot.
+        r = br.line(-1, "{\"ev\":\"hello\",\"proto\":1,\"group\":\"Logic Pro:4711\",\"owns\":[\"strip\"]}");
+        const int bus = r.slot;
+        EXPECT(bus > hub && br.slotOf(bus) == 0);
+        // MCU's strip lines are dropped now, the hub's taken.
+        br.line(mcu, "{\"ev\":\"strip\",\"part\":\"cs\",\"track\":\"x\"}");
+        EXPECT(!br.snapshot(0).cs.present);
+
+        // Instances: the first of a part is selected, its owner told.
+        br.line(hub, "{\"ev\":\"inst\",\"part\":\"cs\",\"id\":\"h1.1\",\"track\":\"Kick\",\"plugin\":\"EQ\",\"order\":2}");
+        br.line(hub, "{\"ev\":\"inst\",\"part\":\"cs\",\"id\":\"h1.2\",\"track\":\"Vox\",\"plugin\":\"Comp\",\"order\":5}");
+        auto out = br.takeOutgoing(hub);
+        EXPECT(has(out, "\"ev\":\"ssel\",\"part\":\"cs\",\"id\":\"h1.1\"") && br.snapshot(0).selCs == "h1.1");
+        br.line(bus, "{\"ev\":\"inst\",\"part\":\"bc\",\"id\":\"b.1\",\"track\":\"Mix\",\"plugin\":\"Glue\",\"order\":1}");
+        EXPECT(has(br.takeOutgoing(bus), "\"id\":\"b.1\""));
+        // The owner speaks for its part; values, notch, meters, extras.
+        br.line(hub, "{\"ev\":\"strip\",\"part\":\"cs\",\"track\":\"Kick\",\"plugin\":\"EQ\",\"daw_fader\":false}");
+        br.line(hub, "{\"ev\":\"sp\",\"part\":\"cs\",\"role\":\"hfGain\",\"v\":0.5,\"x\":\"0.0 dB\",\"name\":\"High\",\"notch\":0.5}");
+        br.line(hub, "{\"ev\":\"sm\",\"part\":\"cs\",\"in\":[-12,-11],\"out\":[0,-60]}");
+        br.line(hub, "{\"ev\":\"sx\",\"part\":\"cs\",\"list\":[{\"id\":\"q1\",\"name\":\"Mix\",\"x\":\"100%\",\"v\":1}]}");
+        daw::Slot sl = br.snapshot(0);
+        EXPECT(sl.cs.present && sl.cs.params["hfGain"].notch == 0.5 && sl.cs.inL == -12 && sl.cs.extra.size() == 1 && sl.cs.dawFader == 0);
+        // The bus hub cannot write the cs part it does not hold.
+        br.line(bus, "{\"ev\":\"strip\",\"part\":\"cs\",\"track\":\"Wrong\"}");
+        EXPECT(br.snapshot(0).cs.track == "Kick");
+
+        daw::DawUc1 d;
+        auto sh = d.show();
+        EXPECT(sh->number == 1 && sh->left == "Kick" && sh->right == "Mix");
+        EXPECT(sh->meterOutL > 0.99 && sh->meterOutR < 0.01);
+        // The notch: sitting on 0 dB, two detents do nothing, the third goes.
+        d.knob(kb::kCSHfGain, +1);
+        d.knob(kb::kCSHfGain, +1);
+        EXPECT(!has(br.takeOutgoing(hub), "sturn"));
+        d.knob(kb::kCSHfGain, +1);
+        EXPECT(has(br.takeOutgoing(hub), "\"role\":\"hfGain\",\"n\":3"));
+        // SOLO goes to the instance's hub; CHANNEL selects in ORC: the old owner
+        // let go of nothing (same hub), the part blanked, the new id told.
+        d.button(kk::kSolo, true);
+        EXPECT(has(br.takeOutgoing(hub), "\"role\":\"solo\""));
+        d.knob(kb::kChannelEncoder, +1);
+        sl = br.snapshot(0);
+        EXPECT(sl.selCs == "h1.2" && !sl.cs.present);
+        EXPECT(has(br.takeOutgoing(hub), "\"ev\":\"ssel\",\"part\":\"cs\",\"id\":\"h1.2\""));
+        EXPECT(d.show()->number == 2 && d.show()->left == "Vox");   // from the instance until its strip comes
+        // BACK: ORC's menu of the extras and the output pot; CONFIRM arms, the encoder sets.
+        br.line(hub, "{\"ev\":\"sx\",\"part\":\"cs\",\"list\":[{\"id\":\"q1\",\"name\":\"Mix\",\"x\":\"100%\",\"v\":1}]}");
+        br.line(hub, "{\"ev\":\"strip\",\"part\":\"cs\",\"track\":\"Vox\",\"daw_fader\":true}");
+        d.button(kk::kBack, true);
+        sh = d.show();
+        EXPECT(sh->screen == 2 && sh->rows[2] == "Mix" && sh->rows[3] == "Output");
+        d.button(kk::kConfirm, true);
+        EXPECT(d.show()->screen == 1 && d.show()->value == "100%");
+        d.knob(kb::kBcEncoder, -2);
+        EXPECT(has(br.takeOutgoing(hub), "\"role\":\"x:q1\",\"n\":-2"));
+        d.button(kk::kBack, true);   // disarm
+        d.button(kk::kBack, true);   // close
+        EXPECT(d.show()->screen == 0);
+        // The selected instance gone: the next one is selected; the hub closing
+        // takes its instances along and gives the strip back to MCU.
+        br.line(hub, "{\"ev\":\"inst\",\"part\":\"cs\",\"id\":\"h1.2\",\"gone\":true}");
+        EXPECT(br.snapshot(0).selCs == "h1.1");
+        br.detach(hub);
+        sl = br.snapshot(0);
+        EXPECT(sl.selCs.empty() && sl.insts.size() == 1 && sl.selBc == "b.1");
+        br.detach(bus);
+        sl = br.snapshot(0);
+        EXPECT(sl.insts.empty() && (sl.owns & (1u << static_cast<int>(daw::Field::Strip))));
+        // MCU gone while a hub is joined: the slot stays the hub's.
+        r = br.line(-1, "{\"ev\":\"hello\",\"proto\":1,\"host\":\"Logic\",\"join\":1}");
+        const int hub2 = r.slot;
+        br.detach(mcu);
+        EXPECT(br.snapshot(0).connected && br.slotOf(hub2) == 0);
         br.reset();
     }
 

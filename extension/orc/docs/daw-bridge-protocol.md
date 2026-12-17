@@ -43,6 +43,9 @@ The first line names the client:
 | `slot` | 1, 2 or 3 (section 6). Without it, or if that slot is taken, the first free one. |
 | `owns` | The fields this client supplies (section 3). Without `owns`, all of them. |
 | `banks` | `"daw"` when the DAW moves its own window (section 5). |
+| `group` | A hub inside a DAW (a hosting plug-in): the same text for every hub of one DAW process, for example `"Logic Pro:4711"`. Hubs of one group share a slot. |
+| `host` | The DAW the hub runs in, as the host names itself ("Logic Pro"). |
+| `join` | `1` to `3`: join that slot; `"auto"`: join the slot whose `daw` matches `host` (a Mackie Control slot of the same DAW). |
 
 ORC answers:
 
@@ -55,6 +58,13 @@ strips (8). With all three slots taken, the bridge off, or a `proto` ORC does no
 closes.
 
 Every other line before `hello` gets `{"ev":"error","msg":"say hello first"}`.
+
+**One DAW, one slot.** A client with `join`, or with a `group` already in a slot, joins that slot instead of
+taking a new one: a Mackie Control port of Logic and the hosting plug-ins in Logic are one slot. The joining client
+gets the fields it names in `owns` (only `strip` without `owns`); they leave the slot's other clients and go back
+to them when it leaves. `strip` is the exception: every hub of a DAW holds it, and which hub a part goes to is the
+one holding the part's selected instance (`inst`, section 4). ORC's answer is the same `hello` with the slot
+joined. A hub that finds no slot to join takes a slot of its own, as any client.
 
 ## 3. Owning fields
 
@@ -77,7 +87,7 @@ of their field. The fields:
 | `sends` | the line `sends` | |
 | `transport` | the line `transport` | |
 | `actions` | the lines `actions` and `lamp` | |
-| `strip` | the lines `strip`, `sp`, `sk`, `gr` | the UC1's pots and keys by role |
+| `strip` | the lines `strip`, `sp`, `sk`, `gr`, `inst`, `sm`, `sx` | the UC1's pots and keys by role, SOLO and CUT included |
 
 ## 4. Client to ORC
 
@@ -169,7 +179,33 @@ UC1 then works that plug-in, control by control, as SSL's UC1 works its own chan
   while the pot turns.
 - `sk`: a key's lamp by its role (`eqIn`, `hfBell`, `dynIn` ...), `on` true or false.
 - `gr`: gain reduction in dB, 0 to 20: `comp` and `gate` on the channel strip's ladders, `bus` on the needle.
-- While a part is present the UC1 works it, before the eight V-Pots. SOLO and CUT stay the selected track's.
+- While a part is present the UC1 works it, before the eight V-Pots. SOLO, CUT and SOLO CLEAR then go to the
+  client as `spress` (`solo`, `cut`, `soloClear`): they act on the instance, as on SSL's UC1.
+
+The instances, for a client that hosts several (ORC Link), and the rest:
+
+```json
+{"ev":"inst","part":"cs","id":"h1.7","track":"Vox","plugin":"Pro-Q 3","rgb":"FF8000","order":12}
+{"ev":"inst","part":"cs","id":"h1.7","gone":true}
+{"ev":"sp","part":"cs","role":"hfGain","v":0.5,"x":"0.0 dB","name":"High Gain","notch":0.5}
+{"ev":"sm","part":"cs","in":[-12.0,-11.5],"out":[-9.0,-9.2]}
+{"ev":"sx","part":"cs","list":[{"id":"q1","name":"Mix","x":"100%","v":1.0}]}
+{"ev":"strip","part":"cs","daw_fader":false}
+```
+
+- `inst`: an instance this client hosts, for the list ORC keeps: `id` (the client's, unique in it), `track`,
+  `plugin`, `rgb`, `order` (its place in the session). `gone` true takes it out; when the client closes, ORC takes
+  out all of its instances. ORC selects one instance per part (the first announced, then the CHANNEL encoder for
+  `cs` and the second encoder for `bc`, in `order`) and tells the client with `ssel` (section 5). Only the client
+  holding a part's selection may send `strip`, `sp`, `sk`, `sm`, `sx` for it; ORC drops them from any other.
+  On a new selection ORC blanks the part, and the client sends it whole.
+- `notch` in `sp`: the ring position that is 0 dB. On it, a pot moves on only after three detents the same way.
+- `sm`: the instance's input and output level in dBFS, left and right, on the UC1's two meters.
+- `sx`: the plug-in's further parameters, the list behind BACK on the UC1 (as SSL's Extended Functions):
+  `id`, `name`, `x` (its value as text), `v` (0 to 1). The second encoder picks one, CONFIRM arms it, the second
+  encoder then sets it (`sturn` with the role `x:<id>`).
+- `daw_fader` in `strip`: the output pot moves the DAW's fader (true) or the plug-in's own (false); the entry
+  "Output" behind BACK switches it (`spress` `dawFader`). Left out or `null`: the client offers no choice.
 
 ### `ext`: a message for an extension
 
@@ -202,6 +238,7 @@ with an `error`. A line may be 64 KB.
 {"ev":"sturn","part":"cs","role":"hfGain","n":2,"fine":false}
 {"ev":"spress","part":"cs","role":"eqIn","down":true}
 {"ev":"spick","part":"cs","d":1}
+{"ev":"ssel","part":"cs","id":"h1.7"}
 {"ev":"error","msg":"strip is 0-7"}
 ```
 
@@ -221,7 +258,11 @@ with an `error`. A line may be 64 KB.
   ORC puts its actions on keys; today only the Mackie Control side uses them.
 - `vpot`: a strip's V-Pot turned, `n` detents, whatever the DAW has on it (the UC1's EQ pots). To the owner of
   `pan`.
-- `sturn`, `spress`, `spick`: the channel strip by name, to the owner of `strip`. A pot turned (`role`, `n`
+- `ssel`: the instance of a part ORC selected, to the client that announced it; `"id":""` to the client that held
+  the part before: it is no longer its. The client then sends the part whole.
+- `sturn`, `spress`, `spick`: the channel strip by name, to the client holding the part (the selected instance's,
+  or the owner of `strip` for a client without `inst`). `spick` only to a client without `inst`; with `inst` ORC
+  selects itself. A pot turned (`role`, `n`
   detents, `fine` while FINE is on), a key pressed and let go (`role`, `down`), the next or the previous instance
   (`d` 1 or -1: the CHANNEL encoder for `cs`, the second encoder for `bc`). The client changes the plug-in and
   answers with `sp`, `sk` or `strip`.

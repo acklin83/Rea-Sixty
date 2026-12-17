@@ -157,7 +157,9 @@ void Server::loop_(std::uintptr_t listenValue)
             }
             if (r.slot != c.slot && r.slot >= 0) {
                 c.slot = r.slot;
-                orc::logLine("DAW: slot %d connected\n", c.slot + 1);
+                // A hub that joined its DAW's slot has a handle of its own (ORC Link).
+                if (c.slot >= Bridge::kJoinBase) orc::logLine("DAW: a hub joined slot %d\n", br.slotOf(c.slot) + 1);
+                else                             orc::logLine("DAW: slot %d connected\n", c.slot + 1);
             }
             for (const auto& l : r.reply) queue(c, l);
             if (r.close) { c.closing = true; return; }
@@ -218,8 +220,10 @@ void Server::loop_(std::uintptr_t listenValue)
         for (auto it = conns.begin(); it != conns.end();) {
             if (!it->second.dead) { ++it; continue; }
             if (it->second.slot >= 0) {
+                const int si = br.slotOf(it->second.slot);
                 br.detach(it->second.slot);
-                orc::logLine("DAW: slot %d disconnected\n", it->second.slot + 1);
+                if (it->second.slot >= Bridge::kJoinBase) orc::logLine("DAW: a hub left slot %d\n", si + 1);
+                else                                      orc::logLine("DAW: slot %d disconnected\n", it->second.slot + 1);
             }
             if (!it->second.ext.empty()) {
                 if (PeerRouter* pr = peerRouter()) pr->disconnected(it->second.ext, it->second.id);

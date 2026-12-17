@@ -56,8 +56,40 @@ std::string partOf(const std::string& role)
     return (role.rfind("bc", 0) == 0 || role == "busCompIn") ? "bc" : "cs";
 }
 
-// A client inside the DAW speaks for the plug-in (plan 20, U-D3).
-bool named(const Slot& sl) { return sl.cs.present || sl.bc.present; }
+// A client inside the DAW speaks for the plug-in (plan 20, U-D3), or announced
+// instances ORC selects among (ORC Link).
+bool named(const Slot& sl) { return sl.cs.present || sl.bc.present || !sl.insts.empty(); }
+
+// The menu behind BACK in the named mode: the plug-in's extra parameters, then the
+// output pot's PLUG-IN / DAW where the client offers it.
+struct XRow { std::string id, name, text; double value = -1; bool dawFader = false; };
+std::vector<XRow> xRows(const StripPart& cs)
+{
+    std::vector<XRow> v;
+    for (const auto& x : cs.extra) v.push_back({ x.id, x.name, x.text, x.value, false });
+    if (cs.dawFader >= 0) v.push_back({ "", "Output", cs.dawFader ? "DAW" : "PLUG-IN", -1, true });
+    return v;
+}
+
+// The selected instance's place in the list, 1-based (the segment display), 0 none.
+int instNumber(const Slot& sl, const std::string& part)
+{
+    const std::string& sel = part == "cs" ? sl.selCs : sl.selBc;
+    std::vector<const StripInst*> l;
+    for (const auto& in : sl.insts) if (in.part == part) l.push_back(&in);
+    std::stable_sort(l.begin(), l.end(), [](const StripInst* a, const StripInst* b) { return a->order < b->order; });
+    for (size_t i = 0; i < l.size(); ++i) if (l[i]->id == sel) return static_cast<int>(i) + 1;
+    return 0;
+}
+
+const StripInst* instOf(const Slot& sl, const std::string& part)
+{
+    const std::string& sel = part == "cs" ? sl.selCs : sl.selBc;
+    for (const auto& in : sl.insts) if (in.part == part && in.id == sel) return &in;
+    return nullptr;
+}
+
+double dbUnit(double db) { return std::clamp((db + 60.0) / 60.0, 0.0, 1.0); }
 
 std::string trimmed(std::string s)
 {
@@ -99,13 +131,44 @@ std::shared_ptr<const ext::Uc1Show> DawUc1::show() const
     if (named(sl)) {
         const StripPart& cs = sl.cs;
         const StripPart& bc = sl.bc;
-        s.title  = cs.plugin.empty() ? bc.plugin : cs.plugin;
-        s.left   = cs.track;
-        s.right  = transport_.load() ? std::string("TRANSPORT") : bc.track;
+        const StripInst* ci = instOf(sl, "cs");
+        const StripInst* bi = instOf(sl, "bc");
+        auto pick = [](const std::string& a, const std::string& b) { return a.empty() ? b : a; };
+        s.title  = pick(pick(cs.plugin, ci ? ci->plugin : ""), pick(bc.plugin, bi ? bi->plugin : ""));
+        s.left   = pick(cs.track, ci ? ci->track : "");
+        s.right  = transport_.load() ? std::string("TRANSPORT") : pick(bc.track, bi ? bi->track : "");
         s.info   = "DAW " + std::to_string(bridge().active() + 1);
-        s.hasRgb = cs.hasRgb;
-        s.rgb    = cs.rgb;
-        s.number = cs.number;
+        s.hasRgb = cs.hasRgb || (ci && ci->hasRgb);
+        s.rgb    = cs.hasRgb ? cs.rgb : ci ? ci->rgb : 0;
+        s.number = ci ? instNumber(sl, "cs") : cs.number;
+        // The instance's own meters (sm).
+        s.meterInL  = cs.inL > -150 ? dbUnit(cs.inL) : 0;
+        s.meterInR  = cs.inR > -150 ? dbUnit(cs.inR) : 0;
+        s.meterOutL = cs.outL > -150 ? dbUnit(cs.outL) : 0;
+        s.meterOutR = cs.outR > -150 ? dbUnit(cs.outR) : 0;
+        // The menu behind BACK: the list, or the row armed with its value.
+        if (xMenu_.load()) {
+            const auto rows = xRows(cs);
+            const int sel = rows.empty() ? 0 : std::clamp(xSel_.load(), 0, static_cast<int>(rows.size()) - 1);
+            if (xArmed_.load() && !rows.empty()) {
+                const XRow& x = rows[static_cast<size_t>(sel)];
+                s.screen = 1;
+                s.header = "EXT FUNCS";
+                s.value  = x.text;
+                s.arc    = x.value;
+                s.active = true;
+                s.left   = x.name;
+            } else {
+                s.screen    = 2;
+                s.header    = "EXT FUNCS";
+                s.subheader = rows.empty() ? std::string("NONE") : std::string("CONFIRM SETS");
+                for (int r = 0; r < 5; ++r) {
+                    const int i = sel + r - 2;
+                    s.rows[static_cast<size_t>(r)] = (i >= 0 && i < static_cast<int>(rows.size()))
+                                                   ? rows[static_cast<size_t>(i)].name : "";
+                }
+            }
+        }
         for (std::uint8_t id = 0; id < 32; ++id) {
             const char* role = ext::uc1KnobName(id);
             if (!role) continue;
@@ -126,13 +189,15 @@ std::shared_ptr<const ext::Uc1Show> DawUc1::show() const
                 l.lamp = it->second ? 2 : 1;
             }
         }
-        // The IN keys: the plug-ins' bypass. SOLO, CUT: the DAW's track.
+        // The IN keys: the plug-ins' bypass. SOLO and CUT the plug-in's (its sk);
+        // without one said, dim.
         auto lamp = [&](std::uint8_t id, int v) { s.keys[id].set = true; s.keys[id].lamp = v; };
         if (cs.present) lamp(key::kChannelIn, cs.bypass ? 1 : 2);
         if (bc.present) lamp(key::kBusCompIn, bc.bypass ? 1 : 2);
-        lamp(key::kSolo, c.solo ? 2 : 1);
-        lamp(key::kCut, c.mute ? 2 : 1);
+        if (!s.keys[key::kSolo].set) lamp(key::kSolo, 1);
+        if (!s.keys[key::kCut].set)  lamp(key::kCut, 1);
         lamp(key::kFine, fine_.load() ? 2 : 1);
+        lamp(key::kBack, xMenu_.load() ? 2 : 1);
         s.grComp = sl.grComp;
         s.grGate = sl.grGate;
         s.grBus  = sl.grBus;
@@ -232,11 +297,39 @@ void DawUc1::knob(std::uint8_t id, int steps)
         // The encoders pick the instance; the second one is TRANSPORT's jog first.
         if (id == knob::kChannelEncoder) { bridge().stripPick("cs", steps > 0 ? 1 : -1); return; }
         if (id == knob::kBcEncoder) {
-            if (transport_.load()) bridge().jog(steps);
-            else bridge().stripPick("bc", steps > 0 ? 1 : -1);
+            if (transport_.load()) { bridge().jog(steps); return; }
+            // The menu behind BACK: the row, or the armed row's value.
+            if (xMenu_.load()) {
+                const auto rows = xRows(sl.cs);
+                if (rows.empty()) return;
+                const int sel = std::clamp(xSel_.load(), 0, static_cast<int>(rows.size()) - 1);
+                if (xArmed_.load()) {
+                    const XRow& x = rows[static_cast<size_t>(sel)];
+                    if (x.dawFader) bridge().stripPress("cs", "dawFader", true), bridge().stripPress("cs", "dawFader", false);
+                    else bridge().stripTurn("cs", "x:" + x.id, steps, fine_.load());
+                } else {
+                    xSel_.store(std::clamp(sel + (steps > 0 ? 1 : -1), 0, static_cast<int>(rows.size()) - 1));
+                }
+                return;
+            }
+            bridge().stripPick("bc", steps > 0 ? 1 : -1);
             return;
         }
         if (const char* role = ext::uc1KnobName(id)) {
+            // ⇨ THE 0 dB NOTCH (ORC Link plan 4.4, SSL's "virtual notch"): sitting on
+            // it, a pot moves on only after three detents the same way.
+            const StripPart& p = partOf(role) == "bc" ? sl.bc : sl.cs;
+            if (const auto it = p.params.find(role);
+                it != p.params.end() && it->second.notch >= 0 && std::fabs(it->second.value - it->second.notch) < 0.006) {
+                const auto now = std::chrono::steady_clock::now();
+                int& acc = notchAcc_[role];
+                if (now - notchAt_[role] > std::chrono::milliseconds(400) || (acc > 0) != (steps > 0)) acc = 0;
+                notchAt_[role] = now;
+                acc += steps;
+                if (acc > -3 && acc < 3) return;
+                steps = acc;
+                acc = 0;
+            }
             bridge().stripTurn(partOf(role), role, steps, fine_.load());
             std::lock_guard<std::mutex> lk(mx_);
             lastRole_ = role;
@@ -286,9 +379,8 @@ void DawUc1::button(std::uint8_t id, bool down)
         // SOLO and CUT stay the DAW's track (the DAWs SSL links them in); the second
         // encoder's push is TRANSPORT, and in it BACK and CONFIRM; every other key
         // goes to the plug-in by its role, pressed and let go.
-        if (id == key::kSolo) { if (down) bridge().key(cur, Field::Solo); return; }
-        if (id == key::kCut)  { if (down) bridge().key(cur, Field::Mute); return; }
-        if (id == key::kSecEncPush) { if (down) transport_.store(!transport_.load()); return; }
+        (void)cur;
+        if (id == key::kSecEncPush) { if (down) { transport_.store(!transport_.load()); xMenu_.store(false); } return; }
         if (transport_.load() && (id == key::kBack || id == key::kConfirm)) {
             if (down) {
                 const std::uint8_t note = id == key::kBack ? n::Stop : n::Play;
@@ -297,6 +389,21 @@ void DawUc1::button(std::uint8_t id, bool down)
             }
             return;
         }
+        // BACK: ORC's menu of the plug-in's extra parameters; CONFIRM arms a row
+        // for the second encoder, again (or BACK) lets it go (ORC Link plan 4.5).
+        if (id == key::kBack) {
+            if (down) {
+                if (xArmed_.load()) xArmed_.store(false);
+                else { xMenu_.store(!xMenu_.load()); xSel_.store(0); }
+            }
+            return;
+        }
+        if (id == key::kConfirm && xMenu_.load()) {
+            if (down) xArmed_.store(!xArmed_.load());
+            return;
+        }
+        // SOLO, CUT, SOLO CLEAR and every other key go to the plug-in by role (ORC
+        // Link plan section 3: they apply to the instance, as on SSL's UC1).
         if (const char* role = ext::uc1ButtonName(id)) bridge().stripPress(partOf(role), role, down);
         return;
     }
@@ -336,6 +443,8 @@ void DawUc1::button(std::uint8_t id, bool down)
 void DawUc1::leave()
 {
     menu_.store(false);
+    xMenu_.store(false);
+    xArmed_.store(false);
 }
 
 } // namespace orc::daw
