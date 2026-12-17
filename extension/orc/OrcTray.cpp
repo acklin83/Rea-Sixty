@@ -188,7 +188,8 @@ void showMenu(POINT at)
         for (const auto& c : sm.choices) {
             const UINT id = kShowFirst + static_cast<UINT>(showPicks.size());
             showPicks.emplace_back(sm.surface, c.id);
-            ::AppendMenuW(sub, MF_STRING | (c.on ? MF_CHECKED : 0), id, widen(c.title).c_str());
+            ::AppendMenuW(sub, MF_STRING | (c.on ? MF_CHECKED : 0) | (c.enabled ? 0 : MF_GRAYED), id,
+                          widen(c.title).c_str());
         }
         ::AppendMenuW(m, MF_POPUP, reinterpret_cast<UINT_PTR>(sub), widen(sm.title).c_str());
     }

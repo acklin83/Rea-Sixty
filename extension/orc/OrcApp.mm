@@ -191,6 +191,7 @@ static NSImage* qrImage(NSString* text, CGFloat side)
         NSMenuItem* head = [[NSMenuItem alloc] initWithTitle:@(sm.title.c_str()) action:nil keyEquivalent:@""];
         head.tag = kShowTag;
         NSMenu* sub = [[NSMenu alloc] init];
+        sub.autoenablesItems = NO;   // a choice may be greyed (ShowChoice::enabled)
         for (const orc::ShowChoice& c : sm.choices) {
             NSMenuItem* ci = [[NSMenuItem alloc] initWithTitle:@(c.title.c_str())
                                                         action:@selector(pickShow:) keyEquivalent:@""];
@@ -198,6 +199,7 @@ static NSImage* qrImage(NSString* text, CGFloat side)
             ci.tag = sm.surface;
             ci.representedObject = @(c.id.c_str());
             ci.state = c.on ? NSControlStateValueOn : NSControlStateValueOff;
+            ci.enabled = c.enabled;
             [sub addItem:ci];
         }
         head.submenu = sub;

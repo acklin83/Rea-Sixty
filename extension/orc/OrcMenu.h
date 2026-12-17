@@ -25,12 +25,14 @@ struct MenuLines {
 MenuLines menuLines(const Surface* surface);
 
 // ⇨ WHAT A SURFACE SHOWS, FROM THE MENU (Frank 12.12.2026: one submenu per
-// surface). For each surface that is open and that an extension has a face on:
-// TotalMix first, then the extensions, the one showing ticked.
+// surface). For each surface that is open and has more than TotalMix to show (an
+// extension's face; on the UF1 and the UC1 always the DAW, greyed while none is
+// connected): TotalMix first, the DAW, then the extensions, the one showing ticked.
 struct ShowChoice {
     std::string id;      // the extension, "" = TotalMix
     std::string title;
     bool        on = false;
+    bool        enabled = true;   // false: shown greyed, "DAW" with none connected
 };
 struct ShowMenu {
     std::string             title;   // "Show on UF8"
