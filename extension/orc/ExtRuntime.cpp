@@ -577,6 +577,7 @@ struct Api {
                     s.name    = optText(L, e, "name", where);
                     s.value   = optText(L, e, "value", where);
                     s.readout = optText(L, e, "readout", where);
+                    s.unit    = optText(L, e, "unit", where);
                     s.type    = optText(L, e, "type", where);
                     s.number  = optText(L, e, "number", where);
                     s.hasRgb  = optRgb(L, e, "colour", s.rgb, where);
@@ -584,10 +585,21 @@ struct Api {
                     const double r = optNumber(L, e, "ring", -1, where);
                     s.fader = f < 0 ? -1 : std::min(f, 1.0);
                     s.ring  = r < 0 ? -1 : std::min(r, 1.0);
-                    s.meter = std::clamp(optNumber(L, e, "meter", 0, where), 0.0, 1.0);
+                    const std::string style = optText(L, e, "ringStyle", where);
+                    if (!style.empty() && style != "uni" && style != "bi")
+                        luaL_error(L, "face:show: %s.ringStyle is \"uni\" or \"bi\"", where);
+                    s.bipolar = style == "bi";
+                    const double m = std::clamp(optNumber(L, e, "meter", 0, where), 0.0, 1.0);
+                    s.meterL = std::clamp(optNumber(L, e, "meterL", m, where), 0.0, 1.0);
+                    s.meterR = std::clamp(optNumber(L, e, "meterR", m, where), 0.0, 1.0);
+                    s.grComp = std::clamp(optNumber(L, e, "grComp", 0, where), 0.0, 20.0);
+                    s.grGate = std::clamp(optNumber(L, e, "grGate", 0, where), 0.0, 20.0);
                     s.solo  = optBool(L, e, "solo", where);
                     s.cut   = optBool(L, e, "cut", where);
                     s.sel   = optBool(L, e, "sel", where);
+                    s.hasSelRgb  = optRgb(L, e, "selColour", s.selRgb, where);
+                    s.hasSoloRgb = optRgb(L, e, "soloColour", s.soloRgb, where);
+                    s.hasCutRgb  = optRgb(L, e, "cutColour", s.cutRgb, where);
                 } else if (!lua_isnil(L, -1)) {
                     luaL_error(L, "face:show: strips[%d] is not a table", i + 1);
                 }

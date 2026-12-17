@@ -161,6 +161,7 @@ class Uf8Surface {
     std::array<std::int32_t, 8>  cTop_{};
     std::array<std::uint32_t, 8> cTopRgb_{};
     std::array<std::int8_t, 8>   cSel_{}, cCut_{}, cSolo_{};
+    std::array<std::uint32_t, 8> cSelRgb_{}, cCutRgb_{}, cSoloRgb_{};   // forgetLedOnColour
     std::array<std::uint16_t, 8> cPb_{};
     std::uint16_t                cBar_[8] = {};
     std::uint8_t                 cMode_[8] = {};
@@ -168,6 +169,7 @@ class Uf8Surface {
     std::array<int, 8>           cColour_{};
     std::array<std::uint8_t, 16> cVu_{};
     int                          cSelMask_ = -1;
+    std::int64_t                 cChanLed_ = -1;   // the CHANNEL key's lamp, -1 = never sent
 
     std::chrono::steady_clock::time_point lastTry_{};
     std::string                            lastErr_;

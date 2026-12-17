@@ -514,6 +514,22 @@ std::vector<std::vector<uint8_t>> blankUnitFrames()
     return out;
 }
 
+uint8_t grByteFromDb(double gr)
+{
+    if (!(gr > 0.0)) return 0x00;
+    if (gr > 20.0) gr = 20.0;
+    double s;
+    if      (gr <=  3.0) s =        (gr       ) * (6.0 / 3.0);
+    else if (gr <=  6.0) s =  6.0 + (gr -  3.0) * (6.0 / 3.0);
+    else if (gr <= 10.0) s = 12.0 + (gr -  6.0) * (6.0 / 4.0);
+    else if (gr <= 14.0) s = 18.0 + (gr - 10.0) * (6.0 / 4.0);
+    else                  s = 24.0 + (gr - 14.0) * (6.0 / 6.0);
+    int sub = static_cast<int>(std::lround(s));
+    if (sub < 0)  sub = 0;
+    if (sub > 30) sub = 30;
+    return sub == 0 ? uint8_t(0x00) : static_cast<uint8_t>(std::lround(0x02 + sub * (22.0 / 30.0)));
+}
+
 uint16_t vpotPosBipolar(double v)
 {
     if (v < -1.0) v = -1.0;

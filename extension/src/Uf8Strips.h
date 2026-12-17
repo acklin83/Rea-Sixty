@@ -50,6 +50,8 @@ struct View {
     std::uint32_t selRgb    = 0xFFFFFF;
     bool          cut       = false;
     bool          solo      = false;
+    std::uint32_t cutRgb    = 0;          // 0 = the class colour (ORC extensions set them)
+    std::uint32_t soloRgb   = 0;
     bool          drive     = false;      // the fader has a value to go to
     std::uint16_t faderPb   = 0;
     std::uint16_t ring      = 0;          // uf8::vpotPos*
@@ -72,6 +74,16 @@ struct Cells {
     std::int8_t&   solo;
     std::uint16_t& faderPb;
 };
+
+// ⛔ SEL, CUT and SOLO cache their state, not their colour, like `topKey` below: a
+// key that changes colour and stays lit is never sent. A caller whose colours can
+// change (ORC's extension faces) calls this per key first. Rea-Sixty's strips don't.
+inline void forgetLedOnColour(std::int8_t& state, std::uint32_t& lastRgb, std::uint32_t rgb)
+{
+    if (lastRgb == rgb) return;
+    lastRgb = rgb;
+    state   = -1;
+}
 
 // ⛔ `topKey` caches the state, not the colour, so a key that changes colour and
 // stays dim is never sent (Cue on a soft key, a Hue scene). A caller whose colour
@@ -133,12 +145,14 @@ bool paintStrip(Cells c, const View& v, std::uint8_t st, bool touched, bool& eng
     const std::int8_t cut = v.cut ? 1 : 0;
     if (c.cut != cut) {
         c.cut = cut;
-        leds(uf8::buildLedColourPair(st, uf8::LedClass::Cut, v.cut));
+        leds(v.cutRgb ? uf8::buildLedColourPair(st, uf8::LedClass::Cut, v.cut, uf8::ledColourForTrackRgb(v.cutRgb))
+                      : uf8::buildLedColourPair(st, uf8::LedClass::Cut, v.cut));
     }
     const std::int8_t solo = v.solo ? 1 : 0;
     if (c.solo != solo) {
         c.solo = solo;
-        leds(uf8::buildLedColourPair(st, uf8::LedClass::Solo, v.solo));
+        leds(v.soloRgb ? uf8::buildLedColourPair(st, uf8::LedClass::Solo, v.solo, uf8::ledColourForTrackRgb(v.soloRgb))
+                       : uf8::buildLedColourPair(st, uf8::LedClass::Solo, v.solo));
     }
     // Motor: a limp strip takes the bit-7 echo first, then the enable, or the
     // firmware drops the position (uf8fader::drive).

@@ -51,6 +51,9 @@ struct Uf8SimPaint {
         for (int s = 0; s < 8; ++s) {
             const auto& v = fr.views[static_cast<size_t>(s)];
             uf8strips::forgetTopKeyOnColour(cTop[s], cTopRgb[s], v);
+            uf8strips::forgetLedOnColour(cSel[s], cSelRgb[s], v.selRgb);
+            uf8strips::forgetLedOnColour(cCut[s], cCutRgb[s], v.cutRgb);
+            uf8strips::forgetLedOnColour(cSolo[s], cSoloRgb[s], v.soloRgb);
             uf8strips::paintStrip(
                 uf8strips::Cells{ cUpper[s], cCs[s], cChan[s], cFt[s], cFu[s], cVl[s], cSl[s],
                                   cTop[s], cSel[s], cCut[s], cSolo[s], cPb[s] },
@@ -73,15 +76,19 @@ struct Uf8SimPaint {
             sim.feed(f[1]);
         }
         colour = fr.colour;
+        grComp = fr.grComp;
+        grGate = fr.grGate;
     }
 
     std::array<int, 8> colour{};   // the bars' palette index, as last painted
+    std::array<std::uint8_t, 8> grComp{}, grGate{};   // the GR rows' bytes, as last painted
 
   private:
     std::string   cUpper[8], cCs[8], cChan[8], cFt[8], cFu[8], cVl[8], cSl[8];
     std::int32_t  cTop[8]{};
     std::uint32_t cTopRgb[8]{};
     std::int8_t   cSel[8]{}, cCut[8]{}, cSolo[8]{};
+    std::uint32_t cSelRgb[8]{}, cCutRgb[8]{}, cSoloRgb[8]{};
     std::uint16_t cPb[8]{};
     bool          engaged[8]{};
     std::uint16_t cBar[8]{};

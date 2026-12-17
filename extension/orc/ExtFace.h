@@ -78,15 +78,22 @@ struct Uf8Strip {
     bool          present = false;   // false: the strip is dark
     std::string   name;              // the scribble strip's top line
     std::string   value;             // the value line under it
-    std::string   readout;           // the fader's readout
+    std::string   readout;           // the fader's readout: 6 characters, then `unit`; without a unit up to 8
+    std::string   unit;              // the readout's unit cell, 2 characters ("dB", "Hz")
     std::string   type;              // the strip's kind over the name ("LAMP"); empty: the extension's name
     std::string   number;            // the strip's number ("3"); empty: none
     bool          hasRgb = false;
     std::uint32_t rgb = 0;           // colour bar and SEL's colour
     double        fader = -1;        // 0..1, -1: the motor stays where it is
     double        ring  = -1;        // 0..1 on the V-Pot ring, -1: ring dark
-    double        meter = 0;         // 0..1
+    bool          bipolar = false;   // ringStyle "bi": filled from the centre, 0.5 = centre
+    double        meterL = 0, meterR = 0;   // 0..1, "meter" sets both
+    double        grComp = 0, grGate = 0;   // gain reduction in dB, 0..20, 0 = row dark
     bool          solo = false, cut = false, sel = false;
+    // The strip keys' colours. Without them SEL takes the colour bar's, SOLO and
+    // CUT their usual yellow and red.
+    bool          hasSelRgb = false, hasSoloRgb = false, hasCutRgb = false;
+    std::uint32_t selRgb = 0, soloRgb = 0, cutRgb = 0;
 };
 
 struct Uf8SoftKey {
@@ -170,7 +177,7 @@ class Uf8Link {
     void touch(int strip, bool down);
     void vpot(int pot, int steps);
     void softKey(int key, bool down);
-    void key(int strip, StripKey which);
+    void key(int strip, StripKey which, bool down);   // pressed and let go
     void channel(int steps);                        // the CHANNEL encoder
     void button(std::uint8_t id, bool down);        // a key with a name (uf8KeyName)
     void leave();

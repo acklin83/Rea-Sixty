@@ -140,7 +140,8 @@ face = orc.uf8.face {
         set(pot, levels[pot] + steps * 0.01)
         draw()
     end,
-    onKey = function(strip, which)
+    onKey = function(strip, which, down)
+        if not down then return end   -- on the press; the release comes too
         if which == "solo" then set(strip, 1)
         elseif which == "cut" then set(strip, 0)
         elseif which == "push" then set(strip, 0.5)

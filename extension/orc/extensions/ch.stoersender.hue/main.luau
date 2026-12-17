@@ -588,7 +588,8 @@ face = orc.uf8.face({
         local i = config.slotForStrip(cfg, s)
         if i then nudge(i, steps) end
     end,
-    onKey = function(s, which)
+    onKey = function(s, which, down)
+        if not down then return end   -- on the press; the release comes too
         local i = config.slotForStrip(cfg, s)
         if not i then return end
         if which == "solo" then solo(i)

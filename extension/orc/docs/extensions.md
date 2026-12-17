@@ -231,7 +231,7 @@ local face = orc.uf8.face {
     onTouch   = function(strip, down) end,
     onVpot    = function(pot, steps) nudgeColour(pot, steps) end,  -- steps: +n clockwise, -n counter-clockwise
     onSoftKey = function(key, down) end,                           -- the eight keys above the strips
-    onKey     = function(strip, which) end,                        -- "solo", "cut", "sel", or "push" (the V-Pot)
+    onKey     = function(strip, which, down) end,                  -- "solo", "cut", "sel", or "push" (the V-Pot)
     onChannel = function(steps) end,                               -- the CHANNEL encoder
     onButton  = function(name, down) end,                          -- every other key, by name (below)
     onLeave   = function() end,                                    -- the user switched to another face
@@ -254,13 +254,19 @@ face:show {
 - **`show` replaces everything** the face showed before. Call it whenever something changed; ORC draws the latest
   one on its next pass and drops the ones in between.
 - **A strip:** `name` (top line), `value` (the line under it, up to 19 characters), `readout` (the fader's
-  readout), `type` (the short word over the name, "LAMP", 12 characters; without it your face's name), `number`
-  (the strip's number, "3", 3 characters), `colour` (the colour bar, and SEL's colour), `fader` and `ring` (0 to 1; left out, the motor stays and the ring is dark), `meter`
-  (0 to 1), `solo`, `cut`, `sel` (lit or not; a strip key that is off glows dim, as on every UF8).
+  readout, 6 characters) and `unit` (the 2 characters after it, "dB", "Hz"; without a unit the readout may have 8),
+  `type` (the short word over the name, "LAMP", 12 characters; without it your face's name), `number`
+  (the strip's number, "3", 3 characters), `colour` (the colour bar, and SEL's colour), `fader` and `ring` (0 to 1;
+  left out, the motor stays and the ring is dark), `ringStyle` (`"uni"` fills from the left, the default; `"bi"`
+  from the centre, `ring = 0.5` is the centre), `meter` (0 to 1, both halves) or `meterL` and `meterR`, `grComp`
+  and `grGate` (the two gain-reduction rows, the reduction in dB from 0 to 20; 0 leaves a row dark), `solo`,
+  `cut`, `sel` (lit or not; a strip key that is off glows dim, as on every UF8), and `selColour`, `soloColour`,
+  `cutColour` (without them SEL takes `colour`, SOLO and CUT their usual yellow and red).
 - **A soft key:** `label`, `lamp` (`"off"`, `"dim"`, `"bright"`, also `0`, `1`, `2` or `false`, `true`),
   `colour`.
-- **Keys** take a lamp the same way, or `{ lamp, colour }`. PAGE and BANK are only lit or dark: `"dim"` lights
-  them, and they take no colour.
+- **Keys** take a lamp the same way, or `{ lamp, colour }`, CHANNEL, PAGE, BANK and V-POT 1 to 5 included.
+- **SOLO, CUT, SEL and the V-Pot push** come to `onKey` pressed (`down` true) and let go (`down` false). Act on
+  one of the two, or a toggle switches twice.
 - **Everything is yours while your face shows**, also the CHANNEL encoder and every key, except LAYER 1 to 3,
   360, and a key the user put a "Show …" action on (that is the way back). Keys by name, for `onButton` and
   `keys`: `flip`, `plugin`, `pan`, `fine`, `pageLeft`, `pageRight`, `bankLeft`, `bankRight`, `up`, `down`,

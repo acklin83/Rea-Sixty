@@ -343,6 +343,12 @@ std::vector<uint8_t> buildVPotMode(const std::array<uint8_t, kStripCount>& modes
 // The GR bytes of the heartbeat are not frames: the caller clears those.
 std::vector<std::vector<uint8_t>> blankUnitFrames();
 
+// A gain-reduction row's heartbeat byte (UF8Device::setGrBytes, setGateGrBytes)
+// from the reduction in dB, 0..20: SSL's 3/6/10/14/20 dB segments, 0 = dark. The
+// same curve Rea-Sixty draws its comp and gate rows with (main.cpp, the GR pass;
+// there without this helper, and with the UC1 calibration in front).
+uint8_t grByteFromDb(double db);
+
 uint16_t vpotPosBipolar(double v);
 uint16_t vpotPosUnipolar(double v);
 uint16_t vpotPosPan(double pan);

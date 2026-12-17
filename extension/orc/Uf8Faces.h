@@ -76,6 +76,9 @@ struct Uf8FaceFrame {
     std::array<uf8strips::View, 8> views{};
     std::array<int, 8>             colour{};   // colour-bar palette index, 0 = none
     std::array<std::uint8_t, 16>   vu{};
+    // The gain-reduction rows, heartbeat bytes (uf8::grByteFromDb), 0 = dark. Only
+    // an extension sets them; the surface writes them to the device every pass.
+    std::array<std::uint8_t, 8>    grComp{}, grGate{};
 };
 
 // A lamp: state 0 dark, 1 dim, 2 bright, and its colour: an RGB, kLampTable for
@@ -95,6 +98,12 @@ struct Uf8FaceLamps {
     std::array<int, 128>              key = [] { std::array<int, 128> a{}; a.fill(-1); return a; }();
     // Their colours, an RGB or kLampTable (the key's own); an extension sets them.
     std::array<std::int64_t, 128>     keyCol = [] { std::array<std::int64_t, 128> a{}; a.fill(kLampTable); return a; }();
+    // An extension lights V-POT and 1-5, PAGE ◄ ► and BANK ◄ ► itself, dim and in
+    // colour; every other face leaves `ownNav` false and they light as before
+    // (bankKeyLamp with the TotalMix banks' colours, `page`, `bank`).
+    bool                              ownNav = false;
+    std::array<Uf8Lamp, 6>            bankKey{};      // V-POT, 1-5
+    std::array<Uf8Lamp, 2>            pageKey{}, bankNav{};   // ◄ ►
 };
 
 class Uf8Face {

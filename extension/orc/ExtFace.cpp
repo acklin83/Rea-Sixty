@@ -67,15 +67,16 @@ void Uf8Link::softKey(int k, bool down)
     });
 }
 
-void Uf8Link::key(int s, StripKey which)
+void Uf8Link::key(int s, StripKey which, bool down)
 {
     if (s < 0 || s >= kUf8Strips || !refs_.onKey) return;
     const int ref = refs_.onKey;
-    port_->post([s, which, ref](lua_State* T) {
+    port_->post([s, which, down, ref](lua_State* T) {
         lua_getref(T, ref);
         lua_pushinteger(T, s + 1);
         lua_pushstring(T, stripKeyName(which));
-        return 2;
+        lua_pushboolean(T, down);
+        return 3;
     });
 }
 

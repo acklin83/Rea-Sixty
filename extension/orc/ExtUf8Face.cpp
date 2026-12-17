@@ -51,29 +51,44 @@ class ExtensionFace final : public Uf8Face {
             v.upper     = cell(st.name, uf8::kUf8ScribbleChars);
             v.csType    = st.type.empty() ? title : cell(st.type, 12);
             v.chanNum   = cell(st.number, 3);
-            v.faderText = cell(st.readout, uf8::kUf8ScribbleChars);
-            v.faderUnit = "";
+            // The readout is a 6-character value and a 2-character unit cell
+            // (uf8::buildFaderDbReadout). Without a unit, characters 7 and 8 of
+            // the readout go into the unit cell, so 8 characters still show.
+            {
+                const std::string ro = cell(st.readout, st.unit.empty() ? uf8::kUf8ScribbleChars : 6);
+                v.faderText = ro.substr(0, std::min<std::size_t>(ro.size(), 6));
+                v.faderUnit = st.unit.empty() ? (ro.size() > 6 ? ro.substr(6) : std::string()) : cell(st.unit, 2);
+            }
             v.valueLine = cell(st.value, kValueChars);
             v.sel       = st.sel;
-            v.selRgb    = st.hasRgb ? st.rgb : 0xFFFFFFu;
+            v.selRgb    = st.hasSelRgb ? st.selRgb : st.hasRgb ? st.rgb : 0xFFFFFFu;
             v.cut       = st.cut;
             v.solo      = st.solo;
+            v.cutRgb    = st.hasCutRgb  ? (st.cutRgb  ? st.cutRgb  : 0x000001u) : 0;   // black stays black, not "class"
+            v.soloRgb   = st.hasSoloRgb ? (st.soloRgb ? st.soloRgb : 0x000001u) : 0;
             // ⛔ The motor never fights the hand: the surface drives a strip only
             // while it is not touched (uf8strips::paintStrip), and after the
             // release it goes to the latest value here.
             v.drive     = st.fader >= 0;
             if (v.drive)
                 v.faderPb = static_cast<std::uint16_t>(std::clamp(st.fader, 0.0, 1.0) * uf8fader::kPbMax + 0.5);
-            if (st.ring >= 0) {
+            if (st.ring >= 0 && st.bipolar) {
+                // ⛔ 0x08, as Rea-Sixty sends its bipolar rings (main.cpp, the
+                // V-Pot pass); Protocol.h's comment names 0x02.
+                v.ring     = uf8::vpotPosBipolar(st.ring * 2.0 - 1.0);
+                v.ringMode = 0x08;
+            } else if (st.ring >= 0) {
                 v.ring     = uf8::vpotPosUnipolar(st.ring);
                 v.ringMode = 0x01;
             } else {
                 v.ringMode = 0x03;
             }
             out.colour[static_cast<size_t>(s)] = st.hasRgb && st.rgb ? uf8::quantize(st.rgb) : 0;
-            const auto vu = static_cast<std::uint8_t>(std::lround(st.meter * 31.0));   // the VU byte, 0..31
-            out.vu[static_cast<size_t>(s * 2)]     = vu;
-            out.vu[static_cast<size_t>(s * 2 + 1)] = vu;
+            // the VU bytes, 0..31, left and right
+            out.vu[static_cast<size_t>(s * 2)]     = static_cast<std::uint8_t>(std::lround(st.meterL * 31.0));
+            out.vu[static_cast<size_t>(s * 2 + 1)] = static_cast<std::uint8_t>(std::lround(st.meterR * 31.0));
+            out.grComp[static_cast<size_t>(s)] = uf8::grByteFromDb(st.grComp);
+            out.grGate[static_cast<size_t>(s)] = uf8::grByteFromDb(st.grGate);
         }
     }
 
@@ -98,10 +113,12 @@ class ExtensionFace final : public Uf8Face {
                 out.sendPlugin[static_cast<size_t>(u - kSendPlugin1)] = { lamp, col };
             } else if (u == kPageLeft || u == kPageRight) {
                 (u == kPageLeft ? out.page.left : out.page.right) = lamp > 0;
+                out.pageKey[u == kPageLeft ? 0 : 1] = { lamp, col };
             } else if (u == kBankLeft || u == kBankRight) {
                 (u == kBankLeft ? out.bank.left : out.bank.right) = lamp > 0;
+                out.bankNav[u == kBankLeft ? 0 : 1] = { lamp, col };
             } else if (u >= kVpotBank && u < kVpotBank + 6) {
-                // bankKeyLamp below
+                out.bankKey[static_cast<size_t>(u - kVpotBank)] = { lamp, col };
             } else {
                 const bool userKey = u == 0x43 || u == 0x44 || u == 0x45 || (u >= 0x70 && u <= 0x75);
                 out.key[static_cast<size_t>(id)]    = k.set ? lamp : userKey ? -1 : 0;
@@ -109,6 +126,7 @@ class ExtensionFace final : public Uf8Face {
             }
         }
         out.panOffered = true;
+        out.ownNav     = true;
     }
 
     int bankKeyLamp(int idx) const override
@@ -125,11 +143,11 @@ class ExtensionFace final : public Uf8Face {
     {
         if (id >= kStripKeys && id < kStripKeys + 24) {
             const int s = (id - kStripKeys) / 3;
-            if (pressed) link_->key(s, static_cast<ext::StripKey>((id - kStripKeys) % 3));   // SOLO, CUT, SEL
+            link_->key(s, static_cast<ext::StripKey>((id - kStripKeys) % 3), pressed);   // SOLO, CUT, SEL
             return true;
         }
         if (id >= kVpotPush1 && id < kVpotPush1 + 8) {
-            if (pressed) link_->key(id - kVpotPush1, ext::StripKey::Push);
+            link_->key(id - kVpotPush1, ext::StripKey::Push, pressed);
             return true;
         }
         link_->button(id, pressed);

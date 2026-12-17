@@ -273,7 +273,7 @@ int main()
               "local face = orc.uf8.face {\n"
               "  onChannel = function(n) orc.log('channel ' .. n) end,\n"
               "  onButton = function(name, down) orc.log('button ' .. name .. ' ' .. tostring(down)) end,\n"
-              "  onKey = function(s, which) orc.log('key ' .. s .. ' ' .. which) end,\n"
+              "  onKey = function(s, which, down) orc.log('key ' .. s .. ' ' .. which .. ' ' .. tostring(down)) end,\n"
               "}\n"
               "face:show { keys = { flip = 'bright', sendPlugin2 = { lamp = 'dim', colour = '00FF00' }, bankLeft = 'dim',\n"
               "                     bank3 = 'bright', quick1 = 'dim' } }\n");
@@ -286,7 +286,7 @@ int main()
         EXPECT(face->key(0x54, true) && face->key(0x54, false));   // FLIP
         EXPECT(face->key(0x76, true));                              // the CHANNEL push
         EXPECT(face->key(static_cast<std::uint8_t>(uf8key::kStripKeys + 2), true));   // strip 1's SEL
-        EXPECT(face->key(static_cast<std::uint8_t>(uf8key::kStripKeys + 2), false));  // its release: nothing
+        EXPECT(face->key(static_cast<std::uint8_t>(uf8key::kStripKeys + 2), false));  // its release, since F5
         settle(*r.x);
         const std::string log = r.log();
         // +3 and -1: folded into "channel 2" while the script is busy, or one after the
@@ -297,9 +297,7 @@ int main()
         EXPECT(steps == 2);
         EXPECT(contains(log, "button flip true") && contains(log, "button flip false"));
         EXPECT(contains(log, "button channelPush true"));
-        std::size_t sel = 0;
-        for (std::size_t p = log.find("key 1 sel"); p != std::string::npos; p = log.find("key 1 sel", p + 1)) ++sel;
-        EXPECT(sel == 1);
+        EXPECT(contains(log, "key 1 sel true") && contains(log, "key 1 sel false"));
         Uf8FaceLamps fl;
         face->lamps(fl);
         EXPECT(fl.key[0x54] == 2);                        // FLIP bright
@@ -312,6 +310,51 @@ int main()
         EXPECT(face->bankKeyLamp(3) == 2 && face->bankKeyLamp(0) == 0);
         EXPECT(uf8KeyId("flip") == 0x54 && uf8KeyId("layer1") == -1 && !uf8KeyName(0x46));   // 360 is ORC's
         if (g_fail) std::printf("%s", log.c_str());
+    }
+    {
+        // F5 (plan section 19, 17.12.2026): the rest of what the UF8 can show.
+        Run r("vocab",
+              "local face = orc.uf8.face {}\n"
+              "face:show {\n"
+              "  strips = {\n"
+              "    [1] = { readout = '-12.5', unit = 'dB', ring = 0.75, ringStyle = 'bi', meterL = 1, meterR = 0,\n"
+              "            grComp = 6, grGate = 0, sel = true, colour = '0000FF', selColour = 'FF0000',\n"
+              "            solo = true, soloColour = '00FF00', cut = true, cutColour = 'FFFFFF' },\n"
+              "    [2] = { readout = '12345678', meter = 0.5, ring = 0.5, grGate = 25 },\n"
+              "    [3] = { ring = 0.5, ringStyle = 'bi' },\n"
+              "  },\n"
+              "  keys = { channel = 'bright', bank2 = { lamp = 'dim', colour = '00FF00' },\n"
+              "           pageLeft = { lamp = 'dim', colour = 'FF0000' } },\n"
+              "}\n");
+        EXPECT(r.x->state() == RunState::Running);
+        auto face = makeExtensionFace(r.x->uf8());
+        Uf8FaceFrame fr;
+        face->frame(fr);
+        const auto& a = fr.views[0];
+        EXPECT(a.faderText == "-12.5" && a.faderUnit == "dB");
+        EXPECT(a.ringMode == 0x08 && a.ring == uf8::vpotPosBipolar(0.5));
+        EXPECT(fr.vu[0] == 31 && fr.vu[1] == 0);
+        EXPECT(fr.grComp[0] == uf8::grByteFromDb(6) && fr.grComp[0] > 0 && fr.grGate[0] == 0);
+        EXPECT(a.selRgb == 0xFF0000u && a.soloRgb == 0x00FF00u && a.cutRgb == 0xFFFFFFu);
+        const auto& b = fr.views[1];
+        // Without a unit, characters 7 and 8 of the readout go into the unit cell.
+        EXPECT(b.faderText == "123456" && b.faderUnit == "78");
+        EXPECT(b.ringMode == 0x01 && fr.vu[2] == fr.vu[3] && fr.vu[2] == 16);
+        EXPECT(fr.grGate[1] == uf8::grByteFromDb(20));   // clamped to 20 dB
+        EXPECT(b.selRgb == 0xFFFFFFu && b.soloRgb == 0 && b.cutRgb == 0);   // the usual colours
+        EXPECT(fr.views[2].ringMode == 0x08 && fr.views[2].ring == 0x8000);   // centre anchor
+        Uf8FaceLamps fl;
+        face->lamps(fl);
+        EXPECT(fl.ownNav);
+        EXPECT(fl.key[0x51] == 2);                                          // CHANNEL
+        EXPECT(fl.bankKey[2].state == 1 && fl.bankKey[2].col == 0x00FF00);   // 2 of 1-5
+        EXPECT(fl.bankKey[0].state == 0);
+        EXPECT(fl.pageKey[0].state == 1 && fl.pageKey[0].col == 0xFF0000 && fl.pageKey[1].state == 0);
+        EXPECT(uf8::grByteFromDb(0) == 0 && uf8::grByteFromDb(-3) == 0 && uf8::grByteFromDb(20) == 0x18);
+    }
+    {
+        Run r("badstyle", "local f = orc.uf8.face {}\nf:show { strips = { { ring = 0.5, ringStyle = 'pan' } } }\n");
+        EXPECT(r.x->state() == RunState::Failed && contains(r.x->reason(), "strips[1].ringStyle"));
     }
     {
         Run r("badkey", "local f = orc.uf8.face {}\nf:show { keys = { layer1 = 'bright' } }\n");

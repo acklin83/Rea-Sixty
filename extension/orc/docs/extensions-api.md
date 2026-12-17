@@ -69,7 +69,7 @@ At most 256 timers at a time.
 
 | Call | When | Returns | |
 |---|---|---|---|
-| `orc.uf8.face{ ... }` | Load | face | Once per extension; `surfaces` lists `"uf8"`. Callbacks: `onFader(strip, pos)`, `onTouch(strip, down)`, `onVpot(pot, steps)`, `onSoftKey(key, down)`, `onKey(strip, which)` (`"solo"`, `"cut"`, `"sel"`, `"push"`), `onChannel(steps)`, `onButton(name, down)`, `onLeave()`. |
+| `orc.uf8.face{ ... }` | Load | face | Once per extension; `surfaces` lists `"uf8"`. Callbacks: `onFader(strip, pos)`, `onTouch(strip, down)`, `onVpot(pot, steps)`, `onSoftKey(key, down)`, `onKey(strip, which, down)` (`"solo"`, `"cut"`, `"sel"`, `"push"`; pressed and let go), `onChannel(steps)`, `onButton(name, down)`, `onLeave()`. |
 | `orc.uf1.face{ ... }` | Load | face | Once per extension; `surfaces` lists `"uf1"`. Callbacks: `onFader(pos)`, `onTouch(down)`, `onVpot(pot, steps)`, `onFaderPot(steps)`, `onJog(steps)`, `onChannel(steps)`, `onSoftKey(key, down)`, `onButton(name, down)`, `onLeave()`. |
 | `orc.uc1.face{ ... }` | Load | face | Once per extension; `surfaces` lists `"uc1"`. Callbacks: `onKnob(name, steps)`, `onButton(name, down)`, `onLeave()`. |
 | `face:show{ ... }` | Any | | Replaces everything the face shows. ORC draws the newest on its next pass. The fields per surface are in the guide, section 7. |

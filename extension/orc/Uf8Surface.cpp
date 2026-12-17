@@ -122,6 +122,7 @@ void Uf8Surface::resetCache_()
     cSelMask_ = -1;
     cLed_.fill(-1);
     cUser_.fill(-1);
+    if (cChanLed_ != -1) cChanLed_ = -2;   // sent once: send again, whatever it is now
 }
 
 void Uf8Surface::send_(const u8s::Writes& w)
@@ -269,7 +270,8 @@ void Uf8Surface::paintLeds_()
     Lamp bk[6];
     // V-POT / 1-5: the bank's own colours (Frank 23.11.2026), Active for the
     // bank showing, Inactive for another bank in use.
-    for (int b = 0; b < 6; ++b) {
+    for (int b = 0; b < 6 && fl.ownNav; ++b) bk[b] = fl.bankKey[static_cast<size_t>(b)];
+    for (int b = 0; b < 6 && !fl.ownNav; ++b) {
         const int lamp = face_().bankKeyLamp(b);
         if (!lamp) continue;
         const uf8::bindings::SubBankLed led = uf8::bindings::getRmeBankLed(b);
@@ -317,8 +319,10 @@ void Uf8Surface::paintLeds_()
         { G::SendPlugin5, sp[4] }, { G::SendPlugin6, sp[5] },
         { G::SendPlugin7, sp[6] }, { G::SendPlugin8, sp[7] },
         // PAGE ◄ ►: lit where they lead somewhere (Uf8Rme::pageLamps).
-        { G::PageLeft,  { pl.left ? 2 : 0 } }, { G::PageRight, { pl.right ? 2 : 0 } },
-        { G::BankLeft,  { bl.left ? 2 : 0 } }, { G::BankRight, { bl.right ? 2 : 0 } },
+        { G::PageLeft,  fl.ownNav ? fl.pageKey[0] : Lamp{ pl.left ? 2 : 0 } },
+        { G::PageRight, fl.ownNav ? fl.pageKey[1] : Lamp{ pl.right ? 2 : 0 } },
+        { G::BankLeft,  fl.ownNav ? fl.bankNav[0] : Lamp{ bl.left ? 2 : 0 } },
+        { G::BankRight, fl.ownNav ? fl.bankNav[1] : Lamp{ bl.right ? 2 : 0 } },
     };
     static_assert(std::size(want) == std::tuple_size<decltype(cLed_)>::value);
     for (size_t i = 0; i < std::size(want); ++i) {
@@ -334,6 +338,27 @@ void Uf8Surface::paintLeds_()
         if (!f.ff38.empty())   dev_.send(std::move(f.ff38));
         if (!f.ff39.empty())   dev_.send(std::move(f.ff39));
         if (!f.legacy.empty()) dev_.send(std::move(f.legacy));
+    }
+
+    // ⇨ THE CHANNEL KEY (0x51): ORC never lit it before the extensions (F5, 17.12.2026).
+    // A face that lights it (an extension, a DAW profile) does; once lit, it goes
+    // dark again when another face takes over. Never sent, it stays the firmware's.
+    {
+        constexpr std::uint8_t kChannelKey = 0x51;
+        const int own = fl.key[kChannelKey];
+        if (own >= 0 || cChanLed_ != -1) {
+            const Lamp l = own >= 0 ? Lamp{ own, fl.keyCol[kChannelKey] } : Lamp{};
+            const std::int64_t key = (l.col + 3) * 4 + l.state;
+            if (cChanLed_ != key) {
+                cChanLed_ = key;
+                const S s = l.state == 2 ? S::Bright : l.state == 1 ? S::Dim : S::Off;
+                auto f = l.col == kTable ? uf8::buildUf8GlobalLed(G::Channel, s)
+                       : uf8::buildUf8GlobalLed(G::Channel, s, uf8::ledColourForTrackRgb(static_cast<std::uint32_t>(l.col)));
+                if (!f.ff38.empty())   dev_.send(std::move(f.ff38));
+                if (!f.ff39.empty())   dev_.send(std::move(f.ff39));
+                if (!f.legacy.empty()) dev_.send(std::move(f.legacy));
+            }
+        }
     }
 
     // The user's keys: the binding's colours, active bright, otherwise dim, dark
@@ -441,6 +466,9 @@ void Uf8Surface::paint_()
         const bool touched = touched_[s].load() || (now - releasedMs_[s].load() < kTouchHoldMs);
         bool engaged = engaged_[s].load();
         uf8strips::forgetTopKeyOnColour(cTop_[s], cTopRgb_[s], v);
+        uf8strips::forgetLedOnColour(cSel_[s], cSelRgb_[s], v.selRgb);
+        uf8strips::forgetLedOnColour(cCut_[s], cCutRgb_[s], v.cutRgb);
+        uf8strips::forgetLedOnColour(cSolo_[s], cSoloRgb_[s], v.soloRgb);
         uf8strips::paintStrip(
             uf8strips::Cells{ cUpper_[s], cCs_[s], cChan_[s], cFt_[s], cFu_[s], cVl_[s], cSl_[s],
                               cTop_[s], cSel_[s], cCut_[s], cSolo_[s], cPb_[s] },
@@ -485,6 +513,11 @@ void Uf8Surface::paint_()
         dev_.send(std::move(f[0]));
         dev_.send(std::move(f[1]));
     }
+    // ⇨ THE GAIN-REDUCTION ROWS: only this pass writes them in ORC, from the face
+    // (an extension's grComp/grGate; 0 everywhere else, so every other face keeps
+    // them dark as before). The device stamps them into its heartbeat.
+    dev_.setGrBytes(fr.grComp);
+    dev_.setGateGrBytes(fr.grGate);
     paintLeds_();
 }
 
