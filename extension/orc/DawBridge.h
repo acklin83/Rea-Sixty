@@ -169,6 +169,13 @@ class Bridge {
     // Everything back to nothing (tests, and ORC switching the bridge off).
     void reset();
 
+    // ⇨ FOR orc.daw (plan 19, F2/F3). A number that moves when anything but the
+    // meters changed, so ORC can tell the extensions (orc.on("daw")).
+    std::uint64_t generation() const { return gen_.load(); }
+    // A line {"ev":"ext","ext":<id>,"data":<json>} to the client of `slot`. False
+    // when nothing is connected there.
+    bool sendExt(int slot, const std::string& extId, const std::string& json);
+
     // An action asked for the DAW on the UF8 (daw_slot_*): the surface takes it
     // on its next pass (Uf8Surface::paint_), so the builtin need not know it.
     void requestShow() { showRequest_.store(true); }
@@ -189,6 +196,7 @@ class Bridge {
     std::array<std::deque<std::string>, kSlots> out_{};
     int                                      active_ = 0;
     std::atomic<bool>                        showRequest_{false};
+    std::atomic<std::uint64_t>               gen_{0};
     std::atomic<bool>                        showUf1Request_{false};
 };
 
@@ -217,5 +225,14 @@ void setInputOnUf1(bool on);
 
 // The one ORC has. The server feeds it, the UF8's DAW face reads it.
 Bridge& bridge();
+
+// ⇨ orc.daw's view (plan 19, F2): every slot in short, one slot in full, as JSON
+// text for the script ("" for a slot with nothing connected). Slots and strips
+// count from 1 there.
+std::string slotsJson(const Bridge& b);
+std::string slotJson(const Bridge& b, int slot);
+// orc.daw's hands: the ops of the active slot, as the UF8 would do them. False
+// when no DAW is connected or the op is unknown.
+bool act(Bridge& b, const std::string& op, double a, double c, const std::string& s);
 
 } // namespace orc::daw

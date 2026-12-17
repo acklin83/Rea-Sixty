@@ -33,4 +33,16 @@ struct PeerRouter {
 void        setPeerRouter(PeerRouter* r);
 PeerRouter* peerRouter();
 
+// ⇨ A DAW CLIENT'S MESSAGE FOR AN EXTENSION (plan 19, F3): the line
+// {"ev":"ext","ext":"<id>","data":...} on a DAW slot. `json` is `data` as JSON text.
+// False: no running extension with the daw permission takes it. ORC sets the
+// router once (ExtHost.cpp); none: every such line is refused. ⛔ Untrusted input
+// for the script, as a peer's.
+struct ExtRouter {
+    virtual ~ExtRouter() = default;
+    virtual bool message(const std::string& id, int slot, const std::string& json) = 0;
+};
+void       setExtRouter(ExtRouter* r);
+ExtRouter* extRouter();
+
 } // namespace orc::daw

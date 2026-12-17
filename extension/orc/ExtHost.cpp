@@ -407,6 +407,21 @@ struct HostPeers final : orc::daw::PeerRouter {
 };
 } // namespace
 
+struct HostDaw final : orc::daw::ExtRouter {
+    bool message(const std::string& id, int slot, const std::string& json) override
+    {
+        Host* h = Host::current();
+        Extension* x = h ? h->find(id) : nullptr;
+        return x && x->dawMessage(slot, json);
+    }
+};
+
+orc::daw::ExtRouter* Host::dawRouter()
+{
+    static HostDaw r;
+    return &r;
+}
+
 orc::daw::PeerRouter* Host::peerRouter()
 {
     static HostPeers p;

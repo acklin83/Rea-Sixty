@@ -5,6 +5,7 @@
 
 #include "ExtFace.h"
 #include "ExtJson.h"
+#include "ExtPermit.h"
 #include "ExtRuntime.h"
 #include "ExtUf8Face.h"
 #include "Uf8SimPaint.h"
@@ -426,6 +427,69 @@ int main()
     {
         Run r("ovunder", "orc.uf8.overlay { under = { 'reaper' } }\n");
         EXPECT(r.x->state() == RunState::Failed && contains(r.x->reason(), "under lists"));
+    }
+    {
+        // orc.daw (plan 19, F2/F3) through a fake bridge: read, act, send, hear.
+        std::vector<std::string> acts, sent;
+        setDawAccess({
+            [] { return std::string("[{\"slot\":1,\"connected\":true,\"active\":true,\"daw\":\"Sim\"}]"); },
+            [](int slot) { return slot == 0 ? std::string("{\"slot\":1,\"strips\":[{\"name\":\"Kick\"}]}") : std::string(); },
+            [&acts](const std::string& op, double a, double b, const std::string& s) {
+                acts.push_back(op + " " + std::to_string(static_cast<int>(a)) + " " + std::to_string(b) + " " + s);
+                return true;
+            },
+            [&sent](int slot, const std::string& id, const std::string& json) {
+                sent.push_back(std::to_string(slot) + " " + id + " " + json);
+                return true;
+            },
+        });
+        const std::string dir = testscratch::makeDir("ext_face_daw");
+        fs::remove_all(dir);
+        writeFile(dir + "/extension.json",
+                  "{\"id\":\"ch.test.daw\",\"name\":\"Test daw\",\"version\":\"1.0.0\",\"api\":1,"
+                  "\"minOrc\":\"1.0.0\",\"main\":\"main.luau\",\"permissions\":{\"daw\":true}}");
+        writeFile(dir + "/main.luau",
+                  "orc.daw.on('message', function(slot, v) orc.log('msg ' .. slot .. ' ' .. v.markers[1].n) end)\n"
+                  "orc.on('daw', function() orc.log('changed') end)\n"
+                  "orc.on('start', function()\n"
+                  "  local s = orc.daw.slot(1)\n"
+                  "  orc.log('slot ' .. s.strips[1].name .. ' active ' .. tostring(orc.daw.active()) .. ' none ' .. tostring(orc.daw.slot(2)))\n"
+                  "  orc.daw.setFader(3, 0.5)\n"
+                  "  orc.daw.key(3, 'solo')\n"
+                  "  orc.daw.press('mcu:0x5E', true)\n"
+                  "  orc.daw.send(1, { pin = 3 })\n"
+                  "end)\n");
+        Manifest m;
+        std::string err;
+        std::ifstream f(dir + "/extension.json");
+        std::string text((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>());
+        EXPECT(parseManifest(text, "2.0.0", m, err) && m.permissions.daw);
+        EXPECT(needsConsent(m.permissions));
+        Extension x(m, dir, dir + "/data", "2.0.0", relaxed());
+        x.start();
+        x.waitLoaded(15000);
+        settle(x);
+        EXPECT(!x.dawMessage(0, "{}"));   // not allowed yet: nothing
+        x.allow();
+        settle(x);
+        EXPECT(x.dawMessage(0, "{\"markers\":[{\"n\":\"Verse\"}]}"));
+        x.postEvent("daw");
+        settle(x);
+        std::string log;
+        for (const auto& l : x.recentLog()) log += l + "\n";
+        EXPECT(contains(log, "slot Kick active 1 none nil"));
+        EXPECT(contains(log, "msg 1 Verse") && contains(log, "changed"));
+        EXPECT(acts.size() == 3 && acts[0] == "fader 2 0.500000 " && acts[1] == "key 2 0.000000 solo"
+               && acts[2] == "press 1 0.000000 mcu:0x5E");
+        EXPECT(sent.size() == 1 && sent[0] == "0 ch.test.daw {\"pin\":3}");
+        x.stop();
+        setDawAccess({});
+        if (g_fail) std::printf("%s", log.c_str());
+    }
+    {
+        // Without the permission orc.daw says so.
+        Run r("nodaw", "orc.daw.slots()\n");
+        EXPECT(r.x->state() == RunState::Failed && contains(r.x->reason(), "no daw permission"));
     }
     {
         // orc.modifiers(): what ORC's source says, read at the call; nothing without one.

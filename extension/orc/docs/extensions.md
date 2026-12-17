@@ -663,6 +663,28 @@ When the other program only lets code in from the inside, the extension brings a
 
 ---
 
+### The DAW connected to ORC
+
+With `"daw": true` in `permissions` (and the user's yes), `orc.daw` reads what the DAW Bridge has from the DAW on
+the surfaces and works it as a hand on the UF8 would: faders, pan, the strip keys, the window, the client's
+actions, Mackie Control or HUI keys, the jog. `orc.on("daw", fn)` says something changed.
+
+What the bridge does not carry, a client and an extension pass between them as `"ev":"ext"` lines
+(`daw-bridge-protocol.md`, section 4): a script in the DAW sends its markers, and the extension answers with
+`orc.daw.send`:
+
+```lua
+local markers = {}
+orc.daw.on("message", function(slot, v)
+    if type(v) == "table" and type(v.markers) == "table" then markers = v.markers end
+end)
+orc.actions.add { id = "next_marker", name = "Next marker", run = function()
+    orc.daw.send(orc.daw.active() or 1, { go = "nextMarker" })
+end }
+```
+
+With a Mackie Control DAW, `orc.daw.press("mcu:0x54", true)` and `false` press its MARKER key.
+
 ## 12. Logging and errors
 
 `orc.log(text)` writes to the extension's log, visible on its page in ORC (Settings, Extensions) and in

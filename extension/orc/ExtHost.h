@@ -122,6 +122,8 @@ class Host {
     // the socket hands their connections to (it asks Host::current()).
     bool anyPeer() const;
     static orc::daw::PeerRouter* peerRouter();
+    // And the one for a DAW client's "ext" lines (plan 19, F3).
+    static orc::daw::ExtRouter* dawRouter();
 
     // The host ORC runs, for the settings page and the surfaces; nullptr when
     // extensions are off. Set by main once, before the surfaces start.

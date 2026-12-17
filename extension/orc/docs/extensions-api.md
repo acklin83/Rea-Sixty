@@ -27,6 +27,7 @@ Strips, keys, pots and rows count from 1. Colours are `"RRGGBB"` (or `"#RRGGBB"`
 | `orc.on("settings", fn)` | `key, value` | the user changed a field on the settings page. A list cell is `"<list>.<row>.<field>"`. |
 | `orc.on("surfacesLost", fn)` | | REAPER with Rea-Sixty took the surfaces. Timers and the network keep running; nothing drawn reaches the hardware. |
 | `orc.on("surfacesBack", fn)` | | ORC has the surfaces again. |
+| `orc.on("daw", fn)` | | something in the DAW Bridge changed (anything but the meters), at most once per ORC pass. **Needs** `daw`. |
 | `orc.on("modes", fn)` | | the handover from REAPER or *Import from REAPER* brought new values for `orc.modes`. Only of use with `orc.modes`. |
 
 ## Basics
@@ -157,6 +158,27 @@ digits, `.`, `_`, `-`.
 
 The app part's side of the connection is in the guide, section 11.
 
+## The DAW
+
+**Needs** `daw`. *Run* for everything but `orc.daw.on`, which is *Any*. Slots and strips count from 1. The calls act
+on the slot the surfaces show, as a hand on the UF8 would, and return false when no DAW is connected.
+
+| Call | Returns | |
+|---|---|---|
+| `orc.daw.slots()` | `{ { slot, connected, active, daw, dialect }, ... }` | All three slots. `dialect` is `"mcu"`, `"hui"` or `"socket"`. |
+| `orc.daw.slot(n)` | table or nil | Slot `n`: `daw`, `dialect`, `active`, `first`, `total`, `strips` (8: `present`, `id`, `name`, `colour`, `fader`, `faderText`, `pan`, `panText`, `mute`, `solo`, `sel`, `arm`, `meterL`, `meterR` in dBFS), `focus` (`name`, `params`: `name`, `text`, `value`), `sends`, `transport` (`play`, `rec`, `cycle`, `timecode`), `actions`, `lamps`. nil when nothing is connected there. |
+| `orc.daw.active()` | number or nil | The slot the surfaces show. |
+| `orc.daw.setFader(strip, v)` | true or false | 0 to 1, in the DAW's own law. |
+| `orc.daw.setPan(strip, v)` | true or false | 0 left, 0.5 centre, 1 right. |
+| `orc.daw.touch(strip, down)` | true or false | A hand on the fader, or let go. |
+| `orc.daw.key(strip, which)` | true or false | `"mute"`, `"solo"`, `"sel"` or `"arm"`, one press. |
+| `orc.daw.moveWindow(n)` | true or false | The eight strips' window, by `n` tracks. |
+| `orc.daw.runAction(id)` | true or false | One of the client's `actions`. |
+| `orc.daw.press(id, down)` | true or false | A key held and let go: a client's action, or a Mackie Control or HUI key as `"mcu:0x5E"` / `"hui:<zone>.<port>"`. |
+| `orc.daw.jog(n)` | true or false | The DAW's jog wheel, in detents. |
+| `orc.daw.send(slot, value)` | true or false | One `"ev":"ext"` line with `value` as `data` to that slot's client, at most 60 KB. |
+| `orc.daw.on("message", fn)` | | `fn(slot, value)`: a client's `"ev":"ext"` line for this extension. Treat it as untrusted input. |
+
 ## Only for the extensions ORC brings along
 
 Hue, DynaMount and OBS have two more tables. ORC gives them only to its own packages (guide, section 1); every
@@ -203,6 +225,7 @@ An extension over a limit, or with an uncaught error, stops; the reason shows in
 | `ports` | | In a `net` entry: numbers, or one `"user:<field>"`. |
 | `files` | | In `permissions`: `true` for `orc.files`. In `companion`: the app part's files. |
 | `peer` | | In `permissions`: `true` for `orc.peer`. |
+| `daw` | | In `permissions`: `true` for `orc.daw` and `orc.on("daw")`. |
 | `companion` | | In `permissions`: `{ app, files }`, the app part. ORC refuses it until the program is on its list (guide, section 11). |
 | `app` | | In `companion`: the program the files are copied into. |
 | `secrets` | | A list of `orc.store` keys. ORC reads it and does nothing with it yet: `orc.store` never goes into an exported profile. |

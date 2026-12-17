@@ -661,6 +661,18 @@ struct Modifiers {
 void      setModifiersSource(std::function<Modifiers()> f);
 Modifiers modifiers();
 
+// ⇨ orc.daw (plan 19, F2/F3): ORC's DAW Bridge as the runtime sees it, plain text
+// and numbers. ORC sets it at start (main.cpp, DawBridge.h slotsJson / slotJson /
+// act / Bridge::sendExt); without it there is no DAW. Any thread.
+struct DawAccess {
+    std::function<std::string()>         slotsJson;   // every slot in short
+    std::function<std::string(int slot)> slotJson;    // one, 0-based; "" when nothing is connected
+    std::function<bool(const std::string& op, double a, double b, const std::string& s)> act;
+    std::function<bool(int slot, const std::string& extId, const std::string& json)> send;
+};
+void      setDawAccess(DawAccess a);
+DawAccess dawAccess();
+
 // What calls up an extension's face: ext_show:<id> switches the surface the key is
 // on (every surface the extension has a face on, if it has none there),
 // ext_show_all:<id> every surface the extension has a face on (LP11).

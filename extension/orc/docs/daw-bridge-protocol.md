@@ -142,6 +142,17 @@ can send them now and see them used once ORC does, without a protocol change.
 - `actions`: what the client offers for keys (`id`, `name`, `toggle`). `state` sets a toggle's state.
 - `lamp`: a key's lamp by action id, `v` 0 off, 1 on, 2 blinking.
 
+### `ext`: a message for an extension
+
+```json
+{"ev":"ext","ext":"ch.example.markers","data":{"markers":[{"n":"Verse","t":12.5}]}}
+```
+
+Whatever ORC does not know, a client hands to an extension: markers, regions, the parameter touched last, a list of
+plug-ins. `ext` is the extension's id, `data` any JSON, passed on unread to its `orc.daw.on("message")`. The
+extension needs the `daw` permission and the user's yes; without them, or when it is not running, ORC answers
+with an `error`. A line may be 64 KB.
+
 ### `ping`
 
 `{"ev":"ping"}` gets `{"ev":"pong"}`, also before `hello`.
@@ -175,6 +186,8 @@ can send them now and see them used once ORC does, without a protocol change.
 - `action`, `press`, `jog`: an action run, a key held (`down` true) and let go, the jog wheel in detents. They
   reach a client that owns `actions` (`action`, `press`) or `transport` (`jog`). A socket client gets them once
   ORC puts its actions on keys; today only the Mackie Control side uses them.
+- `ext`: `{"ev":"ext","ext":"<id>","data":...}`, a message from extension `<id>` (`orc.daw.send`), for any
+  client, whatever it owns.
 - `error`: what was wrong with a line. ORC keeps the connection unless the error says it closes (refused
   `hello`).
 

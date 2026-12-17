@@ -249,7 +249,8 @@ bool parseManifest(const std::string& json, const std::string& orcVersion, Manif
         }
         out.permissions.files = boolMember(perm, "files", false, ok);
         out.permissions.peer  = boolMember(perm, "peer", false, ok);
-        if (!ok) { err = "\"files\" and \"peer\" are true or false"; return false; }
+        out.permissions.daw   = boolMember(perm, "daw", false, ok);
+        if (!ok) { err = "\"files\", \"peer\" and \"daw\" are true or false"; return false; }
         if (const wdl_json_element* net = perm->get_item_by_name("net")) {
             if (!net->is_array()) { err = "\"net\" is not a list"; return false; }
             for (int i = 0; const wdl_json_element* r = net->enum_item(i); ++i) {

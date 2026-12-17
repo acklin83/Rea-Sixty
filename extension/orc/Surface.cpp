@@ -976,6 +976,18 @@ void Surface::loop_()
             orc::daw::midiPorts().keep(orc::daw::kShipped && use.dawEnabled && use.uf8Enabled, plan);
         }
 
+        // ⇨ orc.on("daw") (plan 19, F2): the bridge changed (anything but the
+        // meters), once per pass at most.
+        {
+            static std::uint64_t dawGen = 0;
+            const std::uint64_t g = orc::daw::bridge().generation();
+            if (g != dawGen) {
+                dawGen = g;
+                if (orc::ext::kShipped)
+                    if (auto* h = orc::ext::Host::current()) h->postEventAll("daw");
+            }
+        }
+
         // Hue, OBS and DynaMount: whatever a manager marked changed, to ORC's
         // own files (OrcModes).
         orc::modes::saveIfDirty();

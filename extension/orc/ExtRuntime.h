@@ -143,6 +143,9 @@ class Extension {
     bool pressButton(const std::string& key);
     // "surfacesLost" / "surfacesBack" and the like, from outside.
     void postEvent(const std::string& event);
+    // A DAW client's message for this extension (plan 19, F3): to orc.daw.on("message").
+    // False when it may not have it (no daw permission, not allowed, not running).
+    bool dawMessage(int slot, const std::string& json);
 
     // ⇨ CONSENT (decision E1, any thread). needsConsent: net, files or peer asked
     // for. allowed: the user said yes (or nothing needs it). allow() starts what

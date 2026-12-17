@@ -131,7 +131,7 @@ bool base64Decode(const std::string& in, std::string& out)
     return pad <= 2;
 }
 
-const char* const kEvents[] = { "start", "stop", "settings", "surfacesLost", "surfacesBack", "modes" };
+const char* const kEvents[] = { "start", "stop", "settings", "surfacesLost", "surfacesBack", "modes", "daw" };
 // orc.peer.on(...): kept with the others as "peer.<event>".
 const char* const kPeerEvents[] = { "connect", "message", "disconnect" };
 constexpr std::size_t kMaxPeerLine = 60 * 1024;          // under the socket's 64 KB line
@@ -345,6 +345,8 @@ struct Api {
         bool known = false;
         for (const char* e : kEvents) known = known || !std::strcmp(e, name);
         if (!known) luaL_error(L, "orc.on: no event \"%s\"", name);
+        if (!std::strcmp(name, "daw") && !ext(L).manifest_.permissions.daw)
+            luaL_error(L, "orc.on: \"daw\" needs the daw permission");
         ext(L).handlers_[name].push_back(lua_ref(L, 2));
         return 0;
     }
@@ -2119,6 +2121,109 @@ struct Api {
         return 1;
     }
 
+    // ── orc.daw: the DAW Bridge (plan 19, F2/F3) ──────────────────────────────
+    static void needDaw(lua_State* L, const char* what)
+    {
+        Extension& x = ext(L);
+        if (!x.manifest_.permissions.daw) luaL_error(L, "%s: the extension has no daw permission", what);
+        if (!x.allowed_.load()) luaL_error(L, "%s: waiting for the user to allow the extension's permissions", what);
+    }
+    static int pushJsonOrNil(lua_State* L, const std::string& json, const char* what)
+    {
+        if (json.empty()) { lua_pushnil(L); return 1; }
+        std::string err;
+        if (!pushJson(L, json, err)) luaL_error(L, "%s: %s", what, err.c_str());
+        return 1;
+    }
+    static int dawSlots(lua_State* L)
+    {
+        needDaw(L, "orc.daw.slots");
+        const DawAccess a = dawAccess();
+        return pushJsonOrNil(L, a.slotsJson ? a.slotsJson() : std::string("[]"), "orc.daw.slots");
+    }
+    static int dawSlot(lua_State* L)
+    {
+        needDaw(L, "orc.daw.slot");
+        const int n = static_cast<int>(luaL_checkinteger(L, 1));
+        const DawAccess a = dawAccess();
+        return pushJsonOrNil(L, a.slotJson ? a.slotJson(n - 1) : std::string(), "orc.daw.slot");
+    }
+    // The slot the surfaces show, from 1; nil when no DAW is connected.
+    static int dawActive(lua_State* L)
+    {
+        needDaw(L, "orc.daw.active");
+        const DawAccess a = dawAccess();
+        std::string err;
+        const std::string all = a.slotsJson ? a.slotsJson() : std::string("[]");
+        // The slot whose "active" is true: read back through the same JSON the script sees.
+        if (!pushJson(L, all, err)) luaL_error(L, "orc.daw.active: %s", err.c_str());
+        const int t = lua_gettop(L);
+        const int n = static_cast<int>(lua_objlen(L, t));
+        for (int i = 1; i <= n; ++i) {
+            lua_rawgeti(L, t, i);
+            lua_getfield(L, -1, "active");
+            const bool on = lua_toboolean(L, -1);
+            lua_pop(L, 2);
+            if (on) { lua_pop(L, 1); lua_pushinteger(L, i); return 1; }
+        }
+        lua_pop(L, 1);
+        lua_pushnil(L);
+        return 1;
+    }
+    static int dawAct(lua_State* L, const char* what, const std::string& op, double a, double b, const std::string& s)
+    {
+        needDaw(L, what);
+        const DawAccess acc = dawAccess();
+        lua_pushboolean(L, acc.act && acc.act(op, a, b, s));
+        return 1;
+    }
+    static int stripArg(lua_State* L, const char* what)
+    {
+        const int s = static_cast<int>(luaL_checkinteger(L, 1));
+        if (s < 1 || s > 8) luaL_error(L, "%s: strip is 1 to 8", what);
+        return s - 1;
+    }
+    static int dawSetFader(lua_State* L) { return dawAct(L, "orc.daw.setFader", "fader", stripArg(L, "orc.daw.setFader"), luaL_checknumber(L, 2), {}); }
+    static int dawSetPan(lua_State* L)   { return dawAct(L, "orc.daw.setPan", "pan", stripArg(L, "orc.daw.setPan"), luaL_checknumber(L, 2), {}); }
+    static int dawTouch(lua_State* L)    { return dawAct(L, "orc.daw.touch", "touch", stripArg(L, "orc.daw.touch"), lua_toboolean(L, 2) ? 1 : 0, {}); }
+    static int dawKey(lua_State* L)
+    {
+        const int s = stripArg(L, "orc.daw.key");
+        const std::string which = luaL_checkstring(L, 2);
+        if (which != "mute" && which != "solo" && which != "sel" && which != "arm")
+            luaL_error(L, "orc.daw.key: the key is \"mute\", \"solo\", \"sel\" or \"arm\"");
+        return dawAct(L, "orc.daw.key", "key", s, 0, which);
+    }
+    static int dawMoveWindow(lua_State* L) { return dawAct(L, "orc.daw.moveWindow", "window", luaL_checknumber(L, 1), 0, {}); }
+    static int dawRunAction(lua_State* L)  { return dawAct(L, "orc.daw.runAction", "action", 0, 0, luaL_checkstring(L, 1)); }
+    static int dawPress(lua_State* L)      { return dawAct(L, "orc.daw.press", "press", lua_toboolean(L, 2) ? 1 : 0, 0, luaL_checkstring(L, 1)); }
+    static int dawJog(lua_State* L)        { return dawAct(L, "orc.daw.jog", "jog", luaL_checknumber(L, 1), 0, {}); }
+    // orc.daw.send(slot, value): one ext line to that slot's client. False when none is there.
+    static int dawSend(lua_State* L)
+    {
+        Extension& x = ext(L);
+        needDaw(L, "orc.daw.send");
+        const int slot = static_cast<int>(luaL_checkinteger(L, 1));
+        luaL_checkany(L, 2);
+        std::string json, err;
+        if (!luaToJson(L, 2, json, err)) luaL_error(L, "orc.daw.send: %s", err.c_str());
+        if (json.size() > kMaxPeerLine) luaL_error(L, "orc.daw.send: longer than 60 KB");
+        const DawAccess a = dawAccess();
+        lua_pushboolean(L, a.send && a.send(slot - 1, x.manifest_.id, json));
+        return 1;
+    }
+    // orc.daw.on("message", fn(slot, value))
+    static int dawOn(lua_State* L)
+    {
+        // Registering waits for nobody: only the permission (as orc.peer.on).
+        if (!ext(L).manifest_.permissions.daw) luaL_error(L, "orc.daw.on: the extension has no daw permission");
+        const char* name = luaL_checkstring(L, 1);
+        luaL_checktype(L, 2, LUA_TFUNCTION);
+        if (std::strcmp(name, "message") != 0) luaL_error(L, "orc.daw.on: no event \"%s\" (message)", name);
+        ext(L).handlers_["daw.message"].push_back(lua_ref(L, 2));
+        return 0;
+    }
+
     // ── orc.files: the extension's own folder, data/files ─────────────────────
     static constexpr std::size_t kMaxFolderBytes = 64u << 20;
 
@@ -2523,6 +2628,26 @@ void Extension::peerLine(std::uint64_t conn, const std::string& text)
     });
 }
 
+bool Extension::dawMessage(int slot, const std::string& json)
+{
+    if (!manifest_.permissions.daw || !allowed_.load() || state_.load() != RunState::Running) return false;
+    post([this, slot, json](lua_State*) {
+        // ⛔ Untrusted, as a peer's line: anything on the computer can be a DAW client.
+        fire_("daw.message", limits_.callMs, [this, slot, json](lua_State* T) {
+            std::string err;
+            lua_pushinteger(T, slot + 1);
+            if (!pushJson(T, json, err)) {
+                lua_pop(T, 1);
+                log_("a DAW client sent data that is not JSON: " + err);
+                return -1;
+            }
+            return 2;
+        });
+        return -1;
+    });
+    return true;
+}
+
 void Extension::peerDisconnected(std::uint64_t conn)
 {
     {
@@ -2915,6 +3040,21 @@ bool Extension::setup_()
         fn("encode", &Api::oscEncode);
         fn("decode", &Api::oscDecode);
         close("osc");
+        sub("daw");
+        fn("slots", &Api::dawSlots);
+        fn("slot", &Api::dawSlot);
+        fn("active", &Api::dawActive);
+        fn("setFader", &Api::dawSetFader);
+        fn("setPan", &Api::dawSetPan);
+        fn("touch", &Api::dawTouch);
+        fn("key", &Api::dawKey);
+        fn("moveWindow", &Api::dawMoveWindow);
+        fn("runAction", &Api::dawRunAction);
+        fn("press", &Api::dawPress);
+        fn("jog", &Api::dawJog);
+        fn("send", &Api::dawSend);
+        fn("on", &Api::dawOn);
+        close("daw");
         sub("peer");
         fn("on", &Api::peerOn);
         fn("send", &Api::peerSend);

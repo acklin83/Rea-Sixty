@@ -39,6 +39,10 @@ std::atomic<PeerRouter*> g_router{nullptr};
 void        setPeerRouter(PeerRouter* r) { g_router.store(r); }
 PeerRouter* peerRouter()                 { return g_router.load(); }
 
+namespace { std::atomic<ExtRouter*> g_extRouter{nullptr}; }
+void       setExtRouter(ExtRouter* r) { g_extRouter.store(r); }
+ExtRouter* extRouter()                { return g_extRouter.load(); }
+
 Server& server()
 {
     static Server s;

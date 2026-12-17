@@ -55,6 +55,7 @@
 #include "LogPath.h"
 #include "OrcConfig.h"
 #include "OrcFiles.h"
+#include "DawBridge.h"
 #include "DawPeer.h"
 #include "ExtHost.h"
 #include "ExtInstall.h"
@@ -106,6 +107,8 @@ void closeDown()
     orc::settings::server().stop();
     g_surface->stop();
     orc::daw::setPeerRouter(nullptr);
+    orc::daw::setExtRouter(nullptr);
+    orc::ext::setDawAccess({});
     orc::ext::Host::setCurrent(nullptr);
     orc::ext::Market::setCurrent(nullptr);
     g_market.reset();   // its thread ends with its download
@@ -288,6 +291,19 @@ int main()
         g_market->setAutoCheck(g_market->autoCheck());   // M9: 30 s after the start, then daily
         // Their app parts come in through the bridge's socket (stage 3.8, DawPeer.h).
         orc::daw::setPeerRouter(orc::ext::Host::peerRouter());
+        // ⇨ orc.daw (plan 19, F2/F3): the bridge as the scripts see it, and a DAW
+        // client's "ext" lines to them.
+        orc::daw::setExtRouter(orc::ext::Host::dawRouter());
+        orc::ext::setDawAccess({
+            [] { return orc::daw::slotsJson(orc::daw::bridge()); },
+            [](int slot) { return orc::daw::slotJson(orc::daw::bridge(), slot); },
+            [](const std::string& op, double a, double b, const std::string& s) {
+                return orc::daw::act(orc::daw::bridge(), op, a, b, s);
+            },
+            [](int slot, const std::string& id, const std::string& json) {
+                return orc::daw::bridge().sendExt(slot, id, json);
+            },
+        });
     }
 
     // The link's settings, ORC's own copy of them. ⛔ Not the extension's file:

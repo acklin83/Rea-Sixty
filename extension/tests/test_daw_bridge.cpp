@@ -236,6 +236,52 @@ int main()
         EXPECT(!srv.running());
     }
 
+    // ── 2a. orc.daw's side (plan 19, F2/F3): "ext" lines, sendExt, the counter, JSON ──
+    {
+        struct FakeExt final : daw::ExtRouter {
+            std::vector<std::string> got;
+            bool message(const std::string& id, int slot, const std::string& json) override
+            {
+                if (id != "ch.test.pin") return false;
+                got.push_back(std::to_string(slot) + " " + json);
+                return true;
+            }
+        } er;
+        br.reset();
+        auto r = br.line(-1, "{\"ev\":\"hello\",\"daw\":\"Sim\"}");
+        const int a = r.slot;
+        // Without a router every ext line is refused.
+        r = br.line(a, "{\"ev\":\"ext\",\"ext\":\"ch.test.pin\",\"data\":1}");
+        EXPECT(anyContains(r.reply, "no running extension ch.test.pin"));
+        daw::setExtRouter(&er);
+        r = br.line(a, "{\"ev\":\"ext\",\"ext\":\"ch.test.pin\",\"data\":{\"markers\":[{\"n\":\"Verse\",\"t\":12.5}],\"on\":true,\"x\":null}}");
+        EXPECT(r.reply.empty() && er.got.size() == 1);
+        EXPECT(er.got.size() == 1 && er.got[0] == "0 {\"markers\":[{\"n\":\"Verse\",\"t\":12.5}],\"on\":true,\"x\":null}");
+        r = br.line(a, "{\"ev\":\"ext\",\"ext\":\"ch.test.other\",\"data\":1}");
+        EXPECT(anyContains(r.reply, "no running extension ch.test.other"));
+        daw::setExtRouter(nullptr);
+        // And back: one ext line to the client.
+        EXPECT(br.sendExt(a, "ch.test.pin", "{\"go\":2}") && !br.sendExt(1, "ch.test.pin", "1"));
+        const auto out = br.takeOutgoing(a);
+        EXPECT(anyContains(out, "{\"ev\":\"ext\",\"ext\":\"ch.test.pin\",\"data\":{\"go\":2}}"));
+        // The counter moves for a strip, not for the meters.
+        const auto g0 = br.generation();
+        br.line(a, "{\"ev\":\"m\",\"v\":[-6,-6]}");
+        EXPECT(br.generation() == g0);
+        br.line(a, "{\"ev\":\"ch\",\"strip\":2,\"name\":\"Bass\",\"rgb\":\"00FF00\"}");
+        EXPECT(br.generation() > g0);
+        // What orc.daw.slot and .slots read: strips and slots from 1.
+        const std::string one = daw::slotJson(br, a);
+        EXPECT(contains(one, "\"slot\":1") && contains(one, "\"name\":\"Bass\"") && contains(one, "\"colour\":\"00FF00\""));
+        EXPECT(daw::slotJson(br, 1).empty());
+        EXPECT(contains(daw::slotsJson(br), "{\"slot\":1,\"connected\":true,\"active\":true,\"daw\":\"Sim\""));
+        // What orc.daw's hands do: the same as a hand on the UF8.
+        EXPECT(daw::act(br, "fader", 2, 0.25, "") && br.snapshot(a).ch[2].fader == 0.25);
+        EXPECT(daw::act(br, "key", 2, 0, "mute") && !daw::act(br, "key", 2, 0, "nope") && !daw::act(br, "fly", 0, 0, ""));
+        br.reset();
+        EXPECT(!daw::act(br, "fader", 0, 0.5, ""));   // no DAW: nothing
+    }
+
     // ── 2b. extensions' app parts on the same socket (extensions plan, 3.8) ──
     {
         struct FakeRouter final : daw::PeerRouter {

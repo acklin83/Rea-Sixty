@@ -393,6 +393,23 @@ ModesStore g_modes;
 } // namespace
 
 namespace {
+std::mutex g_dawMu;
+DawAccess  g_daw;
+} // namespace
+
+void setDawAccess(DawAccess a)
+{
+    std::lock_guard<std::mutex> lk(g_dawMu);
+    g_daw = std::move(a);
+}
+
+DawAccess dawAccess()
+{
+    std::lock_guard<std::mutex> lk(g_dawMu);
+    return g_daw;
+}
+
+namespace {
 std::mutex               g_ovOrderMu;
 std::vector<std::string> g_ovOrder;
 } // namespace

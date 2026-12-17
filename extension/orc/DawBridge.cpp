@@ -39,6 +39,28 @@ const char* raw(const wdl_json_element* e, const char* name)
     return e ? e->get_string_by_name(name, true) : nullptr;
 }
 bool has(const wdl_json_element* e, const char* name) { return raw(e, name) != nullptr; }
+
+// A parsed element as JSON text again (the "ext" line's data, passed on unread).
+std::string toJson(const wdl_json_element* e)
+{
+    if (!e) return "null";
+    if (e->is_object()) {
+        std::string o = "{";
+        for (int i = 0; const wdl_json_element* c = e->enum_item(i); ++i) {
+            if (i) o += ",";
+            o += jsonString(e->enum_item_name(i) ? e->enum_item_name(i) : "") + ":" + toJson(c);
+        }
+        return o + "}";
+    }
+    if (e->is_array()) {
+        std::string o = "[";
+        for (int i = 0; const wdl_json_element* c = e->enum_item(i); ++i) o += (i ? "," : "") + toJson(c);
+        return o + "]";
+    }
+    if (const char* s = e->get_string_value()) return jsonString(s);
+    const char* v = e->get_string_value(true);
+    return v ? std::string(v) : std::string("null");
+}
 double numOf(const wdl_json_element* e, const char* name, double dflt = 0.0)
 {
     const char* v = raw(e, name);
@@ -167,6 +189,7 @@ Bridge::Result Bridge::line_(int slot, const std::string& text)
     }
     const std::string ev = strOf(root, "ev");
     if (ev == "ping") { r.reply.push_back(pongLine()); return r; }
+    if (ev != "m") gen_.fetch_add(1);   // orc.on("daw"): anything but the meters
 
     std::lock_guard<std::mutex> lk(mx_);
     if (ev == "hello") {
@@ -339,13 +362,32 @@ Bridge::Result Bridge::line_(int slot, const std::string& text)
         for (auto& a : s.actions) if (a.id == id) a.on = flagOf(root, "on");
         return r;
     }
+    if (ev == "ext") {
+        // ⇨ A MESSAGE FOR AN EXTENSION (plan 19, F3), data passed on as it came.
+        const std::string id = strOf(root, "ext");
+        const wdl_json_element* d = root->get_item_by_name("data");
+        const std::string json = d ? toJson(d) : std::string("null");
+        ExtRouter* er = extRouter();
+        if (id.empty() || !er || !er->message(id, slot, json))
+            r.reply.push_back(errorLine("no running extension " + id + " takes DAW messages"));
+        return r;
+    }
     r.reply.push_back(errorLine("unknown ev: " + ev));
     return r;
+}
+
+bool Bridge::sendExt(int slot, const std::string& extId, const std::string& json)
+{
+    std::lock_guard<std::mutex> lk(mx_);
+    if (slot < 0 || slot >= kSlots || !slots_[static_cast<size_t>(slot)].connected) return false;
+    queue_(slot, "{\"ev\":\"ext\",\"ext\":" + jsonString(extId) + ",\"data\":" + json + "}");
+    return true;
 }
 
 void Bridge::detach(int slot)
 {
     if (slot < 0 || slot >= kSlots) return;
+    gen_.fetch_add(1);
     std::lock_guard<std::mutex> lk(mx_);
     s_(slot) = Slot{};
     out_[static_cast<size_t>(slot)].clear();
@@ -395,6 +437,7 @@ bool Bridge::anyConnected() const
 
 bool Bridge::select(int slot)
 {
+    gen_.fetch_add(1);
     std::lock_guard<std::mutex> lk(mx_);
     if (slot < 0 || slot >= kSlots || !slots_[static_cast<size_t>(slot)].connected) return false;
     active_ = slot;
@@ -403,6 +446,7 @@ bool Bridge::select(int slot)
 
 bool Bridge::cycle()
 {
+    gen_.fetch_add(1);
     std::lock_guard<std::mutex> lk(mx_);
     for (int k = 1; k <= kSlots; ++k) {
         const int n = (active_ + k) % kSlots;
@@ -417,6 +461,7 @@ bool Bridge::cycle()
 
 void Bridge::setFader(int strip, double v)
 {
+    gen_.fetch_add(1);
     if (strip < 0 || strip >= kStrips) return;
     std::lock_guard<std::mutex> lk(mx_);
     Slot& s = s_(active_);
@@ -427,6 +472,7 @@ void Bridge::setFader(int strip, double v)
 
 void Bridge::setPan(int strip, double v)
 {
+    gen_.fetch_add(1);
     if (strip < 0 || strip >= kStrips) return;
     std::lock_guard<std::mutex> lk(mx_);
     Slot& s = s_(active_);
@@ -437,6 +483,7 @@ void Bridge::setPan(int strip, double v)
 
 void Bridge::touch(int strip, bool on)
 {
+    gen_.fetch_add(1);
     if (strip < 0 || strip >= kStrips) return;
     std::lock_guard<std::mutex> lk(mx_);
     if (!slots_[static_cast<size_t>(active_)].connected || !owns_(active_, Field::Fader)) return;
@@ -445,6 +492,7 @@ void Bridge::touch(int strip, bool on)
 
 void Bridge::key(int strip, Field f)
 {
+    gen_.fetch_add(1);
     if (strip < 0 || strip >= kStrips) return;
     if (f != Field::Mute && f != Field::Solo && f != Field::Sel && f != Field::Arm) return;
     std::lock_guard<std::mutex> lk(mx_);
@@ -459,6 +507,7 @@ void Bridge::key(int strip, Field f)
 
 void Bridge::moveWindow(int delta)
 {
+    gen_.fetch_add(1);
     std::lock_guard<std::mutex> lk(mx_);
     Slot& s = s_(active_);
     if (!s.connected || delta == 0) return;
@@ -531,10 +580,107 @@ void registerBuiltins()
 
 void Bridge::reset()
 {
+    gen_.fetch_add(1);
     std::lock_guard<std::mutex> lk(mx_);
     for (auto& s : slots_) s = Slot{};
     for (auto& q : out_) q.clear();
     active_ = 0;
+}
+
+// ── orc.daw (plan 19, F2) ────────────────────────────────────────────────────
+
+namespace {
+std::string numJson(double v)
+{
+    char b[32];
+    snprintf(b, sizeof b, "%.6g", v);
+    return b;
+}
+std::string jbool(bool v) { return v ? "true" : "false"; }
+std::string hexRgb(std::uint32_t rgb)
+{
+    char b[8];
+    snprintf(b, sizeof b, "%06X", static_cast<unsigned>(rgb & 0xFFFFFFu));
+    return b;
+}
+} // namespace
+
+std::string slotsJson(const Bridge& b)
+{
+    const int act = b.active();
+    std::string o = "[";
+    for (int i = 0; i < kSlots; ++i) {
+        const Slot s = b.snapshot(i);
+        if (i) o += ",";
+        o += "{\"slot\":" + std::to_string(i + 1) + ",\"connected\":" + jbool(s.connected)
+           + ",\"active\":" + jbool(s.connected && i == act) + ",\"daw\":" + jsonString(s.daw)
+           + ",\"dialect\":" + jsonString(s.dialect.empty() ? std::string("socket") : s.dialect) + "}";
+    }
+    return o + "]";
+}
+
+std::string slotJson(const Bridge& b, int slot)
+{
+    if (slot < 0 || slot >= kSlots) return {};
+    const Slot s = b.snapshot(slot);
+    if (!s.connected) return {};
+    std::string o = "{\"slot\":" + std::to_string(slot + 1) + ",\"daw\":" + jsonString(s.daw)
+                  + ",\"dialect\":" + jsonString(s.dialect.empty() ? std::string("socket") : s.dialect)
+                  + ",\"active\":" + jbool(b.active() == slot)
+                  + ",\"first\":" + std::to_string(s.first + 1) + ",\"total\":" + std::to_string(s.total)
+                  + ",\"strips\":[";
+    for (int i = 0; i < kStrips; ++i) {
+        const Channel& c = s.ch[static_cast<size_t>(i)];
+        if (i) o += ",";
+        o += "{\"present\":" + jbool(c.present) + ",\"id\":" + jsonString(c.id) + ",\"name\":" + jsonString(c.name)
+           + (c.hasRgb ? ",\"colour\":" + jsonString(hexRgb(c.rgb)) : std::string())
+           + ",\"fader\":" + numJson(c.fader) + ",\"faderText\":" + jsonString(c.faderText)
+           + ",\"pan\":" + numJson(c.pan) + ",\"panText\":" + jsonString(c.panText)
+           + ",\"mute\":" + jbool(c.mute) + ",\"solo\":" + jbool(c.solo) + ",\"sel\":" + jbool(c.sel)
+           + ",\"arm\":" + jbool(c.arm) + ",\"meterL\":" + numJson(c.meterL) + ",\"meterR\":" + numJson(c.meterR) + "}";
+    }
+    o += "],\"focus\":{\"name\":" + jsonString(s.focusName) + ",\"params\":[";
+    for (std::size_t i = 0; i < s.params.size(); ++i)
+        o += std::string(i ? "," : "") + "{\"name\":" + jsonString(s.params[i].name) + ",\"text\":"
+           + jsonString(s.params[i].text) + ",\"value\":" + numJson(s.params[i].value) + "}";
+    o += "]},\"sends\":[";
+    for (std::size_t i = 0; i < s.sends.size(); ++i)
+        o += std::string(i ? "," : "") + "{\"name\":" + jsonString(s.sends[i].name) + ",\"text\":"
+           + jsonString(s.sends[i].text) + ",\"level\":" + numJson(s.sends[i].level) + ",\"on\":" + jbool(s.sends[i].on) + "}";
+    o += "],\"transport\":{\"play\":" + jbool(s.play) + ",\"rec\":" + jbool(s.rec) + ",\"cycle\":" + jbool(s.cycle)
+       + ",\"timecode\":" + jsonString(s.timecode) + "},\"actions\":[";
+    for (std::size_t i = 0; i < s.actions.size(); ++i)
+        o += std::string(i ? "," : "") + "{\"id\":" + jsonString(s.actions[i].id) + ",\"name\":"
+           + jsonString(s.actions[i].name) + ",\"toggle\":" + jbool(s.actions[i].toggle) + ",\"on\":" + jbool(s.actions[i].on) + "}";
+    o += "],\"lamps\":{";
+    bool first = true;
+    for (const auto& [id, v] : s.lamps) {
+        o += std::string(first ? "" : ",") + jsonString(id) + ":" + std::to_string(v);
+        first = false;
+    }
+    return o + "}}";
+}
+
+bool act(Bridge& b, const std::string& op, double a, double c, const std::string& s)
+{
+    if (!b.anyConnected()) return false;
+    const int strip = static_cast<int>(a);
+    if (op == "fader")  { if (strip < 0 || strip >= kStrips) return false; b.setFader(strip, std::clamp(c, 0.0, 1.0)); return true; }
+    if (op == "pan")    { if (strip < 0 || strip >= kStrips) return false; b.setPan(strip, std::clamp(c, 0.0, 1.0)); return true; }
+    if (op == "touch")  { if (strip < 0 || strip >= kStrips) return false; b.touch(strip, c != 0.0); return true; }
+    if (op == "key") {
+        if (strip < 0 || strip >= kStrips) return false;
+        const Field f = s == "mute" ? Field::Mute : s == "solo" ? Field::Solo : s == "sel" ? Field::Sel
+                      : s == "arm" ? Field::Arm : Field::Count;
+        if (f == Field::Count) return false;
+        b.key(strip, f);
+        return true;
+    }
+    if (op == "window") { b.moveWindow(static_cast<int>(a)); return true; }
+    if (op == "action") { b.runAction(s); return true; }
+    if (op == "press")  { b.press(s, a != 0.0); return true; }
+    if (op == "jog")    { b.jog(static_cast<int>(a)); return true; }
+    return false;
 }
 
 } // namespace orc::daw
