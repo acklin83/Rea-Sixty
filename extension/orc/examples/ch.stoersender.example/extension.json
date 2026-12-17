@@ -3,7 +3,7 @@
   "name": "Example",
   "version": "1.0.0",
   "api": 1,
-  "minOrc": "1.8.3",
+  "minOrc": "2.0.0",
   "author": "Störsender Studio",
   "license": "MIT",
   "repo": "https://github.com/acklin83/ORC",

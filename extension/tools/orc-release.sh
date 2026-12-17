@@ -13,6 +13,8 @@
 #   ORC-<version>.dmg            signed, notarised, stapled; the app inside too
 #   libusb-<version>.tar.bz2     the LGPL source of the libusb in this release
 #   THIRD-PARTY-NOTICES.txt      the same notices the app and the image carry
+#   orc-tools-macos.zip          orcext and ext_sim, universal, signed and notarised
+#                                (plan 19, A3: the authors' and their agents' tools)
 # Nothing is published. The GitHub release is step 9.
 
 set -euo pipefail
@@ -33,7 +35,7 @@ APP="$OUT/work/ORC.app"
 echo "==> ORC $VERSION, libusb $LIBUSB_VERSION -> $OUT"
 
 # ── 0. the Windows icons still show this drawing (tools/orc_icon --ico) ──────
-cmake -S "$EXT" -B "$BUILD" -DCMAKE_BUILD_TYPE=Release -DORC_DAW_BRIDGE=OFF -DORC_EXTENSIONS=OFF > /dev/null
+cmake -S "$EXT" -B "$BUILD" -DCMAKE_BUILD_TYPE=Release -DORC_DAW_BRIDGE=ON -DORC_EXTENSIONS=ON > /dev/null
 cmake --build "$BUILD" --target orc_icon --parallel
 ICO_CHECK="$(mktemp -d)"
 "$BUILD/orc_icon" --ico "$ICO_CHECK"
@@ -42,11 +44,14 @@ for ico in ORC.ico ORC-tray-white.ico ORC-tray-black.ico; do
 done
 rm -rf "$ICO_CHECK"
 
-# ── 1. build ────────────────────────────────────────────────────────────────
-cmake -S "$EXT" -B "$BUILD" -DCMAKE_BUILD_TYPE=Release -DORC_DAW_BRIDGE=OFF -DORC_EXTENSIONS=OFF > /dev/null
-cmake --build "$BUILD" --target orc --parallel
-ARCHS="$(lipo -archs "$BUILD/ORC.app/Contents/MacOS/ORC")"
-[[ "$ARCHS" == *arm64* && "$ARCHS" == *x86_64* ]] || { echo "ORC is not universal: $ARCHS"; exit 1; }
+# ── 1. build: ORC 2.0, with extensions and the DAW bridge ─────────────────
+cmake -S "$EXT" -B "$BUILD" -DCMAKE_BUILD_TYPE=Release -DORC_DAW_BRIDGE=ON -DORC_EXTENSIONS=ON > /dev/null
+cmake --build "$BUILD" --target orc orcext ext_sim --parallel
+for bin in "$BUILD/ORC.app/Contents/MacOS/ORC" "$BUILD/orcext" "$BUILD/ext_sim"; do
+    ARCHS="$(lipo -archs "$bin")"
+    [[ "$ARCHS" == *arm64* && "$ARCHS" == *x86_64* ]] || { echo "$(basename "$bin") is not universal: $ARCHS"; exit 1; }
+done
+[[ -d "$BUILD/ORC.app/Contents/Resources/extensions" ]] || { echo "ORC.app carries no extensions"; exit 1; }
 
 rm -rf "$OUT"
 mkdir -p "$OUT/work"
@@ -112,6 +117,16 @@ codesign --force --timestamp --sign "$SIGN_ID" "$DMG"
 notarise "$DMG"
 xcrun stapler staple "$DMG"
 spctl --assess --type open --context context:primary-signature --verbose=2 "$DMG"
+
+# ── 6. the authors' tools: orcext and ext_sim, signed, notarised as a zip ────
+TOOLS="$OUT/work/orc-tools"
+mkdir -p "$TOOLS"
+cp "$BUILD/orcext" "$BUILD/ext_sim" "$TOOLS/"
+for bin in "$TOOLS/orcext" "$TOOLS/ext_sim"; do
+    codesign --force --options runtime --timestamp --sign "$SIGN_ID" "$bin"
+done
+( cd "$OUT/work" && ditto -c -k --keepParent orc-tools "$OUT/orc-tools-macos.zip" )
+notarise "$OUT/orc-tools-macos.zip"
 
 rm -rf "$OUT/work"
 echo "==> Done:"

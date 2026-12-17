@@ -36,6 +36,7 @@ jobs:
       - name: Configure
         run: >
           cmake -S extension -B extension/build -DORC_WINDOWS=ON
+          -DORC_EXTENSIONS=ON -DORC_DAW_BRIDGE=ON
           -DLIBUSB_ROOT="${{ github.workspace }}/libusb"
           -DHIDAPI_ROOT="${{ github.workspace }}/hidapi"
 
@@ -56,7 +57,7 @@ jobs:
           Copy-Item "$rel/ORC.exe","$rel/libusb-1.0.dll" $stage
           # Microsoft's MIDI API for the DAW bridge's ports (Windows 11 25H2 and later).
           Copy-Item "$rel/Windows.Devices.Midi2.dll","$rel/Windows.Devices.Midi2.pri" $stage
-          Copy-Item -Recurse "$rel/moreme","$rel/settings" $stage
+          Copy-Item -Recurse "$rel/moreme","$rel/settings","$rel/extensions" $stage
           # libusb's release DLL needs the Visual C++ runtime, and a clean Windows may
           # not have it: the copy beside ORC.exe, as Microsoft allows.
           $vs = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -property installationPath
@@ -83,7 +84,7 @@ jobs:
         run: |
           choco install nsis -y --no-progress
           $stage = (Resolve-Path orc-stage).Path
-          & "${env:ProgramFiles(x86)}\NSIS\makensis.exe" /V2 /INPUTCHARSET UTF8 "/DVERSION=$env:ORC_VERSION" "/DSTAGE=$stage" "/DOUT=$pwd\ORC-$env:ORC_VERSION-Setup.exe" extension/orc/win/orc.nsi
+          & "${env:ProgramFiles(x86)}\NSIS\makensis.exe" /V2 /INPUTCHARSET UTF8 "/DVERSION=$env:ORC_VERSION" /DORC_EXTENSIONS=1 "/DSTAGE=$stage" "/DOUT=$pwd\ORC-$env:ORC_VERSION-Setup.exe" extension/orc/win/orc.nsi
           if ($LASTEXITCODE -ne 0) { throw "makensis $LASTEXITCODE" }
 
       - name: Upload the program
@@ -100,6 +101,19 @@ jobs:
           retention-days: 7
           name: orc-windows-setup
           path: ORC-*-Setup.exe
+          if-no-files-found: error
+
+      # The authors' tools (plan 19, A3): orcext and ext_sim, with the runtime ORC
+      # carries too, for the release as orc-tools-windows-x64.zip.
+      - name: Upload the authors' tools
+        uses: actions/upload-artifact@v4
+        with:
+          retention-days: 7
+          name: orc-tools-windows-x64
+          path: |
+            extension/build/Release/orcext.exe
+            extension/build/Release/ext_sim.exe
+            orc-stage/vcruntime140.dll
           if-no-files-found: error
 
       # Measurement M11 (DAW Bridge plan): the MIDI port probe with what it needs.

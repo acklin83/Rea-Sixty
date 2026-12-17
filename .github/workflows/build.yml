@@ -113,9 +113,13 @@ jobs:
           curl.exe -L -o hidapi.zip https://github.com/libusb/hidapi/releases/download/hidapi-0.15.0/hidapi-win.zip
           Expand-Archive -Path hidapi.zip -DestinationPath "${{ github.workspace }}/hidapi"
 
+      # The Linux job is also where ORC 2.0 for Linux is built (plan 19, L), so
+      # there ORC runs extensions and the DAW bridge. Rea-Sixty reads neither switch.
       - name: Configure (Unix)
         if: runner.os != 'Windows'
-        run: cmake -S extension -B extension/build -DCMAKE_BUILD_TYPE=Release
+        run: >
+          cmake -S extension -B extension/build -DCMAKE_BUILD_TYPE=Release
+          ${{ matrix.container != '' && '-DORC_EXTENSIONS=ON -DORC_DAW_BRIDGE=ON' || '' }}
 
       - name: Configure (Windows)
         if: runner.os == 'Windows'
@@ -197,6 +201,28 @@ jobs:
             extension/build/reaper_rea-sixty.so \
             extension/build/libusb-1.0.so.* \
             extension/build/libhidapi-*.so.*
+
+      # ORC for Linux: the tarball (dist/release-orc-linux.sh checks the ABI floor
+      # itself) and the authors' tools (plan 19, A3), on the baseline image.
+      - name: Pack ORC and its tools (Linux)
+        if: matrix.container != ''
+        run: |
+          ./dist/release-orc-linux.sh extension/build
+          python3 dist/check-linux-abi.py extension/build/orcext extension/build/ext_sim
+          mkdir -p orc-tools
+          cp extension/build/orcext extension/build/ext_sim orc-tools/
+          tar czf orc-tools-linux-x86_64.tar.gz orc-tools
+
+      - name: Upload ORC (Linux)
+        if: matrix.container != ''
+        uses: actions/upload-artifact@v4
+        with:
+          retention-days: 7
+          name: orc-linux-x86_64
+          path: |
+            dist/orc-linux-*.tar.gz
+            orc-tools-linux-x86_64.tar.gz
+          if-no-files-found: error
 
       - name: Upload artifact
         uses: actions/upload-artifact@v4

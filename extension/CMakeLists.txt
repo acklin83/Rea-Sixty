@@ -1169,16 +1169,16 @@ endif()
 # ⇨ ORC_WINDOWS: its own workflow (.github/workflows/orc-windows.yml) builds these
 # under Windows, so a red ORC does not hold up the extension's DLL.
 option(ORC_WINDOWS "Build ORC and its tests under Windows" OFF)
-# ⇨ ORC_DAW_BRIDGE: ORC with its DAW bridge (orc/DawBridge.h, kShipped). Off for the
-# 1.8.x releases (tools/orc-release.sh insists), on in a development build to try
-# stage 3 and on for ORC 2.0: cmake -S extension -B extension/build -DORC_DAW_BRIDGE=ON
+# ⇨ ORC_DAW_BRIDGE: ORC with its DAW bridge (orc/DawBridge.h, kShipped). Off by
+# default (Rea-Sixty's own builds never need it); every ORC 2.0 build turns it on:
+# tools/orc-release.sh, the ORC Windows workflow, the Linux job (Build).
 option(ORC_DAW_BRIDGE "ORC with the DAW bridge (ORC 2.0)" OFF)
 if(ORC_DAW_BRIDGE)
     add_compile_definitions(ORC_DAW_BRIDGE=1)
 endif()
 # ⇨ ORC_EXTENSIONS: ORC runs extensions (orc/ExtHost.h, kShipped; plan
-# .local-docs/orc-extensions-plan.md). Off for 1.8.x (tools/orc-release.sh insists),
-# on for ORC 2.0. The host and Luau are built either way, so the tests always run.
+# .local-docs/orc-extensions-plan.md). On in every ORC 2.0 build, as the bridge
+# above. The host and Luau are built either way, so the tests always run.
 option(ORC_EXTENSIONS "ORC runs extensions (ORC 2.0)" OFF)
 if(ORC_EXTENSIONS)
     add_compile_definitions(ORC_EXTENSIONS=1)
@@ -1333,7 +1333,7 @@ endif()
 # out because RME has no TotalMix for it.
 # The version stands here, not under APPLE; tools/orc-release.sh and
 # tools/orc_manual.py read this line.
-set(MACOSX_BUNDLE_SHORT_VERSION_STRING 1.8.3)
+set(MACOSX_BUNDLE_SHORT_VERSION_STRING 2.0.0)
 if(UNIX AND NOT APPLE)
     option(ORC_LINUX "ORC on Linux, without RME (plan 19, L1)" ON)
 else()
@@ -1641,7 +1641,7 @@ if(APPLE)
     set(MACOSX_BUNDLE_GUI_IDENTIFIER ch.stoersender.orc)
     # ORC starts at 1.0 (Frank 29.09.2026). The build number goes up with every
     # release, whatever the version string does.
-    set(MACOSX_BUNDLE_BUNDLE_VERSION 19)
+    set(MACOSX_BUNDLE_BUNDLE_VERSION 20)
     # ⇨ .orcext OPENS IN ORC (plan section 16, M8): a double-click shows the
     # package on the Extensions page. Only in a build with extensions.
     set(ORC_DOCUMENT_TYPES "")
@@ -1852,6 +1852,9 @@ if(APPLE)
         target_compile_definitions(${t} PRIVATE ORC_VERSION="${MACOSX_BUNDLE_SHORT_VERSION_STRING}"
             ORC_EXAMPLE_DIR="${CMAKE_CURRENT_SOURCE_DIR}/orc/examples/ch.stoersender.example")
     endforeach()
+    # The authors' tools ship with every ORC release (plan 19, A3): one file for
+    # both kinds of Mac, as ORC itself.
+    set_target_properties(orcext ext_sim PROPERTIES OSX_ARCHITECTURES "arm64;x86_64")
     add_test(NAME ext_face COMMAND test_ext_face)
     add_test(NAME ext_example COMMAND ext_sim
         "${CMAKE_CURRENT_SOURCE_DIR}/orc/examples/ch.stoersender.example"
