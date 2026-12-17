@@ -356,6 +356,7 @@ add_library(reaper_uf8 MODULE
     src/Protocol.cpp
     src/Palette.cpp
     src/Uf1EqCurve.cpp
+    src/Uf1Meter.cpp
     src/RmeOsc.cpp
     src/RmeState.cpp
     src/RmeManager.cpp
@@ -1008,6 +1009,10 @@ if(NOT WIN32)
     add_executable(test_uf1_eq tests/test_uf1_eq.cpp src/Uf1EqCurve.cpp)
     target_include_directories(test_uf1_eq PRIVATE src "${WDL_DIR}")
     add_test(NAME uf1_eq COMMAND test_uf1_eq)
+
+    add_executable(test_uf1_meter tests/test_uf1_meter.cpp src/Uf1Meter.cpp src/UF1Protocol.cpp)
+    target_include_directories(test_uf1_meter PRIVATE src)
+    add_test(NAME uf1_meter COMMAND test_uf1_meter)
 
     add_executable(test_hue tests/test_hue.cpp
         src/HueColor.cpp src/HueClient.cpp src/HueManager.cpp)
