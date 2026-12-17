@@ -131,6 +131,12 @@ int main()
 
     std::signal(SIGINT, onSignal);
     std::signal(SIGTERM, onSignal);
+#if defined(__linux__)
+    // ⛔ A write to a socket whose peer left (a closed browser tab, a DAW client)
+    // raises SIGPIPE, and that ends a process. OrcSock sends with MSG_NOSIGNAL; this
+    // covers every other writer too (libcurl, ExtNet).
+    std::signal(SIGPIPE, SIG_IGN);
+#endif
 
     // ⇨ ORC ALWAYS WRITES ITS LOG TO A FILE (Frank 26.09.2026). Started from
     // Finder or at login there is no terminal, and on 26.09. the reason the UF1
@@ -321,11 +327,18 @@ int main()
     // there the TotalMix link is a side-car. In ORC it is the whole job, so the
     // first run comes up talking.
     if (!hadFile) cfg.enabled = true;
+    if (!orc::kRme) cfg.enabled = false;   // Linux: no TotalMix (OrcConfig.h)
+    // Linux's first start: the DAW is all ORC drives there, so the bridge is on and
+    // slot 1 speaks plain Mackie Control (Logic, the default elsewhere, has no Linux).
+    if (!orc::kRme && !hadFile) {
+        cfg.dawEnabled = true;
+        cfg.dawSlots[0].profile = "Mackie Control";
+    }
     // ⇨ AND WRITE IT DOWN AT ONCE. Rea-Sixty reads this file for its RME
     // side-car and treats a missing one as "no ORC here" (25.09.2026). ORC used
     // to save only after an edit, so a fresh install would have looked absent
     // to REAPER until someone touched a setting.
-    if (!hadFile) orc::saveRmeConfig(cfg);
+    if (!hadFile || !orc::kRme) orc::saveRmeConfig(cfg);
     rme::manager().setConfig(cfg);
     // Loading is not an edit. Clearing the flag here is what stops the first
     // frame from writing the file back out over a file nobody touched.
@@ -336,10 +349,13 @@ int main()
     // ⛔ Not while REAPER holds the UF1: the TotalMix port goes with the surface
     // (see Surface.cpp, the handover). The surface loop starts the link the
     // moment REAPER lets go.
-    if (!orc::reaperWantsUf1()) rme::manager().start();
-    orc::logLine("ORC: TotalMix on %s, send %d, receive %d. Settings in %s\n",
-                cfg.host.c_str(), cfg.sendPort, cfg.recvPort,
-                orc::rmeConfigPath().c_str());
+    if (orc::kRme && !orc::reaperWantsUf1()) rme::manager().start();
+    if (orc::kRme)
+        orc::logLine("ORC: TotalMix on %s, send %d, receive %d. Settings in %s\n",
+                    cfg.host.c_str(), cfg.sendPort, cfg.recvPort,
+                    orc::rmeConfigPath().c_str());
+    else
+        orc::logLine("ORC: no TotalMix in this ORC (Linux). Settings in %s\n", orc::rmeConfigPath().c_str());
     std::fflush(stdout);
 
     // ⇨ ORC MOREME, the headphone mixer in the browser (docs/orc-phones-plan.md).
@@ -374,6 +390,7 @@ int main()
                 orc_files::removeFile(tmp);
             }
         });
+        if (!orc::kRme) ps.enabled = false;   // MoreMe is TotalMix' too
         ph::server().apply(ps, pin);
         if (ps.enabled)
             orc::logLine("MoreMe: on, page port %d, TotalMix send %d, receive %d\n",

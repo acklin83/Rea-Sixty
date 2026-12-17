@@ -83,13 +83,14 @@ jobs:
       # build needs is installed here (no sudo: we are root in the container).
       # binutils supplies the readelf that the CMake bundling step uses to read
       # the SONAME of libusb / hidapi; python3 runs the ABI guard below.
+      # libasound2-dev: ORC on Linux (plan 19), the DAW Bridge's ALSA MIDI ports.
       - name: Bootstrap container (Linux)
         if: matrix.container != ''
         run: |
           apt-get update
           apt-get install -y --no-install-recommends \
             build-essential cmake git ca-certificates pkg-config binutils \
-            python3-minimal libusb-1.0-0-dev libhidapi-dev
+            python3-minimal libusb-1.0-0-dev libhidapi-dev libasound2-dev
           # The workspace belongs to the runner user, the container is root:
           # without this git refuses to touch it ("dubious ownership").
           git config --global --add safe.directory '*'

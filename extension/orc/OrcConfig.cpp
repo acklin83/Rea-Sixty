@@ -18,6 +18,10 @@
 #elif defined(__APPLE__)
 #  include <climits>
 #  include <mach-o/dyld.h>
+#else
+#  include <climits>
+#  include <sys/random.h>
+#  include <unistd.h>
 #endif
 
 namespace orc {
@@ -26,6 +30,10 @@ std::string supportDir()
 {
     const std::string d = orc_files::supportFolder();
     if (d.empty()) return ".";
+#if !defined(_WIN32) && !defined(__APPLE__)
+    // Linux: ~/.config may not be there yet on a fresh account.
+    orc_files::makeDir(d.substr(0, d.find_last_of('/')));
+#endif
     // Best effort: an existing directory is the outcome we want. A failure here
     // shows up as a failed write later, with a path.
     orc_files::makeOwnerOnlyDir(d);
@@ -40,6 +48,14 @@ std::string resourcesDir()
     if (n == 0 || n >= 32768) return {};
     std::string p = orc_files::narrow_(exe);          // ...\\ORC\\ORC.exe
     return p.substr(0, p.find_last_of('\\'));
+#elif !defined(__APPLE__)
+    // ⇨ LINUX: the tarball's folder, ORC beside its `resources` (plan 19, L8).
+    char exe[PATH_MAX];
+    const ssize_t n = ::readlink("/proc/self/exe", exe, sizeof(exe) - 1);
+    if (n <= 0) return {};
+    exe[n] = 0;
+    std::string p = exe;                              // .../ORC/orc
+    return p.substr(0, p.find_last_of('/')) + "/resources";
 #else
     char exe[PATH_MAX];
     std::uint32_t size = sizeof(exe);
@@ -102,14 +118,23 @@ void randomBytes(void* out, std::size_t n)
 #if defined(_WIN32)
     ::BCryptGenRandom(nullptr, static_cast<PUCHAR>(out), static_cast<ULONG>(n),
                       BCRYPT_USE_SYSTEM_PREFERRED_RNG);
-#else
+#elif defined(__APPLE__)
     arc4random_buf(out, n);
+#else
+    // glibc has arc4random only from 2.36; ORC's floor is older (linux-glibc-abi-floor).
+    auto* p = static_cast<unsigned char*>(out);
+    while (n > 0) {
+        const ssize_t got = ::getrandom(p, n, 0);
+        if (got <= 0) continue;   // EINTR: again
+        p += got;
+        n -= static_cast<std::size_t>(got);
+    }
 #endif
 }
 
 unsigned randomBelow(unsigned n)
 {
-#if defined(_WIN32)
+#if !defined(__APPLE__)
     // arc4random_uniform's way: throw away the top of the range, so that every
     // result is equally likely.
     const unsigned limit = 0xFFFFFFFFu - (0xFFFFFFFFu % n);

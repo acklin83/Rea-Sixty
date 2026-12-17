@@ -82,8 +82,12 @@ inline void setNonBlocking(sock_t s) { ::fcntl(s, F_SETFL, ::fcntl(s, F_GETFL) |
 // into an error we read.
 inline void noSigPipe(sock_t s)
 {
+#if defined(SO_NOSIGPIPE)
     const int one = 1;
     ::setsockopt(s, SOL_SOCKET, SO_NOSIGPIPE, &one, sizeof(one));
+#else
+    (void)s;   // Linux has no such option: sendSome passes MSG_NOSIGNAL instead
+#endif
 }
 // Past a TIME_WAIT left by the last run, never next to a live listener (that still
 // fails with EADDRINUSE).
@@ -97,7 +101,11 @@ inline int pollAll(std::vector<pollfd>& fds, int ms)
 {
     return ::poll(fds.data(), static_cast<nfds_t>(fds.size()), ms);
 }
+#if defined(MSG_NOSIGNAL)
+inline long sendSome(sock_t s, const char* p, std::size_t n) { return ::send(s, p, n, MSG_NOSIGNAL); }
+#else
 inline long sendSome(sock_t s, const char* p, std::size_t n) { return ::send(s, p, n, 0); }
+#endif
 inline long recvSome(sock_t s, char* p, std::size_t n) { return ::recv(s, p, n, 0); }
 
 #endif

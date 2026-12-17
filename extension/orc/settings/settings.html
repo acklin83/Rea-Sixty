@@ -332,9 +332,9 @@ const DRAW={
     const plain=K.entries.filter(x=>x.update&&!x.more&&!x.removed);
     const waits=Object.keys(P);
     const g=S.general,mm=S.moreme||{};
-    const rowsHtml=[
+    const rowsHtml=(S.rme===false?[]:[
       '<td class="k">RME TotalMix</td><td class="w"></td><td class="w"><span class="note">Built in</span></td><td class="w" data-live>'+status(g.enabled?'On':'Off',g.enabled)+'</td><td class="dimtext"></td><td class="w">'+onoff({t:'rme',f:'enabled'},g.enabled)+'</td>',
-      '<td class="k">MoreMe</td><td class="w"></td><td class="w"><span class="note">Built in</span></td><td class="w" data-live>'+status(mm.enabled?'On':'Off',!!mm.enabled)+'</td><td class="dimtext"></td><td class="w">'+onoff({t:'mmOn'},!!mm.enabled)+'</td>']
+      '<td class="k">MoreMe</td><td class="w"></td><td class="w"><span class="note">Built in</span></td><td class="w" data-live>'+status(mm.enabled?'On':'Off',!!mm.enabled)+'</td><td class="dimtext"></td><td class="w">'+onoff({t:'mmOn'},!!mm.enabled)+'</td>'])
       .concat(L.map(e=>{const o=offer(e.id);
         const link=e.state==='problem'?esc(e.name):'<a href="#ext:'+esc(e.id)+'" style="color:inherit">'+esc(e.name)+'</a>';
         const up=o&&o.update&&!o.removed?'<button type="button" class="b sm" data-extupd="'+esc(e.id)+'">Update to '+esc(o.version)+(o.more?'…':'')+'</button> ':'';
@@ -554,7 +554,9 @@ function draw(){
   // Which pages show: the DAW group only when ORC sends one (DawBridge.h, kShipped),
   // the TotalMix group only with TotalMix on, but its Connection always.
   const shown=p=>{const g=GROUPS.find(x=>x.p.some(y=>y[0]===p));
-    return !!g&&!(g.daw&&!S.daw)&&!(g.ext&&!S.ext)&&!(g.studio&&S.ext)&&!(g.rme&&!S.general.enabled&&p!=='connection')};
+    // Without TotalMix in this ORC (Linux, S.rme false) the whole group is gone.
+    return !!g&&!(g.daw&&!S.daw)&&!(g.ext&&!S.ext)&&!(g.studio&&S.ext)&&!(g.rme&&S.rme===false)
+      &&!(g.rme&&!S.general.enabled&&p!=='connection')};
   document.querySelectorAll('#nav button').forEach(b=>b.hidden=!shown(b.dataset.p));
   document.querySelectorAll('#nav .navh').forEach(h=>h.hidden=!GROUPS[+h.dataset.g].p.some(p=>shown(p[0])));
   if(!shown(page))page='general';

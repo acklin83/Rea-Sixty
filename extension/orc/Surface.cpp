@@ -411,7 +411,9 @@ void Surface::start()
     };
     orc::registerBrightnessBuiltins(stepLight);
     // ⇨ THE MEDIA KEYS AND THE SYSTEM VOLUME (OrcMedia.h, Frank 15.11.2026).
-    media::registerBuiltins(media::press);
+#if !defined(__linux__)
+    media::registerBuiltins(media::press);   // not on Linux yet (plan 19, L6, OrcMediaLinux.cpp)
+#endif
     // ⇨ THE DAW BRIDGE's SLOTS (DawBridge.h, Frank 04.12.2026), from ORC 2.0.
     if (orc::daw::kShipped) orc::daw::registerBuiltins();
     seedTransportKeys();
@@ -686,7 +688,7 @@ void Surface::loop_()
                 if (!want && yielding) {
                     orc::logLine("ORC: REAPER let go of the UF1, taking it and TotalMix back\n");
                     std::fflush(stdout);
-                    rme::manager().start();
+                    if (orc::kRme) rme::manager().start();
                     lastOpenTry = now - std::chrono::seconds(5);   // try at once
                     orc::clearReleased();
                     released = false;

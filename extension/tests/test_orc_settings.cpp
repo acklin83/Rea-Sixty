@@ -850,6 +850,19 @@ static void testServer(const std::string& res)
     const std::string again = set::server().start(res, set::Host{});
     EXPECT(!again.empty() && again != url);
     set::server().stop();
+
+    // ⇨ LINUX (plan 19, L3): with stopWhenIdle the server closes by itself when no
+    // page is connected, and a start after that works (no thread left behind).
+    set::server().stopWhenIdle(200);
+    const std::string idle = set::server().start(res, set::Host{});
+    EXPECT(!idle.empty() && set::server().running() && !set::server().pageConnected());
+    for (int i = 0; i < 100 && set::server().running(); ++i)
+        std::this_thread::sleep_for(std::chrono::milliseconds(20));
+    EXPECT(!set::server().running() && set::server().port() == 0);
+    const std::string back = set::server().start(res, set::Host{});
+    EXPECT(!back.empty() && set::server().running());
+    set::server().stop();
+    set::server().stopWhenIdle(0);
 }
 
 // Every control of the old window (the plan's list) is on the page.

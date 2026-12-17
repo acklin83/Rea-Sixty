@@ -44,6 +44,9 @@ MAX_VERSION = {
     "CXXABI": (1, 3, 13),  # ditto
     "GCC": (3, 0),  # libgcc_s baseline, unchanged since forever
     "LIBUDEV": (183,),  # systemd/udev, ancient
+    # libasound (ORC's DAW Bridge MIDI ports, plan 19 L5): every symbol has carried
+    # ALSA_0.9 since ALSA 0.9 (2002); the 0.9.0rcN nodes are as old.
+    "ALSA": (0, 9, 99),
 }
 
 

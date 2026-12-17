@@ -24,6 +24,17 @@ namespace reasixty::rme { struct Config; }
 
 namespace orc {
 
+// ⇨ RME TOTALMIX IN THIS ORC (plan 19, L1; Frank 17.12.2026: "Rme kann bei Linux
+// vorerst weg bleiben"). Off on Linux: no TotalMix link, no MoreMe, rme.json says
+// "enabled": false so Rea-Sixty there knows ORC runs without it, and LAYER 1 is the
+// DAW. The code stays and compiles; it is only never started.
+#if defined(__linux__)
+inline constexpr bool kRme = false;
+#else
+inline constexpr bool kRme = true;
+#endif
+
+
 // ORC's folder, created if it is not there. Falls back to the working directory
 // when the system does not name one, which is what the bindings host does too.
 std::string supportDir();

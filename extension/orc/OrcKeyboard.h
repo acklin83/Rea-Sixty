@@ -9,8 +9,13 @@
 #    define WIN32_LEAN_AND_MEAN
 #  endif
 #  include <windows.h>
-#else
+#elif defined(__APPLE__)
 #  include <CoreGraphics/CoreGraphics.h>
+#else
+// ⇨ LINUX: the X server's modifier mask through libX11 loaded at run time
+// (src/linux_keys.cpp). Under Wayland there is none: everything reads not held.
+#  include "LinuxKeyMods.h"
+#  include <mutex>
 #endif
 
 namespace orc {
@@ -26,6 +31,11 @@ inline KeyboardMods keyboardModifiers()
     m.cmd   = (::GetAsyncKeyState(VK_LWIN) & 0x8000) != 0 || (::GetAsyncKeyState(VK_RWIN) & 0x8000) != 0;
     m.ctrl  = (::GetAsyncKeyState(VK_CONTROL) & 0x8000) != 0;
     m.alt   = (::GetAsyncKeyState(VK_MENU) & 0x8000) != 0;
+#elif !defined(__APPLE__)
+    static std::mutex mx;   // one display connection, any thread
+    std::lock_guard<std::mutex> lk(mx);
+    const linuxkeys::Mods k = linuxkeys::held();
+    m.shift = k.shift; m.ctrl = k.ctrl; m.alt = k.alt;
 #else
     const CGEventFlags f = CGEventSourceFlagsState(kCGEventSourceStateCombinedSessionState);
     m.shift = (f & kCGEventFlagMaskShift) != 0;
@@ -41,6 +51,8 @@ inline bool keyboardShiftHeld()
 #if defined(_WIN32)
     // 0 while an elevated program has the foreground: then Shift does nothing.
     return (::GetAsyncKeyState(VK_SHIFT) & 0x8000) != 0;
+#elif !defined(__APPLE__)
+    return keyboardModifiers().shift;
 #else
     return (CGEventSourceFlagsState(kCGEventSourceStateCombinedSessionState)
             & kCGEventFlagMaskShift) != 0;

@@ -194,9 +194,27 @@ inline std::string totalMixFolder()
     return home && *home ? std::string(home) + "/Library/Application Support/RME TotalMix FX" : std::string();
 }
 #  else
-inline std::string supportFolder() { return {}; }   // ORC does not run here
-inline std::string reaperFolder() { return {}; }
-inline std::string totalMixFolder() { return {}; }
+// ⇨ LINUX (Frank 17.12.2026: "orc für Linux ist ein Muss", plan 19, L2): the XDG
+// config folder, for ORC and for Rea-Sixty alike, so the handover finds one place.
+inline std::string xdgConfig_()
+{
+    const char* x = std::getenv("XDG_CONFIG_HOME");
+    if (x && *x == '/') return x;
+    const char* home = std::getenv("HOME");
+    return home && *home ? std::string(home) + "/.config" : std::string();
+}
+inline std::string supportFolder()
+{
+    const std::string c = xdgConfig_();
+    return c.empty() ? std::string() : c + "/ORC";
+}
+// REAPER's resource folder on Linux (its own default, ~/.config/REAPER).
+inline std::string reaperFolder()
+{
+    const std::string c = xdgConfig_();
+    return c.empty() ? std::string() : c + "/REAPER";
+}
+inline std::string totalMixFolder() { return {}; }   // RME has no TotalMix for Linux
 #  endif
 
 inline bool folderExists(const std::string& path)

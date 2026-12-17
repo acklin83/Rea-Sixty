@@ -115,13 +115,15 @@ State& st()
 
 bool open_(State& s, const PortPlan& plan)
 {
+    // ⛔ First: a failed open is remembered against this plan, or keep() would take
+    // it for a new one and try (and log) again every pass (seen on Linux, 17.12.2026).
+    s.plan = plan;
     if (!s.client) {
         CFStringRef n = cfs("ORC DAW Bridge");
         const OSStatus e = MIDIClientCreate(n, nullptr, nullptr, &s.client);
         CFRelease(n);
         if (e != noErr) { s.err = "MIDIClientCreate failed (" + std::to_string(e) + ")"; s.client = 0; return false; }
     }
-    s.plan = plan;
     for (int slot = 0; slot < static_cast<int>(plan.size()); ++slot) {
         const PortSlot& want = plan[static_cast<size_t>(slot)];
         if (!want.on) continue;

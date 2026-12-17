@@ -151,7 +151,8 @@ int Uf8Surface::modeNow_() const
     } else if (m != kGround) {
         return m;
     }
-    return static_cast<int>(daw::bridge().anyConnected() ? Mode::Daw : Mode::TotalMix);
+    // Without TotalMix (Linux, OrcConfig.h kRme) the ground is always the DAW.
+    return static_cast<int>(daw::bridge().anyConnected() || !orc::kRme ? Mode::Daw : Mode::TotalMix);
 }
 
 void Uf8Surface::setMode_(int m)
@@ -742,7 +743,7 @@ void Uf8Surface::onButton_(std::uint8_t id, bool pressed)
                 else                          mode_.store(kGround);
                 return;
             }
-            setMode_(static_cast<int>(Mode::TotalMix));
+            setMode_(static_cast<int>(orc::kRme ? Mode::TotalMix : Mode::Daw));
             return;
         case kLayer2: if (const int m = layerMode_(0); m >= 0) setMode_(m); return;
         case kLayer3: if (const int m = layerMode_(1); m >= 0) setMode_(m); return;

@@ -34,6 +34,9 @@ inline void useAsHome(const std::string& dir)
     ::setenv("HOME", dir.c_str(), 1);
     std::error_code ec;
     std::filesystem::create_directories(std::filesystem::path(dir) / "Library/Application Support", ec);
+    // Linux: ORC's folder is under XDG_CONFIG_HOME or ~/.config (OrcFiles.h).
+    ::unsetenv("XDG_CONFIG_HOME");
+    std::filesystem::create_directories(std::filesystem::path(dir) / ".config", ec);
 #endif
 }
 

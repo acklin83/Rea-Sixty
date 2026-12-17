@@ -1316,15 +1316,24 @@ endif()
 # that is deliberate: the boundary is checked by the linker rather than
 # remembered by whoever is editing.
 #
-# macOS and Windows. Linux is out: RME has no TotalMix for it (Frank 03.11.2026).
+# macOS, Windows and, since 17.12.2026, Linux (Frank: "orc für Linux ist ein Muss",
+# without RME there: orc/OrcConfig.h kRme; plan 19, L1). On 03.11.2026 Linux was
+# out because RME has no TotalMix for it.
 # The version stands here, not under APPLE; tools/orc-release.sh and
 # tools/orc_manual.py read this line.
 set(MACOSX_BUNDLE_SHORT_VERSION_STRING 1.8.3)
-if(APPLE OR WIN32)
+if(UNIX AND NOT APPLE)
+    option(ORC_LINUX "ORC on Linux, without RME (plan 19, L1)" ON)
+else()
+    set(ORC_LINUX OFF)
+endif()
+if(APPLE OR WIN32 OR ORC_LINUX)
     if(WIN32)
         set(ORC_HTTP_SOURCE src/win_http.cpp)
-    else()
+    elseif(APPLE)
         set(ORC_HTTP_SOURCE src/macos_http.mm)
+    else()
+        set(ORC_HTTP_SOURCE src/linux_http.cpp)   # libcurl through dlopen, as Rea-Sixty's
     endif()
     # The shared half of ORC: the extension's own files, no REAPER in any of
     # them. ORC and tools/orc_manual_dump (the manual's data) both build from
@@ -1399,13 +1408,19 @@ endif()
 # analysis and codegen libraries, none of which ORC runs (SOURCE_SUBDIR points at a
 # folder without a CMakeLists, so FetchContent only downloads).
 # ⛔ Same CRT and the same architectures as ORC, or the link fails.
-if(APPLE OR WIN32)
+if(APPLE OR WIN32 OR ORC_LINUX)
     include(FetchContent)
     set(ORC_LUAU_VERSION 0.749)
+    # DOWNLOAD_EXTRACT_TIMESTAMP is CMake 3.24 and later; Ubuntu 22.04, the Linux
+    # build's floor (glibc), has 3.22 (plan 19, L9).
+    set(ORC_FETCH_TS "")
+    if(CMAKE_VERSION VERSION_GREATER_EQUAL 3.24)
+        set(ORC_FETCH_TS DOWNLOAD_EXTRACT_TIMESTAMP TRUE)
+    endif()
     FetchContent_Declare(orc_luau
         URL "https://github.com/luau-lang/luau/archive/refs/tags/${ORC_LUAU_VERSION}.tar.gz"
         URL_HASH SHA256=ba0305786382ea428a79cf6db3a89fef7ae56e129e188cd7d0d791949c21f031
-        DOWNLOAD_EXTRACT_TIMESTAMP TRUE
+        ${ORC_FETCH_TS}
         SOURCE_SUBDIR orc-download-only)
     FetchContent_MakeAvailable(orc_luau)
     file(GLOB ORC_LUAU_SOURCES
@@ -1424,6 +1439,8 @@ if(APPLE OR WIN32)
     if(APPLE)
         set_target_properties(orc_luau PROPERTIES OSX_ARCHITECTURES "arm64;x86_64")
         target_compile_options(orc_luau PRIVATE -mmacosx-version-min=13.0)
+    elseif(ORC_LINUX)
+        set_target_properties(orc_luau PROPERTIES POSITION_INDEPENDENT_CODE ON)
     else()
         target_compile_definitions(orc_luau PRIVATE _CRT_SECURE_NO_WARNINGS)
         target_compile_options(orc_luau PRIVATE /utf-8)
@@ -1440,6 +1457,9 @@ if(APPLE OR WIN32)
     if(APPLE)
         set_target_properties(orc_zlib PROPERTIES OSX_ARCHITECTURES "arm64;x86_64")
         target_compile_options(orc_zlib PRIVATE -mmacosx-version-min=13.0 -w)
+    elseif(ORC_LINUX)
+        set_target_properties(orc_zlib PROPERTIES POSITION_INDEPENDENT_CODE ON)
+        target_compile_options(orc_zlib PRIVATE -w)
     else()
         target_compile_definitions(orc_zlib PRIVATE _CRT_SECURE_NO_WARNINGS)
         set_target_properties(orc_zlib PROPERTIES MSVC_RUNTIME_LIBRARY "MultiThreaded")
@@ -1463,11 +1483,14 @@ endif()
 # Resources/extensions, Windows next to ORC.exe). Only in a build with extensions.
 set(ORC_EXT_BUNDLE_MAC "")
 set(ORC_EXT_BUNDLE_WIN "")
+set(ORC_EXT_BUNDLE_LINUX "")
 if(ORC_EXTENSIONS AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/orc/extensions")
     set(ORC_EXT_BUNDLE_MAC COMMAND ${CMAKE_COMMAND} -E copy_directory
         "${CMAKE_CURRENT_SOURCE_DIR}/orc/extensions" "$<TARGET_BUNDLE_CONTENT_DIR:orc>/Resources/extensions")
     set(ORC_EXT_BUNDLE_WIN COMMAND ${CMAKE_COMMAND} -E copy_directory
         "${CMAKE_CURRENT_SOURCE_DIR}/orc/extensions" "$<TARGET_FILE_DIR:orc>/extensions")
+    set(ORC_EXT_BUNDLE_LINUX COMMAND ${CMAKE_COMMAND} -E copy_directory
+        "${CMAKE_CURRENT_SOURCE_DIR}/orc/extensions" "$<TARGET_FILE_DIR:orc>/resources/extensions")
     # The copy runs when ORC links: an edited script relinks it (configure again
     # for a new file).
     file(GLOB_RECURSE ORC_EXT_BUNDLE_FILES CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/orc/extensions/*")
@@ -1827,6 +1850,10 @@ if(APPLE)
     add_test(NAME ext_overlays COMMAND ext_sim
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/ext_fixtures/ch.test.overlays"
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/ext_overlays.sim")
+    # The template authors and their agents start from (plan 19, A1).
+    add_test(NAME ext_template COMMAND ext_sim
+        "${CMAKE_CURRENT_SOURCE_DIR}/orc/extension-template"
+        "${CMAKE_CURRENT_SOURCE_DIR}/orc/extension-template/tests/basic.sim")
     # The pure modules of the extensions ORC brings along, in Luau (stage 4).
     foreach(pair "obs_proto:ch.stoersender.obs" "dyna:ch.stoersender.dynamount" "hue:ch.stoersender.hue")
         string(REPLACE ":" ";" pv "${pair}")
@@ -2025,6 +2052,10 @@ if(WIN32 AND ORC_WINDOWS)
     add_test(NAME ext_overlays COMMAND ext_sim
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/ext_fixtures/ch.test.overlays"
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/ext_overlays.sim")
+    # The template authors and their agents start from (plan 19, A1).
+    add_test(NAME ext_template COMMAND ext_sim
+        "${CMAKE_CURRENT_SOURCE_DIR}/orc/extension-template"
+        "${CMAKE_CURRENT_SOURCE_DIR}/orc/extension-template/tests/basic.sim")
     # The pure modules of the extensions ORC brings along, in Luau (stage 4).
     foreach(pair "obs_proto:ch.stoersender.obs" "dyna:ch.stoersender.dynamount" "hue:ch.stoersender.hue")
         string(REPLACE ":" ";" pv "${pair}")
@@ -2187,4 +2218,162 @@ if(WIN32 AND ORC_WINDOWS)
     add_custom_target(orc_windows_all DEPENDS orc test_orc_settings test_uf8_faces test_ext_host test_ext_moved test_ext_permissions test_ext_package orcext test_ext_install test_ext_market test_ext_net ext_sim test_ext_face test_ext_surfaces test_daw_bridge daw_sim daw_check daw_midi_probe test_mcu_layer test_daw_ump test_hui_layer test_uc1_rme test_orc_keys test_orc_handover
         test_orc_phones test_orc_websocket test_orc_phones_server
         test_rme_osc test_rme_input test_rme_softkeys test_rme_face)
+endif()
+
+# ⇨ ORC ON LINUX (Frank 17.12.2026: "orc für Linux ist ein Muss. Rme kann bei Linux
+# vorerst weg bleiben."; plan .local-docs/orc-extensions-plan.md, section 19, L1-L9).
+# The UF8, UF1 and UC1, the DAW Bridge with ALSA MIDI ports, the extensions; no
+# TotalMix and no MoreMe (orc/OrcConfig.h kRme). The settings in the browser
+# (orc/OrcLinux.cpp). The program and its `resources` folder side by side, as the
+# tarball has them (dist/linux/orc-linux-package.sh).
+if(ORC_LINUX)
+    find_package(PkgConfig REQUIRED)
+    pkg_check_modules(ORC_ALSA REQUIRED IMPORTED_TARGET alsa)
+    function(orc_linux_program t)
+        target_include_directories(${t} PRIVATE src orc vendor/WDL "${WDL_DIR}" tests)
+        target_link_libraries(${t} PRIVATE reasixty_libusb Threads::Threads ${CMAKE_DL_LIBS})
+    endfunction()
+
+    add_executable(orc
+        orc/main.cpp
+        orc/Surface.cpp
+        orc/Uf8Surface.cpp
+        orc/Uf8Faces.cpp
+        orc/Uc1Surface.cpp
+        orc/OrcModes.cpp
+        orc/OrcConfig.cpp
+        orc/OrcMenu.cpp
+        orc/DawUf1.cpp
+        orc/OrcLinux.cpp
+        orc/OrcMediaLinux.cpp
+        orc/Phones.cpp
+        orc/Performers.cpp
+        orc/WebSocket.cpp
+        orc/PhonesServer.cpp
+        orc/OrcSettingsModel.cpp
+        orc/SettingsServer.cpp
+        orc/OrcProfile.cpp
+        "${WDL_DIR}/WDL/sha.cpp"
+        src/linux_keys.cpp
+        ${ORC_SHARED_SOURCES}
+        ${ORC_DAW_SOURCES}
+        orc/DawMidiAlsa.cpp
+        ${ORC_EXT_SOURCES} ${ORC_EXT_ORC_SOURCES})
+    orc_linux_program(orc)
+    target_link_libraries(orc PRIVATE orc_luau PkgConfig::ORC_ALSA)
+    target_compile_definitions(orc PRIVATE ORC_VERSION="${MACOSX_BUNDLE_SHORT_VERSION_STRING}")
+    # The program finds its pages and libusb beside it, wherever the tarball went:
+    # the same bundled libusb as Rea-Sixty's (the bundling step above), RUNPATH $ORIGIN.
+    set_target_properties(orc PROPERTIES BUILD_WITH_INSTALL_RPATH TRUE INSTALL_RPATH "$ORIGIN")
+    add_custom_command(TARGET orc POST_BUILD
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different
+            "${_reasixty_libusb_path}" "$<TARGET_FILE_DIR:orc>/${_reasixty_libusb_soname}"
+        COMMAND ${CMAKE_COMMAND} -E make_directory "$<TARGET_FILE_DIR:orc>/resources"
+        COMMAND ${CMAKE_COMMAND} -E copy_directory
+            "${CMAKE_CURRENT_SOURCE_DIR}/orc/settings" "$<TARGET_FILE_DIR:orc>/resources/settings"
+        COMMAND ${CMAKE_COMMAND} -E copy_directory
+            "${CMAKE_CURRENT_SOURCE_DIR}/orc/moreme" "$<TARGET_FILE_DIR:orc>/resources/moreme"
+        ${ORC_EXT_BUNDLE_LINUX}
+        COMMENT "ORC's pages beside the program (resources/)"
+        VERBATIM)
+    set_property(TARGET orc APPEND PROPERTY LINK_DEPENDS
+        "${CMAKE_CURRENT_SOURCE_DIR}/orc/settings/settings.html" ${ORC_EXT_BUNDLE_FILES})
+
+    set(ORC_SETTINGS_TEST_SOURCES
+        orc/OrcSettingsModel.cpp orc/SettingsServer.cpp orc/OrcModes.cpp orc/OrcConfig.cpp
+        orc/OrcProfile.cpp orc/PhonesServer.cpp orc/Phones.cpp orc/Performers.cpp orc/WebSocket.cpp
+        "${WDL_DIR}/WDL/sha.cpp" ${ORC_SHARED_SOURCES} ${ORC_DAW_SOURCES}
+        orc/DawMidiNone.cpp    # the page asks the MIDI ports; a test has none
+        ${ORC_EXT_SOURCES} orc/ExtActions.cpp)
+    add_executable(test_orc_settings tests/test_orc_settings.cpp ${ORC_SETTINGS_TEST_SOURCES})
+    orc_linux_program(test_orc_settings)
+    target_link_libraries(test_orc_settings PRIVATE orc_luau)
+    target_include_directories(test_orc_settings PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/generated")
+    target_compile_definitions(test_orc_settings PRIVATE
+        ORC_SETTINGS_DIR="${CMAKE_CURRENT_SOURCE_DIR}/orc/settings"
+        ORC_EXTENSIONS=1
+        ORC_EXAMPLE_DIR="${CMAKE_CURRENT_SOURCE_DIR}/orc/examples/ch.stoersender.example")
+    add_test(NAME orc_settings COMMAND test_orc_settings)
+
+    add_executable(test_uf8_faces tests/test_uf8_faces.cpp orc/Uf8Faces.cpp ${ORC_SHARED_SOURCES} ${ORC_DAW_SOURCES})
+    orc_linux_program(test_uf8_faces)
+    add_test(NAME uf8_faces COMMAND test_uf8_faces)
+    add_executable(test_ext_host tests/test_ext_host.cpp ${ORC_EXT_SOURCES} ${ORC_EXT_NET_DEPS})
+    add_executable(test_ext_moved tests/test_ext_moved.cpp ${ORC_EXT_SOURCES} ${ORC_EXT_NET_DEPS} ${ORC_EXT_MOVED_CPP})
+    add_executable(test_ext_install tests/test_ext_install.cpp ${ORC_EXT_SOURCES} ${ORC_EXT_NET_DEPS})
+    add_executable(test_ext_market tests/test_ext_market.cpp ${ORC_EXT_SOURCES} ${ORC_EXT_NET_DEPS})
+    foreach(t test_ext_host test_ext_moved test_ext_install test_ext_market)
+        orc_linux_program(${t})
+        target_link_libraries(${t} PRIVATE orc_luau)
+    endforeach()
+    target_compile_definitions(test_ext_moved PRIVATE ORC_BUNDLED_EXT_DIR="${CMAKE_CURRENT_SOURCE_DIR}/orc/extensions")
+    add_test(NAME ext_host COMMAND test_ext_host)
+    add_test(NAME ext_moved COMMAND test_ext_moved)
+    add_test(NAME ext_install COMMAND test_ext_install "${CMAKE_CURRENT_BINARY_DIR}/ext_install_scratch")
+    add_test(NAME ext_market COMMAND test_ext_market "${CMAKE_CURRENT_BINARY_DIR}/ext_market_scratch")
+    add_executable(test_ext_permissions tests/test_ext_permissions.cpp orc/ExtPermit.cpp orc/ExtManifest.cpp src/Sha256.cpp)
+    orc_linux_program(test_ext_permissions)
+    add_test(NAME ext_permissions COMMAND test_ext_permissions)
+    set(ORC_EXT_PACKAGE_SOURCES orc/ExtPackage.cpp orc/ExtManifest.cpp orc/ExtPermit.cpp src/Sha256.cpp)
+    add_executable(test_ext_package tests/test_ext_package.cpp ${ORC_EXT_PACKAGE_SOURCES})
+    add_executable(orcext tools/orcext.cpp ${ORC_EXT_PACKAGE_SOURCES})
+    foreach(t test_ext_package orcext)
+        orc_linux_program(${t})
+        target_link_libraries(${t} PRIVATE orc_zlib)
+    endforeach()
+    add_test(NAME ext_package COMMAND test_ext_package "${CMAKE_CURRENT_BINARY_DIR}/ext_package_scratch")
+    add_executable(test_ext_net tests/test_ext_net.cpp orc/ExtNet.cpp orc/ExtOsc.cpp orc/ExtPermit.cpp src/Sha256.cpp ${ORC_EXT_NET_DEPS})
+    orc_linux_program(test_ext_net)
+    add_test(NAME ext_net COMMAND test_ext_net)
+    set(ORC_EXT_SIM_SOURCES ${ORC_EXT_SOURCES} ${ORC_EXT_NET_DEPS} orc/ExtUf8Face.cpp orc/DawBridge.cpp src/TrackName.cpp src/Palette.cpp src/Protocol.cpp)
+    add_executable(ext_sim tools/ext_sim.cpp ${ORC_EXT_SIM_SOURCES})
+    add_executable(test_ext_face tests/test_ext_face.cpp ${ORC_EXT_SIM_SOURCES})
+    foreach(t ext_sim test_ext_face)
+        orc_linux_program(${t})
+        target_link_libraries(${t} PRIVATE orc_luau)
+        target_compile_definitions(${t} PRIVATE ORC_VERSION="${MACOSX_BUNDLE_SHORT_VERSION_STRING}"
+            ORC_EXAMPLE_DIR="${CMAKE_CURRENT_SOURCE_DIR}/orc/examples/ch.stoersender.example")
+    endforeach()
+    add_test(NAME ext_face COMMAND test_ext_face)
+    add_test(NAME ext_example COMMAND ext_sim
+        "${CMAKE_CURRENT_SOURCE_DIR}/orc/examples/ch.stoersender.example"
+        "${CMAKE_CURRENT_SOURCE_DIR}/tests/ext_example.sim")
+    add_test(NAME ext_stickypot COMMAND ext_sim
+        "${CMAKE_CURRENT_SOURCE_DIR}/orc/examples/ch.stoersender.stickypot"
+        "${CMAKE_CURRENT_SOURCE_DIR}/tests/ext_stickypot.sim")
+    add_test(NAME ext_overlays COMMAND ext_sim
+        "${CMAKE_CURRENT_SOURCE_DIR}/tests/ext_fixtures/ch.test.overlays"
+        "${CMAKE_CURRENT_SOURCE_DIR}/tests/ext_overlays.sim")
+    # The template authors and their agents start from (plan 19, A1).
+    add_test(NAME ext_template COMMAND ext_sim
+        "${CMAKE_CURRENT_SOURCE_DIR}/orc/extension-template"
+        "${CMAKE_CURRENT_SOURCE_DIR}/orc/extension-template/tests/basic.sim")
+    foreach(pair "obs_proto:ch.stoersender.obs" "dyna:ch.stoersender.dynamount" "hue:ch.stoersender.hue")
+        string(REPLACE ":" ";" pv "${pair}")
+        list(GET pv 0 tname)
+        list(GET pv 1 tdir)
+        add_test(NAME ext_luau_${tname} COMMAND ext_sim --test
+            "${CMAKE_CURRENT_SOURCE_DIR}/orc/extensions/${tdir}"
+            "${CMAKE_CURRENT_SOURCE_DIR}/tests/ext/${tname}.luau")
+    endforeach()
+    add_executable(test_ext_surfaces tests/test_ext_surfaces.cpp orc/ExtUf1Face.cpp orc/ExtUf1Overlay.cpp orc/ExtUc1Face.cpp orc/ExtUc1Overlay.cpp ${ORC_EXT_SOURCES} ${ORC_SHARED_SOURCES} ${ORC_DAW_SOURCES})
+    orc_linux_program(test_ext_surfaces)
+    target_link_libraries(test_ext_surfaces PRIVATE orc_luau)
+    add_test(NAME ext_surfaces COMMAND test_ext_surfaces)
+    add_executable(test_daw_bridge tests/test_daw_bridge.cpp orc/Uf8Faces.cpp orc/DawUf1.cpp ${ORC_SHARED_SOURCES} ${ORC_DAW_SOURCES})
+    orc_linux_program(test_daw_bridge)
+    add_test(NAME daw_bridge COMMAND test_daw_bridge)
+    add_executable(daw_sim tools/daw_sim.cpp)
+    target_include_directories(daw_sim PRIVATE orc)
+    add_executable(daw_check tools/daw_check.cpp ${ORC_SHARED_SOURCES} ${ORC_DAW_SOURCES})
+    orc_linux_program(daw_check)
+    add_executable(test_mcu_layer tests/test_mcu_layer.cpp)
+    target_include_directories(test_mcu_layer PRIVATE src)
+    add_test(NAME mcu_layer COMMAND test_mcu_layer)
+    add_executable(test_daw_ump tests/test_daw_ump.cpp)
+    target_include_directories(test_daw_ump PRIVATE orc)
+    add_test(NAME daw_ump COMMAND test_daw_ump)
+    add_executable(test_hui_layer tests/test_hui_layer.cpp)
+    target_include_directories(test_hui_layer PRIVATE src)
+    add_test(NAME hui_layer COMMAND test_hui_layer)
 endif()

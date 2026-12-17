@@ -1334,6 +1334,7 @@ std::string stateJson(const Context& c)
 
     std::string o = "{\"t\":\"state\"";
     o += ",\"error\":" + jstr(c.error);
+    o += std::string(",\"rme\":") + jbool(orc::kRme);   // Linux: no TotalMix, no MoreMe (OrcConfig.h)
     o += ",\"general\":{\"enabled\":" + std::string(jbool(cfg.enabled))
        + ",\"host\":" + jstr(cfg.host)
        + ",\"sendPort\":" + std::to_string(cfg.sendPort)

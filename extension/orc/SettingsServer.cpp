@@ -147,7 +147,10 @@ std::string Server::start(const std::string& resources, const Host& host)
 
 void Server::stop()
 {
-    if (run_.exchange(false) && worker_.joinable()) worker_.join();
+    // ⛔ Joined also when the loop ended by itself (stopWhenIdle): a thread left
+    // joinable would end ORC at the next start().
+    run_.store(false);
+    if (worker_.joinable() && worker_.get_id() != std::this_thread::get_id()) worker_.join();
     port_.store(0);
     std::lock_guard<std::mutex> lk(mx_);
     queue_.clear();
@@ -236,7 +239,20 @@ void Server::loop(std::uintptr_t listenValue, std::string token, std::string res
         }
     };
 
+    auto lastPage = clock::now();   // a WebSocket was connected (stopWhenIdle)
     while (run_.load()) {
+        bool any = false;
+        for (const auto& [fd, c] : conns) any = any || (c.ws && !c.dead);
+        page_.store(any);
+        if (const int idle = idleMs_.load(); idle > 0) {
+            if (any) lastPage = clock::now();
+            else if (clock::now() - lastPage > std::chrono::milliseconds(idle)) {
+                orc::logLine("Settings: no page for %d s, closing the server\n", idle / 1000);
+                run_.store(false);
+                port_.store(0);
+                break;
+            }
+        }
         std::vector<pollfd> fds;
         fds.reserve(conns.size() + 1);
         fds.push_back({ listenFd, POLLIN, 0 });
@@ -324,6 +340,7 @@ void Server::loop(std::uintptr_t listenValue, std::string token, std::string res
     }
     for (auto& [fd, c] : conns) orc::sock::closeSock(fd);
     orc::sock::closeSock(listenFd);
+    page_.store(false);
 }
 
 } // namespace orc::settings
