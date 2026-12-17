@@ -8,6 +8,8 @@ event and manifest field the code has, and none it does not have.
 extension/orc/docs/extensions.md may only name orc.* calls that exist.
 extension/orc/docs/daw-bridge-protocol.md must name every "ev" the bridge reads
 or writes and every field a client can own, and none other.
+extension/orc/agent/AGENTS.md (an AI agent's entry, plan section 19, A5) may only
+name orc.* calls that exist, and its limits must be the code's.
 
 Plan .local-docs/orc-extensions-plan.md section 17 (stage 6, D2/D3). Exit code 1
 with a list when something is off.
@@ -174,6 +176,39 @@ def check_bridge(evs, fields):
         problems.append(f"daw-bridge-protocol.md: field {n} is not in the code")
 
 
+def check_agents(api):
+    path = ORC / "agent" / "AGENTS.md"
+    if not path.is_file():
+        problems.append(f"missing: {path.relative_to(EXT.parent)}")
+        return
+    text = read(path)
+    ok = known_prefixes(api)
+    for n in sorted(set(re.findall(r'\b(orc(?:\.[A-Za-z0-9_]+)+)', text))):
+        if n not in ok:
+            problems.append(f"AGENTS.md: {n} is not in the code")
+    # The limits, as the runtime has them.
+    h = read(ORC / "ExtRuntime.h")
+    c = read(ORC / "ExtRuntime.cpp")
+    def num(pattern, src):
+        m = re.search(pattern, src)
+        return int(m.group(1)) if m else None
+    want = {
+        "callback": (num(r"int\s+callMs\s*=\s*(\d+)", h), r"one callback or timer (\d+) ms"),
+        "main chunk": (num(r"int\s+loadMs\s*=\s*(\d+)", h), r"the main chunk (\d+) ms"),
+        "memory": (num(r"memBytes\s*=\s*(\d+)u << 20", h), r"memory (\d+) MB"),
+        "file": (num(r"kMaxFileBytes\s*=\s*(\d+)u << 20", c), r"one `\.luau` file (\d+) MB"),
+        "text": (num(r"kMaxText\s*=\s*(\d+)", c), r"surface or\s+the page (\d+) bytes"),
+    }
+    for what, (code, pat) in want.items():
+        m = re.search(pat, text, re.S)
+        if code is None:
+            problems.append(f"check_ext_docs: could not read the {what} limit from the code")
+        elif not m:
+            problems.append(f"AGENTS.md: no {what} limit")
+        elif int(m.group(1)) != code:
+            problems.append(f"AGENTS.md: the {what} limit says {m.group(1)}, the code has {code}")
+
+
 def main():
     api = api_from_code()
     if len(api) < 40:
@@ -182,6 +217,7 @@ def main():
     check_reference(api, methods_from_code(), events, peer_events, manifest_from_code())
     check_guide(api)
     check_bridge(*bridge_from_code())
+    check_agents(api)
     if problems:
         print("check_ext_docs: the docs for extension authors do not match the code:")
         for p in problems:

@@ -1,0 +1,24 @@
+# Checks the extension on every push: the tests in tests/*.sim on a UF8 in software,
+# then the package as ORC reads it. The tools come from ORC's latest release.
+name: ORC check
+on: [push, pull_request]
+jobs:
+  check:
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: ORC's tools
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download --repo acklin83/ORC --pattern 'orc-tools-linux-x86_64.tar.gz' --dir /tmp
+          tar -xzf /tmp/orc-tools-linux-x86_64.tar.gz -C /tmp
+          echo /tmp/orc-tools >> "$GITHUB_PATH"
+      - name: Tests
+        run: for t in tests/*.sim; do ext_sim . "$t"; done
+      - name: Package
+        run: |
+          id=$(python3 -c "import json; print(json.load(open('extension.json'))['id'])")
+          version=$(python3 -c "import json; print(json.load(open('extension.json'))['version'])")
+          orcext pack . "$id-$version.orcext"
+          orcext check "$id-$version.orcext"

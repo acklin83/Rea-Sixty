@@ -1,0 +1,10 @@
+# ext_sim . tests/basic.sim
+expect running
+expect name 1 Count
+vpot 1 3
+expect value 1 3
+soft 1
+expect value 1 0
+vpot 1 2
+action reset
+expect value 1 0
