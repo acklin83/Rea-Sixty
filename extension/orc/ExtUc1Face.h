@@ -29,7 +29,7 @@ class ExtUc1Face {
   public:
     using Send = std::function<void(std::vector<std::uint8_t>)>;
 
-    explicit ExtUc1Face(std::shared_ptr<ext::Uc1Link> link) : link_(std::move(link)) {}
+    explicit ExtUc1Face(std::shared_ptr<ext::Uc1Source> link) : link_(std::move(link)) {}
 
     const std::string& id() const { return link_->id(); }
     bool alive() const            { return link_->alive(); }
@@ -46,7 +46,7 @@ class ExtUc1Face {
     float busGr() const { return busGr_.load(); }
 
   private:
-    std::shared_ptr<ext::Uc1Link> link_;
+    std::shared_ptr<ext::Uc1Source> link_;   // an extension's, or the DAW's (DawUc1.h)
     std::string               cHeader_;
     std::vector<std::uint8_t> cLarge_;
     std::string               cReadout_[2];

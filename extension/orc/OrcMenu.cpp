@@ -108,9 +108,9 @@ std::vector<ShowMenu> showMenus(const Surface* surface)
         menu.surface = e.bit;
         const std::string now = ext::showingOn(e.bit);
         menu.choices.push_back({ std::string(), "TotalMix", now.empty() });
-        // ⇨ THE DAW ON THE UF1 (DawUf1.h, Frank 15.12.2026): while one is connected.
-        // The UF8 shows it anyway, as its ground state.
-        if (e.bit == ext::kSurfaceUf1 && daw::kShipped && daw::bridge().anyConnected())
+        // ⇨ THE DAW ON THE UF1 (DawUf1.h, Frank 15.12.2026) AND THE UC1 (DawUc1.h,
+        // plan 20): while one is connected. The UF8 shows it anyway, as its ground state.
+        if ((e.bit == ext::kSurfaceUf1 || e.bit == ext::kSurfaceUc1) && daw::kShipped && daw::bridge().anyConnected())
             menu.choices.push_back({ daw::DawUf1::kId(), "DAW", now == daw::DawUf1::kId() });
         if (host)
             for (ext::Extension* x : host->extensions()) {

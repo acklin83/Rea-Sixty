@@ -64,10 +64,10 @@ of their field. The fields:
 
 | Field | Values in `ch` and other lines | The UF8 control that writes it |
 |---|---|---|
-| `name` | `name` in `ch` | |
+| `name` | `name`, `lo` in `ch` | |
 | `rgb` | `rgb` in `ch` | |
 | `fader` | `fader`, `ft` in `ch` | the fader, touch and release |
-| `pan` | `pan`, `pt` in `ch` | the V-Pot, its push |
+| `pan` | `pan`, `pt`, `vs`, `vp` in `ch` | the V-Pot, its push (UF8); the eight EQ pots (UC1) |
 | `mute` | `mute` in `ch` | CUT |
 | `solo` | `solo` in `ch` | SOLO |
 | `sel` | `sel` in `ch` | SEL |
@@ -77,6 +77,7 @@ of their field. The fields:
 | `sends` | the line `sends` | |
 | `transport` | the line `transport` | |
 | `actions` | the lines `actions` and `lamp` | |
+| `strip` | the lines `strip`, `sp`, `sk`, `gr` | the UC1's pots and keys by role |
 
 ## 4. Client to ORC
 
@@ -95,6 +96,10 @@ of their field. The fields:
   moves it. `ft`: the text under the fader, as the DAW formats it ("-3.2"). ORC never computes dB itself.
 - `pan`: 0 left, 0.5 centre, 1 right. `pt`: its text ("C", "L20").
 - `mute`, `solo`, `sel`, `arm`: `true` or `false`.
+- `vs`, `vp`: the V-Pot's ring as the DAW shows it, whatever is on it (the pan, or in Mackie Control's EQ, plug-in
+  or send assignment a parameter). `vs` 0 off, 1 from the left with `vp` 0 to 1, 2 from the centre with `vp` -1 to
+  1. `lo`: the strip's second text line, where such a DAW puts the parameter's value. The UC1 shows the eight
+  V-Pots on its EQ pots, with `name` and `lo` while one is turned.
 
 ### `clear`: an empty strip
 
@@ -142,6 +147,30 @@ can send them now and see them used once ORC does, without a protocol change.
 - `actions`: what the client offers for keys (`id`, `name`, `toggle`). `state` sets a toggle's state.
 - `lamp`: a key's lamp by action id, `v` 0 off, 1 on, 2 blinking.
 
+### `strip`, `sp`, `sk`, `gr`: a channel strip by name
+
+For a client inside the DAW that knows the plug-in on the selected track (a hosting plug-in such as ORC Link): the
+UC1 then works that plug-in, control by control, as SSL's UC1 works its own channel strip. It needs `strip` in
+`owns`. Two parts, as on the UC1: `"part":"cs"` the channel strip, `"part":"bc"` the bus compressor.
+
+```json
+{"ev":"strip","part":"cs","track":"Vox","plugin":"Channel EQ","rgb":"FF8000","n":3,"bypass":false}
+{"ev":"sp","part":"cs","role":"hfGain","v":0.75,"x":"+6.0 dB","name":"High Gain"}
+{"ev":"sk","part":"cs","role":"eqIn","on":true}
+{"ev":"gr","comp":4.0,"gate":0,"bus":2.5}
+{"ev":"strip","part":"cs","none":true}
+```
+
+- `strip`: the plug-in instance the part works: `track`, `plugin` (its name), `rgb`, `n` (its number, on the UC1's
+  segment display) and `bypass`. A partial update. `none` true: the part works nothing (its pots dark).
+- `sp`: a parameter by the UC1 role it is on. The roles are the names of the UC1's pots in the guide's UC1
+  section (`hfGain`, `compThreshold`, `bcRatio`, `level` ...). `v` 0 to 1 the pot's ring (left out: the pot is
+  dark), `x` the value as the plug-in prints it, `name` as the plug-in names it. The UC1 shows `name` and `x`
+  while the pot turns.
+- `sk`: a key's lamp by its role (`eqIn`, `hfBell`, `dynIn` ...), `on` true or false.
+- `gr`: gain reduction in dB, 0 to 20: `comp` and `gate` on the channel strip's ladders, `bus` on the needle.
+- While a part is present the UC1 works it, before the eight V-Pots. SOLO and CUT stay the selected track's.
+
 ### `ext`: a message for an extension
 
 ```json
@@ -169,6 +198,10 @@ with an `error`. A line may be 64 KB.
 {"ev":"action","id":"undo"}
 {"ev":"press","id":"undo","down":true}
 {"ev":"jog","d":-1}
+{"ev":"vpot","strip":3,"n":2}
+{"ev":"sturn","part":"cs","role":"hfGain","n":2,"fine":false}
+{"ev":"spress","part":"cs","role":"eqIn","down":true}
+{"ev":"spick","part":"cs","d":1}
 {"ev":"error","msg":"strip is 0-7"}
 ```
 
@@ -186,6 +219,12 @@ with an `error`. A line may be 64 KB.
 - `action`, `press`, `jog`: an action run, a key held (`down` true) and let go, the jog wheel in detents. They
   reach a client that owns `actions` (`action`, `press`) or `transport` (`jog`). A socket client gets them once
   ORC puts its actions on keys; today only the Mackie Control side uses them.
+- `vpot`: a strip's V-Pot turned, `n` detents, whatever the DAW has on it (the UC1's EQ pots). To the owner of
+  `pan`.
+- `sturn`, `spress`, `spick`: the channel strip by name, to the owner of `strip`. A pot turned (`role`, `n`
+  detents, `fine` while FINE is on), a key pressed and let go (`role`, `down`), the next or the previous instance
+  (`d` 1 or -1: the CHANNEL encoder for `cs`, the second encoder for `bc`). The client changes the plug-in and
+  answers with `sp`, `sk` or `strip`.
 - `ext`: `{"ev":"ext","ext":"<id>","data":...}`, a message from extension `<id>` (`orc.daw.send`), for any
   client, whatever it owns.
 - `error`: what was wrong with a line. ORC keeps the connection unless the error says it closes (refused
@@ -288,6 +327,15 @@ The UF1: without TotalMix in ORC, the UF1 shows the DAW while one is connected. 
 on the UF1 or the menu "Show on UF1", DAW, brings it. The channel is the track the DAW has selected; the four
 pots ride the volume of four tracks from it (with SHIFT their pan, 5-8 the next four); the arrow keys step the
 profile's soft-key banks, and the four display keys are its keys 1-4 (5-8 with SHIFT).
+
+The UC1: the same as the UF1, without TotalMix by itself, with it the menu "Show on UC1", DAW. It works the track
+the DAW has selected: the output pot is its fader (FINE finer), SOLO, CUT and CHANNEL IN its solo, mute and
+select, SOLO CLEAR clears every solo, the CHANNEL encoder selects the next or the previous track. The eight EQ pots
+(HF gain and frequency, HMF gain, frequency and Q, LMF gain, frequency and Q) are the DAW's eight V-Pots with what
+it puts on them; BACK opens the list of Mackie Control's assignments (Track, Send, Pan, Plug-in, EQ, Instrument),
+the second encoder moves in it and CONFIRM picks one. A push on the second encoder is TRANSPORT, as on SSL's UC1:
+the encoder is the jog, BACK stop, CONFIRM play. A client that sends a channel strip by name (section 4) comes
+first.
 
 Windows: the ports need Windows 11 25H2 or later and use Microsoft's Windows MIDI Services API, which ORC brings
 along as a preview until Windows includes it. A port stays until ORC quits, also while its slot is off: on a

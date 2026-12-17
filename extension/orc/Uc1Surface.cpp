@@ -1,6 +1,7 @@
 #include "Uc1Surface.h"
 
 #include "Bindings.h"
+#include "DawUc1.h"
 #include "ExtHost.h"
 #include "Brightness.h"
 #include "OrcLog.h"
@@ -66,6 +67,9 @@ Uc1Surface::Uc1Surface(rmei::State& in, surfsleep::Clock& sleep, std::atomic<boo
         for (auto& link : h->uc1Faces()) ext_.push_back(std::make_unique<ExtUc1Face>(link));
         ov_ = h->uc1Overlays();
     }
+    // ⇨ THE DAW ON THE UC1 (DawUc1.h, plan 20): one more face for the same painter.
+    ext_.push_back(std::make_unique<ExtUc1Face>(std::make_shared<daw::DawUc1>()));
+    dawFace_ = static_cast<int>(ext_.size()) - 1;
     cLamp_.fill(-1);
     dev_.setButtonHandler([this](const uc1::ButtonEvent& e) { onButton_(e); });
     dev_.setKnobHandler([this](const uc1::KnobEvent& e) { onKnob_(e); });
@@ -230,6 +234,10 @@ bool Uc1Surface::paintBase_()
                     extMode_.store(extNow_() == static_cast<int>(i) ? -1 : static_cast<int>(i));
             if (want.empty()) extMode_.store(-1);
         }
+        // ⇨ WITHOUT TOTALMIX THE UC1 SHOWS THE DAW (plan 20, as the UF1): while a
+        // DAW is connected and nothing else was asked for.
+        if (!totalMixOn_.load() && extMode_.load() < 0 && dawFace_ >= 0 && ext_[static_cast<size_t>(dawFace_)]->alive())
+            extMode_.store(dawFace_);
         const int m = extNow_();
         if (m != extPainted_) {
             if (extPainted_ >= 0) {

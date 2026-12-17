@@ -137,6 +137,7 @@ void McuClient::push_(std::int64_t nowMs)
         nameDirty_[static_cast<size_t>(s)] = false;
         now.fader = sh_.faderKnown[static_cast<size_t>(s)] ? sh_.fader[static_cast<size_t>(s)] : -1;
         now.ring  = sh_.ring[static_cast<size_t>(s)];
+        now.lower = mcu::trimRight(sh_.lcd.cell(1, s));
         now.mute  = lit(mcu::cutLed(sh_, s));
         now.solo  = lit(mcu::soloLed(sh_, s));
         now.sel   = lit(sh_.led[mcu::note::Select + s]);
@@ -153,7 +154,14 @@ void McuClient::push_(std::int64_t nowMs)
             snprintf(b, sizeof(b), "%.5f", now.fader / static_cast<double>(mcu::kPbMax));
             add(std::string("\"fader\":") + b);
         }
+        if (now.lower != was.lower || !was.known) add("\"lo\":" + jsonString(now.lower));
         if (now.ring != was.ring) {
+            // The ring as it is, whatever the assignment (plan 20, U-D2).
+            const mcu::RingView rv = mcu::ringView(static_cast<std::uint8_t>(now.ring < 0 ? 0 : now.ring));
+            const int vs = rv.uf8Mode == 0x01 ? 1 : rv.uf8Mode == 0x02 ? 2 : 0;
+            char vb[48];
+            snprintf(vb, sizeof(vb), "\"vs\":%d,\"vp\":%.4f", vs, rv.value);
+            add(vb);
             const double pan = panOfRing(static_cast<std::uint8_t>(now.ring));
             if (pan >= 0.0) {
                 pan_[static_cast<size_t>(s)] = pan;
@@ -257,6 +265,9 @@ void McuClient::toMcu_(const std::string& line, std::vector<mcu::Bytes>& out, st
                 was = v;
             }
         }
+    } else if (ev == "vpot" && stripOk) {
+        const int d = (raw(root, "n") ? std::atoi(raw(root, "n")) : 0);
+        if (d != 0) out.push_back(mcu::vpotMsg(strip, std::clamp(d, -0x3F, 0x3F)));
     } else if (ev == "touch" && stripOk) {
         const char* on = raw(root, "on");
         const bool t = on && std::strcmp(on, "true") == 0;

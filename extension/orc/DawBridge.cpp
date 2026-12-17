@@ -13,7 +13,7 @@ namespace orc::daw {
 namespace {
 
 constexpr const char* kFieldNames[] = { "name", "rgb", "fader", "pan", "mute", "solo", "sel",
-                                        "arm", "meter", "focus", "sends", "transport", "actions" };
+                                        "arm", "meter", "focus", "sends", "transport", "actions", "strip" };
 static_assert(sizeof(kFieldNames) / sizeof(kFieldNames[0]) == static_cast<size_t>(Field::Count),
               "a name per field");
 
@@ -296,6 +296,9 @@ Bridge::Result Bridge::line_(int slot, const std::string& text)
         if (mine(Field::Fader, root, "ft"))    c.faderText = strOf(root, "ft");
         if (mine(Field::Pan, root, "pan"))     c.pan = clamp01(numOf(root, "pan", 0.5));
         if (mine(Field::Pan, root, "pt"))      c.panText = strOf(root, "pt");
+        if (mine(Field::Pan, root, "vs"))      c.vpotStyle = std::clamp(std::atoi(raw(root, "vs")), 0, 2);
+        if (mine(Field::Pan, root, "vp"))      c.vpot = std::clamp(numOf(root, "vp"), -1.0, 1.0);
+        if (mine(Field::Name, root, "lo"))     c.lower = strOf(root, "lo");
         if (mine(Field::Mute, root, "mute"))   c.mute = flagOf(root, "mute");
         if (mine(Field::Solo, root, "solo"))   c.solo = flagOf(root, "solo");
         if (mine(Field::Sel, root, "sel"))     c.sel  = flagOf(root, "sel");
@@ -305,6 +308,45 @@ Bridge::Result Bridge::line_(int slot, const std::string& text)
     if (ev == "clear") {   // a strip with nothing on it (fewer tracks than strips)
         const int i = has(root, "strip") ? std::atoi(raw(root, "strip")) : -1;
         if (i >= 0 && i < kStrips) s.ch[static_cast<size_t>(i)] = Channel{};
+        return r;
+    }
+    // ⇨ THE CHANNEL STRIP BY NAME (plan 20, U-D3).
+    if (ev == "strip" || ev == "sp" || ev == "sk") {
+        if (!(s.owns & bit(Field::Strip))) { ++s.dropped; s.lastError = "not owned: strip"; return r; }
+        const std::string part = strOf(root, "part");
+        if (part != "cs" && part != "bc") { r.reply.push_back(errorLine("part is cs or bc")); return r; }
+        StripPart& p = part == "cs" ? s.cs : s.bc;
+        if (ev == "strip") {
+            if (flagOf(root, "none")) { p = StripPart{}; return r; }
+            p.present = true;
+            if (has(root, "track"))  p.track  = strOf(root, "track");
+            if (has(root, "plugin")) p.plugin = strOf(root, "plugin");
+            if (has(root, "rgb")) {
+                const std::string v = strOf(root, "rgb");
+                p.hasRgb = !v.empty();
+                p.rgb = p.hasRgb ? static_cast<std::uint32_t>(std::strtoul(v.c_str(), nullptr, 16)) & 0xFFFFFFu : 0;
+            }
+            if (has(root, "n"))      p.number = std::max(0, std::atoi(raw(root, "n")));
+            if (has(root, "bypass")) p.bypass = flagOf(root, "bypass");
+            return r;
+        }
+        const std::string role = strOf(root, "role");
+        if (role.empty()) { r.reply.push_back(errorLine("role is missing")); return r; }
+        if (ev == "sp") {
+            StripParam& q = p.params[role];
+            q.value = has(root, "v") ? std::clamp(numOf(root, "v"), 0.0, 1.0) : -1.0;
+            if (has(root, "x"))    q.text = strOf(root, "x");
+            if (has(root, "name")) q.name = strOf(root, "name");
+        } else {
+            p.keys[role] = flagOf(root, "on") ? 1 : 0;
+        }
+        return r;
+    }
+    if (ev == "gr") {
+        if (!(s.owns & bit(Field::Strip))) { ++s.dropped; s.lastError = "not owned: strip"; return r; }
+        if (has(root, "comp")) s.grComp = std::clamp(numOf(root, "comp"), 0.0, 20.0);
+        if (has(root, "gate")) s.grGate = std::clamp(numOf(root, "gate"), 0.0, 20.0);
+        if (has(root, "bus"))  s.grBus  = std::clamp(numOf(root, "bus"), 0.0, 20.0);
         return r;
     }
     if (ev == "total") {
@@ -544,6 +586,43 @@ void Bridge::jog(int delta)
     std::lock_guard<std::mutex> lk(mx_);
     if (!slots_[static_cast<size_t>(active_)].connected || !owns_(active_, Field::Transport)) return;
     queue_(active_, jogLine(delta));
+}
+
+void Bridge::vpot(int strip, int detents)
+{
+    if (detents == 0 || strip < 0 || strip >= kStrips) return;
+    gen_.fetch_add(1);
+    std::lock_guard<std::mutex> lk(mx_);
+    if (!slots_[static_cast<size_t>(active_)].connected || !owns_(active_, Field::Pan)) return;
+    queue_(active_, "{\"ev\":\"vpot\",\"strip\":" + std::to_string(strip) + ",\"n\":" + std::to_string(detents) + "}");
+}
+
+void Bridge::stripTurn(const std::string& part, const std::string& role, int detents, bool fine)
+{
+    if (detents == 0) return;
+    gen_.fetch_add(1);
+    std::lock_guard<std::mutex> lk(mx_);
+    if (!slots_[static_cast<size_t>(active_)].connected || !owns_(active_, Field::Strip)) return;
+    queue_(active_, "{\"ev\":\"sturn\",\"part\":" + jsonString(part) + ",\"role\":" + jsonString(role)
+                    + ",\"n\":" + std::to_string(detents) + ",\"fine\":" + (fine ? "true" : "false") + "}");
+}
+
+void Bridge::stripPress(const std::string& part, const std::string& role, bool down)
+{
+    gen_.fetch_add(1);
+    std::lock_guard<std::mutex> lk(mx_);
+    if (!slots_[static_cast<size_t>(active_)].connected || !owns_(active_, Field::Strip)) return;
+    queue_(active_, "{\"ev\":\"spress\",\"part\":" + jsonString(part) + ",\"role\":" + jsonString(role)
+                    + ",\"down\":" + (down ? "true" : "false") + "}");
+}
+
+void Bridge::stripPick(const std::string& part, int delta)
+{
+    if (delta == 0) return;
+    gen_.fetch_add(1);
+    std::lock_guard<std::mutex> lk(mx_);
+    if (!slots_[static_cast<size_t>(active_)].connected || !owns_(active_, Field::Strip)) return;
+    queue_(active_, "{\"ev\":\"spick\",\"part\":" + jsonString(part) + ",\"d\":" + std::to_string(delta) + "}");
 }
 
 void Bridge::runAction(const std::string& id)

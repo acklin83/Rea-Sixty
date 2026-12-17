@@ -16,6 +16,8 @@
 #include "DawPeer.h"
 #include "DawHui.h"
 #include "DawUf1.h"
+#include "DawUc1.h"
+#include "UC1Protocol.h"
 #include "DawMcu.h"
 #include "DawProfileStore.h"
 #include "DawServer.h"
@@ -780,6 +782,151 @@ int main()
         d.leave();
         mc.close();
         EXPECT(!d.alive());
+        br.reset();
+    }
+
+    // ── 4d. the DAW on the UC1 (plan 20, DawUc1.h): the selected track, the eight
+    //       V-Pots on the EQ pots, the assignment menu behind BACK, TRANSPORT ────
+    {
+        auto& br = daw::bridge();
+        br.reset();
+        using B = mcu::Bytes;
+        namespace kb = ::uc1::knob;
+        namespace kk = ::uc1::button;
+        auto feed = [](daw::McuClient& c, const B& b, int64_t t) { return c.fromDaw(b.data(), b.size(), t); };
+        auto has = [](const std::vector<B>& v, const B& b) {
+            for (const auto& x : v) if (x == b) return true;
+            return false;
+        };
+        daw::DawUc1 d;
+        EXPECT(d.id() == "daw" && !d.alive());
+        daw::McuClient mc(0, "Logic");
+        feed(mc, B{0xF0, 0x00, 0x00, 0x66, 0x14, 0x00, 0xF7}, 1000);
+        EXPECT(d.alive() == daw::kShipped);
+        auto lcd = [](int off, const std::string& t) {
+            B b{0xF0, 0x00, 0x00, 0x66, 0x14, 0x12, static_cast<uint8_t>(off)};
+            b.insert(b.end(), t.begin(), t.end());
+            b.push_back(0xF7);
+            return b;
+        };
+        // Logic in the EQ assignment: the parameter names on top, the values below.
+        feed(mc, lcd(0, "Freq   Gain   "), 1010);
+        feed(mc, lcd(0x38, "2.4k   +3.0   "), 1011);
+        feed(mc, B{0xB0, 0x30, 0x16}, 1012);                       // V-Pot 1: boost/cut, the centre
+        feed(mc, B{0xB0, 0x31, 0x01}, 1013);                       // V-Pot 2: a dot at the left
+        feed(mc, B{0x90, 0x2C, 0x7F}, 1014);                       // EQ lit
+        feed(mc, B{0x90, 0x19, 0x7F}, 1020);                       // strip 2 selected
+        feed(mc, B{0xE1, 0x00, 0x40}, 1030);                       // its fader in the middle
+        (void)mc.tick(1040);
+
+        auto sh = d.show();
+        EXPECT(sh->title == "Logic EQ" && sh->left == "Gain" && sh->number == 2 && sh->info == "DAW 1");
+        EXPECT(sh->rings[kb::kCSFaderLevel] > 0.49 && sh->rings[kb::kCSFaderLevel] < 0.51);
+        EXPECT(sh->rings[daw::kUc1VpotKnobs[0]] > 0.49 && sh->rings[daw::kUc1VpotKnobs[0]] < 0.51);   // the centre
+        EXPECT(sh->rings[daw::kUc1VpotKnobs[1]] >= 0 && sh->rings[daw::kUc1VpotKnobs[1]] < 0.01);
+        EXPECT(sh->rings[daw::kUc1VpotKnobs[2]] < 0);              // strip 3: no ring
+        EXPECT(sh->keys[kk::kChannelIn].lamp == 2 && sh->keys[kk::kSolo].lamp == 1);
+
+        // What it sends, as MCU: a V-Pot, the level in a hand, SOLO.
+        d.knob(kb::kCSHfGain, +2);
+        EXPECT(d.show()->readout == "Freq 2.4k");                  // the DAW's name and value while turned
+        d.knob(kb::kCSFaderLevel, +1);
+        d.button(kk::kSolo, true);
+        d.button(kk::kSolo, false);
+        auto o = mc.tick(1100);
+        EXPECT(has(o, B{0xB0, 0x10, 0x02}));                       // V-Pot 1 two right
+        EXPECT(has(o, B{0x90, 0x69, 0x7F}) && has(o, B{0x90, 0x69, 0x00}));   // strip 2 touched and let go
+        bool fader = false;
+        for (const auto& x : o) fader |= x.size() == 3 && x[0] == 0xE1;
+        EXPECT(fader);
+        EXPECT(has(o, B{0x90, 0x09, 0x7F}));                       // SOLO of strip 2
+
+        // BACK: the assignments, EQ in the middle; one on is Instrument, CONFIRM picks it.
+        d.button(kk::kBack, true);
+        sh = d.show();
+        EXPECT(sh->screen == 2 && sh->rows[2] == "EQ" && sh->rows[1] == "Plug-in");
+        d.knob(kb::kBcEncoder, +1);
+        EXPECT(d.show()->rows[2] == "Instrument");
+        d.button(kk::kConfirm, true);
+        EXPECT(d.show()->screen == 0);
+        o = mc.tick(1200);
+        EXPECT(has(o, B{0x90, 0x2D, 0x7F}) && has(o, B{0x90, 0x2D, 0x00}));
+
+        // TRANSPORT: a push of the second encoder; BACK stop, CONFIRM play, the encoder jogs.
+        d.button(kk::kSecEncPush, true);
+        d.button(kk::kBack, true);
+        d.button(kk::kConfirm, true);
+        d.knob(kb::kBcEncoder, -1);
+        o = mc.tick(1300);
+        EXPECT(has(o, B{0x90, 0x5D, 0x7F}) && has(o, B{0x90, 0x5E, 0x7F}) && has(o, B{0xB0, 0x3C, 0x41}));
+        EXPECT(d.show()->right == "TRANSPORT");
+        d.leave();
+        mc.close();
+        EXPECT(!d.alive());
+        br.reset();
+    }
+
+    // ── 4e. the channel strip by name (plan 20, U-D3): a client in the DAW (ORC
+    //       Link) says what plug-in the UC1 works; it comes before the V-Pots ────
+    {
+        auto& br = daw::bridge();
+        br.reset();
+        namespace kb = ::uc1::knob;
+        namespace kk = ::uc1::button;
+        auto out = [&](int slot, const std::string& what) {
+            for (const auto& l : br.takeOutgoing(slot)) if (l.find(what) != std::string::npos) return true;
+            return false;
+        };
+        // A client that does not own the strip: its lines are dropped.
+        auto r = br.line(-1, "{\"ev\":\"hello\",\"proto\":1,\"daw\":\"Sim\",\"owns\":[\"name\",\"sel\",\"solo\",\"mute\",\"fader\"]}");
+        const int a = r.slot;
+        br.line(a, "{\"ev\":\"strip\",\"part\":\"cs\",\"track\":\"Vox\"}");
+        EXPECT(!br.snapshot(a).cs.present && br.snapshot(a).dropped == 1);
+        br.reset();
+        r = br.line(-1, "{\"ev\":\"hello\",\"proto\":1,\"daw\":\"Sim\",\"owns\":[\"name\",\"sel\",\"solo\",\"mute\",\"fader\",\"strip\"]}");
+        const int s = r.slot;
+        EXPECT(s >= 0);
+        br.line(s, "{\"ev\":\"ch\",\"strip\":0,\"name\":\"Vox\",\"sel\":true}");
+        br.line(s, "{\"ev\":\"strip\",\"part\":\"cs\",\"track\":\"Vox\",\"plugin\":\"Channel EQ\",\"rgb\":\"FF8000\",\"n\":3}");
+        br.line(s, "{\"ev\":\"sp\",\"part\":\"cs\",\"role\":\"hfGain\",\"v\":0.75,\"x\":\"+6.0 dB\",\"name\":\"High Gain\"}");
+        br.line(s, "{\"ev\":\"sk\",\"part\":\"cs\",\"role\":\"eqIn\",\"on\":true}");
+        br.line(s, "{\"ev\":\"strip\",\"part\":\"bc\",\"track\":\"Mix\",\"plugin\":\"Glue\",\"bypass\":true}");
+        br.line(s, "{\"ev\":\"gr\",\"comp\":4,\"bus\":2.5}");
+        r = br.line(s, "{\"ev\":\"sp\",\"part\":\"xx\",\"role\":\"hfGain\"}");
+        EXPECT(anyContains(r.reply, "part is cs or bc"));
+
+        daw::DawUc1 d;
+        auto sh = d.show();
+        EXPECT(sh->title == "Channel EQ" && sh->left == "Vox" && sh->right == "Mix" && sh->number == 3);
+        EXPECT(sh->hasRgb && sh->rgb == 0xFF8000u);
+        EXPECT(sh->rings[kb::kCSHfGain] > 0.74 && sh->rings[kb::kCSHfGain] < 0.76 && sh->rings[kb::kCSHmfGain] < 0);
+        EXPECT(sh->keys[kk::kEqIn].set && sh->keys[kk::kEqIn].lamp == 2);
+        EXPECT(sh->keys[kk::kChannelIn].lamp == 2 && sh->keys[kk::kBusCompIn].lamp == 1 && sh->busBypass == 1);
+        EXPECT(sh->grComp == 4 && sh->grBus == 2.5);
+
+        // What it sends: the role turned, a key by its role, the instance picked.
+        d.knob(kb::kCSHfGain, +2);
+        EXPECT(d.show()->readout == "High Gain +6.0 dB");
+        d.knob(kb::kBCThreshold, -1);
+        d.button(kk::kEqIn, true);
+        d.knob(kb::kChannelEncoder, +1);
+        d.knob(kb::kBcEncoder, -1);
+        d.button(kk::kSolo, true);
+        const auto lines = br.takeOutgoing(s);
+        auto has = [&](const std::string& w) {
+            for (const auto& l : lines) if (l.find(w) != std::string::npos) return true;
+            return false;
+        };
+        EXPECT(has("\"ev\":\"sturn\",\"part\":\"cs\",\"role\":\"hfGain\",\"n\":2,\"fine\":false"));
+        EXPECT(has("\"ev\":\"sturn\",\"part\":\"bc\",\"role\":\"bcThreshold\",\"n\":-1"));
+        EXPECT(has("\"ev\":\"spress\",\"part\":\"cs\",\"role\":\"eqIn\",\"down\":true"));
+        EXPECT(has("\"ev\":\"spick\",\"part\":\"cs\",\"d\":1") && has("\"ev\":\"spick\",\"part\":\"bc\",\"d\":-1"));
+        EXPECT(has("\"ev\":\"key\",\"strip\":0"));      // SOLO: the DAW's track
+        (void)out;
+        // The strip gone: back to the V-Pots.
+        br.line(s, "{\"ev\":\"strip\",\"part\":\"cs\",\"none\":true}");
+        br.line(s, "{\"ev\":\"strip\",\"part\":\"bc\",\"none\":true}");
+        EXPECT(d.show()->title == "Sim");
         br.reset();
     }
 

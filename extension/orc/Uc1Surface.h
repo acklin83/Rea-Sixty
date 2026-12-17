@@ -46,6 +46,9 @@ class Uc1Surface {
     // One pass of the Surface's loop: retry the device every 2 s while it is
     // shut, paint while it is open. `yielding`: REAPER holds the surfaces.
     void tick(bool yielding);
+    // Whether TotalMix is in use (Surface's loop, every pass): without it the UC1
+    // shows the DAW while one is connected (plan 20, U-D4, as the UF1).
+    void setTotalMixOn(bool on) { totalMixOn_.store(on); }
     void off();
     void close();
     // Asleep (dark) or awake at the Brightness steps (Brightness.h).
@@ -118,6 +121,8 @@ class Uc1Surface {
     // The extensions' UC1 faces, made when the surface is, kept for its life.
     std::vector<std::unique_ptr<ExtUc1Face>> ext_;
     std::atomic<int>                         extMode_{-1};
+    int                                      dawFace_ = -1;      // the DAW's face in ext_ (DawUc1.h)
+    std::atomic<bool>                        totalMixOn_{true};
     int                                      extPainted_ = -1;   // loop thread
     std::vector<std::shared_ptr<ext::Uc1Overlay>> ov_;
     mutable std::mutex                    ovMu_;

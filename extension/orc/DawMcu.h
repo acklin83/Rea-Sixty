@@ -59,6 +59,7 @@ class McuClient : public DawClient {
         std::string name;
         int         fader = -1;          // pitch bend, -1 = never sent
         int         ring  = -1;
+        std::string lower;               // the scribble's bottom row (plan 20, U-D2)
         int         colour = -1;
         bool        mute = false, solo = false, sel = false, arm = false;
     };

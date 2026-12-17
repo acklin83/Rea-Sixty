@@ -43,7 +43,7 @@ constexpr int kProto  = 1;   // ⚠ provisional until a client we did not write 
 
 // The fields a source can own. Bit i of an owns mask = Field i.
 enum class Field : int { Name, Rgb, Fader, Pan, Mute, Solo, Sel, Arm, Meter,
-                         Focus, Sends, Transport, Actions, Count };
+                         Focus, Sends, Transport, Actions, Strip, Count };
 constexpr std::uint32_t kAllFields = (1u << static_cast<int>(Field::Count)) - 1u;
 const char* fieldName(Field f);
 
@@ -59,9 +59,37 @@ struct Channel {
     std::string   panText;
     bool          mute = false, solo = false, sel = false, arm = false;
     double        meterL = -150.0, meterR = -150.0;   // dBFS
+    // ⇨ THE V-POT AS THE DAW SHOWS IT (plan 20, U-D2): in Mackie Control it is
+    // the pan only in the pan assignment; in EQ, plug-in or send the DAW puts a
+    // parameter there, its name in the scribble's top row (`name`) and its value
+    // in the bottom row (`lower`). Its ring: style 0 off, 1 from the left (0..1),
+    // 2 from the centre (-1..1). Owned with the pan.
+    int           vpotStyle = 0;
+    double        vpot = 0.0;
+    std::string   lower;
 };
 
 struct Param  { std::string name, text; double value = 0.0; };
+
+// ⇨ A CHANNEL STRIP BY NAME (plan 20, U-D3): what a client inside the DAW (ORC
+// Link, Frank 17.12.2026) says about the plug-in the UC1 works. Two parts, as on
+// SSL's UC1: "cs" the channel strip, "bc" the bus compressor. A parameter by its
+// UC1 role, the names of ext::uc1KnobName / uc1ButtonName ("hfGain", "eqIn").
+struct StripParam {
+    double      value = -1.0;   // 0..1; -1 = the role has none (its pot dark)
+    std::string text;           // as the plug-in prints it, "+3.0 dB"
+    std::string name;           // as the plug-in names it, "HF Gain"
+};
+struct StripPart {
+    bool          present = false;
+    std::string   track, plugin;
+    bool          hasRgb = false;
+    std::uint32_t rgb = 0;
+    int           number = 0;   // the instance's place, the UC1's segment display
+    bool          bypass = false;
+    std::map<std::string, StripParam> params;   // by knob role
+    std::map<std::string, int>        keys;     // by key role: 0 off, 1 on
+};
 struct Send   { std::string name, text; double level = 0.0; bool on = false; };
 struct Action { std::string id, name; bool toggle = false, on = false; };
 
@@ -86,6 +114,9 @@ struct Slot {
     std::vector<Action> actions;
     bool          play = false, rec = false, cycle = false;
     std::string   timecode;
+    // The channel strip by name (Field::Strip, plan 20, U-D3).
+    StripPart     cs, bc;
+    double        grComp = 0, grGate = 0, grBus = 0;   // dB, 0..20
     int           dropped = 0;       // values for fields the client does not own
     int           errors  = 0;       // "error" answers to its lines (daw_check counts them)
     std::string   lastError;
@@ -165,6 +196,15 @@ class Bridge {
     void press(const std::string& id, bool down);
     // The DAW's jog wheel (the CHANNEL encoder in NAV), in detents.
     void jog(int delta);
+    // A strip's V-Pot turned, in detents: whatever the DAW has on it now (plan 20,
+    // U-D2). With the pan.
+    void vpot(int strip, int detents);
+    // The channel strip by name (plan 20, U-D3), to a client that owns "strip":
+    // a pot turned (its role, the detents, FINE), a key pressed or let go, the
+    // next or the previous instance. `part` "cs" or "bc".
+    void stripTurn(const std::string& part, const std::string& role, int detents, bool fine);
+    void stripPress(const std::string& part, const std::string& role, bool down);
+    void stripPick(const std::string& part, int delta);
 
     // Everything back to nothing (tests, and ORC switching the bridge off).
     void reset();

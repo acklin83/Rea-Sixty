@@ -18,6 +18,8 @@
 // way through Port::post, which only queues. A slow script shows older values, it
 // never stalls a fader (plan A, risk "Luau im 60-Hz-Takt").
 
+#include "Uc1Names.h"
+
 #include <array>
 #include <atomic>
 #include <cstdint>
@@ -525,24 +527,36 @@ struct Uc1Show {
 
 // The pots by name (onKnob, show{ knobs }) and the keys (onButton, show{ keys }).
 // Not keys of an extension: 360 and PRESETS.
-const char* uc1KnobName(std::uint8_t id);
-int         uc1KnobId(const std::string& name);
-const char* uc1ButtonName(std::uint8_t id);
-int         uc1ButtonId(const std::string& name);
+// uc1KnobName, uc1KnobId, uc1ButtonName, uc1ButtonId: Uc1Names.h (included above).
 
 struct Uc1Refs { int onKnob = 0, onButton = 0, onLeave = 0; };
 
-class Uc1Link {
+// ⇨ WHAT THE UC1 PAINTER PAINTS FROM (ExtUc1Face.h): an extension's Uc1Link, or
+// the DAW bridge's active slot (DawUc1.h, plan 20). One painter for both, as on
+// the UF1 (Uf1Source): TotalMix is one face among them, never the UC1's owner.
+class Uc1Source {
+  public:
+    virtual ~Uc1Source() = default;
+    virtual const std::string& id() const = 0;
+    virtual bool alive() const = 0;
+    virtual std::shared_ptr<const Uc1Show> show() const = 0;
+    // Device thread.
+    virtual void knob(std::uint8_t id, int steps) = 0;
+    virtual void button(std::uint8_t id, bool down) = 0;
+    virtual void leave() = 0;
+};
+
+class Uc1Link : public Uc1Source {
   public:
     Uc1Link(std::string id, std::string name, std::shared_ptr<Port> port, Uc1Refs refs)
         : id_(std::move(id)), name_(std::move(name)), port_(std::move(port)), refs_(refs),
           show_(std::make_shared<Uc1Show>())
     {
     }
-    const std::string& id() const   { return id_; }
-    const std::string& name() const { return name_; }
-    bool alive() const              { return port_->alive(); }
-    std::shared_ptr<const Uc1Show> show() const
+    const std::string& id() const override { return id_; }
+    const std::string& name() const        { return name_; }
+    bool alive() const override            { return port_->alive(); }
+    std::shared_ptr<const Uc1Show> show() const override
     {
         std::lock_guard<std::mutex> lk(mu_);
         return show_;
@@ -554,9 +568,9 @@ class Uc1Link {
     }
 
     // Device thread. Turns are folded per pot while the script is busy.
-    void knob(std::uint8_t id, int steps);
-    void button(std::uint8_t id, bool down);
-    void leave();
+    void knob(std::uint8_t id, int steps) override;
+    void button(std::uint8_t id, bool down) override;
+    void leave() override;
 
   private:
     const std::string     id_, name_;

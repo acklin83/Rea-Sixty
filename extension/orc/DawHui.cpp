@@ -212,6 +212,13 @@ void HuiClient::toHui_(const std::string& line, std::vector<mcu::Bytes>& out)
             }
             was = v;
         }
+    } else if (ev == "vpot" && stripOk) {
+        int steps = (raw(root, "n") ? std::atoi(raw(root, "n")) : 0);
+        while (steps != 0) {
+            const int d = std::clamp(steps, -0x3F, 0x3F);
+            out.push_back(hui::vpotMsg(strip, d));
+            steps -= d;
+        }
     } else if (ev == "touch" && stripOk) {
         const char* on = raw(root, "on");
         put(hui::touchMsg(strip, on && std::strcmp(on, "true") == 0));

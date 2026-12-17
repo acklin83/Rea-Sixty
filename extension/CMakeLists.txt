@@ -1523,6 +1523,7 @@ if(APPLE)
         orc/OrcConfig.cpp
         orc/OrcMenu.cpp
         orc/DawUf1.cpp
+        orc/DawUc1.cpp
         orc/OrcApp.mm
         # Media keys and the system volume (OrcMedia.h, docs/orc-media-keys-plan.md).
         orc/OrcMediaMac.mm
@@ -1897,7 +1898,7 @@ if(APPLE)
 
     # The DAW bridge without a DAW or a device: slots, owners, the socket, the
     # face on a UF8 in software (ORC DAW Bridge plan, stage 2).
-    add_executable(test_daw_bridge tests/test_daw_bridge.cpp orc/Uf8Faces.cpp orc/DawUf1.cpp ${ORC_SHARED_SOURCES} ${ORC_DAW_SOURCES})
+    add_executable(test_daw_bridge tests/test_daw_bridge.cpp orc/Uf8Faces.cpp orc/DawUf1.cpp orc/DawUc1.cpp ${ORC_SHARED_SOURCES} ${ORC_DAW_SOURCES})
     add_dependencies(test_daw_bridge orc_libusb)
     target_include_directories(test_daw_bridge PRIVATE src orc vendor/WDL "${WDL_DIR}"
         "${ORC_LIBUSB_PREFIX}/install/include/libusb-1.0")
@@ -2093,7 +2094,7 @@ if(WIN32 AND ORC_WINDOWS)
     target_link_libraries(test_ext_surfaces PRIVATE orc_luau)
     add_test(NAME ext_surfaces COMMAND test_ext_surfaces)
 
-    add_executable(test_daw_bridge tests/test_daw_bridge.cpp orc/Uf8Faces.cpp orc/DawUf1.cpp ${ORC_SHARED_SOURCES} ${ORC_DAW_SOURCES})
+    add_executable(test_daw_bridge tests/test_daw_bridge.cpp orc/Uf8Faces.cpp orc/DawUf1.cpp orc/DawUc1.cpp ${ORC_SHARED_SOURCES} ${ORC_DAW_SOURCES})
     orc_windows_program(test_daw_bridge)
     add_test(NAME daw_bridge COMMAND test_daw_bridge)
     add_executable(daw_sim tools/daw_sim.cpp)
@@ -2183,6 +2184,7 @@ if(WIN32 AND ORC_WINDOWS)
         orc/OrcConfig.cpp
         orc/OrcMenu.cpp
         orc/DawUf1.cpp
+        orc/DawUc1.cpp
         orc/OrcTray.cpp
         orc/OrcMediaWin.cpp
         orc/OrcWebWindow.cpp
@@ -2266,6 +2268,7 @@ if(ORC_LINUX)
         orc/OrcConfig.cpp
         orc/OrcMenu.cpp
         orc/DawUf1.cpp
+        orc/DawUc1.cpp
         orc/OrcLinux.cpp
         orc/OrcMediaLinux.cpp
         orc/Phones.cpp
@@ -2385,7 +2388,7 @@ if(ORC_LINUX)
     orc_linux_program(test_ext_surfaces)
     target_link_libraries(test_ext_surfaces PRIVATE orc_luau)
     add_test(NAME ext_surfaces COMMAND test_ext_surfaces)
-    add_executable(test_daw_bridge tests/test_daw_bridge.cpp orc/Uf8Faces.cpp orc/DawUf1.cpp ${ORC_SHARED_SOURCES} ${ORC_DAW_SOURCES})
+    add_executable(test_daw_bridge tests/test_daw_bridge.cpp orc/Uf8Faces.cpp orc/DawUf1.cpp orc/DawUc1.cpp ${ORC_SHARED_SOURCES} ${ORC_DAW_SOURCES})
     orc_linux_program(test_daw_bridge)
     add_test(NAME daw_bridge COMMAND test_daw_bridge)
     add_executable(daw_sim tools/daw_sim.cpp)

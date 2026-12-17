@@ -963,6 +963,7 @@ void Surface::loop_()
         }
         // ⇨ AND THE UC1 (block U): TotalMix on the selected channel.
         if (uc1_) {
+            uc1_->setTotalMixOn(use.enabled);
             if (use.uc1Enabled) uc1_->tick(/*yielding*/ false);
             else                uc1_->off();
         }
