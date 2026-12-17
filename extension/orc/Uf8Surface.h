@@ -18,6 +18,7 @@
 #include "RmeManager.h"
 #include "SurfaceSleep.h"
 #include "UF8Device.h"
+#include "ExtUf8Face.h"
 #include "Uf8Faces.h"
 #include "Uf8Frames.h"
 #include "Uf8Rme.h"
@@ -102,6 +103,16 @@ class Uf8Surface {
     // LAYER 2 / 3 (which 0 / 1): the mode it picks, -1 none (plan section 15).
     int layerMode_(int which) const;
     int layerExt_[2] = { -1, -1 };   // extFaces_ index of the Hue / DynaMount extension
+    // ⇨ THE OVERLAYS (plan 19, F1): all of them, and who owns which cell this pass
+    // (built in paint_, read by the input on the device thread as one snapshot).
+    std::vector<std::shared_ptr<ext::Uf8Overlay>> overlays_;
+    std::shared_ptr<const Uf8OverMap> overMap() const
+    {
+        std::lock_guard<std::mutex> lk(ovMu_);
+        return overMap_;
+    }
+    mutable std::mutex                ovMu_;
+    std::shared_ptr<const Uf8OverMap> overMap_ = std::make_shared<Uf8OverMap>();
     // The face of a mode. Exactly one per pass.
     Uf8Face& faceAt_(int m) const
     {

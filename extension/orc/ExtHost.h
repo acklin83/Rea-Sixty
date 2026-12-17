@@ -90,6 +90,8 @@ class Host {
 
     // The UF8 faces of the extensions that loaded, in folder order.
     std::vector<std::shared_ptr<Uf8Link>> uf8Faces() const;
+    // The UF8 overlays, first = first served when two want a cell (plan 19, F1).
+    std::vector<std::shared_ptr<Uf8Overlay>> uf8Overlays() const;
     std::vector<std::shared_ptr<Uf1Link>> uf1Faces() const;
     std::vector<std::shared_ptr<Uc1Link>> uc1Faces() const;
     // An event for every running extension ("surfacesLost", "surfacesBack", "modes").

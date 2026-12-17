@@ -554,6 +554,37 @@ struct Api {
         return 1;
     }
 
+    // One strip's fields (face:show and overlay:show alike).
+    static void readUf8Strip(lua_State* L, int e, const char* where, Uf8Strip& s)
+    {
+        s.name    = optText(L, e, "name", where);
+        s.value   = optText(L, e, "value", where);
+        s.readout = optText(L, e, "readout", where);
+        s.unit    = optText(L, e, "unit", where);
+        s.type    = optText(L, e, "type", where);
+        s.number  = optText(L, e, "number", where);
+        s.hasRgb  = optRgb(L, e, "colour", s.rgb, where);
+        const double f = optNumber(L, e, "fader", -1, where);
+        const double r = optNumber(L, e, "ring", -1, where);
+        s.fader = f < 0 ? -1 : std::min(f, 1.0);
+        s.ring  = r < 0 ? -1 : std::min(r, 1.0);
+        const std::string style = optText(L, e, "ringStyle", where);
+        if (!style.empty() && style != "uni" && style != "bi")
+            luaL_error(L, "face:show: %s.ringStyle is \"uni\" or \"bi\"", where);
+        s.bipolar = style == "bi";
+        const double m = std::clamp(optNumber(L, e, "meter", 0, where), 0.0, 1.0);
+        s.meterL = std::clamp(optNumber(L, e, "meterL", m, where), 0.0, 1.0);
+        s.meterR = std::clamp(optNumber(L, e, "meterR", m, where), 0.0, 1.0);
+        s.grComp = std::clamp(optNumber(L, e, "grComp", 0, where), 0.0, 20.0);
+        s.grGate = std::clamp(optNumber(L, e, "grGate", 0, where), 0.0, 20.0);
+        s.solo  = optBool(L, e, "solo", where);
+        s.cut   = optBool(L, e, "cut", where);
+        s.sel   = optBool(L, e, "sel", where);
+        s.hasSelRgb  = optRgb(L, e, "selColour", s.selRgb, where);
+        s.hasSoloRgb = optRgb(L, e, "soloColour", s.soloRgb, where);
+        s.hasCutRgb  = optRgb(L, e, "cutColour", s.cutRgb, where);
+    }
+
     // face:show{ strips = {...}, softKeys = {...} }: what the UF8 shows from now on.
     static int uf8Show(lua_State* L)
     {
@@ -574,32 +605,7 @@ struct Api {
                     snprintf(where, sizeof where, "strips[%d]", i + 1);
                     Uf8Strip& s = show->strips[static_cast<size_t>(i)];
                     s.present = true;
-                    s.name    = optText(L, e, "name", where);
-                    s.value   = optText(L, e, "value", where);
-                    s.readout = optText(L, e, "readout", where);
-                    s.unit    = optText(L, e, "unit", where);
-                    s.type    = optText(L, e, "type", where);
-                    s.number  = optText(L, e, "number", where);
-                    s.hasRgb  = optRgb(L, e, "colour", s.rgb, where);
-                    const double f = optNumber(L, e, "fader", -1, where);
-                    const double r = optNumber(L, e, "ring", -1, where);
-                    s.fader = f < 0 ? -1 : std::min(f, 1.0);
-                    s.ring  = r < 0 ? -1 : std::min(r, 1.0);
-                    const std::string style = optText(L, e, "ringStyle", where);
-                    if (!style.empty() && style != "uni" && style != "bi")
-                        luaL_error(L, "face:show: %s.ringStyle is \"uni\" or \"bi\"", where);
-                    s.bipolar = style == "bi";
-                    const double m = std::clamp(optNumber(L, e, "meter", 0, where), 0.0, 1.0);
-                    s.meterL = std::clamp(optNumber(L, e, "meterL", m, where), 0.0, 1.0);
-                    s.meterR = std::clamp(optNumber(L, e, "meterR", m, where), 0.0, 1.0);
-                    s.grComp = std::clamp(optNumber(L, e, "grComp", 0, where), 0.0, 20.0);
-                    s.grGate = std::clamp(optNumber(L, e, "grGate", 0, where), 0.0, 20.0);
-                    s.solo  = optBool(L, e, "solo", where);
-                    s.cut   = optBool(L, e, "cut", where);
-                    s.sel   = optBool(L, e, "sel", where);
-                    s.hasSelRgb  = optRgb(L, e, "selColour", s.selRgb, where);
-                    s.hasSoloRgb = optRgb(L, e, "soloColour", s.soloRgb, where);
-                    s.hasCutRgb  = optRgb(L, e, "cutColour", s.cutRgb, where);
+                    readUf8Strip(L, e, where, s);
                 } else if (!lua_isnil(L, -1)) {
                     luaL_error(L, "face:show: strips[%d] is not a table", i + 1);
                 }
@@ -636,6 +642,142 @@ struct Api {
         readKeyLamps(L, t, &uf8KeyId, show->keys, "face:show");
 
         x.uf8_->setShow(std::move(show));
+        return 0;
+    }
+
+    // ── plan 19, F1: the UF8's overlay ─────────────────────────────────────────
+
+    // A field is there (even false): the cell it belongs to is the overlay's.
+    static bool has(lua_State* L, int t, const char* key)
+    {
+        lua_getfield(L, t, key);
+        const bool there = !lua_isnil(L, -1);
+        lua_pop(L, 1);
+        return there;
+    }
+
+    // orc.uf8.overlay{ under = { "totalmix", "daw", "faces" }, onFader, onTouch, onVpot,
+    //                  onSoftKey, onKey, onChannel, onButton, onLeave }
+    static int uf8Overlay(lua_State* L)
+    {
+        Extension& x = ext(L);
+        needMain(L, "orc.uf8.overlay");
+        const char* w = "orc.uf8.overlay";
+        const auto& sf = x.manifest_.surfaces;
+        if (std::find(sf.begin(), sf.end(), "uf8") == sf.end())
+            luaL_error(L, "%s: \"uf8\" is not among the manifest's surfaces", w);
+        if (x.uf8Ov_) luaL_error(L, "%s: an extension has one UF8 overlay", w);
+        luaL_checktype(L, 1, LUA_TTABLE);
+        int under = 0;
+        lua_getfield(L, 1, "under");
+        if (lua_istable(L, -1)) {
+            const int ut = lua_gettop(L);
+            const int n = static_cast<int>(lua_objlen(L, ut));
+            for (int i = 1; i <= n; ++i) {
+                lua_rawgeti(L, ut, i);
+                const char* u = lua_isstring(L, -1) ? lua_tostring(L, -1) : "";
+                if      (std::string(u) == "totalmix") under |= kUnderTotalMix;
+                else if (std::string(u) == "daw")      under |= kUnderDaw;
+                else if (std::string(u) == "faces")    under |= kUnderFaces;
+                else luaL_error(L, "%s: under lists \"totalmix\", \"daw\" or \"faces\"", w);
+                lua_pop(L, 1);
+            }
+        } else if (!lua_isnil(L, -1)) {
+            luaL_error(L, "%s: under is a list", w);
+        }
+        lua_pop(L, 1);
+        if (under == 0) under = kUnderTotalMix | kUnderDaw;
+        Uf8Refs r;
+        r.onFader   = optFunction(L, 1, "onFader", w);
+        r.onTouch   = optFunction(L, 1, "onTouch", w);
+        r.onVpot    = optFunction(L, 1, "onVpot", w);
+        r.onSoftKey = optFunction(L, 1, "onSoftKey", w);
+        r.onKey     = optFunction(L, 1, "onKey", w);
+        r.onLeave   = optFunction(L, 1, "onLeave", w);
+        r.onChannel = optFunction(L, 1, "onChannel", w);
+        r.onButton  = optFunction(L, 1, "onButton", w);
+        x.uf8Ov_ = std::make_shared<Uf8Overlay>(
+            x.manifest_.id, under, std::make_shared<Uf8Link>(x.manifest_.id, x.manifest_.name, x.port_, r));
+        lua_createtable(L, 0, 1);
+        lua_pushcfunction(L, &Api::uf8OverlayShow, "show");
+        lua_setfield(L, -2, "show");
+        lua_setreadonly(L, -1, 1);
+        return 1;
+    }
+
+    // overlay:show{ strips = {...}, softKeys = {...}, keys = {...}, channel = true }:
+    // the cells it names are the overlay's from now on, the rest goes back.
+    static int uf8OverlayShow(lua_State* L)
+    {
+        Extension& x = ext(L);
+        if (!x.uf8Ov_) luaL_error(L, "overlay:show: no overlay (orc.uf8.overlay)");
+        const int t = lua_gettop(L) >= 2 ? 2 : 1;
+        luaL_checktype(L, t, LUA_TTABLE);
+        auto show = std::make_shared<Uf8OverShow>();
+        char where[32];
+
+        lua_getfield(L, t, "strips");
+        if (lua_istable(L, -1)) {
+            const int st = lua_gettop(L);
+            for (int i = 0; i < kUf8Strips; ++i) {
+                lua_rawgeti(L, st, i + 1);
+                if (lua_istable(L, -1)) {
+                    const int e = lua_gettop(L);
+                    snprintf(where, sizeof where, "strips[%d]", i + 1);
+                    Uf8Strip& s = show->strips[static_cast<size_t>(i)];
+                    s.present = true;
+                    readUf8Strip(L, e, where, s);
+                    auto& own = show->own[static_cast<size_t>(i)];
+                    auto any = [&](std::initializer_list<const char*> keys) {
+                        for (const char* k : keys) if (has(L, e, k)) return true;
+                        return false;
+                    };
+                    own[static_cast<int>(StripCell::Name)]  = any({ "name", "type", "number", "colour" });
+                    own[static_cast<int>(StripCell::Pot)]   = any({ "ring", "ringStyle", "value" });
+                    own[static_cast<int>(StripCell::Fader)] = any({ "fader", "readout", "unit" });
+                    own[static_cast<int>(StripCell::Solo)]  = any({ "solo", "soloColour" });
+                    own[static_cast<int>(StripCell::Cut)]   = any({ "cut", "cutColour" });
+                    own[static_cast<int>(StripCell::Sel)]   = any({ "sel", "selColour" });
+                    own[static_cast<int>(StripCell::Meter)] = any({ "meter", "meterL", "meterR", "grComp", "grGate" });
+                } else if (!lua_isnil(L, -1)) {
+                    luaL_error(L, "overlay:show: strips[%d] is not a table", i + 1);
+                }
+                lua_pop(L, 1);
+            }
+        } else if (!lua_isnil(L, -1)) {
+            luaL_error(L, "overlay:show: strips is not a table");
+        }
+        lua_pop(L, 1);
+
+        lua_getfield(L, t, "softKeys");
+        if (lua_istable(L, -1)) {
+            const int st = lua_gettop(L);
+            for (int i = 0; i < kUf8Strips; ++i) {
+                lua_rawgeti(L, st, i + 1);
+                if (lua_istable(L, -1)) {
+                    const int e = lua_gettop(L);
+                    snprintf(where, sizeof where, "softKeys[%d]", i + 1);
+                    Uf8SoftKey& k = show->soft[static_cast<size_t>(i)];
+                    k.label = optText(L, e, "label", where);
+                    k.lamp  = optLamp(L, e, "lamp", where);
+                    std::uint32_t rgb = 0;
+                    if (optRgb(L, e, "colour", rgb, where)) k.rgb = rgb;
+                    show->softOwn[static_cast<size_t>(i)] = true;
+                } else if (!lua_isnil(L, -1)) {
+                    luaL_error(L, "overlay:show: softKeys[%d] is not a table", i + 1);
+                }
+                lua_pop(L, 1);
+            }
+        } else if (!lua_isnil(L, -1)) {
+            luaL_error(L, "overlay:show: softKeys is not a table");
+        }
+        lua_pop(L, 1);
+
+        readKeyLamps(L, t, &uf8KeyId, show->keys, "overlay:show");
+        for (int id = 0; id < 128; ++id) show->keyOwn[static_cast<size_t>(id)] = show->keys[static_cast<size_t>(id)].set;
+        show->channel = optBool(L, t, "channel", "overlay:show");
+
+        x.uf8Ov_->setShow(std::move(show));
         return 0;
     }
 
@@ -2572,6 +2714,7 @@ bool Extension::setup_()
         close("base64");
         sub("uf8");
         fn("face", &Api::uf8Face);
+        fn("overlay", &Api::uf8Overlay);
         close("uf8");
         sub("uf1");
         fn("face", &Api::uf1Face);

@@ -79,6 +79,7 @@ Uf8Surface::Uf8Surface(rmei::State& in, std::atomic<int>& scBank,
             if (link->id() == "ch.stoersender.hue")       layerExt_[0] = static_cast<int>(extFaces_.size() - 1);
             if (link->id() == "ch.stoersender.dynamount") layerExt_[1] = static_cast<int>(extFaces_.size() - 1);
         }
+        overlays_ = host->uf8Overlays();
     }
     resetCache_();
     dev_.setRawInputHandler([this](const std::uint8_t* d, std::size_t n) { onRaw_(d, n); });
@@ -281,10 +282,16 @@ void Uf8Surface::paintLeds_()
         bk[b] = { bri == uf8::bindings::Brightness::Bright ? 2 : bri == uf8::bindings::Brightness::Dim ? 1 : 0,
                   (std::int64_t(c[0]) << 16) | (std::int64_t(c[1]) << 8) | std::int64_t(c[2]) };
     }
-    // A face that owns the global keys (the DAW profile) says how they light.
+    // A key an overlay owns lights as the overlay says (plan 19, F1); otherwise a
+    // face that owns the global keys (the DAW profile) says how they light.
+    const auto ovMap = overMap();
+    auto ov = [&](std::uint8_t id, Lamp dflt) {
+        Lamp l;
+        return overLamp(*ovMap, id, l) ? l : dflt;
+    };
     auto own = [&](std::uint8_t id, Lamp dflt) {
         const int k = fl.key[id];
-        return k >= 0 ? Lamp{ k, fl.keyCol[id] } : dflt;
+        return ov(id, k >= 0 ? Lamp{ k, fl.keyCol[id] } : dflt);
     };
     // The nav cross where it does something (TotalMix): all five dim white
     // (Frank 08.12.2026), dark where it does nothing.
@@ -307,22 +314,22 @@ void Uf8Surface::paintLeds_()
         { G::ZoomDown,  own(kZoomDown, nav) },
         // 360: lit while the settings window it opens is showing.
         { G::Btn360,   { settingsShown_.load() ? 2 : 1 } },
-        { G::VPotBank, bk[0] },
-        { G::Soft1,    bk[1] },
-        { G::Soft2,    bk[2] },
-        { G::Soft3,    bk[3] },
-        { G::Soft4,    bk[4] },
-        { G::Soft5,    bk[5] },
+        { G::VPotBank, ov(kVpotBank, bk[0]) },
+        { G::Soft1,    ov(kVpotBank + 1, bk[1]) },
+        { G::Soft2,    ov(kVpotBank + 2, bk[2]) },
+        { G::Soft3,    ov(kVpotBank + 3, bk[3]) },
+        { G::Soft4,    ov(kVpotBank + 4, bk[4]) },
+        { G::Soft5,    ov(kVpotBank + 5, bk[5]) },
         // SEND/PLUG-IN: the submix keys, in TotalMix only.
-        { G::SendPlugin1, sp[0] }, { G::SendPlugin2, sp[1] },
-        { G::SendPlugin3, sp[2] }, { G::SendPlugin4, sp[3] },
-        { G::SendPlugin5, sp[4] }, { G::SendPlugin6, sp[5] },
-        { G::SendPlugin7, sp[6] }, { G::SendPlugin8, sp[7] },
+        { G::SendPlugin1, ov(kSendPlugin1 + 0, sp[0]) }, { G::SendPlugin2, ov(kSendPlugin1 + 1, sp[1]) },
+        { G::SendPlugin3, ov(kSendPlugin1 + 2, sp[2]) }, { G::SendPlugin4, ov(kSendPlugin1 + 3, sp[3]) },
+        { G::SendPlugin5, ov(kSendPlugin1 + 4, sp[4]) }, { G::SendPlugin6, ov(kSendPlugin1 + 5, sp[5]) },
+        { G::SendPlugin7, ov(kSendPlugin1 + 6, sp[6]) }, { G::SendPlugin8, ov(kSendPlugin1 + 7, sp[7]) },
         // PAGE ◄ ►: lit where they lead somewhere (Uf8Rme::pageLamps).
-        { G::PageLeft,  fl.ownNav ? fl.pageKey[0] : Lamp{ pl.left ? 2 : 0 } },
-        { G::PageRight, fl.ownNav ? fl.pageKey[1] : Lamp{ pl.right ? 2 : 0 } },
-        { G::BankLeft,  fl.ownNav ? fl.bankNav[0] : Lamp{ bl.left ? 2 : 0 } },
-        { G::BankRight, fl.ownNav ? fl.bankNav[1] : Lamp{ bl.right ? 2 : 0 } },
+        { G::PageLeft,  ov(kPageLeft,  fl.ownNav ? fl.pageKey[0] : Lamp{ pl.left ? 2 : 0 }) },
+        { G::PageRight, ov(kPageRight, fl.ownNav ? fl.pageKey[1] : Lamp{ pl.right ? 2 : 0 }) },
+        { G::BankLeft,  ov(kBankLeft,  fl.ownNav ? fl.bankNav[0] : Lamp{ bl.left ? 2 : 0 }) },
+        { G::BankRight, ov(kBankRight, fl.ownNav ? fl.bankNav[1] : Lamp{ bl.right ? 2 : 0 }) },
     };
     static_assert(std::size(want) == std::tuple_size<decltype(cLed_)>::value);
     for (size_t i = 0; i < std::size(want); ++i) {
@@ -345,9 +352,11 @@ void Uf8Surface::paintLeds_()
     // dark again when another face takes over. Never sent, it stays the firmware's.
     {
         constexpr std::uint8_t kChannelKey = 0x51;
-        const int own = fl.key[kChannelKey];
+        Lamp ovl;
+        const bool byOverlay = overLamp(*ovMap, kChannelKey, ovl);
+        const int own = byOverlay ? ovl.state : fl.key[kChannelKey];
         if (own >= 0 || cChanLed_ != -1) {
-            const Lamp l = own >= 0 ? Lamp{ own, fl.keyCol[kChannelKey] } : Lamp{};
+            const Lamp l = byOverlay ? ovl : own >= 0 ? Lamp{ own, fl.keyCol[kChannelKey] } : Lamp{};
             const std::int64_t key = (l.col + 3) * 4 + l.state;
             if (cChanLed_ != key) {
                 cChanLed_ = key;
@@ -373,7 +382,12 @@ void Uf8Surface::paintLeds_()
         S state = S::Off;
         std::uint32_t rgb = 0;
         const int ownLamp = fl.key[u.id];
-        if (ownLamp >= 0) {
+        Lamp ovl;
+        if (!runsShow_(u.id) && overLamp(*ovMap, u.id, ovl)) {
+            // An overlay's key (plan 19, F1): its lamp, in its colour or white.
+            state = ovl.state == 2 ? S::Bright : ovl.state == 1 ? S::Dim : S::Off;
+            rgb = ovl.col >= 0 ? static_cast<std::uint32_t>(ovl.col) : 0xFFFFFFu;
+        } else if (ownLamp >= 0) {
             // The DAW profile's key: its lamp in white, as the global keys. An
             // extension's in its own colour, if it gave one.
             state = ownLamp == 2 ? S::Bright : ownLamp == 1 ? S::Dim : S::Off;
@@ -451,8 +465,25 @@ void Uf8Surface::paint_()
         for (auto& f : uf8::blankUnitFrames()) dev_.send(std::move(f));
         resetCache_();
     }
+    // ⇨ WHO OWNS WHICH CELL THIS PASS: the overlays that sit on what shows now.
+    {
+        const int m = modeNow_();
+        const int under = m == static_cast<int>(Mode::TotalMix) ? ext::kUnderTotalMix
+                        : m == static_cast<int>(Mode::Daw)      ? ext::kUnderDaw : ext::kUnderFaces;
+        auto map = std::make_shared<const Uf8OverMap>(buildOverMap(overlays_, under));
+        auto old = overMap();
+        // An overlay that stops sitting on the surface hears it once, as a face does.
+        for (const auto& o : old->ovs) {
+            bool still = false;
+            for (const auto& n : map->ovs) still = still || n == o;
+            if (!still) o->input().leave();
+        }
+        std::lock_guard<std::mutex> lk(ovMu_);
+        overMap_ = std::move(map);
+    }
     Uf8FaceFrame fr;
     face_().frame(fr);
+    applyOverMap(*overMap(), fr);
     const auto& views  = fr.views;
     const auto& colour = fr.colour;
     const auto& vu     = fr.vu;
@@ -537,24 +568,31 @@ void Uf8Surface::onFrame_(const uf8frames::Frame& f)
     const std::uint8_t cmd = f.b[1];
     Uf8Face& face = face_();
 
+    // ⇨ AN OVERLAY'S CELL (plan 19, F1): its input goes to the overlay, never to the
+    // face as well. The map is this pass's, the same the paint used.
+    const auto ovMap = overMap();
+
     if (cmd == 0x20 && f.b[2] == 0x02) {               // fader touch: FF 20 02 strip state
         const int s = f.b[3];
         if (s > 7) return;
         const bool on = f.b[4] != 0;
+        ext::Uf8Link* ovFader = ovMap->stripOwner(s, ext::StripCell::Fader);
         // A hand on a dark surface wakes it and is used at once, as on the UF1.
         (void)sleep_.wake(nowMs_(), on);
         if (on) {
             touched_[s].store(true);
             engaged_[s].store(false);
             dev_.sendPriority(uf8fader::limp(static_cast<std::uint8_t>(s)));
-            face.faderTouched(s);
+            if (ovFader) ovFader->touch(s, true);
+            else         face.faderTouched(s);
             return;
         }
         touched_[s].store(false);
         releasedMs_[s].store(nowMs_());
         // Release: the face decides (a stand moves once now, a lamp gets its last
         // value as the released one).
-        face.faderReleased(s);
+        if (ovFader) ovFader->touch(s, false);
+        else         face.faderReleased(s);
         return;
     }
     if (cmd == 0x21 && f.b[2] == 0x03) {               // fader position, under the hand only
@@ -567,7 +605,8 @@ void Uf8Surface::onFrame_(const uf8frames::Frame& f)
         if (!rd.usable) return;
         dev_.send(uf8fader::echo(static_cast<std::uint8_t>(s), rd.pbOut));
         const double lin = static_cast<double>(rd.pbOut) / static_cast<double>(uf8fader::kPbMax);
-        face.faderMoved(s, lin);
+        if (ext::Uf8Link* o = ovMap->stripOwner(s, ext::StripCell::Fader)) o->fader(s, lin);
+        else face.faderMoved(s, lin);
         return;
     }
     if (cmd == 0x24 && f.b[2] == 0x02) {               // V-Pot rotation
@@ -586,6 +625,7 @@ void Uf8Surface::onFrame_(const uf8frames::Frame& f)
         // The channel encoder is Main in every mode: monitor volume never hides
         // behind a light.
         if (pot == kChannelEncoder) {
+            if (ext::Uf8Link* o = ovMap->owner(ovMap->channel)) { o->channel(delta); return; }
             // The DAW profile has the encoder (CHANNEL / NAV); everywhere else it is Main.
             if (face.channelTurn(delta)) return;
             auto& mgr = rme::manager();
@@ -600,7 +640,8 @@ void Uf8Surface::onFrame_(const uf8frames::Frame& f)
             return;
         }
         if (pot >= 8) return;
-        face.vpot(pot, delta);
+        if (ext::Uf8Link* o = ovMap->stripOwner(pot, ext::StripCell::Pot)) o->vpot(pot, delta);
+        else face.vpot(pot, delta);
         return;
     }
     if (cmd == 0x22 && f.b[2] == 0x03) {               // button: FF 22 03 id 00 state
@@ -635,6 +676,30 @@ bool Uf8Surface::shiftNow_() const
 void Uf8Surface::onButton_(std::uint8_t id, bool pressed)
 {
     Uf8Face& face = face_();
+
+    // ⇨ AN OVERLAY'S KEY (plan 19, F1), before anything else: a strip key, a V-Pot
+    // push, a soft key or a named key it owns this pass. Never LAYER 1-3 and 360
+    // (no names, so never in the map), never a key the user put a show action on.
+    if (!runsShow_(id)) {
+        const auto ovMap = overMap();
+        if (id >= kStripKeys && id < kStripKeys + 24) {
+            const int s = (id - kStripKeys) / 3;
+            const int k = (id - kStripKeys) % 3;   // SOLO, CUT, SEL
+            const ext::StripCell c = k == 0 ? ext::StripCell::Solo : k == 1 ? ext::StripCell::Cut : ext::StripCell::Sel;
+            if (ext::Uf8Link* o = ovMap->stripOwner(s, c)) { o->key(s, static_cast<ext::StripKey>(k), pressed); return; }
+        } else if (id >= kVpotPush1 && id < kVpotPush1 + 8) {
+            const int s = id - kVpotPush1;
+            if (ext::Uf8Link* o = ovMap->stripOwner(s, ext::StripCell::Pot)) { o->key(s, ext::StripKey::Push, pressed); return; }
+        } else if (id >= kTopSoft1 && id < kTopSoft1 + 8) {
+            if (ext::Uf8Link* o = ovMap->owner(ovMap->soft[static_cast<size_t>(id - kTopSoft1)])) {
+                o->softKey(id - kTopSoft1, pressed);
+                return;
+            }
+        } else if (ext::Uf8Link* o = ovMap->owner(ovMap->key[id & 0x7F])) {
+            o->button(id, pressed);
+            return;
+        }
+    }
 
     if (id == kFine) {
         fineHeld_.store(pressed);

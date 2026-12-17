@@ -30,6 +30,70 @@ std::string cell(const std::string& utf8, std::size_t width)
     return s;
 }
 
+// ⇨ ONE STRIP INTO THE FRAME, THE ONE MAPPING for a face (every cell) and an
+// overlay (`only`: the cells it owns). `title` is what the CS-type cell shows
+// when the strip names no type; an overlay passes "" and leaves the cell alone.
+void stripCells(const ext::Uf8Strip& st, const std::string& title, int s, Uf8FaceFrame& out,
+                const std::array<bool, ext::kStripCells>* only)
+{
+    auto take = [&](ext::StripCell c) { return !only || (*only)[static_cast<size_t>(c)]; };
+    uf8strips::View& v = out.views[static_cast<size_t>(s)];
+    if (take(ext::StripCell::Name)) {
+        v.upper = cell(st.name, uf8::kUf8ScribbleChars);
+        if (!st.type.empty())  v.csType  = cell(st.type, 12);
+        else if (!only)        v.csType  = title;
+        if (!st.number.empty() || !only) v.chanNum = cell(st.number, 3);
+        if (st.hasRgb || !only) out.colour[static_cast<size_t>(s)] = st.hasRgb && st.rgb ? uf8::quantize(st.rgb) : 0;
+    }
+    if (take(ext::StripCell::Fader)) {
+        // The readout is a 6-character value and a 2-character unit cell
+        // (uf8::buildFaderDbReadout). Without a unit, characters 7 and 8 of
+        // the readout go into the unit cell, so 8 characters still show.
+        const std::string ro = cell(st.readout, st.unit.empty() ? uf8::kUf8ScribbleChars : 6);
+        v.faderText = ro.substr(0, std::min<std::size_t>(ro.size(), 6));
+        v.faderUnit = st.unit.empty() ? (ro.size() > 6 ? ro.substr(6) : std::string()) : cell(st.unit, 2);
+        // ⛔ The motor never fights the hand: the surface drives a strip only
+        // while it is not touched (uf8strips::paintStrip), and after the
+        // release it goes to the latest value here.
+        v.drive = st.fader >= 0;
+        if (v.drive)
+            v.faderPb = static_cast<std::uint16_t>(std::clamp(st.fader, 0.0, 1.0) * uf8fader::kPbMax + 0.5);
+    }
+    if (take(ext::StripCell::Pot)) {
+        v.valueLine = cell(st.value, kValueChars);
+        if (st.ring >= 0 && st.bipolar) {
+            // ⛔ 0x08, as Rea-Sixty sends its bipolar rings (main.cpp, the
+            // V-Pot pass); Protocol.h's comment names 0x02.
+            v.ring     = uf8::vpotPosBipolar(st.ring * 2.0 - 1.0);
+            v.ringMode = 0x08;
+        } else if (st.ring >= 0) {
+            v.ring     = uf8::vpotPosUnipolar(st.ring);
+            v.ringMode = 0x01;
+        } else {
+            v.ringMode = 0x03;
+        }
+    }
+    if (take(ext::StripCell::Sel)) {
+        v.sel    = st.sel;
+        v.selRgb = st.hasSelRgb ? st.selRgb : st.hasRgb ? st.rgb : 0xFFFFFFu;
+    }
+    if (take(ext::StripCell::Cut)) {
+        v.cut    = st.cut;
+        v.cutRgb = st.hasCutRgb ? (st.cutRgb ? st.cutRgb : 0x000001u) : 0;   // black stays black, not "class"
+    }
+    if (take(ext::StripCell::Solo)) {
+        v.solo    = st.solo;
+        v.soloRgb = st.hasSoloRgb ? (st.soloRgb ? st.soloRgb : 0x000001u) : 0;
+    }
+    if (take(ext::StripCell::Meter)) {
+        // the VU bytes, 0..31, left and right
+        out.vu[static_cast<size_t>(s * 2)]     = static_cast<std::uint8_t>(std::lround(st.meterL * 31.0));
+        out.vu[static_cast<size_t>(s * 2 + 1)] = static_cast<std::uint8_t>(std::lround(st.meterR * 31.0));
+        out.grComp[static_cast<size_t>(s)] = uf8::grByteFromDb(st.grComp);
+        out.grGate[static_cast<size_t>(s)] = uf8::grByteFromDb(st.grGate);
+    }
+}
+
 class ExtensionFace final : public Uf8Face {
   public:
     explicit ExtensionFace(std::shared_ptr<ext::Uf8Link> link) : link_(std::move(link)) {}
@@ -48,47 +112,7 @@ class ExtensionFace final : public Uf8Face {
             v.topKeyRgb = k.rgb;
             const ext::Uf8Strip& st = show->strips[static_cast<size_t>(s)];
             if (!st.present) { v.ringMode = 0x03; continue; }
-            v.upper     = cell(st.name, uf8::kUf8ScribbleChars);
-            v.csType    = st.type.empty() ? title : cell(st.type, 12);
-            v.chanNum   = cell(st.number, 3);
-            // The readout is a 6-character value and a 2-character unit cell
-            // (uf8::buildFaderDbReadout). Without a unit, characters 7 and 8 of
-            // the readout go into the unit cell, so 8 characters still show.
-            {
-                const std::string ro = cell(st.readout, st.unit.empty() ? uf8::kUf8ScribbleChars : 6);
-                v.faderText = ro.substr(0, std::min<std::size_t>(ro.size(), 6));
-                v.faderUnit = st.unit.empty() ? (ro.size() > 6 ? ro.substr(6) : std::string()) : cell(st.unit, 2);
-            }
-            v.valueLine = cell(st.value, kValueChars);
-            v.sel       = st.sel;
-            v.selRgb    = st.hasSelRgb ? st.selRgb : st.hasRgb ? st.rgb : 0xFFFFFFu;
-            v.cut       = st.cut;
-            v.solo      = st.solo;
-            v.cutRgb    = st.hasCutRgb  ? (st.cutRgb  ? st.cutRgb  : 0x000001u) : 0;   // black stays black, not "class"
-            v.soloRgb   = st.hasSoloRgb ? (st.soloRgb ? st.soloRgb : 0x000001u) : 0;
-            // ⛔ The motor never fights the hand: the surface drives a strip only
-            // while it is not touched (uf8strips::paintStrip), and after the
-            // release it goes to the latest value here.
-            v.drive     = st.fader >= 0;
-            if (v.drive)
-                v.faderPb = static_cast<std::uint16_t>(std::clamp(st.fader, 0.0, 1.0) * uf8fader::kPbMax + 0.5);
-            if (st.ring >= 0 && st.bipolar) {
-                // ⛔ 0x08, as Rea-Sixty sends its bipolar rings (main.cpp, the
-                // V-Pot pass); Protocol.h's comment names 0x02.
-                v.ring     = uf8::vpotPosBipolar(st.ring * 2.0 - 1.0);
-                v.ringMode = 0x08;
-            } else if (st.ring >= 0) {
-                v.ring     = uf8::vpotPosUnipolar(st.ring);
-                v.ringMode = 0x01;
-            } else {
-                v.ringMode = 0x03;
-            }
-            out.colour[static_cast<size_t>(s)] = st.hasRgb && st.rgb ? uf8::quantize(st.rgb) : 0;
-            // the VU bytes, 0..31, left and right
-            out.vu[static_cast<size_t>(s * 2)]     = static_cast<std::uint8_t>(std::lround(st.meterL * 31.0));
-            out.vu[static_cast<size_t>(s * 2 + 1)] = static_cast<std::uint8_t>(std::lround(st.meterR * 31.0));
-            out.grComp[static_cast<size_t>(s)] = uf8::grByteFromDb(st.grComp);
-            out.grGate[static_cast<size_t>(s)] = uf8::grByteFromDb(st.grGate);
+            stripCells(st, title, s, out, nullptr);
         }
     }
 
@@ -182,6 +206,67 @@ class ExtensionFace final : public Uf8Face {
 std::unique_ptr<Uf8Face> makeExtensionFace(std::shared_ptr<ext::Uf8Link> link)
 {
     return std::make_unique<ExtensionFace>(std::move(link));
+}
+
+// ── overlays (plan 19, F1) ────────────────────────────────────────────────────
+
+Uf8OverMap buildOverMap(const std::vector<std::shared_ptr<ext::Uf8Overlay>>& all, int underBit)
+{
+    Uf8OverMap m;
+    for (const auto& o : all) {
+        if (!o || !o->alive() || (o->under() & underBit) == 0) continue;
+        const int idx = static_cast<int>(m.ovs.size());
+        m.ovs.push_back(o);
+        m.shows.push_back(o->show());
+        const ext::Uf8OverShow& sh = *m.shows.back();
+        // First come, first served: a cell an earlier overlay took stays its.
+        for (int s = 0; s < ext::kUf8Strips; ++s)
+            for (int c = 0; c < ext::kStripCells; ++c)
+                if (sh.own[static_cast<size_t>(s)][static_cast<size_t>(c)] && m.strip[static_cast<size_t>(s)][static_cast<size_t>(c)] < 0)
+                    m.strip[static_cast<size_t>(s)][static_cast<size_t>(c)] = idx;
+        for (int k = 0; k < ext::kUf8Strips; ++k)
+            if (sh.softOwn[static_cast<size_t>(k)] && m.soft[static_cast<size_t>(k)] < 0) m.soft[static_cast<size_t>(k)] = idx;
+        for (int id = 0; id < 128; ++id)
+            if (sh.keyOwn[static_cast<size_t>(id)] && ext::uf8KeyName(static_cast<std::uint8_t>(id))
+                && m.key[static_cast<size_t>(id)] < 0)
+                m.key[static_cast<size_t>(id)] = idx;
+        if (sh.channel && m.channel < 0) m.channel = idx;
+    }
+    return m;
+}
+
+void applyOverMap(const Uf8OverMap& m, Uf8FaceFrame& out)
+{
+    for (int s = 0; s < ext::kUf8Strips; ++s) {
+        // Each overlay paints the cells the map gives it, and only those.
+        for (std::size_t i = 0; i < m.ovs.size(); ++i) {
+            std::array<bool, ext::kStripCells> mine{};
+            bool any = false;
+            for (int c = 0; c < ext::kStripCells; ++c) {
+                mine[static_cast<size_t>(c)] = m.strip[static_cast<size_t>(s)][static_cast<size_t>(c)] == static_cast<int>(i);
+                any = any || mine[static_cast<size_t>(c)];
+            }
+            if (any) stripCells(m.shows[i]->strips[static_cast<size_t>(s)], std::string(), s, out, &mine);
+        }
+        const int k = m.soft[static_cast<size_t>(s)];
+        if (k >= 0) {
+            const ext::Uf8SoftKey& sk = m.shows[static_cast<size_t>(k)]->soft[static_cast<size_t>(s)];
+            uf8strips::View& v = out.views[static_cast<size_t>(s)];
+            v.slotLabel = cell(sk.label, uf8::kUf8ScribbleChars);
+            v.topKey    = sk.lamp;
+            v.topKeyRgb = sk.rgb;
+        }
+    }
+}
+
+bool overLamp(const Uf8OverMap& m, std::uint8_t id, Uf8Lamp& out)
+{
+    if (id >= 128) return false;
+    const int i = m.key[id];
+    if (i < 0) return false;
+    const ext::KeyLamp& k = m.shows[static_cast<size_t>(i)]->keys[id];
+    out = { k.lamp, k.hasRgb ? static_cast<std::int64_t>(k.rgb) : kLampTable };
+    return true;
 }
 
 } // namespace orc

@@ -197,6 +197,68 @@ class Uf8Link {
     std::atomic<bool>                           chanQueued_{false};
 };
 
+// ── the UF8's overlay (plan 19, F1) ──────────────────────────────────────────
+// ⇨ A FEW CELLS OVER WHAT THE UF8 SHOWS ANYWAY. An overlay takes exactly the cells
+// its script names in overlay:show; every other cell stays TotalMix', the DAW's or
+// the face's under it. ⛔ ONE OWNER PER CELL: a cell's picture and its input go to
+// one source only, decided once per pass (OverMap, ExtUf8Face.h), never by two
+// checks at two places.
+
+// What an overlay sits on: `under` in orc.uf8.overlay.
+constexpr int kUnderTotalMix = 1, kUnderDaw = 2, kUnderFaces = 4;
+
+// The parts of a strip an overlay can take. Each is a cell: its picture and its input.
+enum class StripCell : int {
+    Name = 0,   // name, type, number, colour bar
+    Pot,        // ring, ring style, value line; the V-Pot's turn and push
+    Fader,      // motor, readout, unit; touch and move
+    Solo, Cut, Sel,
+    Meter,      // the meter's halves and the GR rows
+    Count
+};
+constexpr int kStripCells = static_cast<int>(StripCell::Count);
+
+struct Uf8OverShow {
+    std::array<std::array<bool, kStripCells>, kUf8Strips> own{};   // by strip and StripCell
+    std::array<Uf8Strip, kUf8Strips>   strips{};
+    std::array<bool, kUf8Strips>       softOwn{};
+    std::array<Uf8SoftKey, kUf8Strips> soft{};
+    std::array<bool, 128>              keyOwn{};   // by UF8 key id (uf8KeyName)
+    std::array<KeyLamp, 128>           keys{};
+    bool                               channel = false;   // the CHANNEL encoder's turns
+};
+
+class Uf8Overlay {
+  public:
+    Uf8Overlay(std::string id, int under, std::shared_ptr<Uf8Link> input)
+        : id_(std::move(id)), under_(under), input_(std::move(input)), show_(std::make_shared<Uf8OverShow>())
+    {
+    }
+    const std::string& id() const { return id_; }
+    int  under() const            { return under_; }
+    bool alive() const            { return input_->alive(); }
+    // The controls of its cells go to the script through here, as a face's do.
+    Uf8Link& input() const        { return *input_; }
+
+    std::shared_ptr<const Uf8OverShow> show() const
+    {
+        std::lock_guard<std::mutex> lk(mu_);
+        return show_;
+    }
+    void setShow(std::shared_ptr<const Uf8OverShow> s)
+    {
+        std::lock_guard<std::mutex> lk(mu_);
+        show_ = std::move(s);
+    }
+
+  private:
+    const std::string              id_;
+    const int                      under_;
+    std::shared_ptr<Uf8Link>       input_;
+    mutable std::mutex             mu_;
+    std::shared_ptr<const Uf8OverShow> show_;
+};
+
 // ── the UF1 (stage 2b) ───────────────────────────────────────────────────────
 // Its left half is one channel (fader, small display, SOLO / CUT / SEL, the pot
 // above the fader, the soft key over the channel), its right half four pots, four

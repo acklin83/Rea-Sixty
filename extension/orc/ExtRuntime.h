@@ -112,6 +112,7 @@ class Extension {
     // True if loading is over. Only then are uf8(), actions() and schema() fixed.
     bool waitLoaded(int ms);
     std::shared_ptr<Uf8Link>                        uf8() const     { return uf8_; }
+    std::shared_ptr<Uf8Overlay>                     uf8Overlay() const { return uf8Ov_; }
     std::shared_ptr<Uf1Link>                        uf1() const     { return uf1_; }
     std::shared_ptr<Uc1Link>                        uc1() const     { return uc1_; }
     const std::vector<std::shared_ptr<ActionLink>>& actions() const { return actions_; }
@@ -241,6 +242,7 @@ class Extension {
     // Declared in the main chunk, fixed once loaded_ is set.
     std::shared_ptr<Port>                    port_ = std::make_shared<Port>();
     std::shared_ptr<Uf8Link>                 uf8_;
+    std::shared_ptr<Uf8Overlay>              uf8Ov_;   // plan 19, F1
     std::shared_ptr<Uf1Link>                 uf1_;
     std::shared_ptr<Uc1Link>                 uc1_;
     std::vector<std::shared_ptr<ActionLink>> actions_;

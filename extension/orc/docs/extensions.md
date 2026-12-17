@@ -395,6 +395,38 @@ face:show {
   `solo`, `cut`, `channelIn`, `fine`. 360 opens ORC's settings and PRESETS TotalMix' snapshots and layouts, also
   while your face shows; your face comes back when that menu closes.
 
+### An overlay on the UF8
+
+A face takes the whole surface. An overlay takes a few cells and leaves the rest to what is showing: TotalMix,
+the DAW, or another face. A pot that keeps a plug-in parameter on one strip while the DAW has the other seven
+is an overlay.
+
+```lua
+local overlay = orc.uf8.overlay {
+    under = { "daw" },                                   -- "totalmix", "daw", "faces"; default the first two
+    onVpot = function(pot, steps) nudgePinned(pot, steps) end,
+    onKey  = function(strip, which, down) if down and which == "push" then resetPinned(strip) end end,
+}
+
+overlay:show {
+    strips = { [3] = { ring = 0.62, value = "1176 In" } },   -- strip 3's pot is the overlay's
+    softKeys = { [8] = { label = "Pin", lamp = "bright" } },
+}
+```
+
+- **The cells:** per strip, the name (`name`, `type`, `number`, `colour`), the pot (`ring`, `ringStyle`,
+  `value`; its turn and its push), the fader (`fader`, `readout`, `unit`; touch and move), SOLO (`solo`,
+  `soloColour`), CUT, SEL, and the meter (`meter`, `meterL`, `meterR`, `grComp`, `grGate`). Then each soft key,
+  each key in `keys`, and the CHANNEL encoder with `channel = true`.
+- **A cell is the overlay's when its show names one of its fields**, even as `false`. Its picture and its input go
+  to the overlay; what is under it neither shows there nor hears it. Leave the field out of the next `show` and the
+  cell goes back.
+- **Two overlays that want the same cell:** the one whose id comes first in alphabetical order keeps it (ORC
+  starts extensions in that order).
+- **LAYER 1 to 3, 360** and a key the user put a "Show …" action on stay ORC's.
+- `onLeave` comes when the overlay stops sitting on the surface, because what is under it changed to something
+  not in `under`.
+
 ### Calling a face up
 
 On every surface the action `Show <name>` calls your face up, and ORC's menu (the menu bar on the Mac, the

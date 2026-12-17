@@ -353,6 +353,70 @@ int main()
         EXPECT(uf8::grByteFromDb(0) == 0 && uf8::grByteFromDb(-3) == 0 && uf8::grByteFromDb(20) == 0x18);
     }
     {
+        // F1 (plan 19): an overlay takes the cells it names, nothing else; the first
+        // overlay keeps a cell two want; its input goes to its script.
+        Run a("ova",
+              "local o = orc.uf8.overlay {\n"
+              "  onVpot = function(p, n) orc.log('ovpot ' .. p .. ' ' .. n) end,\n"
+              "  onKey = function(s, which, down) orc.log('ovkey ' .. s .. ' ' .. which .. ' ' .. tostring(down)) end,\n"
+              "  onSoftKey = function(k, down) orc.log('ovsoft ' .. k .. ' ' .. tostring(down)) end,\n"
+              "  onChannel = function(n) orc.log('ovchan ' .. n) end,\n"
+              "}\n"
+              "o:show { strips = { [3] = { ring = 0.7, value = '1176 In' } },\n"
+              "         softKeys = { [2] = { label = 'Pin', lamp = 'bright' } },\n"
+              "         keys = { flip = 'bright' }, channel = true }\n");
+        Run b("ovb",
+              "local o = orc.uf8.overlay { under = { 'daw' } }\n"
+              "o:show { strips = { [3] = { ring = 0.1 }, [4] = { name = 'Mine', sel = true } } }\n");
+        EXPECT(a.x->state() == RunState::Running && b.x->state() == RunState::Running);
+        auto oa = a.x->uf8Overlay(), ob = b.x->uf8Overlay();
+        EXPECT(oa && ob && !a.x->uf8());
+        EXPECT(oa->under() == (kUnderTotalMix | kUnderDaw) && ob->under() == kUnderDaw);
+        const auto sa = oa->show();
+        EXPECT(sa->own[2][static_cast<int>(StripCell::Pot)] && !sa->own[2][static_cast<int>(StripCell::Name)]
+               && !sa->own[2][static_cast<int>(StripCell::Fader)] && !sa->own[0][static_cast<int>(StripCell::Pot)]);
+        // Over TotalMix: only A sits there.
+        {
+            const Uf8OverMap m = buildOverMap({ oa, ob }, kUnderTotalMix);
+            EXPECT(m.ovs.size() == 1 && m.strip[2][static_cast<int>(StripCell::Pot)] == 0);
+            EXPECT(m.strip[3][static_cast<int>(StripCell::Name)] == -1 && m.soft[1] == 0 && m.key[0x54] == 0 && m.channel == 0);
+        }
+        // Over the DAW: both; A keeps strip 3's pot, B gets strip 4's name and SEL.
+        const Uf8OverMap m = buildOverMap({ oa, ob }, kUnderDaw);
+        EXPECT(m.ovs.size() == 2 && m.strip[2][static_cast<int>(StripCell::Pot)] == 0);
+        EXPECT(m.strip[3][static_cast<int>(StripCell::Name)] == 1 && m.strip[3][static_cast<int>(StripCell::Sel)] == 1);
+        EXPECT(m.strip[3][static_cast<int>(StripCell::Pot)] == -1);
+        EXPECT(buildOverMap({ oa, ob }, kUnderFaces).ovs.empty());
+        // The picture: the face's frame, the overlays' cells over it.
+        Uf8FaceFrame fr;
+        for (auto& v : fr.views) { v.upper = "Base"; v.valueLine = "base"; v.ringMode = 0x03; v.slotLabel = "Soft"; }
+        applyOverMap(m, fr);
+        EXPECT(fr.views[2].valueLine == "1176 In" && fr.views[2].ringMode == 0x01 && fr.views[2].upper == "Base");
+        EXPECT(fr.views[3].upper == "Mine" && fr.views[3].sel && fr.views[3].valueLine == "base");
+        EXPECT(fr.views[1].slotLabel == "Pin" && fr.views[1].topKey == 2 && fr.views[0].slotLabel == "Soft");
+        Uf8Lamp l;
+        EXPECT(overLamp(m, 0x54, l) && l.state == 2 && !overLamp(m, 0x6E, l));
+        // The input of a cell goes to its owner's script.
+        EXPECT(m.stripOwner(2, StripCell::Pot) == &oa->input() && !m.stripOwner(0, StripCell::Pot));
+        m.stripOwner(2, StripCell::Pot)->vpot(2, 3);
+        m.stripOwner(2, StripCell::Pot)->key(2, StripKey::Push, true);
+        m.owner(m.soft[1])->softKey(1, true);
+        m.owner(m.channel)->channel(-2);
+        settle(*a.x);
+        const std::string log = a.log();
+        EXPECT(contains(log, "ovpot 3 3") && contains(log, "ovkey 3 push true") && contains(log, "ovsoft 2 true")
+               && contains(log, "ovchan -2"));
+        if (g_fail) std::printf("%s", log.c_str());
+    }
+    {
+        Run r("ovtwice", "orc.uf8.overlay {}\norc.uf8.overlay {}\n");
+        EXPECT(r.x->state() == RunState::Failed && contains(r.x->reason(), "one UF8 overlay"));
+    }
+    {
+        Run r("ovunder", "orc.uf8.overlay { under = { 'reaper' } }\n");
+        EXPECT(r.x->state() == RunState::Failed && contains(r.x->reason(), "under lists"));
+    }
+    {
         // orc.modifiers(): what ORC's source says, read at the call; nothing without one.
         setModifiersSource([] { Modifiers m; m.shift = true; m.alt = true; m.surfaceShift = true; return m; });
         Run r("mods", "local m = orc.modifiers()\n"

@@ -237,6 +237,16 @@ std::vector<std::shared_ptr<Uf8Link>> Host::uf8Faces() const
     return out;
 }
 
+std::vector<std::shared_ptr<Uf8Overlay>> Host::uf8Overlays() const
+{
+    std::vector<std::shared_ptr<Uf8Overlay>> out;
+    for (const auto& x : running_) {
+        if (!x->waitLoaded(0)) continue;
+        if (auto o = x->uf8Overlay()) out.push_back(std::move(o));
+    }
+    return out;
+}
+
 std::vector<std::shared_ptr<Uf1Link>> Host::uf1Faces() const
 {
     std::vector<std::shared_ptr<Uf1Link>> out;
