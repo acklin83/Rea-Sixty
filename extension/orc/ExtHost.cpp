@@ -145,8 +145,37 @@ bool Host::matchesBundled_(const std::string& id) const
     return true;
 }
 
+bool Host::setOverlayOrder(const std::vector<std::string>& ids, std::string& err)
+{
+    std::string text;
+    for (const auto& id : ids) {
+        if (id.empty() || id.size() > 128 || id.find_first_of("\r\n/\\") != std::string::npos) {
+            err = "not an extension id";
+            return false;
+        }
+        text += id + "\n";
+    }
+    const std::string path = root_ + "/overlays.txt", tmp = path + ".tmp";
+    {
+        std::ofstream f(tmp, std::ios::binary | std::ios::trunc);
+        if (!(f << text)) { err = "cannot write " + tmp; return false; }
+    }
+    if (!orc_files::replaceFile(tmp, path)) { err = "cannot write " + path; return false; }
+    orc::ext::setOverlayOrder(ids);
+    return true;
+}
+
 void Host::startAll()
 {
+    {
+        std::vector<std::string> ids;
+        std::ifstream f(root_ + "/overlays.txt", std::ios::binary);
+        for (std::string line; std::getline(f, line);) {
+            if (!line.empty() && line.back() == '\r') line.pop_back();
+            if (!line.empty()) ids.push_back(line);
+        }
+        orc::ext::setOverlayOrder(std::move(ids));
+    }
     stopAll();
     std::error_code ec;
     fs::create_directories(root_, ec);

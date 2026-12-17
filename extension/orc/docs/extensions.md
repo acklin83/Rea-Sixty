@@ -421,8 +421,8 @@ overlay:show {
 - **A cell is the overlay's when its show names one of its fields**, even as `false`. Its picture and its input go
   to the overlay; what is under it neither shows there nor hears it. Leave the field out of the next `show` and the
   cell goes back.
-- **Two overlays that want the same cell:** the one whose id comes first in alphabetical order keeps it (ORC
-  starts extensions in that order).
+- **Two overlays that want the same cell:** the one higher in the user's list keeps it (Extensions, Installed,
+  Overlays). Without a list, the one whose id comes first in alphabetical order.
 - **LAYER 1 to 3, 360** and a key the user put a "Show …" action on stay ORC's.
 - `onLeave` comes when the overlay stops sitting on the surface, because what is under it changed to something
   not in `under`.

@@ -942,6 +942,8 @@ std::string extJson()
                         + ",\"version\":" + jstr(e.version) + ",\"author\":" + jstr(x->manifest().author)
                         + ",\"state\":" + jstr(runStateName(e.state)) + ",\"reason\":" + jstr(e.reason)
                         + ",\"face\":" + jbool(loaded && x->faceSurfaces() != 0)
+                        + ",\"overlay\":" + jbool(loaded && x->uf8Overlay() != nullptr)
+                        + ",\"ovRank\":" + std::to_string(ex::overlayRank(e.id))
                         + ",\"consent\":" + jstr(consent) + ",\"perms\":" + perms
                         + ",\"bundled\":" + jbool(x->privileged()) + ",\"origin\":" + originOf(e.id)
                         + ",\"log\":" + arr(log, [](const std::string& l) { return jstr(l); })
@@ -1030,6 +1032,14 @@ void applyExt(const std::string& t, const wdl_json_element* m, Context& c)
             if (!mk->install(items, err)) c.error = err;
             return;
         }
+    }
+    if (t == "extOverlayOrder") {
+        // The overlays' order (plan 19, F1): ids separated by spaces, first keeps a cell.
+        std::vector<std::string> ids;
+        std::istringstream in(text(m, "ids"));
+        for (std::string id; in >> id;) ids.push_back(id);
+        if (auto* h = ex::Host::current(); !h || !h->setOverlayOrder(ids, err)) c.error = err.empty() ? "no extensions" : err;
+        return;
     }
     if (t == "extOnOff") {
         // ⇨ ON AND OFF WITH A RESTART, like installing (S4): what starts is fixed at start.

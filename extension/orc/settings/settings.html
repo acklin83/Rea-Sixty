@@ -345,6 +345,7 @@ const DRAW={
     +(extUpd?extUpdateCard(K.entries.find(x=>x.id===extUpd)):'')
     +(extSw?extSwitchCard(L.find(e=>e.id===extSw.id),extSw.on):'')
     +(extRm&&L.some(e=>e.id===extRm)?extRemoveCard(L.find(e=>e.id===extRm)):'')
+    +overlayCard(L)
     +card('Extensions',table(['Name','Version','From','State','',''],rowsHtml)
       +'<div class="acts mt">'+(plain.length?'<button type="button" class="b"'+M({t:'extGet',items:plain.map(x=>x.source+' '+x.id).join(';')})+'>Update all ('+plain.length+') and restart</button>':'')
       +(waits.length?'<span class="note" data-live>Waiting for ORC to restart: '+waits.map(id=>esc(id)+' ('+esc(P[id])+')').join(', ')+'</span>':'')+'</div>'
@@ -456,6 +457,18 @@ function discoverDetail(o,K){
       +(can?'<div class="acts mt"><button type="button" class="b"'+M({t:'extGet',items:o.source+' '+o.id})+'>'+(o.update?(o.more?'Allow, update and restart':'Update and restart'):'Install and restart')+'</button></div>'
            :o.installed?'<div class="acts mt">'+status('Installed',true)+'<a href="#ext:'+esc(o.id)+'" style="color:inherit">Open its page</a></div>':''))
     +'</div>';
+}
+// ⇨ THE OVERLAYS' ORDER (plan 19, F1): with two or more, the first in the list keeps a
+// cell they both want. Up / Down move one place and send the whole order.
+function overlayCard(L){
+  const ov=L.filter(e=>e.overlay).sort((a,b)=>a.ovRank-b.ovRank);
+  if(ov.length<2)return '';
+  const ids=ov.map(e=>e.id);
+  const moved=(i,d)=>{const n=ids.slice();const t=n[i];n[i]=n[i+d];n[i+d]=t;return n.join(' ');};
+  return card('Overlays','<p class="note">These extensions lay single controls over what the surface shows. When two want the same control, the one higher in this list gets it.</p>'
+    +table(['Order','Name',''],ov.map((e,i)=>'<td class="w">'+(i+1)+'</td><td class="k">'+esc(e.name)+'</td><td class="w">'
+      +(i>0?'<button type="button" class="b sm"'+M({t:'extOverlayOrder',ids:moved(i,-1)})+'>Up</button> ':'')
+      +(i<ov.length-1?'<button type="button" class="b sm"'+M({t:'extOverlayOrder',ids:moved(i,1)})+'>Down</button>':'')+'</td>')));
 }
 function extRemoveCard(E){
   return card('Remove '+E.name+'?',(E.bundled?'<p class="note">It came with ORC. ORC will not put it back when it starts.</p>':'')

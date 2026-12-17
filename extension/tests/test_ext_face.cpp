@@ -11,6 +11,7 @@
 
 #include "lua.h"
 
+#include <algorithm>
 #include <atomic>
 #include <chrono>
 #include <cstdio>
@@ -406,6 +407,16 @@ int main()
         const std::string log = a.log();
         EXPECT(contains(log, "ovpot 3 3") && contains(log, "ovkey 3 push true") && contains(log, "ovsoft 2 true")
                && contains(log, "ovchan -2"));
+        // The user's order: B before A, and B keeps the cell both want.
+        setOverlayOrder({ "ch.test.ovb", "ch.test.ova" });
+        EXPECT(overlayRank("ch.test.ovb") == 0 && overlayRank("ch.test.ova") == 1 && overlayRank("ch.test.x") > 1);
+        auto ordered = std::vector<std::shared_ptr<Uf8Overlay>>{ oa, ob };
+        std::stable_sort(ordered.begin(), ordered.end(), [](const auto& p, const auto& q) {
+            return overlayRank(p->id()) < overlayRank(q->id());
+        });
+        const Uf8OverMap m2 = buildOverMap(ordered, kUnderDaw);
+        EXPECT(m2.ovs[0] == ob && m2.strip[2][static_cast<int>(StripCell::Pot)] == 0);   // B's now
+        setOverlayOrder({});
         if (g_fail) std::printf("%s", log.c_str());
     }
     {

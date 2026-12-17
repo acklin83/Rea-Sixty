@@ -228,6 +228,13 @@ struct Uf8OverShow {
     bool                               channel = false;   // the CHANNEL encoder's turns
 };
 
+// ⇨ WHICH OVERLAY KEEPS A CELL TWO WANT: the user's order on the Extensions page
+// (Host::setOverlayOrder keeps it in <root>/overlays.txt). An id not in it comes
+// after every one that is, in the order ORC started them. Any thread.
+void setOverlayOrder(std::vector<std::string> ids);
+std::vector<std::string> overlayOrder();
+int  overlayRank(const std::string& id);   // its place in the order, a large number if none
+
 class Uf8Overlay {
   public:
     Uf8Overlay(std::string id, int under, std::shared_ptr<Uf8Link> input)

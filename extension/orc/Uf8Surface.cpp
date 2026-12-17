@@ -470,7 +470,12 @@ void Uf8Surface::paint_()
         const int m = modeNow_();
         const int under = m == static_cast<int>(Mode::TotalMix) ? ext::kUnderTotalMix
                         : m == static_cast<int>(Mode::Daw)      ? ext::kUnderDaw : ext::kUnderFaces;
-        auto map = std::make_shared<const Uf8OverMap>(buildOverMap(overlays_, under));
+        // The user's order first (the Extensions page), the start order after it.
+        auto ordered = overlays_;
+        std::stable_sort(ordered.begin(), ordered.end(), [](const auto& a, const auto& b) {
+            return ext::overlayRank(a->id()) < ext::overlayRank(b->id());
+        });
+        auto map = std::make_shared<const Uf8OverMap>(buildOverMap(ordered, under));
         auto old = overMap();
         // An overlay that stops sitting on the surface hears it once, as a face does.
         for (const auto& o : old->ovs) {

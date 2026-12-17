@@ -393,6 +393,31 @@ ModesStore g_modes;
 } // namespace
 
 namespace {
+std::mutex               g_ovOrderMu;
+std::vector<std::string> g_ovOrder;
+} // namespace
+
+void setOverlayOrder(std::vector<std::string> ids)
+{
+    std::lock_guard<std::mutex> lk(g_ovOrderMu);
+    g_ovOrder = std::move(ids);
+}
+
+std::vector<std::string> overlayOrder()
+{
+    std::lock_guard<std::mutex> lk(g_ovOrderMu);
+    return g_ovOrder;
+}
+
+int overlayRank(const std::string& id)
+{
+    std::lock_guard<std::mutex> lk(g_ovOrderMu);
+    for (std::size_t i = 0; i < g_ovOrder.size(); ++i)
+        if (g_ovOrder[i] == id) return static_cast<int>(i);
+    return 1 << 20;
+}
+
+namespace {
 std::mutex                    g_modsMu;
 std::function<Modifiers()>    g_mods;
 } // namespace

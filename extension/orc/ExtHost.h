@@ -80,6 +80,11 @@ class Host {
 
     // Reads every folder and starts what is valid. Calling it again stops all first.
     void startAll();
+
+    // ⇨ THE OVERLAYS' ORDER (plan 19, F1): read from <root>/overlays.txt by
+    // startAll, written here from the Extensions page, one id per line. Takes effect
+    // on the surfaces' next pass, no restart.
+    bool setOverlayOrder(const std::vector<std::string>& ids, std::string& err);
     void stopAll();
 
     std::vector<Entry> list() const;
