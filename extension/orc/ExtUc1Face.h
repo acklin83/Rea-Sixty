@@ -56,6 +56,8 @@ class ExtUc1Face {
     uc1::GrLadder             grComp_, grGate_;
     std::atomic<float>        busGr_{0.f};
     int                       cBypass_ = -1;
+    int                       screen_ = -1;   // the centre screen as painted
+    std::string               cScreen_;       // params / list as painted
     // The two encoders send counts, not detents (uc1::stepDetents). Device thread.
     int chAcc_ = 0, secAcc_ = 0;
     std::chrono::steady_clock::time_point chLast_{}, secLast_{};

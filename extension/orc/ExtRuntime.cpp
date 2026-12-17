@@ -921,6 +921,35 @@ struct Api {
         }
         lua_pop(L, 1);
 
+        {
+            const std::string screen = optText(L, t, "screen", w);
+            if (screen.empty() || screen == "main") show->screen = 0;
+            else if (screen == "params")             show->screen = 1;
+            else if (screen == "list")               show->screen = 2;
+            else luaL_error(L, "face:show: screen is \"main\", \"params\" or \"list\"");
+        }
+        show->header    = optText(L, t, "header", w);
+        show->subheader = optText(L, t, "subheader", w);
+        show->value     = optText(L, t, "value", w);
+        show->unit      = optText(L, t, "unit", w);
+        {
+            const double a = optNumber(L, t, "arc", -1, w);
+            show->arc = a < 0 ? -1 : std::min(a, 1.0);
+        }
+        show->active    = optBool(L, t, "active", w);
+        lua_getfield(L, t, "rows");
+        if (lua_istable(L, -1)) {
+            const int rt = lua_gettop(L);
+            for (int i = 0; i < 5; ++i) {
+                lua_rawgeti(L, rt, i + 1);
+                if (lua_isstring(L, -1)) show->rows[static_cast<size_t>(i)] = lua_tostring(L, -1);
+                else if (!lua_isnil(L, -1)) luaL_error(L, "face:show: rows[%d] is text", i + 1);
+                lua_pop(L, 1);
+            }
+        } else if (!lua_isnil(L, -1)) {
+            luaL_error(L, "face:show: rows is not a table");
+        }
+        lua_pop(L, 1);
         show->grBus  = std::clamp(optNumber(L, t, "grBus", 0, w), 0.0, 20.0);
         show->grComp = std::clamp(optNumber(L, t, "grComp", 0, w), 0.0, 20.0);
         show->grGate = std::clamp(optNumber(L, t, "grGate", 0, w), 0.0, 20.0);

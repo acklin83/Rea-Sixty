@@ -379,6 +379,12 @@ face:show {
   two LED ladders, each in dB from 0 to 20 (0 = at rest). They go back to rest when another face takes the UC1.
 - **`busBypass`:** `true` or `false`. When it changes, the needle swings as on the hardware's own bypass; the
   first value you send does not swing it.
+- **`screen`:** `"main"` (the default), `"params"` or `"list"`. Keys, rings and meters stay yours on every screen.
+  - `"params"`, a parameter list as SSL's EXT FUNCS: `header` over the three names (`left`, `title` as the one
+    in the middle, `right`), `value` (8 characters) and `unit` beside it, `arc` (0 to 1) the yellow arc around
+    the value, `active = true` the middle name in green while it is being adjusted.
+  - `"list"`, a list as SSL's PRESETS: `header`, `rows` (five entries of 14 characters, the third is the chosen
+    one; scroll by sending the next five) and `subheader`.
 
 - Pots: `lowPass`, `highPass`, `hfGain`, `hfFreq`, `hmfGain`, `hmfFreq`, `hmfQ`, `lmfGain`, `lmfFreq`, `lmfQ`,
   `lfFreq`, `lfGain`, `inputTrim`, `level`, `gateRelease`, `gateHold`, `gateThreshold`, `gateRange`,

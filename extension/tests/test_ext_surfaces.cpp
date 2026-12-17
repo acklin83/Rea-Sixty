@@ -372,6 +372,50 @@ int main()
         EXPECT(sent(::uc1::buildLedWrite(0x01, 0x5C, 0x00)) && face.busGr() == 0.f);
     }
     {
+        // F5: the UC1's params and list screens, and back to main.
+        auto x = run("uc1screens",
+            "local face = orc.uc1.face {}\n"
+            "face:show { screen = 'params', header = 'Auto Makeup', left = 'Mix', title = 'Makeup', right = 'Ratio',\n"
+            "            value = '+3.0', unit = 'dB', arc = 0.5, active = true }\n",
+            "[\"uc1\"]");
+        EXPECT(x->state() == RunState::Running);
+        ExtUc1Face face(x->uc1());
+        Recorder rec;
+        auto send = [&](std::vector<std::uint8_t> f) { rec.frames.push_back(std::move(f)); };
+        auto sent = [&](const std::vector<std::uint8_t>& want) {
+            for (const auto& f : rec.frames) if (f == want) return true;
+            return false;
+        };
+        face.paint(send, true);
+        EXPECT(sent(::uc1::buildCentralMode(::uc1::CentralMode::ExtFuncs)) && !sent(::uc1::buildCentralMode(::uc1::CentralMode::Main)));
+        EXPECT(sent(::uc1::buildLcdHeader("Auto Makeup")) && sent(::uc1::buildLcdValue("+3.0")) && sent(::uc1::buildLcdUnit("dB")));
+        EXPECT(sent(::uc1::buildLcdRoundIndicator(0.5)) && sent(::uc1::buildMenuCommit(true)));
+        EXPECT(sent(::uc1::buildTrackNameTripleLarge("Mix", "Makeup", "Ratio")));
+        rec.frames.clear();
+        face.paint(send, false);
+        EXPECT(rec.frames.empty() || !sent(::uc1::buildCentralMode(::uc1::CentralMode::ExtFuncs)));   // nothing new
+        auto list = std::make_shared<Uc1Show>(*x->uc1()->show());
+        list->screen = 2;
+        list->header = "PRESETS";
+        list->subheader = "VOCALS";
+        list->rows = { "Air", "Bright", "Warm", "Dark", "" };
+        x->uc1()->setShow(list);
+        rec.frames.clear();
+        face.paint(send, false);
+        EXPECT(sent(::uc1::buildCentralMode(::uc1::CentralMode::PresetsSub)));
+        EXPECT(sent(::uc1::buildPresetListScroll("Air", "Bright", "Warm", "Dark", "")) && sent(::uc1::buildLcdSubHeader("VOCALS")));
+        auto main = std::make_shared<Uc1Show>(*list);
+        main->screen = 0;
+        x->uc1()->setShow(main);
+        rec.frames.clear();
+        face.paint(send, false);
+        EXPECT(sent(::uc1::buildCentralMode(::uc1::CentralMode::Main)));
+    }
+    {
+        auto x = run("uc1badscreen", "local f = orc.uc1.face {}\nf:show { screen = 'routing' }\n", "[\"uc1\"]");
+        EXPECT(x->state() == RunState::Failed && contains(x->reason(), "screen is"));
+    }
+    {
         auto x = run("uc1badknob", "local f = orc.uc1.face {}\nf:show { knobs = { presets = 1 } }\n", "[\"uc1\"]");
         EXPECT(x->state() == RunState::Failed && contains(x->reason(), "no knob \"presets\""));
     }

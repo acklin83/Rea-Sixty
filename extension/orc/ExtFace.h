@@ -346,6 +346,15 @@ struct Uc1Show {
     // comp and gate ladders. 0 = at rest / dark.
     double grBus = 0, grComp = 0, grGate = 0;
     int    busBypass = -1;              // -1 not said, 0 in, 1 bypassed: the needle's pose on a change
+    // ⇨ THE CENTRE SCREEN (plan 19, F5): 0 main, 1 "params" (a header over the three
+    // names, a value, its unit and the yellow arc, as SSL's EXT FUNCS), 2 "list" (a
+    // header, five rows with the middle one chosen, a sub-header, as its PRESETS).
+    int    screen = 0;
+    std::string header, subheader;      // params, list
+    std::string value, unit;            // params: 8 and a few characters
+    double arc = -1;                    // params: 0..1, -1 none
+    bool   active = false;              // params: the middle name green, "adjusting"
+    std::array<std::string, 5> rows{};  // list: 14 characters each, row 3 the chosen one
     Uc1Show() { rings.fill(-1); }
 };
 

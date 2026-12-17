@@ -31,7 +31,12 @@ void ExtUc1Face::paint(const Send& send, bool force)
     const auto show = link_->show();
     const ext::Uc1Show& s = *show;
 
+    // ⇨ THE CENTRE SCREEN: a change is a repaint of everything, the main screen's
+    // entry sequence included when it goes back there.
+    if (s.screen != screen_) force = true;
     if (force) {
+        screen_ = s.screen;
+        cScreen_.clear();
         cHeader_.clear();
         cLarge_.clear();
         cReadout_[0].clear(); cReadout_[1].clear();
@@ -40,16 +45,52 @@ void ExtUc1Face::paint(const Send& send, bool force)
         for (auto& m : cMeter_) for (auto& c : m) c = uc1::kIoMeterUnknown;
         grComp_ = uc1::GrLadder{};
         grGate_ = uc1::GrLadder{};
-        // The main screen, as Uc1Surface enters it.
-        send(uc1::buildCentralMode(uc1::CentralMode::Main));
-        send(uc1::buildBcModeDot(true));
-        for (auto& f : uc1::buildMenuDot(uc1::kCellPresetsDot, false)) send(std::move(f));
-        for (int z = 0; z < 2; ++z)
-            send(uc1::buildDisplayInvalidate(z == 0 ? uc1::zone::kChannelStripReadout : uc1::zone::kBusCompReadout));
+        if (s.screen == 0) {
+            // The main screen, as Uc1Surface enters it.
+            send(uc1::buildCentralMode(uc1::CentralMode::Main));
+            send(uc1::buildBcModeDot(true));
+            for (auto& f : uc1::buildMenuDot(uc1::kCellPresetsDot, false)) send(std::move(f));
+            for (int z = 0; z < 2; ++z)
+                send(uc1::buildDisplayInvalidate(z == 0 ? uc1::zone::kChannelStripReadout : uc1::zone::kBusCompReadout));
+        }
+    }
+
+    // ── params and list: the frames and their order as Rea-Sixty's UC1Surface
+    // sends EXT FUNCS (renderExtFuncsSubscreen_) and ORC its PRESETS list
+    // (Uc1Surface::paintMenu_), each time anything on them changed ──────────────
+    if (s.screen == 1) {
+        const std::string left = cut(s.left, 12), title = cut(s.title, 12), right = cut(s.right, 12);
+        const std::string header = cut(s.header, 24), value = cut(s.value, 8), unit = cut(s.unit, 6);
+        const std::string key = header + "|" + left + "|" + title + "|" + right + "|" + value + "|" + unit + "|"
+                              + std::to_string(s.arc) + "|" + (s.active ? "1" : "0");
+        if (key != cScreen_) {
+            cScreen_ = key;
+            send(uc1::buildCentralMode(uc1::CentralMode::ExtFuncs));
+            send(uc1::buildLcdHeader(header));
+            send(uc1::buildTrackNameTripleLarge(left, title, right));
+            send(uc1::buildLcdValue(value));
+            send(uc1::buildLcdUnit(unit));   // the separator the arc needs, also when empty
+            if (s.arc >= 0) send(uc1::buildLcdRoundIndicator(s.arc));
+            send(uc1::buildMenuCommit(s.active));
+        }
+    } else if (s.screen == 2) {
+        std::array<std::string, 5> rows;
+        for (std::size_t i = 0; i < 5; ++i) rows[i] = cut(s.rows[i], 14);
+        const std::string header = cut(s.header, 24), sub = cut(s.subheader, 24);
+        const std::string key = header + "|" + sub + "|" + rows[0] + "|" + rows[1] + "|" + rows[2] + "|" + rows[3] + "|" + rows[4];
+        if (key != cScreen_) {
+            cScreen_ = key;
+            send(uc1::buildCentralMode(uc1::CentralMode::PresetsSub));
+            send(uc1::buildLcdHeader(header));
+            send(uc1::buildPresetListScroll(rows[0], rows[1], rows[2], rows[3], rows[4]));
+            send(uc1::buildLcdSubHeader(sub));
+            send(uc1::buildMenuIndicator08());
+            send(uc1::buildMenuCommit());
+        }
     }
 
     // ── the centre: the names, the colour bar and its text, the number ──────────
-    {
+    if (s.screen == 0) {
         const std::string left = cut(s.left, 12), title = cut(s.title, 12), right = cut(s.right, 12);
         const std::string info = cut(s.info, 12);
         const int palette = s.hasRgb && s.rgb ? uf8::quantize(s.rgb) : 0;
@@ -66,8 +107,8 @@ void ExtUc1Face::paint(const Send& send, bool force)
         }
     }
 
-    // ── the two readout lines, as SSL 360° sends them ────────────────────────────
-    for (int z = 0; z < 2; ++z) {
+    // ── the two readout lines, as SSL 360° sends them (the main screen's) ───────
+    for (int z = 0; z < 2 && s.screen == 0; ++z) {
         const std::string text = cut(z == 0 ? s.readout : s.busReadout, 32);
         if (text == cReadout_[z]) continue;
         cReadout_[z] = text;
