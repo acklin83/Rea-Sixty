@@ -1387,7 +1387,7 @@ if(APPLE OR WIN32)
     # ⇨ ORC's DAW BRIDGE (plan .local-docs/orc-daw-bridge-plan.md, stage 2): the
     # model, the protocol and the socket. ORC only, but the settings page, its
     # test and the manual's dump all need them, so they travel as one list.
-    set(ORC_DAW_SOURCES orc/DawBridge.cpp orc/DawServer.cpp orc/DawMcu.cpp orc/DawHui.cpp orc/DawProfileStore.cpp)
+    set(ORC_DAW_SOURCES orc/DawBridge.cpp orc/DawBuiltins.cpp orc/DawServer.cpp orc/DawMcu.cpp orc/DawHui.cpp orc/DawProfileStore.cpp)
 endif()
 
 # ----- Luau, for ORC's extensions ------------------------------------------------
@@ -1805,7 +1805,7 @@ if(APPLE)
     # Stage 2: an extension on a UF8 in software. ext_sim is the authors' tool
     # (tools/ext_sim.cpp); its run of the example extension is a test, and
     # test_ext_face drives the face, the actions and the settings directly.
-    set(ORC_EXT_SIM_SOURCES ${ORC_EXT_SOURCES} ${ORC_EXT_NET_DEPS} orc/ExtUf8Face.cpp src/TrackName.cpp src/Palette.cpp src/Protocol.cpp)
+    set(ORC_EXT_SIM_SOURCES ${ORC_EXT_SOURCES} ${ORC_EXT_NET_DEPS} orc/ExtUf8Face.cpp orc/DawBridge.cpp src/TrackName.cpp src/Palette.cpp src/Protocol.cpp)
     add_executable(ext_sim tools/ext_sim.cpp ${ORC_EXT_SIM_SOURCES})
     add_executable(test_ext_face tests/test_ext_face.cpp ${ORC_EXT_SIM_SOURCES})
     foreach(t ext_sim test_ext_face)
@@ -1820,6 +1820,10 @@ if(APPLE)
     add_test(NAME ext_example COMMAND ext_sim
         "${CMAKE_CURRENT_SOURCE_DIR}/orc/examples/ch.stoersender.example"
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/ext_example.sim")
+    # The DAW example (plan 19, F7): an overlay on ext_sim's DAW, orc.daw, ext lines.
+    add_test(NAME ext_stickypot COMMAND ext_sim
+        "${CMAKE_CURRENT_SOURCE_DIR}/orc/examples/ch.stoersender.stickypot"
+        "${CMAKE_CURRENT_SOURCE_DIR}/tests/ext_stickypot.sim")
     # The pure modules of the extensions ORC brings along, in Luau (stage 4).
     foreach(pair "obs_proto:ch.stoersender.obs" "dyna:ch.stoersender.dynamount" "hue:ch.stoersender.hue")
         string(REPLACE ":" ";" pv "${pair}")
@@ -1997,7 +2001,7 @@ if(WIN32 AND ORC_WINDOWS)
             $<TARGET_FILE:test_ext_net> "${CMAKE_CURRENT_BINARY_DIR}/ext_https_scratch")
         set_tests_properties(ext_net_https PROPERTIES SKIP_RETURN_CODE 77)
     endif()
-    set(ORC_EXT_SIM_SOURCES ${ORC_EXT_SOURCES} ${ORC_EXT_NET_DEPS} orc/ExtUf8Face.cpp src/TrackName.cpp src/Palette.cpp src/Protocol.cpp)
+    set(ORC_EXT_SIM_SOURCES ${ORC_EXT_SOURCES} ${ORC_EXT_NET_DEPS} orc/ExtUf8Face.cpp orc/DawBridge.cpp src/TrackName.cpp src/Palette.cpp src/Protocol.cpp)
     add_executable(ext_sim tools/ext_sim.cpp ${ORC_EXT_SIM_SOURCES})
     add_executable(test_ext_face tests/test_ext_face.cpp ${ORC_EXT_SIM_SOURCES})
     foreach(t ext_sim test_ext_face)
@@ -2011,6 +2015,10 @@ if(WIN32 AND ORC_WINDOWS)
     add_test(NAME ext_example COMMAND ext_sim
         "${CMAKE_CURRENT_SOURCE_DIR}/orc/examples/ch.stoersender.example"
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/ext_example.sim")
+    # The DAW example (plan 19, F7): an overlay on ext_sim's DAW, orc.daw, ext lines.
+    add_test(NAME ext_stickypot COMMAND ext_sim
+        "${CMAKE_CURRENT_SOURCE_DIR}/orc/examples/ch.stoersender.stickypot"
+        "${CMAKE_CURRENT_SOURCE_DIR}/tests/ext_stickypot.sim")
     # The pure modules of the extensions ORC brings along, in Luau (stage 4).
     foreach(pair "obs_proto:ch.stoersender.obs" "dyna:ch.stoersender.dynamount" "hue:ch.stoersender.hue")
         string(REPLACE ":" ";" pv "${pair}")

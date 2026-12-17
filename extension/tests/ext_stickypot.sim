@@ -1,0 +1,35 @@
+# The Sticky Pot example (orc/examples/ch.stoersender.stickypot): an overlay on the
+# DAW in software, run by ext_sim in CI (ctest ext_stickypot).
+expect running
+daw hello Sim
+daw line {"ev":"ch","strip":0,"id":"t1","name":"Kick","pan":0.5}
+daw line {"ev":"ch","strip":2,"id":"t3","name":"Vox","pan":0.5}
+expect name 1 Kick
+expect name 3 Vox
+
+# Pin: soft key 8 arms, the DAW reports the parameter touched last.
+soft 8
+expect softlabel 8 Touch!
+daw ext {"touched":{"track":"t3","param":7,"name":"Thresh","text":"-12dB","value":0.4}}
+expect softlabel 8 Pin
+expect value 3 Thresh -12dB
+
+# The pinned pot goes to the DAW's script; the others stay the DAW's pan.
+vpot 3 2
+expect daw sent "turn"
+vpot 1 3
+expect daw pan 1 53
+expect daw pan 3 50
+
+# The DAW reports the new value; a push resets, SEL held and a push unpins.
+daw ext {"value":{"track":"t3","param":7,"text":"-10dB","value":0.5}}
+expect value 3 Thresh -10dB
+key 3 push
+expect daw sent "reset"
+# A long push unpins: the pot is the DAW's pan again.
+key 3 push down
+wait 700
+key 3 push up
+expect value 3 
+vpot 3 1
+expect daw pan 3 51

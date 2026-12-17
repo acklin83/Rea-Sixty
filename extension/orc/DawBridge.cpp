@@ -1,7 +1,6 @@
 #include "DawBridge.h"
 #include "DawPeer.h"
 
-#include "Bindings.h"
 #include "JsonTree.h"
 
 #include <algorithm>
@@ -134,6 +133,17 @@ std::string errorLine(const std::string& msg)
 std::string pongLine() { return "{\"ev\":\"pong\"}"; }
 
 // ── the bridge ───────────────────────────────────────────────────────────────
+
+// ⇨ THE ROUTERS (DawPeer.h), kept here and not with the socket, so the bridge is
+// plain data and a tool can run it without one (tools/ext_sim, plan 19, F6).
+namespace {
+std::atomic<PeerRouter*> g_peerRouter{nullptr};
+std::atomic<ExtRouter*>  g_extRouter{nullptr};
+} // namespace
+void        setPeerRouter(PeerRouter* r) { g_peerRouter.store(r); }
+PeerRouter* peerRouter()                 { return g_peerRouter.load(); }
+void        setExtRouter(ExtRouter* r)   { g_extRouter.store(r); }
+ExtRouter*  extRouter()                  { return g_extRouter.load(); }
 
 Bridge& bridge()
 {
@@ -541,41 +551,6 @@ void Bridge::runAction(const std::string& id)
     std::lock_guard<std::mutex> lk(mx_);
     if (!slots_[static_cast<size_t>(active_)].connected || !owns_(active_, Field::Actions)) return;
     queue_(active_, actionLine(id));
-}
-
-namespace {
-thread_local bool t_inputOnUf1 = false;
-} // namespace
-
-void setInputOnUf1(bool on) { t_inputOnUf1 = on; }
-
-void registerBuiltins()
-{
-    namespace bnd = uf8::bindings;
-    // Literal names, one call each: check_builtin_docs.py reads registerBuiltin("…").
-    auto slotDesc = [](int slot) {
-        return bnd::BuiltinDescriptor{
-            [slot](bool firing, bool, int) {
-                if (!firing) return;
-                if (bridge().select(slot)) {
-                    bridge().requestShow();
-                    if (t_inputOnUf1) bridge().requestShowUf1();
-                }
-            },
-            [slot](int) { return bridge().anyConnected() && bridge().active() == slot; },
-            "", false };
-    };
-    { auto d = slotDesc(0); d.displayName = "DAW slot 1"; bnd::registerBuiltin("daw_slot_1", d); }
-    { auto d = slotDesc(1); d.displayName = "DAW slot 2"; bnd::registerBuiltin("daw_slot_2", d); }
-    { auto d = slotDesc(2); d.displayName = "DAW slot 3"; bnd::registerBuiltin("daw_slot_3", d); }
-    bnd::registerBuiltin("daw_slot_cycle", bnd::BuiltinDescriptor{
-        [](bool firing, bool, int) {
-            if (!firing || !bridge().anyConnected()) return;
-            bridge().cycle();
-            bridge().requestShow();
-            if (t_inputOnUf1) bridge().requestShowUf1();
-        },
-        nullptr, "DAW slot: next", false });
 }
 
 void Bridge::reset()

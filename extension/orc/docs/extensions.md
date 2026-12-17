@@ -29,7 +29,8 @@ Programs that speak Mackie Control or HUI need no extension: ORC's DAW Bridge of
 Philips Hue, DynaMount and OBS are extensions too. ORC installs them on first start, and they update through the
 index like any other. Their source (`extension/orc/extensions/`) shows the calls below at work, but they also use
 two tables only ORC's own packages get (`orc.modes`, `orc.bank`) and may write addresses a third-party extension
-cannot. For an extension of your own, start from the example in `extension/orc/examples/ch.stoersender.example`.
+cannot. For an extension of your own, start from the example in `extension/orc/examples/ch.stoersender.example`,
+or, for one that works with a DAW, `extension/orc/examples/ch.stoersender.stickypot`.
 
 ---
 
@@ -750,8 +751,25 @@ expect uc1 title Lamp 2      # also left, right, info, readout, busreadout
 expect uc1 number 2          expect uc1 ring level 80     expect uc1 lamp solo on
 ```
 
+`ext_sim` has a DAW in software too: ORC's own bridge, a client you type, and a plain face for it on the UF8.
+An extension with a UF8 overlay and no face sits on it, and `orc.daw` reads and works it:
+
+```
+daw hello Sim                                           # a client connects
+daw line {"ev":"ch","strip":2,"id":"t3","name":"Vox"}    # any line of the bridge's protocol
+daw ch 1 Kick 0.7 0.5                                   # strip, name, fader, pan in short
+daw ext {"touched":{"track":"t3","param":7}}            # an "ext" line for your extension
+daw under totalmix                                      # what the overlay sits on: totalmix, daw (default), faces
+key 3 push down        wait 700        key 3 push up    # a key held
+expect daw sent "turn"                                  # a line the bridge sent the client
+expect daw pan 1 53    expect daw fader 1 70    expect daw solo 1 off
+```
+
+The example `orc/examples/ch.stoersender.stickypot` with `tests/ext_stickypot.sim` shows all of it: an overlay
+on the DAW, `orc.daw`, and `ext` lines both ways.
+
 `ext_sim` allows your permissions without asking (it prints them in the words ORC shows the user), so on your own
-computer the network calls reach your devices.
+computer the network calls reach your devices. `orc.run` prints the action it was asked for and runs nothing.
 
 ```
 ext_sim --test path/to/studiolights tests/colour.luau

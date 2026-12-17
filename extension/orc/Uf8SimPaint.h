@@ -9,6 +9,7 @@
 // What it leaves out: the global lamps (LAYER, the user's keys), the CHANNEL
 // encoder, sleep. Those are the surface's, not the face's.
 
+#include "ExtUf8Face.h"
 #include "Uf8Faces.h"
 #include "Uf8Sim.h"
 #include "Uf8Strips.h"
@@ -36,10 +37,12 @@ struct Uf8SimPaint {
         cVu.fill(0xFF);
     }
 
-    void paint(Uf8Face& face)
+    // `over`: the overlays' cells over the face's frame (plan 19, F1), as Uf8Surface.
+    void paint(Uf8Face& face, const Uf8OverMap* over = nullptr)
     {
         Uf8FaceFrame fr;
         face.frame(fr);
+        if (over) applyOverMap(*over, fr);
         std::array<std::uint16_t, 8> bar{};
         std::array<std::uint8_t, 8>  mode{};
         auto send = [this](std::vector<std::uint8_t> f) { sim.feed(f); };

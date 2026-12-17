@@ -12,7 +12,7 @@
 // Commands, one per line, strips / pots / keys counted from 1:
 //   fader <strip> <0..1>        a hand on the fader, moving it there, letting go
 //   touch <strip> on|off        move <strip> <0..1>
-//   vpot <pot> <steps>          soft <key> [down|up]        key <strip> solo|cut|sel|push
+//   vpot <pot> <steps>          soft <key> [down|up]        key <strip> solo|cut|sel|push [down|up]
 //   channel <steps>             the CHANNEL encoder
 //   button <name> [down|up]     any other key by name (flip, pan, bankLeft, quick1 ...)
 //   action <id>                 the extension's action, as a key would run it
@@ -42,6 +42,16 @@
 //   expect uc1 title|left|right|info|readout|busreadout <text>   expect uc1 number <n>
 //   expect uc1 ring <knob> <percent>    expect uc1 lamp <key name> on|dim|off
 //
+// The DAW in software (plan 19, F6): ORC's bridge, a client in commands, and a small
+// face for it on the UF8. An extension with an overlay and no face sits on it; one
+// with the daw permission reads and works it through orc.daw.
+//   daw hello [name]      daw ch <strip> <name> [fader 0..1] [pan 0..1]
+//   daw line <json>       a line of the bridge's protocol, as the client sends it
+//   daw ext <json>        {"ev":"ext"} for this extension, <json> as data
+//   daw under totalmix|daw|faces   what the overlay is taken to sit on (default daw)
+//   expect daw sent <text>          a line the bridge sent the client, containing text
+//   expect daw fader|pan <strip> <percent>   expect daw solo|mute|sel <strip> on|off
+//
 // The data folder (store, settings, log) is a fresh one in the system's temp
 // folder each run, so a run never sees the last one's store.
 //
@@ -57,6 +67,11 @@
 #include "ExtManifest.h"
 #include "ExtRuntime.h"
 #include "ExtUf8Face.h"
+#include "DawBridge.h"
+#include "DawPeer.h"
+#include "Palette.h"
+#include "Protocol.h"
+#include "Uf8Fader.h"
 #include "Uf8SimPaint.h"
 
 #include <algorithm>
@@ -126,6 +141,67 @@ void fail(int line, const std::string& what)
 } // namespace
 
 // --test: a copy of the extension whose main is the test file.
+// ⇨ A DAW IN SOFTWARE (plan 19, F6): ORC's own bridge model (DawBridge.cpp, plain
+// data) and a small face on the UF8 for it, the strips' names, faders, pan and
+// keys. Under an overlay, it is what the overlay sits on; for orc.daw it is the
+// DAW. Not ORC's DAW face with its profiles: the bridge is the same, the glass
+// simpler.
+class SimDawFace final : public Uf8Face {
+  public:
+    void frame(Uf8FaceFrame& out) override
+    {
+        const daw::Slot s = daw::bridge().activeSnapshot();
+        for (int i = 0; i < 8; ++i) {
+            uf8strips::View& v = out.views[static_cast<size_t>(i)];
+            const daw::Channel& c = s.ch[static_cast<size_t>(i)];
+            if (!s.connected || !c.present) { v.ringMode = 0x03; continue; }
+            v.upper     = c.name.substr(0, 8);
+            v.valueLine = c.panText;
+            v.faderText = c.faderText.substr(0, 6);
+            v.drive     = true;
+            v.faderPb   = static_cast<std::uint16_t>(std::clamp(c.fader, 0.0, 1.0) * uf8fader::kPbMax + 0.5);
+            v.ring      = uf8::vpotPosUnipolar(c.pan);
+            v.ringMode  = 0x01;
+            v.sel = c.sel; v.solo = c.solo; v.cut = c.mute;
+            out.colour[static_cast<size_t>(i)] = c.hasRgb && c.rgb ? uf8::quantize(c.rgb) : 0;
+            auto vu = [](double db) { return static_cast<std::uint8_t>(std::clamp((db + 60.0) / 60.0, 0.0, 1.0) * 31.0 + 0.5); };
+            out.vu[static_cast<size_t>(i * 2)]     = vu(c.meterL);
+            out.vu[static_cast<size_t>(i * 2 + 1)] = vu(c.meterR);
+        }
+    }
+    void faderMoved(int s, double lin) override { daw::bridge().setFader(s, lin); }
+    void faderTouched(int s) override           { daw::bridge().touch(s, true); }
+    void faderReleased(int s) override          { daw::bridge().touch(s, false); }
+    void vpot(int pot, int delta) override
+    {
+        const daw::Slot sl = daw::bridge().activeSnapshot();
+        daw::bridge().setPan(pot, std::clamp(sl.ch[static_cast<size_t>(pot)].pan + delta * 0.01, 0.0, 1.0));
+    }
+    void softKey(int, bool) override {}
+    void button(std::uint8_t id) override { (void)key(id, true); }
+    bool key(std::uint8_t id, bool pressed) override
+    {
+        if (id >= uf8key::kStripKeys && id < uf8key::kStripKeys + 24) {
+            if (pressed) {
+                const int s = (id - uf8key::kStripKeys) / 3, k = (id - uf8key::kStripKeys) % 3;
+                daw::bridge().key(s, k == 0 ? daw::Field::Solo : k == 1 ? daw::Field::Mute : daw::Field::Sel);
+            }
+            return true;
+        }
+        return true;
+    }
+    bool channelTurn(int delta) override { daw::bridge().moveWindow(delta); return true; }
+};
+
+// The extension's messages from the DAW in software (orc.daw.on("message")).
+struct SimExtRouter final : daw::ExtRouter {
+    ext::Extension* x = nullptr;
+    bool message(const std::string& id, int slot, const std::string& json) override
+    {
+        return x && id == x->manifest().id && x->dawMessage(slot, json);
+    }
+};
+
 int runTest(const std::string& folder, const std::string& testFile)
 {
     std::error_code ec;
@@ -205,6 +281,22 @@ int main(int argc, char** argv)
 
     ext::Extension x(m, folder, data.string(), ORC_VERSION, ext::Limits{},
                      [](const std::string&, const std::string& line) { std::printf("  log: %s\n", line.c_str()); });
+    // ⇨ orc.daw, orc.run (plan 19, F2-F4): the DAW in software, and ORC's actions
+    // named but not run (ext_sim has none of them).
+    SimExtRouter extRouter;
+    extRouter.x = &x;
+    daw::bridge().reset();
+    daw::setExtRouter(&extRouter);
+    ext::setDawAccess({
+        [] { return daw::slotsJson(daw::bridge()); },
+        [](int slot) { return daw::slotJson(daw::bridge(), slot); },
+        [](const std::string& op, double a, double b, const std::string& s) { return daw::act(daw::bridge(), op, a, b, s); },
+        [](int slot, const std::string& id, const std::string& json) { return daw::bridge().sendExt(slot, id, json); },
+    });
+    ext::setActionRunner([](const std::string& name, bool firing, bool pressed) {
+        std::printf("  orc.run %s %s\n", name.c_str(), firing && pressed ? "down" : !firing && !pressed ? "up" : "edge");
+        return true;
+    });
     // ⇨ The author's own machine: ext_sim allows what the manifest asks for, and
     // says so (in ORC the user does, on the extension's page).
     if (x.needsConsent()) {
@@ -218,8 +310,18 @@ int main(int argc, char** argv)
 
     std::unique_ptr<Uf8Face> face;
     if (auto link = x.uf8()) face = makeExtensionFace(link);
+    // An overlay without a face of its own sits on the DAW in software.
+    else if (x.uf8Overlay()) face = std::make_unique<SimDawFace>();
+    // ⇨ WHO OWNS WHICH CELL (plan 19, F1), as Uf8Surface builds it each pass.
+    int underBit = ext::kUnderDaw;
+    Uf8OverMap ovMap;
+    auto remap = [&] {
+        ovMap = x.uf8Overlay() && !x.uf8() ? buildOverMap({ x.uf8Overlay() }, underBit) : Uf8OverMap{};
+    };
     Uf8SimPaint glass;
-    auto paint = [&] { if (face) glass.paint(*face); };
+    auto paint = [&] { remap(); if (face) glass.paint(*face, &ovMap); };
+    std::uint64_t dawGen = daw::bridge().generation();
+    int simSlot = -1;   // the DAW in software's connection
     auto render = [&] {
         if (!face) { std::printf("(no UF8 face)\n"); return; }
         std::printf("%s", glass.sim.render().c_str());
@@ -328,50 +430,102 @@ int main(int argc, char** argv)
                         s->info.c_str(), s->number, s->readout.c_str(), s->busReadout.c_str());
             continue;
         }
+        remap();   // an overlay's cell first, as Uf8Surface routes it
+        using SC = ext::StripCell;
         if (cmd == "fader" && face) {
             ss >> n >> v;
             glass.touched[static_cast<size_t>(n - 1) & 7] = true;
-            face->faderTouched(n - 1);
-            face->faderMoved(n - 1, v);
-            face->faderReleased(n - 1);
+            if (auto* o = ovMap.stripOwner(n - 1, SC::Fader)) {
+                o->touch(n - 1, true); o->fader(n - 1, v); o->touch(n - 1, false);
+            } else {
+                face->faderTouched(n - 1);
+                face->faderMoved(n - 1, v);
+                face->faderReleased(n - 1);
+            }
             glass.touched[static_cast<size_t>(n - 1) & 7] = false;
         } else if (cmd == "touch" && face) {
             ss >> n >> w;
             glass.touched[static_cast<size_t>(n - 1) & 7] = w == "on";
-            if (w == "on") face->faderTouched(n - 1); else face->faderReleased(n - 1);
+            if (auto* o = ovMap.stripOwner(n - 1, SC::Fader)) o->touch(n - 1, w == "on");
+            else if (w == "on") face->faderTouched(n - 1); else face->faderReleased(n - 1);
         } else if (cmd == "move" && face) {
             ss >> n >> v;
-            face->faderMoved(n - 1, v);
+            if (auto* o = ovMap.stripOwner(n - 1, SC::Fader)) o->fader(n - 1, v);
+            else face->faderMoved(n - 1, v);
         } else if (cmd == "vpot" && face) {
             ss >> n >> v;
-            face->vpot(n - 1, static_cast<int>(v));
+            if (auto* o = ovMap.stripOwner(n - 1, SC::Pot)) o->vpot(n - 1, static_cast<int>(v));
+            else face->vpot(n - 1, static_cast<int>(v));
         } else if (cmd == "soft" && face) {
             ss >> n >> w;
-            if (w != "up") face->softKey(n - 1, true);
-            if (w != "down") face->softKey(n - 1, false);
+            auto* o = n >= 1 && n <= 8 ? ovMap.owner(ovMap.soft[static_cast<size_t>(n - 1)]) : nullptr;
+            if (w != "up")   { if (o) o->softKey(n - 1, true);  else face->softKey(n - 1, true); }
+            if (w != "down") { if (o) o->softKey(n - 1, false); else face->softKey(n - 1, false); }
         } else if (cmd == "key" && face) {
-            ss >> n >> w;
+            std::string edge;
+            ss >> n >> w >> edge;
             const int k = w == "solo" ? 0 : w == "cut" ? 1 : w == "sel" ? 2 : -1;
             // As the surface hands it on: pressed, then let go (Uf8Surface::onButton_).
             const int id = k >= 0 ? uf8key::kStripKeys + (n - 1) * 3 + k
                          : w == "push" ? uf8key::kVpotPush1 + n - 1 : -1;
+            const SC cell = k == 0 ? SC::Solo : k == 1 ? SC::Cut : k == 2 ? SC::Sel : SC::Pot;
             if (id < 0) fail(lineNo, "key: solo, cut, sel or push");
-            else {
-                face->key(static_cast<std::uint8_t>(id), true);
-                face->key(static_cast<std::uint8_t>(id), false);
+            else if (auto* o = ovMap.stripOwner(n - 1, cell)) {
+                const auto which = k >= 0 ? static_cast<ext::StripKey>(k) : ext::StripKey::Push;
+                if (edge != "up")   o->key(n - 1, which, true);
+                if (edge != "down") o->key(n - 1, which, false);
+            } else {
+                if (edge != "up")   face->key(static_cast<std::uint8_t>(id), true);
+                if (edge != "down") face->key(static_cast<std::uint8_t>(id), false);
             }
         } else if (cmd == "channel" && face) {
             ss >> n;
-            face->channelTurn(n);
+            if (auto* o = ovMap.owner(ovMap.channel)) o->channel(n);
+            else face->channelTurn(n);
         } else if (cmd == "button" && face) {
             ss >> w;
             std::string edge;
             ss >> edge;
             const int id = ext::uf8KeyId(w);
             if (id < 0) fail(lineNo, "no key " + w);
-            else {
+            else if (auto* o = ovMap.owner(ovMap.key[static_cast<size_t>(id) & 0x7F])) {
+                if (edge != "up") o->button(static_cast<std::uint8_t>(id), true);
+                if (edge != "down") o->button(static_cast<std::uint8_t>(id), false);
+            } else {
                 if (edge != "up") face->key(static_cast<std::uint8_t>(id), true);
                 if (edge != "down") face->key(static_cast<std::uint8_t>(id), false);
+            }
+        } else if (cmd == "daw") {
+            // ⇨ THE DAW IN SOFTWARE's side (plan 19, F6): what a client of the bridge sends.
+            std::string sub;
+            ss >> sub;
+            auto client = [&](const std::string& json) {
+                const auto r = daw::bridge().line(simSlot, json);
+                if (sub == "hello") simSlot = r.slot;
+                for (const auto& l : r.reply)
+                    if (l.find("\"error\"") != std::string::npos) std::printf("  daw: %s\n", l.c_str());
+            };
+            if (sub == "hello") {
+                const std::string name = rest(ss);
+                client("{\"ev\":\"hello\",\"proto\":1,\"daw\":" + daw::jsonString(name.empty() ? "Sim" : name) + "}");
+            } else if (sub == "ch") {
+                // daw ch <strip> <name> [fader 0..1] [pan 0..1]
+                std::string name;
+                double fd = -1, pn = -1;
+                ss >> n >> name >> fd >> pn;
+                std::string j = "{\"ev\":\"ch\",\"strip\":" + std::to_string(n - 1) + ",\"name\":" + daw::jsonString(name);
+                if (fd >= 0) j += ",\"fader\":" + std::to_string(fd);
+                if (pn >= 0) j += ",\"pan\":" + std::to_string(pn);
+                client(j + "}");
+            } else if (sub == "line") {
+                client(rest(ss));
+            } else if (sub == "ext") {
+                client("{\"ev\":\"ext\",\"ext\":" + daw::jsonString(m.id) + ",\"data\":" + rest(ss) + "}");
+            } else if (sub == "under") {
+                ss >> w;
+                underBit = w == "totalmix" ? ext::kUnderTotalMix : w == "faces" ? ext::kUnderFaces : ext::kUnderDaw;
+            } else {
+                fail(lineNo, "daw: hello, ch, line, ext or under");
             }
         } else if (cmd == "action") {
             ss >> w;
@@ -398,6 +552,7 @@ int main(int argc, char** argv)
             redraw = false;
         } else if (cmd == "expect") {
             redraw = false;
+            if (const auto g = daw::bridge().generation(); g != dawGen) { dawGen = g; x.postEvent("daw"); }
             settle(x);
             paint();
             std::string what;
@@ -467,6 +622,31 @@ int main(int argc, char** argv)
                         : f == "readout" ? s->readout : f == "busreadout" ? s->busReadout : "?";
                 }
                 if (got != want) fail(lineNo, "uc1 " + f + " is \"" + got + "\", not \"" + want + "\"");
+            } else if (what == "daw") {
+                // expect daw sent <text>: a line the bridge has for the DAW in software
+                // expect daw fader|pan <strip> <percent>   expect daw solo|mute|sel <strip> on|off
+                std::string f;
+                ss >> f;
+                if (f == "sent") {
+                    const std::string want = rest(ss);
+                    bool found = false;
+                    for (const auto& l : daw::bridge().takeOutgoing(simSlot < 0 ? 0 : simSlot))
+                        found = found || l.find(want) != std::string::npos;
+                    if (!found) fail(lineNo, "the DAW got no line with " + want);
+                    continue;
+                }
+                ss >> n;
+                const daw::Slot sl = daw::bridge().snapshot(simSlot < 0 ? 0 : simSlot);
+                const daw::Channel& c = sl.ch[static_cast<size_t>(std::clamp(n, 1, 8) - 1)];
+                if (f == "fader" || f == "pan") {
+                    ss >> v;
+                    const double got = (f == "fader" ? c.fader : c.pan) * 100.0;
+                    if (std::abs(got - v) > 1.0) fail(lineNo, "daw " + f + " is at " + std::to_string(got) + " %");
+                } else {
+                    ss >> w;
+                    const bool on = f == "solo" ? c.solo : f == "mute" ? c.mute : c.sel;
+                    if ((on ? "on" : "off") != w) fail(lineNo, "daw " + f + " is " + (on ? "on" : "off"));
+                }
             } else if (what == "running" || what == "failed") {
                 const bool running = x.state() == ext::RunState::Running;
                 if (running != (what == "running")) fail(lineNo, "the extension is " + std::string(running ? "running" : "not running: " + x.reason()));
@@ -542,12 +722,16 @@ int main(int argc, char** argv)
             fail(lineNo, "unknown command: " + cmd);
             redraw = false;
         }
+        if (const auto g = daw::bridge().generation(); g != dawGen) { dawGen = g; x.postEvent("daw"); }
         if (redraw) {
             settle(x);
             paint();
             render();
         }
     }
+    daw::setExtRouter(nullptr);
+    ext::setDawAccess({});
+    ext::setActionRunner(nullptr);
 
     if (x.state() == ext::RunState::Failed) {
         std::printf("the extension stopped: %s\n", x.reason().c_str());
