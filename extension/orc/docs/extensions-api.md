@@ -74,7 +74,7 @@ At most 256 timers at a time.
 | `orc.uc1.face{ ... }` | Load | face | Once per extension; `surfaces` lists `"uc1"`. Callbacks: `onKnob(name, steps)`, `onButton(name, down)`, `onLeave()`. |
 | `face:show{ ... }` | Any | | Replaces everything the face shows. ORC draws the newest on its next pass. The fields per surface are in the guide, section 7. |
 
-`name` in each face is what the surface and the action "Show <name>" call it. The key and pot names per surface
+`name` in each face is what the surface and the action `Show <name>` call it. The key and pot names per surface
 are listed in the guide, section 7; an unknown name is an error.
 
 ## Actions

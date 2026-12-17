@@ -276,10 +276,10 @@ face:show {
   together: `onFader` gets the latest position, `onVpot` the sum of the steps.
 - **Colours:** `"RRGGBB"`. ORC maps them to the closest colour the surface can show.
 - **LAYER keys:** LAYER 1 is TotalMix or a DAW, LAYER 2 Hue, LAYER 3 DynaMount. Every other face is called up with
-  the action "Show <name>", which ORC adds for every extension with a face and the user puts on a soft key or any
+  the action `Show <name>`, which ORC adds for every extension with a face and the user puts on a soft key or any
   other free key. It shows the face on the surface the key is on, or on every surface the extension has a face on if
-  there is none on that one. An extension with faces on more than one surface also gets "Show <name> on all
-  surfaces". Pressed again, or with LAYER 1 to 3, the surface goes back.
+  there is none on that one. An extension with faces on more than one surface also gets `Show <name> on all
+  surfaces`. Pressed again, or with LAYER 1 to 3, the surface goes back.
 - **When your extension stops** (an error, a limit), the surface goes back to what LAYER 1 shows.
 
 ### UF1
@@ -354,7 +354,7 @@ face:show {
 
 ### Calling a face up
 
-On every surface the action "Show <name>" calls your face up, and ORC's menu (the menu bar on the Mac, the
+On every surface the action `Show <name>` calls your face up, and ORC's menu (the menu bar on the Mac, the
 taskbar on Windows) has one submenu per surface with TotalMix and every extension that has a face there.
 
 ---
