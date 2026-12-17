@@ -77,7 +77,7 @@ At most 256 timers at a time.
 | `overlay:show{ ... }` | Any | | The cells it names are the overlay's from now on, every other cell goes back to what is under it. Guide, section 7. |
 | `orc.uf1.face{ ... }` | Load | face | Once per extension; `surfaces` lists `"uf1"`. Callbacks: `onFader(pos)`, `onTouch(down)`, `onVpot(pot, steps)`, `onFaderPot(steps)`, `onJog(steps)`, `onChannel(steps)`, `onSoftKey(key, down)`, `onButton(name, down)`, `onLeave()`. |
 | `orc.uf1.overlay{ ... }` | Load | overlay | Once per extension; `surfaces` lists `"uf1"`. `under` as on the UF8. The same callbacks as the UF1 face. |
-| `overlay:show{ ... }` | Any | | The UF1 cells it names. Not `screen` or `eq`. Guide, section 7. |
+| `overlay:show{ ... }` | Any | | The UF1 cells it names. Not `screen`, `eq` or `meter`. Guide, section 7. |
 | `orc.uc1.overlay{ ... }` | Load | overlay | Once per extension; `surfaces` lists `"uc1"`. `under`: `"totalmix"`, `"faces"`. `onKnob`, `onButton`, `onLeave`. |
 | `overlay:show{ ... }` | Any | | The UC1 pots, keys, meters and gain-reduction displays it names. Guide, section 7. |
 | `orc.uc1.face{ ... }` | Load | face | Once per extension; `surfaces` lists `"uc1"`. Callbacks: `onKnob(name, steps)`, `onButton(name, down)`, `onLeave()`. |

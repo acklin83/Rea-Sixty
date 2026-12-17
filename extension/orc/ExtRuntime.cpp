@@ -799,6 +799,199 @@ struct Api {
         return 1;
     }
 
+    // A number for both sides, or { l = , r = }.
+    static void optPair(lua_State* L, int t, const char* k, float& l, float& r, const char* where)
+    {
+        lua_getfield(L, t, k);
+        if (lua_isnumber(L, -1)) {
+            l = r = static_cast<float>(lua_tonumber(L, -1));
+        } else if (lua_istable(L, -1)) {
+            const int e = lua_gettop(L);
+            char w[48];
+            snprintf(w, sizeof w, "%s.%s", where, k);
+            l = static_cast<float>(optNumber(L, e, "l", l, w));
+            r = static_cast<float>(optNumber(L, e, "r", r, w));
+        } else if (!lua_isnil(L, -1)) {
+            luaL_error(L, "face:show: %s.%s is a number or { l = , r = }", where, k);
+        }
+        lua_pop(L, 1);
+    }
+    static void optBoolPair(lua_State* L, int t, const char* k, bool& l, bool& r, const char* where)
+    {
+        lua_getfield(L, t, k);
+        if (lua_isboolean(L, -1)) {
+            l = r = lua_toboolean(L, -1) != 0;
+        } else if (lua_istable(L, -1)) {
+            const int e = lua_gettop(L);
+            char w[48];
+            snprintf(w, sizeof w, "%s.%s", where, k);
+            l = optBool(L, e, "l", w);
+            r = optBool(L, e, "r", w);
+        } else if (!lua_isnil(L, -1)) {
+            luaL_error(L, "face:show: %s.%s is a boolean or { l = , r = }", where, k);
+        }
+        lua_pop(L, 1);
+    }
+    // Up to `n` numbers into `out` (the rest keep their value).
+    static void optNumbers(lua_State* L, int t, const char* k, float* out, int n, const char* where)
+    {
+        lua_getfield(L, t, k);
+        if (lua_istable(L, -1)) {
+            const int e = lua_gettop(L);
+            const int len = static_cast<int>(lua_objlen(L, e));
+            if (len > n) luaL_error(L, "face:show: %s.%s has at most %d values", where, k, n);
+            for (int i = 1; i <= len; ++i) {
+                lua_rawgeti(L, e, i);
+                if (!lua_isnumber(L, -1)) luaL_error(L, "face:show: %s.%s[%d] is not a number", where, k, i);
+                out[i - 1] = static_cast<float>(lua_tonumber(L, -1));
+                lua_pop(L, 1);
+            }
+        } else if (!lua_isnil(L, -1)) {
+            luaL_error(L, "face:show: %s.%s is not a list", where, k);
+        }
+        lua_pop(L, 1);
+    }
+
+    // face:show{ screen = "meter", meter = { view, ... } } (plan 19, F5 (12)).
+    static void readUf1Meter(lua_State* L, int t, Uf1MeterShow& m)
+    {
+        lua_getfield(L, t, "meter");
+        if (lua_isnil(L, -1)) { lua_pop(L, 1); return; }
+        if (!lua_istable(L, -1)) luaL_error(L, "face:show: meter is not a table");
+        const int e = lua_gettop(L);
+        const char* w = "meter";
+        const std::string view = optText(L, e, "view", w);
+        if (view.empty() || view == "overview") m.view = Uf1MeterShow::View::Overview;
+        else if (view == "analogue")            m.view = Uf1MeterShow::View::Analogue;
+        else if (view == "rta")                 m.view = Uf1MeterShow::View::Rta;
+        else if (view == "loudness")            m.view = Uf1MeterShow::View::Loudness;
+        else luaL_error(L, "face:show: meter.view is overview, analogue, rta or loudness");
+
+        lua_getfield(L, e, "readouts");
+        if (lua_istable(L, -1)) {
+            const int r = lua_gettop(L);
+            const int n = static_cast<int>(lua_objlen(L, r));
+            if (n > 6) luaL_error(L, "face:show: meter.readouts has at most 6 fields");
+            for (int i = 1; i <= n; ++i) {
+                lua_rawgeti(L, r, i);
+                if (!lua_isstring(L, -1)) luaL_error(L, "face:show: meter.readouts[%d] is not a text", i);
+                m.readouts[static_cast<size_t>(i - 1)] = lua_tostring(L, -1);
+                lua_pop(L, 1);
+            }
+        } else if (!lua_isnil(L, -1)) {
+            luaL_error(L, "face:show: meter.readouts is not a list");
+        }
+        lua_pop(L, 1);
+
+        // Overview.
+        optPair(L, e, "rms", m.rmsL, m.rmsR, w);
+        optPair(L, e, "peak", m.peakL, m.peakR, w);
+        optPair(L, e, "hold", m.holdL, m.holdR, w);
+        {
+            static const char* kScales[7] = { "nonLinear", "nonLinear2x", "linear", "linear2x", "k20", "k14", "k12" };
+            const std::string sc = optText(L, e, "scale", w);
+            m.scale = -1;
+            if (sc.empty()) m.scale = 0;
+            for (int i = 0; i < 7 && m.scale < 0; ++i) if (sc == kScales[i]) m.scale = i;
+            if (m.scale < 0)
+                luaL_error(L, "face:show: meter.scale is nonLinear, nonLinear2x, linear, linear2x, k20, k14 or k12");
+        }
+        optBoolPair(L, e, "over", m.overL, m.overR, w);
+        optBoolPair(L, e, "latch", m.latchL, m.latchR, w);
+        if (has(L, e, "balance")) {
+            m.hasBalance = true;
+            m.balance = static_cast<float>(std::clamp(optNumber(L, e, "balance", 0, w), -1.0, 1.0));
+        }
+        if (has(L, e, "correlation")) {
+            m.hasCorrelation = true;
+            m.correlation = static_cast<float>(std::clamp(optNumber(L, e, "correlation", 0, w), -1.0, 1.0));
+        }
+        lua_getfield(L, e, "gonio");
+        if (lua_istable(L, -1)) {
+            const int g = lua_gettop(L);
+            const int n = static_cast<int>(lua_objlen(L, g));
+            if (n > kGonioDots) luaL_error(L, "face:show: meter.gonio has at most %d dots", kGonioDots);
+            m.gonio.reserve(static_cast<size_t>(n));
+            for (int i = 1; i <= n; ++i) {
+                lua_rawgeti(L, g, i);
+                if (!lua_istable(L, -1)) luaL_error(L, "face:show: meter.gonio[%d] is not { x, y, a }", i);
+                const int d = lua_gettop(L);
+                Uf1MeterShow::Dot dot;
+                lua_rawgeti(L, d, 1); dot.x = static_cast<float>(luaL_optnumber(L, -1, 0)); lua_pop(L, 1);
+                lua_rawgeti(L, d, 2); dot.y = static_cast<float>(luaL_optnumber(L, -1, 0)); lua_pop(L, 1);
+                lua_rawgeti(L, d, 3); dot.a = static_cast<float>(std::clamp(luaL_optnumber(L, -1, 1), 0.0, 1.0)); lua_pop(L, 1);
+                m.gonio.push_back(dot);
+                lua_pop(L, 1);
+            }
+        } else if (!lua_isnil(L, -1)) {
+            luaL_error(L, "face:show: meter.gonio is not a list");
+        }
+        lua_pop(L, 1);
+
+        // Analogue.
+        m.ppm = optBool(L, e, "ppm", w);
+        if (m.ppm) { m.needleL = m.needleR = m.maxL = m.maxR = 0; }   // PPM rests below mark 1
+        optPair(L, e, "needle", m.needleL, m.needleR, w);
+        optPair(L, e, "maxNeedle", m.maxL, m.maxR, w);
+
+        // RTA.
+        optNumbers(L, e, "bands", m.bands.data(), 31, w);
+        optNumbers(L, e, "bandHolds", m.bandHolds.data(), 31, w);
+        m.top    = static_cast<float>(optNumber(L, e, "top", 0, w));
+        m.bottom = static_cast<float>(optNumber(L, e, "bottom", -120, w));
+        if (!(m.top > m.bottom)) luaL_error(L, "face:show: meter.top is above meter.bottom");
+        { const double hz = optNumber(L, e, "band", 0, w); m.bandHz = hz > 0 ? hz : 0; }
+
+        // Loudness.
+        lua_getfield(L, e, "loudness");
+        if (lua_istable(L, -1)) {
+            const int r = lua_gettop(L);
+            const int n = static_cast<int>(lua_objlen(L, r));
+            if (n > 4) luaL_error(L, "face:show: meter.loudness has at most 4 readouts");
+            char wl[32];
+            for (int i = 1; i <= n; ++i) {
+                lua_rawgeti(L, r, i);
+                if (!lua_istable(L, -1)) luaL_error(L, "face:show: meter.loudness[%d] is not a table", i);
+                const int c = lua_gettop(L);
+                snprintf(wl, sizeof wl, "meter.loudness[%d]", i);
+                auto& o = m.loud[static_cast<size_t>(i - 1)];
+                o.value   = optText(L, c, "value", wl);
+                o.unit    = optText(L, c, "unit", wl);
+                o.caption = optText(L, c, "caption", wl);
+                lua_pop(L, 1);
+            }
+        } else if (!lua_isnil(L, -1)) {
+            luaL_error(L, "face:show: meter.loudness is not a list");
+        }
+        lua_pop(L, 1);
+        lua_getfield(L, e, "history");
+        if (lua_istable(L, -1)) {
+            const int h = lua_gettop(L);
+            const int n = static_cast<int>(lua_objlen(L, h));
+            if (n > kLoudHistory) luaL_error(L, "face:show: meter.history has at most %d values", kLoudHistory);
+            m.history.resize(static_cast<size_t>(n));
+            for (int i = 1; i <= n; ++i) {
+                lua_rawgeti(L, h, i);
+                if (!lua_isnumber(L, -1)) luaL_error(L, "face:show: meter.history[%d] is not a number", i);
+                m.history[static_cast<size_t>(i - 1)] = static_cast<float>(lua_tonumber(L, -1));
+                lua_pop(L, 1);
+            }
+        } else if (!lua_isnil(L, -1)) {
+            luaL_error(L, "face:show: meter.history is not a list");
+        }
+        lua_pop(L, 1);
+        m.target = optNumber(L, e, "target", -23, w);
+        {
+            const double rg = optNumber(L, e, "range", 1, w);
+            if (rg != 1 && rg != 2 && rg != 3) luaL_error(L, "face:show: meter.range is 1, 2 or 3");
+            m.range = static_cast<int>(rg) - 1;
+        }
+        m.relative  = optBool(L, e, "relative", w);
+        m.momentary = static_cast<float>(optNumber(L, e, "momentary", -150, w));
+        m.shortTerm = static_cast<float>(optNumber(L, e, "shortTerm", -150, w));
+        lua_pop(L, 1);
+    }
+
     // face:show{ strip = {...}, pots = {...}, softKeys = {...}, title, subtitle, time, keys = {...} }
     // A UF1 show's fields (face:show and overlay:show alike).
     static void readUf1Show(lua_State* L, int t, Uf1Show* show)
@@ -812,10 +1005,12 @@ struct Api {
         show->time      = optText(L, t, "time", w);
         {
             const std::string screen = optText(L, t, "screen", w);
-            if (!screen.empty() && screen != "overview" && screen != "eq")
-                luaL_error(L, "face:show: screen is \"overview\" or \"eq\"");
-            show->eqScreen = screen == "eq";
+            if (!screen.empty() && screen != "overview" && screen != "eq" && screen != "meter")
+                luaL_error(L, "face:show: screen is \"overview\", \"eq\" or \"meter\"");
+            show->eqScreen    = screen == "eq";
+            show->meterScreen = screen == "meter";
         }
+        readUf1Meter(L, t, show->meter);
         lua_getfield(L, t, "eq");
         if (lua_istable(L, -1)) {
             const int et = lua_gettop(L);
@@ -1031,8 +1226,8 @@ struct Api {
         if (!x.uf1Ov_) luaL_error(L, "overlay:show: no overlay (orc.uf1.overlay)");
         const int t = lua_gettop(L) >= 2 ? 2 : 1;
         luaL_checktype(L, t, LUA_TTABLE);
-        if (has(L, t, "screen") || has(L, t, "eq"))
-            luaL_error(L, "overlay:show: an overlay does not change the screen; screen and eq are a face's");
+        if (has(L, t, "screen") || has(L, t, "eq") || has(L, t, "meter"))
+            luaL_error(L, "overlay:show: an overlay does not change the screen; screen, eq and meter are a face's");
         auto o = std::make_shared<Uf1OverShow>();
         readUf1Show(L, t, &o->s);
         auto any = [&](int tbl, std::initializer_list<const char*> keys) {

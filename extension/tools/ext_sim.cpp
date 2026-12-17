@@ -37,6 +37,8 @@
 //   expect uf1 potname|potvalue|softlabel <n> <text>
 //   expect uf1 fader <percent>    expect uf1 solo|cut|sel on|off
 //   expect uf1 softlamp <n> on|dim|off     expect uf1 lamp <key name> on|dim|off
+//   expect uf1 screen overview|eq|meter    expect uf1 meterview overview|analogue|rta|loudness
+//   expect uf1 readout1..6 <text>          (the meter screen's header fields)
 // An extension with an overlay there instead of a face takes the same commands; a
 // control its overlay does not own is reported and goes nowhere (in ORC it would go
 // to what is under the overlay).
@@ -457,6 +459,30 @@ int main(int argc, char** argv)
             std::printf("UF1   | %s  %s  %s  %s | %s %s | time %s\n", s->name.c_str(), s->value.c_str(), s->readout.c_str(),
                         s->fader < 0 ? "-" : (std::to_string(static_cast<int>(s->fader * 100 + 0.5)) + "%").c_str(),
                         s->title.c_str(), s->subtitle.c_str(), s->time.c_str());
+            if (s->meterScreen) {
+                // The meter layout, as numbers (plan 19, F5 (12)).
+                const auto& m = s->meter;
+                static const char* kViews[4] = { "overview", "analogue", "rta", "loudness" };
+                std::printf("  meter %s |", kViews[static_cast<int>(m.view)]);
+                for (const auto& r : m.readouts) std::printf(" %s", r.empty() ? "-" : r.c_str());
+                switch (m.view) {
+                    case ext::Uf1MeterShow::View::Overview:
+                        std::printf(" | rms %.1f/%.1f peak %.1f/%.1f hold %.1f/%.1f | %zu dots\n",
+                                    m.rmsL, m.rmsR, m.peakL, m.peakR, m.holdL, m.holdR, m.gonio.size());
+                        break;
+                    case ext::Uf1MeterShow::View::Analogue:
+                        std::printf(" | %s %.1f/%.1f max %.1f/%.1f\n", m.ppm ? "ppm" : "vu",
+                                    m.needleL, m.needleR, m.maxL, m.maxR);
+                        break;
+                    case ext::Uf1MeterShow::View::Rta:
+                        std::printf(" | %.0f..%.0f dB, band %.0f Hz\n", m.bottom, m.top, m.bandHz);
+                        break;
+                    case ext::Uf1MeterShow::View::Loudness:
+                        std::printf(" | %s %s | %zu columns, target %.1f\n", m.loud[0].value.c_str(),
+                                    m.loud[0].unit.c_str(), m.history.size(), m.target);
+                        break;
+                }
+            }
             for (int i = 0; i < 4; ++i)
                 std::printf("  pot %d %-8s %-14s  soft %d %-12s %s\n", i + 1, s->pots[static_cast<size_t>(i)].name.c_str(),
                             s->pots[static_cast<size_t>(i)].value.c_str(), i + 1, s->soft[static_cast<size_t>(i)].label.c_str(),
@@ -644,6 +670,16 @@ int main(int argc, char** argv)
                     if (std::abs((s->fader < 0 ? -100 : s->fader * 100.0) - v) > 1.0)
                         fail(lineNo, "uf1 fader is at " + std::to_string(s->fader * 100.0) + " %");
                     continue;
+                } else if (f == "screen") {
+                    ss >> want;
+                    got = s->meterScreen ? "meter" : s->eqScreen ? "eq" : "overview";
+                } else if (f == "meterview") {
+                    static const char* kViews[4] = { "overview", "analogue", "rta", "loudness" };
+                    ss >> want;
+                    got = s->meterScreen ? kViews[static_cast<int>(s->meter.view)] : "-";
+                } else if (f.size() == 8 && f.compare(0, 7, "readout") == 0 && f[7] >= '1' && f[7] <= '6') {
+                    want = rest(ss);
+                    got = s->meter.readouts[static_cast<size_t>(f[7] - '1')];
                 } else {
                     want = rest(ss);
                     got = f == "name" ? s->name : f == "value" ? s->value : f == "readout" ? s->readout

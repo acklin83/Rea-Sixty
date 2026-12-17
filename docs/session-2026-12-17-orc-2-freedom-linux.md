@@ -19,6 +19,14 @@ and a way in for agents. All of it before ORC 2.0. Plan: `.local-docs/orc-extens
 - `5e54238f` `702fb134`: `ext_sim` with a DAW in software and overlays everywhere; the Sticky Pot example.
 - The bridge is plain data now: `DawBuiltins.cpp` holds the slot builtins.
 
+- `7db53907`: ORC for Linux without RME (ALSA MIDI ports, one ORC through a socket, settings in the browser,
+  `dist/release-orc-linux.sh`), built and tested in ubuntu:22.04. `286bba85`: `orc/agent/AGENTS.md` and the
+  extension template.
+- `3cfea988`: the UF1 meter screens as shared code, `src/Uf1Meter` (moved word for word, compared old against new;
+  the comparison found a Loudness tick label that read past its end, fixed). Then `screen = "meter"` for
+  extensions: Overview with goniometer dots, Analogue, RTA, Loudness, through the same code; `ext_meter.sim`.
+- The reaper-sdk's WDL link is relative now: the container and the Mac turned the absolute one to their own path.
+
 ## Decisions
 
 - F4: DAW profile keys stay DAW commands only (Frank: "streichen"); the overlay covers the purpose.
@@ -27,6 +35,6 @@ and a way in for agents. All of it before ORC 2.0. Plan: `.local-docs/orc-extens
 
 ## Open
 
-- UF1 meter screens (Layout 4) for extensions: last before stage 7.
-- Linux: the build and the tests in the container, the tarball, Frank's test on the StoerPC.
+- Frank's device test: the four meter screens from an extension (goniometer orientation: x right, y up, row 0
+  at the top, as built), Linux on the StoerPC (Ubuntu).
 - Stage 7: tool assets (`orcext`, `ext_sim`) on the release, the sync into `acklin83/ORC`, `reasixty.com/llms.txt`.

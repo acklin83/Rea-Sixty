@@ -324,8 +324,8 @@ face:show {
 - **The right half:** four pots with `name` (8 characters), `value` (about 14) and `ring`; a pot without `ring`
   shows as empty. The colour bar over each pot takes its `colour`. On the EQ screen a pot's `ringStyle = "bi"`
   fills its bar from the centre.
-- **`screen`:** `"overview"` (the default) or `"eq"`. The EQ screen draws the graph from `eq`, and the pots show
-  name and value on one line:
+- **`screen`:** `"overview"` (the default), `"eq"` or `"meter"`. The EQ screen draws the graph from `eq`, and the
+  pots show name and value on one line:
 
 ```lua
 face:show {
@@ -343,6 +343,39 @@ face:show {
   `"ssl"` (the default) draws shelves and filters as SSL's channel strips do, `"rbj"` with Q, as TotalMix does.
   `on = false` draws a flat line: the EQ is out. A high-pass at 9 Hz or below and a low-pass at 19 kHz or above
   draw nothing.
+- **The meter screens** (`screen = "meter"`) are the four of SSL's Meter plug-in, drawn by the same code as in
+  Rea-Sixty: `view` is `"overview"` (the default), `"analogue"`, `"rta"` or `"loudness"`. You hand in what you
+  measured; ORC adds no ballistics and no peak hold of its own. A pair is a number for both sides or
+  `{ l = , r = }`. The pots and soft keys stay yours and show name and value on one line; the time field is not
+  shown here.
+
+```lua
+face:show {
+    screen = "meter",
+    meter = {
+        view = "overview",
+        readouts = { "-1.0", "-3.2", "-4.0", "-9.0", "-12.5", "-13.0" },  -- peak hold, L, R, RMS hold, L, R
+        rms = { l = -12.5, r = -13 }, peak = -3.2, hold = -1,             -- dBFS
+        scale = "nonLinear",          -- nonLinear2x, linear, linear2x, k20, k14, k12
+        over = { l = true }, latch = { l = true },                        -- the overload lamps
+        balance = 0.1, correlation = 0.8,                                 -- -1 to 1
+        gonio = { { 0, 0.5 }, { 0.1, 0.4, 0.6 } },                        -- dots { x, y, brightness }
+    },
+}
+```
+
+  - **`overview`:** the bars `rms`, `peak` and `hold` in dBFS on the `scale` of SSL's Digital Type, the overload
+    lamps (`over` flashes, `latch` stays), `balance` and `correlation` on their two strips, and the goniometer from
+    `gonio`: up to 4096 dots, `x` to the right and `y` up, inside the diamond `|x| + |y| <= 1`, brightness 0 to 1
+    (1 if left out). The screen keeps no trail; fade the dots yourself.
+  - **`analogue`:** `needle` and `maxNeedle` in VU (-20 to +3), or with `ppm = true` in PPM marks (1 to 7), the
+    overload lamps, `readouts` (L, L hold, R, R hold and two more).
+  - **`rta`:** `bands` and `bandHolds`, 31 values each in dBFS from 20 Hz to 20 kHz, on the scale `top` (0) to
+    `bottom` (-120); `band` in Hz marks the nearest band. `readouts` as on `overview`.
+  - **`loudness`:** `loudness`, four readouts `{ value, unit, caption }` (6, 4 and 14 characters), the plot from
+    `history` (LUFS, oldest first, up to 313 values, one per column, the newest at the right edge) around
+    `target` (-23) with `range` 1, 2 or 3 (-18 to +9, -36 to +18, -54 to +27 LU), the scale in LU with
+    `relative = true`, and the two bars `momentary` and `shortTerm` in LUFS.
 - **The large screen** shows `title`, `subtitle` and `subtitle2` at the top in capitals (cut at 25 characters),
   `page` in the page counter ("2/3"), `fine` in the FINE cell (3 characters), `time` in the
   segment field (10 characters; segments cannot draw every letter: K and X look like H, V and W like U, M is
@@ -439,7 +472,7 @@ UF1 face's fields:
 - **The rest:** each of the four pots you put in `pots` (name, value, ring, colour; its turn and push), each soft
   key, each key in `keys`, each of `title`, `subtitle`, `subtitle2`, `page` and `fine`, `time`, and `jog = true`,
   `channel = true` for the jog wheel and the channel encoder.
-- An overlay does not change the large screen's layer: `screen` and `eq` are a face's.
+- An overlay does not change the large screen's layer: `screen`, `eq` and `meter` are a face's.
 
 ### An overlay on the UC1
 
@@ -745,6 +778,7 @@ uf1 soft 2             uf1 button play        uf1 show
 expect uf1 title LIGHTS      # also name, value, readout, number, info, softkey, subtitle, time
 expect uf1 potname 1 Hue     # also potvalue, softlabel
 expect uf1 fader 50          expect uf1 solo off      expect uf1 softlamp 2 on      expect uf1 lamp play dim
+expect uf1 screen meter      expect uf1 meterview rta expect uf1 readout1 -1.0
 
 uc1 knob level 3       uc1 button solo        uc1 show
 expect uc1 title Lamp 2      # also left, right, info, readout, busreadout

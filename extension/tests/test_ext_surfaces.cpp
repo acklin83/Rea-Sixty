@@ -12,6 +12,7 @@
 #include "Palette.h"
 #include "Uc1Leds.h"
 #include "Uf1EqCurve.h"
+#include "Uf1Meter.h"
 #include "Protocol.h"
 
 #include "lua.h"
@@ -287,6 +288,128 @@ int main()
         rec.frames.clear();
         face.paint(rec.out(), h, false);
         EXPECT(sent(::uf1::buildScreen(0x0100, to1)) && row.layout1);
+    }
+    {
+        // F5 (12): the meter layout, SSL's four screens through Rea-Sixty's own code
+        // (src/Uf1Meter). Overview first: the burst, then one paced cycle with the
+        // goniometer image, the bars on the chosen scale and the overload lamps.
+        auto x = run("meterscreen",
+            "local face = orc.uf1.face {}\n"
+            "face:show { screen = 'meter', meter = { view = 'overview', scale = 'k20',\n"
+            "  readouts = { '-1.0', '-3.2', '-4.0', '-9.0', '-12.5', '-13.0' },\n"
+            "  rms = { l = -12.5, r = -13 }, peak = -3, hold = { l = -1, r = -2 },\n"
+            "  over = { l = true }, latch = true, balance = 1, correlation = -1,\n"
+            "  gonio = { { 0, 1 }, { 0, -1, 0.5 }, { 1, 0 }, { 0.9, 0.9 } } },\n"
+            "  pots = { { name = 'Range', value = '-18' } }, softKeys = { { label = 'HOLD' } } }\n",
+            "[\"uf1\"]");
+        EXPECT(x->state() == RunState::Running);
+        const auto s = x->uf1()->show();
+        EXPECT(s->meterScreen && s->meter.scale == 4 && s->meter.gonio.size() == 4);
+        EXPECT(s->meter.peakL == -3 && s->meter.peakR == -3 && s->meter.overL && !s->meter.overR && s->meter.latchR);
+        ExtUf1Face face(x->uf1());
+        Recorder rec;
+        std::vector<std::vector<std::uint8_t>> img, tail;
+        int plain = 0;
+        uf1spread::VpotRow row;
+        std::array<uf1spread::SkCell, 4> cells{};
+        Uf1ExtHooks h;
+        h.emitVpotRow  = [&](const uf1spread::VpotRow& r, bool) { row = r; };
+        h.emitSoftKeys = [&](const std::array<uf1spread::SkCell, 4>& c, bool) { cells = c; };
+        h.publishCycle = [&](std::vector<std::vector<std::uint8_t>>, std::vector<std::vector<std::uint8_t>>) { ++plain; };
+        h.publishMeterCycle = [&](std::vector<std::vector<std::uint8_t>> i, std::vector<std::vector<std::uint8_t>>,
+                                  std::vector<std::vector<std::uint8_t>> t) { img = std::move(i); tail = std::move(t); };
+        h.faderTouched = [] { return false; };
+        h.faderPos     = [] { return std::uint16_t(0); };
+        face.paint(rec.out(), h, true);
+        auto sent = [&](const std::vector<std::uint8_t>& want) {
+            for (const auto& f : rec.frames) if (f == want) return true;
+            return false;
+        };
+        const std::uint8_t ov[2] = { 0x04, 0x00 };
+        EXPECT(sent(::uf1::buildScreen(0x0100, ov)));
+        EXPECT(face.paced() && plain == 0 && img.size() == 35);
+        EXPECT(row.names[0] == "Range" || contains(row.line[0], "Range"));
+        EXPECT(cells[0].label == "HOLD");
+        // The tail is Rea-Sixty's: 011c 0125 0126 0127 0128 011d.
+        const std::uint8_t* k20 = uf1meter::barScaleFor(4);
+        const auto want = uf1meter::overviewTail(
+            uf1meter::readoutRow({ "-1.0", "-3.2", "-4.0", "-9.0", "-12.5", "-13.0" }),
+            { uf1meter::barByte(-12.5f, k20), uf1meter::barByte(-13.f, k20) },
+            { uf1meter::barByte(-3.f, k20), uf1meter::barByte(-3.f, k20) },
+            { uf1meter::barByte(-1.f, k20), uf1meter::barByte(-2.f, k20) }, 0x01 | 0x02 | 0x08);
+        EXPECT(tail == want);
+        // The image: frame = FF 67 len hi lo | chunk index | data | checksum. Chunk 0
+        // (sent last) starts with the widgets, then the cells.
+        const auto& c0 = img.back();
+        EXPECT(c0.size() == 6 + 250 + 1 && c0[5] == 0);
+        EXPECT(c0[6] == 0x02 && c0[7] == 48 && c0[8] == 208);   // balance +1, correlation -1
+        // The top dot (0, 1) is the diamond's first cell: byte 3, low nibble 15.
+        EXPECT((c0[9] & 0x0F) == 0x0F);
+        // A dot outside the diamond (0.9, 0.9) lights nothing: three cells lit.
+        {
+            std::size_t lit = 0;
+            for (const auto& ch : img) {
+                const std::size_t n = ch.size() - 7;   // the data bytes
+                for (std::size_t i = 0; i < n; ++i) {
+                    if (ch[5] == 0 && i < 3) continue;   // the widgets
+                    const std::uint8_t v = ch[6 + i];
+                    lit += ((v & 0x0F) != 0) + ((v >> 4) != 0);
+                }
+            }
+            EXPECT(lit == 3);
+        }
+
+        // Analogue: no cycle, the needles as they change.
+        auto an = std::make_shared<Uf1Show>(*s);
+        an->meter.view = Uf1MeterShow::View::Analogue;
+        an->meter.needleL = 0; an->meter.needleR = -40; an->meter.maxL = 3; an->meter.maxR = 0;
+        x->uf1()->setShow(an);
+        rec.frames.clear();
+        face.paint(rec.out(), h, false);
+        const std::uint8_t a1[2] = { 0x04, 0x01 };
+        const std::uint8_t ndl[2] = { uf1meter::vuByte(0), 4 }, mx[2] = { 180, uf1meter::vuByte(0) };
+        EXPECT(sent(::uf1::buildScreen(0x0100, a1)) && !face.paced());
+        EXPECT(sent(::uf1::buildScreen(0x0125, ndl)) && sent(::uf1::buildScreen(0x0127, mx)));
+
+        // RTA: the frame once, then not again while nothing changes.
+        auto rt = std::make_shared<Uf1Show>(*s);
+        rt->meter.view = Uf1MeterShow::View::Rta;
+        rt->meter.bands.fill(-3); rt->meter.bandHz = 5000;
+        x->uf1()->setShow(rt);
+        rec.frames.clear();
+        face.paint(rec.out(), h, false);
+        std::array<float, 31> b{}, hb{};
+        b.fill(-3); hb.fill(-150);
+        const auto fr = uf1meter::rtaFrame(b.data(), hb.data(), 0, -120);
+        const std::uint8_t band = 25;
+        EXPECT(sent(::uf1::buildScreen(0x0122, std::span<const std::uint8_t>(fr.data(), fr.size()))));
+        EXPECT(sent(::uf1::buildScreen(0x0124, std::span<const std::uint8_t>(&band, 1))));
+        rec.frames.clear();
+        face.paint(rec.out(), h, false);
+        EXPECT(!sent(::uf1::buildScreen(0x0122, std::span<const std::uint8_t>(fr.data(), fr.size()))));
+
+        // Loudness: four sub-frames, the newest value at the right edge.
+        auto ld = std::make_shared<Uf1Show>(*s);
+        ld->meter.view = Uf1MeterShow::View::Loudness;
+        ld->meter.history = { -30, -23 };
+        ld->meter.loud[0] = { "-23.0", "LUFS", "Integrated" };
+        x->uf1()->setShow(ld);
+        rec.frames.clear();
+        face.paint(rec.out(), h, false);
+        const std::uint8_t l5[2] = { 0x04, 0x05 };
+        EXPECT(sent(::uf1::buildScreen(0x0100, l5)));
+        int graphics = 0;
+        bool newest = false;
+        for (const auto& f : rec.frames) {
+            if (f.size() > 5 && f[3] == 0x01 && f[4] == 0x22) {
+                ++graphics;
+                // sf2: 251 bytes, its 64th the newest column.
+                if (f.size() == 5 + 251 + 1 && f[5 + 64] == uf1meter::loudY(-23, -23, 0)
+                    && f[5 + 63] == uf1meter::loudY(-30, -23, 0)) newest = true;
+            }
+        }
+        EXPECT(graphics == 4 && newest);
+        EXPECT(rec.hasText("Integrated"));
     }
     {
         // F1 (plan 19): an overlay on the UF1. The cells it names, the gate that keeps

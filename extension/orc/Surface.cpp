@@ -644,6 +644,18 @@ void Surface::loop_()
         uf1sk::emitRow(cells, f, /*ledsBorrowed*/ false, /*menuOpen*/ false, skCache, skSink);
     };
     extHooks.publishCycle  = host.publishCycle;
+    // The meter layout's Overview: the goniometer image in the same cycle.
+    extHooks.publishMeterCycle = [this, &ovMap](std::vector<std::vector<std::uint8_t>> img,
+                                                std::vector<std::vector<std::uint8_t>> meters,
+                                                std::vector<std::vector<std::uint8_t>> tail) {
+        patchCycle(*ovMap, meters, tail);
+        auto p = std::make_shared<uf1pace::Parts>();
+        p->img    = std::move(img);
+        p->meters = std::move(meters);
+        p->tail   = std::move(tail);
+        std::lock_guard<std::mutex> lk(cycMx_);
+        cycle_ = std::move(p);
+    };
     extHooks.faderTouched  = host.faderTouched;
     extHooks.faderPos      = host.faderPos;
     extHooks.settingsShown = [this] { return settingsShown_.load(); };
@@ -935,7 +947,9 @@ void Surface::loop_()
             else                 rmef::paint(faceCache, in_, host, out, force);
             if (!ovMap->empty() || forced) ovPaint.paint(*ovMap, ovGate, ovOut, host.faderTouched, forced);
             force = false;
-            cycleActive_.store(true);
+            // The meter layout's Analogue, RTA and Loudness run without the cycle
+            // (ExtUf1Face::paced).
+            cycleActive_.store(extPainted < 0 || uf1Ext_[static_cast<size_t>(extPainted)]->paced());
         } else {
             cycleActive_.store(false);
         }

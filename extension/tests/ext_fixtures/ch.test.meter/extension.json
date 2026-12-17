@@ -1,0 +1,10 @@
+{
+  "id": "ch.test.meter",
+  "name": "Meter",
+  "version": "1.0.0",
+  "api": 1,
+  "minOrc": "1.8.3",
+  "main": "main.luau",
+  "surfaces": ["uf1"],
+  "permissions": {}
+}

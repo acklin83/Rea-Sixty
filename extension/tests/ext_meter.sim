@@ -1,0 +1,13 @@
+# The UF1's meter screens in ext_sim (tests/ext_fixtures/ch.test.meter).
+expect running
+uf1 show
+expect uf1 screen meter
+expect uf1 meterview overview
+expect uf1 readout2 -3.2
+uf1 soft 1
+expect uf1 meterview analogue
+uf1 soft 1
+expect uf1 meterview rta
+uf1 soft 1
+expect uf1 meterview loudness
+expect uf1 softlabel 1 VIEW

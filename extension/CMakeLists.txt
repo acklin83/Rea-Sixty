@@ -77,12 +77,19 @@ endif()
 # reaper_plugin.h does `#include "../WDL/swell/swell.h"` — expects WDL to
 # live as a sibling of the sdk/ directory. POSIX uses a symlink; Windows
 # falls back to a copy because symbolic links there need admin / dev mode.
-if(NOT EXISTS "${REAPER_SDK_DIR}/WDL")
+# ⛔ RELATIVE ON POSIX: one source tree built on the Mac and in a Linux container
+# (/src) saw an absolute link dangle on the other side, and each configure
+# turned it to its own path (17.12.2026). A link that points nowhere is
+# replaced.
+if(NOT EXISTS "${REAPER_SDK_DIR}/WDL/swell/swell.h")
+    if(IS_SYMLINK "${REAPER_SDK_DIR}/WDL")
+        file(REMOVE "${REAPER_SDK_DIR}/WDL")
+    endif()
     if(WIN32)
         file(CREATE_LINK "${WDL_DIR}/WDL" "${REAPER_SDK_DIR}/WDL"
              COPY_ON_ERROR SYMBOLIC)
     else()
-        file(CREATE_LINK "${WDL_DIR}/WDL" "${REAPER_SDK_DIR}/WDL" SYMBOLIC)
+        file(CREATE_LINK "../WDL/WDL" "${REAPER_SDK_DIR}/WDL" SYMBOLIC)
     endif()
 endif()
 
@@ -1360,6 +1367,7 @@ if(APPLE OR WIN32 OR ORC_LINUX)
         src/Uf1SoftKeys.cpp
         src/RmeNames.cpp
         src/Uf1EqCurve.cpp
+        src/Uf1Meter.cpp          # the meter screens, Rea-Sixty's (plan 19, F5 (12))
         src/Uf1Spread.cpp
         src/Uf1Text.cpp
         src/TrackName.cpp
@@ -1855,6 +1863,9 @@ if(APPLE)
     add_test(NAME ext_overlays COMMAND ext_sim
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/ext_fixtures/ch.test.overlays"
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/ext_overlays.sim")
+    add_test(NAME ext_meter COMMAND ext_sim
+        "${CMAKE_CURRENT_SOURCE_DIR}/tests/ext_fixtures/ch.test.meter"
+        "${CMAKE_CURRENT_SOURCE_DIR}/tests/ext_meter.sim")
     # The template authors and their agents start from (plan 19, A1).
     add_test(NAME ext_template COMMAND ext_sim
         "${CMAKE_CURRENT_SOURCE_DIR}/orc/extension-template"
@@ -2057,6 +2068,9 @@ if(WIN32 AND ORC_WINDOWS)
     add_test(NAME ext_overlays COMMAND ext_sim
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/ext_fixtures/ch.test.overlays"
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/ext_overlays.sim")
+    add_test(NAME ext_meter COMMAND ext_sim
+        "${CMAKE_CURRENT_SOURCE_DIR}/tests/ext_fixtures/ch.test.meter"
+        "${CMAKE_CURRENT_SOURCE_DIR}/tests/ext_meter.sim")
     # The template authors and their agents start from (plan 19, A1).
     add_test(NAME ext_template COMMAND ext_sim
         "${CMAKE_CURRENT_SOURCE_DIR}/orc/extension-template"
@@ -2349,6 +2363,9 @@ if(ORC_LINUX)
     add_test(NAME ext_overlays COMMAND ext_sim
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/ext_fixtures/ch.test.overlays"
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/ext_overlays.sim")
+    add_test(NAME ext_meter COMMAND ext_sim
+        "${CMAKE_CURRENT_SOURCE_DIR}/tests/ext_fixtures/ch.test.meter"
+        "${CMAKE_CURRENT_SOURCE_DIR}/tests/ext_meter.sim")
     # The template authors and their agents start from (plan 19, A1).
     add_test(NAME ext_template COMMAND ext_sim
         "${CMAKE_CURRENT_SOURCE_DIR}/orc/extension-template"

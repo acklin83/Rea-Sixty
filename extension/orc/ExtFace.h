@@ -291,6 +291,42 @@ struct EqBand {
 };
 constexpr int kEqBands = 16;
 
+// ⇨ THE METER LAYOUT (screen "meter", plan 19 F5 (12)): SSL's four meter screens,
+// drawn by the same code as Rea-Sixty's (src/Uf1Meter). The script hands in what
+// it measured as numbers; ORC adds no ballistics and no holds of its own.
+constexpr int kGonioDots   = 4096;   // gonio points per show
+constexpr int kLoudHistory = 313;    // the Loudness plot's columns
+struct Uf1MeterShow {
+    enum class View : std::uint8_t { Overview = 0, Analogue = 1, Rta = 2, Loudness = 3 };
+    View view = View::Overview;
+    std::array<std::string, 6> readouts{};       // the header row's six fields (Overview, Analogue)
+    // Overview: the bars in dBFS on the Digital Type's scale, the overload lamps,
+    // the two widgets and the goniometer's dots (|x| + |y| <= 1, a 0..1).
+    float rmsL = -120, rmsR = -120, peakL = -120, peakR = -120, holdL = -120, holdR = -120;
+    int   scale = 0;                             // Digital Type 0..6 (uf1meter::barScaleFor)
+    bool  overL = false, overR = false, latchL = false, latchR = false;
+    bool  hasBalance = false, hasCorrelation = false;
+    float balance = 0, correlation = 0;          // -1..1
+    struct Dot { float x = 0, y = 0, a = 1; };
+    std::vector<Dot> gonio;
+    // Analogue: the needles and the max needles, VU units or (ppm) PPM marks.
+    bool  ppm = false;
+    float needleL = -20, needleR = -20, maxL = -20, maxR = -20;
+    // RTA: 31 bands and their holds in dBFS, the scale, the selected band in Hz (0 none).
+    std::array<float, 31> bands{}, bandHolds{};
+    float  top = 0, bottom = -120;
+    double bandHz = 0;
+    // Loudness: four readouts, the plot (LUFS, oldest first, newest last).
+    struct Readout { std::string value, unit, caption; };
+    std::array<Readout, 4> loud{};
+    std::vector<float> history;
+    double target = -23;
+    int    range = 0;                            // 0 -18..+9, 1 -36..+18, 2 -54..+27 LU
+    bool   relative = false;                     // tick labels in LU instead of LUFS
+    float  momentary = -150, shortTerm = -150;   // LUFS, the two marks
+    Uf1MeterShow() { bands.fill(-150); bandHolds.fill(-150); }
+};
+
 struct Uf1Show {
     // The channel on the left.
     std::string   name, value, readout, number;
@@ -320,6 +356,9 @@ struct Uf1Show {
     bool                      eqScreen = false;
     bool                      eqOn = false;      // false: a flat line, the EQ is out
     std::vector<EqBand>       eqBands;
+    // ... or the meter layout (screen "meter").
+    bool                      meterScreen = false;
+    Uf1MeterShow              meter;
     std::array<KeyLamp, 64>   keys{};            // by UF1 key id
 };
 

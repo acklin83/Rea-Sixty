@@ -42,6 +42,31 @@ std::string upperLatin1(const std::string& utf8, std::size_t width)
     return s;
 }
 
+// The meter layout's selector, 0x0100 = {04, screen} (uf1meter::screenBurst).
+constexpr std::uint8_t kLayoutMeter = 0x04;
+
+// The script's dots as the plug-in's raster (uf1meter::goniometerImage takes the
+// plug-in's diamond: 185 rows of 1, 3, 5 ... 185 ... 3, 1 cells, 17113 in all).
+// Row 0 is the top; x to the right, y up, |x| + |y| <= 1. A cell lit twice keeps
+// the brighter dot.
+std::vector<float> gonioRaster(const std::vector<ext::Uf1MeterShow::Dot>& dots)
+{
+    static const uf1meter::GonioGeom g = uf1meter::gonioGeomFor(17113);
+    std::vector<float> r(17113, 0.f);
+    if (!g.ok) return r;
+    const int half = (uf1meter::kGonioRows - 1) / 2;   // 92
+    for (const auto& d : dots) {
+        if (!std::isfinite(d.x) || !std::isfinite(d.y)) continue;
+        if (std::fabs(d.x) + std::fabs(d.y) > 1.0001f) continue;   // outside the diamond
+        const int row = std::clamp(static_cast<int>(std::lround((1.0 - d.y) * half)), 0, uf1meter::kGonioRows - 1);
+        const int w   = g.w[static_cast<size_t>(row)];
+        const int col = std::clamp((w - 1) / 2 + static_cast<int>(std::lround(d.x * half)), 0, w - 1);
+        float& cell = r[static_cast<size_t>(g.start[static_cast<size_t>(row)] + col)];
+        if (d.a > cell) cell = d.a;   // no std::max: the MSVC macro trap
+    }
+    return r;
+}
+
 } // namespace
 
 void ExtUf1Face::paint(const rmef::Out& o, const Uf1ExtHooks& h, bool force)
@@ -53,17 +78,34 @@ void ExtUf1Face::paint(const rmef::Out& o, const Uf1ExtHooks& h, bool force)
     // ⇨ THE LAYER (plan 19, F5): the overview (Layout 1) or the EQ graph (Layout 3,
     // the only layer the graph exists in). A change of layer is a full repaint,
     // as uf1spread::enterLayout says.
-    const std::uint8_t layout = s.eqScreen ? uf1spread::kLayoutGraph : uf1spread::kLayoutOverview;
-    if (layout != layout_) force = true;
+    // Or the meter layout (screen "meter", plan 19 F5 (12)): entered with SSL's
+    // own burst for the screen, then the script's pots and soft keys over its
+    // labels (both forced below).
+    const bool meter = s.meterScreen;
+    const ext::Uf1MeterShow& mt = s.meter;
+    const int view = meter ? static_cast<int>(mt.view) : -1;
+    const std::uint8_t layout = meter ? kLayoutMeter
+                              : s.eqScreen ? uf1spread::kLayoutGraph : uf1spread::kLayoutOverview;
+    if (layout != layout_ || view != view_) force = true;
     if (force) {
-        // Entered as TotalMix enters it (uf1spread::enterLayout, two steps as SSL
-        // does), with the header row's state bytes for no list.
-        uf1spread::enterLayout(layout, o.send);
+        if (meter) {
+            for (const auto& f : uf1meter::screenBurst(view))
+                o.send(::uf1::buildScreen(f.addr, f.payload));
+        } else {
+            // Entered as TotalMix enters it (uf1spread::enterLayout, two steps as SSL
+            // does), with the header row's state bytes for no list.
+            uf1spread::enterLayout(layout, o.send);
+            const std::uint8_t s0110 = 0x0f, s011a = 0x02, s011e = 0x19;
+            o.send(::uf1::buildScreen(0x0110, std::span<const std::uint8_t>(&s0110, 1)));
+            o.send(::uf1::buildScreen(0x011a, std::span<const std::uint8_t>(&s011a, 1)));
+            o.send(::uf1::buildScreen(0x011e, std::span<const std::uint8_t>(&s011e, 1)));
+        }
         layout_ = layout;
-        const std::uint8_t s0110 = 0x0f, s011a = 0x02, s011e = 0x19;
-        o.send(::uf1::buildScreen(0x0110, std::span<const std::uint8_t>(&s0110, 1)));
-        o.send(::uf1::buildScreen(0x011a, std::span<const std::uint8_t>(&s011a, 1)));
-        o.send(::uf1::buildScreen(0x011e, std::span<const std::uint8_t>(&s011e, 1)));
+        view_   = view;
+        rta_.fill(0xFF);
+        rtaBand_ = -1;
+        rtaAxis_.fill(0xFF);
+        loud_ = {};
         cache_ = rmef::Cache{};
         lampCache_.fill(0);
         bars4_.fill(0xFF);
@@ -119,7 +161,7 @@ void ExtUf1Face::paint(const rmef::Out& o, const Uf1ExtHooks& h, bool force)
         for (int i = 0; i < 4; ++i) {
             const ext::Uf1Pot& p = s.pots[static_cast<size_t>(i)];
             const bool empty = p.ring < 0;
-            if (layout == uf1spread::kLayoutGraph) {
+            if (layout == uf1spread::kLayoutGraph || meter) {   // one line in both
                 uf1spread::vpotCell(vr, i, p.name, p.value);
                 uf1spread::vpotBar(vr, i, empty ? 0.0 : p.ring, p.bipolar, empty);
             } else {
@@ -178,8 +220,8 @@ void ExtUf1Face::paint(const rmef::Out& o, const Uf1ExtHooks& h, bool force)
         if (h.emitSoftKeys) h.emitSoftKeys(cells, force);
     }
 
-    // ── the time field ──────────────────────────────────────────────────────────
-    {
+    // ── the time field (not on the meter screens: SSL's burst owns 0x0119 there) ─
+    if (!meter) {
         std::array<std::uint8_t, 11> tc{};
         if (!s.time.empty()) ::uf1::encodeSeg7Text(utf8ToLatin1(s.time).c_str(), tc.data());
         if (force || tc != tc_) {
@@ -213,6 +255,13 @@ void ExtUf1Face::paint(const rmef::Out& o, const Uf1ExtHooks& h, bool force)
         rmef::emitLamps(lamps.data(), lamps.size(), lampCache_.data(), navSent_, o, force);
     }
 
+    // ── the meter layout's screens ──────────────────────────────────────────────
+    paced_ = !meter || mt.view == ext::Uf1MeterShow::View::Overview;
+    if (meter) {
+        paintMeter_(o, h, s);
+        return;
+    }
+
     // ── header row and meter, paced by the surface ──────────────────────────────
     {
         auto hdr = uf1spread::pageHeader(1, 1, /*fine*/ false);
@@ -240,6 +289,116 @@ void ExtUf1Face::paint(const rmef::Out& o, const Uf1ExtHooks& h, bool force)
         tail.push_back(::uf1::buildScreen(::uf1::scr::kHeaderRow, std::span<const std::uint8_t>(hdr.data(), hdr.size())));
         tail.push_back(::uf1::buildScreen(0x011d, std::span<const std::uint8_t>(&z1, 1)));
         if (h.publishCycle) h.publishCycle(std::move(meters), std::move(tail));
+    }
+}
+
+// The small display's meter group (0009 000a 0015 0016) from the strip.
+static std::vector<std::vector<std::uint8_t>> smallMeters(const ext::Uf1Show& s)
+{
+    const auto vuL = static_cast<std::uint8_t>(std::lround(s.meterL * 31.0));
+    const auto vuR = static_cast<std::uint8_t>(std::lround(s.meterR * 31.0));
+    const std::uint8_t k0009[] = { vuL, vuR, 0x00, 0x00 };
+    const std::uint8_t z4[]    = { 0x00, 0x00, 0x00, 0x00 };
+    const std::uint8_t grC = uf8::grByteFromDb(s.grComp), grG = uf8::grByteFromDb(s.grGate);
+    std::vector<std::vector<std::uint8_t>> m;
+    m.push_back(::uf1::buildScreen(0x0009, k0009));
+    m.push_back(::uf1::buildScreen(0x000a, z4));
+    m.push_back(::uf1::buildScreen(0x0015, std::span<const std::uint8_t>(&grC, 1)));
+    m.push_back(::uf1::buildScreen(0x0016, std::span<const std::uint8_t>(&grG, 1)));
+    return m;
+}
+
+void ExtUf1Face::paintMeter_(const rmef::Out& o, const Uf1ExtHooks& h, const ext::Uf1Show& s)
+{
+    using View = ext::Uf1MeterShow::View;
+    const ext::Uf1MeterShow& m = s.meter;
+    // The readout row (Overview, Analogue and RTA), as the plug-in's text.
+    std::array<std::string, 6> fields;
+    for (std::size_t i = 0; i < 6; ++i) fields[i] = utf8ToLatin1(m.readouts[i]);
+    const std::uint8_t mask = static_cast<std::uint8_t>((m.overL ? 0x01 : 0) | (m.latchL ? 0x02 : 0)
+                                                      | (m.overR ? 0x04 : 0) | (m.latchR ? 0x08 : 0));
+    auto send2 = [&](std::uint16_t addr, std::array<std::uint8_t, 2> v) {
+        o.send(::uf1::buildScreen(addr, std::span<const std::uint8_t>(v.data(), v.size())));
+    };
+
+    switch (m.view) {
+        case View::Overview: {
+            // ⇨ ONE CYCLE, PACED BY THE SURFACE (uf1pace): image, meters, the
+            // closing group, as Rea-Sixty's Overview (main.cpp uf1PaintMeter_).
+            const std::uint8_t* tbl = uf1meter::barScaleFor(m.scale);
+            const std::array<std::uint8_t, 2> rms { uf1meter::barByte(m.rmsL, tbl),  uf1meter::barByte(m.rmsR, tbl) };
+            const std::array<std::uint8_t, 2> pk  { uf1meter::barByte(m.peakL, tbl), uf1meter::barByte(m.peakR, tbl) };
+            const std::array<std::uint8_t, 2> hd  { uf1meter::barByte(m.holdL, tbl), uf1meter::barByte(m.holdR, tbl) };
+            std::array<std::uint8_t, uf1meter::kDiamondBytes> img{};
+            uf1meter::goniometerImage(gonioRaster(m.gonio), m.hasBalance, m.balance,
+                                      m.hasCorrelation, m.correlation, img);
+            std::vector<std::vector<std::uint8_t>> chunks;
+            uf1meter::appendImageChunks(img.data(), chunks);
+            auto tail = uf1meter::overviewTail(uf1meter::readoutRow(fields), rms, pk, hd, mask);
+            if (h.publishMeterCycle) h.publishMeterCycle(std::move(chunks), smallMeters(s), std::move(tail));
+            else if (h.publishCycle) h.publishCycle(smallMeters(s), std::move(tail));
+            return;
+        }
+        case View::Analogue: {
+            // The readout row, the small display's group as SSL sends it on this
+            // screen (ff ff, constant), the needles, the overload lamps.
+            o.send(::uf1::buildScreen(::uf1::scr::kHeaderRow, uf1meter::readoutRow(fields)));
+            const std::uint8_t k0009Ff[] = { 0xff, 0xff, 0x00, 0x00 };
+            const std::uint8_t k000a[]   = { 0x00, 0x00, 0x00, 0x00 };
+            const std::uint8_t kFf = 0xff;
+            o.send(::uf1::buildScreen(0x0009, k0009Ff));
+            o.send(::uf1::buildScreen(0x000a, k000a));
+            o.send(::uf1::buildScreen(0x0015, std::span<const std::uint8_t>(&kFf, 1)));
+            o.send(::uf1::buildScreen(0x0016, std::span<const std::uint8_t>(&kFf, 1)));
+            auto b = [&](float v) { return m.ppm ? uf1meter::ppmByte(v) : uf1meter::vuByte(v); };
+            send2(0x0125, { b(m.needleL), b(m.needleR) });
+            send2(0x0127, { b(m.maxL), b(m.maxR) });
+            o.send(::uf1::buildScreen(0x0128, std::span<const std::uint8_t>(&mask, 1)));
+            return;
+        }
+        case View::Rta: {
+            o.send(::uf1::buildScreen(::uf1::scr::kHeaderRow, uf1meter::readoutRow(fields)));
+            for (auto& f : smallMeters(s)) o.send(std::move(f));
+            const auto rta = uf1meter::rtaFrame(m.bands.data(), m.bandHolds.data(), m.top, m.bottom);
+            if (rta != rta_) {
+                rta_ = rta;
+                o.send(::uf1::buildScreen(::uf1::scr::kGraphic, std::span<const std::uint8_t>(rta.data(), rta.size())));
+            }
+            const std::uint8_t band = uf1meter::rtaBandFor(m.bandHz);
+            if (band != rtaBand_) {
+                rtaBand_ = band;
+                o.send(::uf1::buildScreen(0x0124, std::span<const std::uint8_t>(&band, 1)));
+            }
+            const auto axis = uf1meter::rtaAxis(m.top, m.bottom);
+            if (axis != rtaAxis_) {
+                rtaAxis_ = axis;
+                send2(0x012a, axis);
+            }
+            return;
+        }
+        case View::Loudness: {
+            std::array<uf1meter::LoudCell, 4> cells;
+            for (std::size_t i = 0; i < 4; ++i) {
+                const auto& r = m.loud[i];
+                const std::string unit = utf8ToLatin1(r.unit);
+                cells[i] = { utf8ToLatin1(r.value), unit, utf8ToLatin1(r.caption),
+                             static_cast<std::uint8_t>(unit == "dBFS" ? 0x02 : 0x01) };
+            }
+            o.send(::uf1::buildScreen(::uf1::scr::kHeaderRow, uf1meter::loudnessRow(cells)));
+            for (auto& f : smallMeters(s)) o.send(std::move(f));
+            std::array<std::uint8_t, 313> byAge{};
+            const std::size_t n = m.history.size();
+            for (std::size_t a = 0; a < byAge.size() && a < n; ++a)
+                byAge[a] = uf1meter::loudY(m.history[n - 1 - a], m.target, m.range);
+            const auto sfs = uf1meter::loudnessPlot(byAge, m.range, m.target, m.relative,
+                                                    uf1meter::loudY(m.momentary, m.target, m.range),
+                                                    uf1meter::loudY(m.shortTerm, m.target, m.range));
+            if (sfs != loud_) {
+                loud_ = sfs;
+                for (const auto& sf : sfs) o.send(::uf1::buildScreen(::uf1::scr::kGraphic, sf));
+            }
+            return;
+        }
     }
 }
 
