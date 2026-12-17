@@ -224,6 +224,15 @@ const DRAW={
   // The surfaces themselves, whatever drives them.
   surfaces(){const g=S.general;return '<div class="cards">'
     +card('Surfaces',rows([row('Use the UF1',onoff({t:'rme',f:'uf1Enabled'},S.uf1.use)),row('Use the UF8',onoff({t:'rme',f:'uf8Enabled'},S.uf8.use)),row('Use the UC1',onoff({t:'rme',f:'uc1Enabled'},S.uc1.use))]))
+    // The UF8's LAYER keys (Frank 17.12.2026): six places, LAYER 1-3 and with SHIFT.
+    // An empty SHIFT place does what the key does alone.
+    +(S.layerKeys?card('UF8 LAYER keys',table(['Key','Alone','With SHIFT'],[0,1,2].map(k=>{
+        const pick=i=>{const cur=S.layerKeys[i];
+          const known=S.layerChoices.some(c=>c.v===cur);
+          const list=S.layerChoices.map(c=>opt(c.v,i>=3&&c.v===''?'As alone':c.l,cur)).join('')
+            +(known?'':opt(cur,cur+' (not installed)',cur));
+          return sel({t:'rme',f:'layerKey',i},list,cur)};
+        return '<td class="k">LAYER '+(k+1)+'</td><td>'+pick(k)+'</td><td>'+pick(k+3)+'</td>'}))):'')
     +'<div class="stack">'
     +card('Sleep',rows([row('Sleep when idle',onoff({t:'rme',f:'sleepEnabled'},g.sleepEnabled)),row('After',unit(rme('sleepMinutes',g.sleepMinutes,'class="num"'+(g.sleepEnabled?'':' disabled')),'minutes'))]))
     +(g.usb?card('USB driver',rows(g.usb.devices.map(d=>row(d.n,status(d.s,d.ok))))+(g.usb.busy?'':usbAsk?'<p class="note">'+esc(usbAsk==='usbInstall'?'SSL 360 will no longer see the UF1, the UF8 and the UC1.':'Removes the driver for every program that uses it.')+'</p><div class="acts"><button type="button" class="b"'+M({t:usbAsk})+'>'+(usbAsk==='usbInstall'?'Install':'Remove')+'</button><button type="button" class="b" data-usbno="1">Cancel</button></div>':'<div class="acts"><button type="button" class="b" data-usbask="usbInstall">Install</button><button type="button" class="b" data-usbask="usbRemove">Remove</button><button type="button" class="b"'+M({t:'usbRefresh'})+'>Refresh</button></div>')+(g.usb.msg?'<p class="note">'+esc(g.usb.msg)+'</p>':'')):'')

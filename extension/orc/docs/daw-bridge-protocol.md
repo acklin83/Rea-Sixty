@@ -194,7 +194,7 @@ with an `error`. A line may be 64 KB.
 ## 6. Three slots
 
 ORC has three DAW slots, so three programs can be connected at the same time. One of them is on the UF8; the
-others keep their state and see nothing change. The user switches with SHIFT + LAYER 1 or the actions "DAW slot
+others keep their state and see nothing change. The user switches with SHIFT + LAYER 1 (out of the box) or the actions "DAW slot
 1" to "DAW slot 3" and "DAW slot: next". A slot that is on for Mackie Control on ORC's DAW page is taken
 while its DAW is online on that slot's MIDI ports; a socket client then gets another slot.
 
@@ -276,7 +276,7 @@ ports.
 3. In the DAW, set up a Mackie Control or HUI surface with that port as its input and its output. In Pro Tools:
    Setup, MIDI, MIDI Input Devices, tick `ORC DAW 1`; then Setup, Peripherals, MIDI Controllers, type HUI,
    Receive From and Send To `ORC DAW 1`.
-4. The UF8 shows the DAW while one is connected. SHIFT + LAYER 1 or the actions "DAW slot 1" to "DAW slot 3"
+4. The UF8 shows the DAW while one is connected. SHIFT + LAYER 1 (out of the box) or the actions "DAW slot 1" to "DAW slot 3"
    switch between slots (section 6).
 
 The keys: each profile puts its DAW's commands on the UF8's soft keys and global keys. Logic, Studio Pro, LUNA

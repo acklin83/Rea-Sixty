@@ -499,6 +499,17 @@ void applyRme(const wdl_json_element* m, Context& c)
     else if (f == "uf8Enabled") editRme(c, [&](rme::Config& x) { x.uf8Enabled = on; });
     else if (f == "uf8ShowMainOnChange") editRme(c, [&](rme::Config& x) { x.uf8ShowMainOnChange = on; });
     else if (f == "uc1Enabled") editRme(c, [&](rme::Config& x) { x.uc1Enabled = on; });
+    // The UF8's six LAYER places (rme::Config::layerKeys); the surface reads them
+    // on the next pass. Anything but the choices layerChoices offers is refused.
+    else if (f == "layerKey") {
+        const int i = std::atoi(text(m, "i").c_str());
+        if (i < 0 || i >= rme::Config::kLayerKeys) { c.error = "no such LAYER place"; return; }
+        bool known = v.empty() || v == "ground" || (v == "daw_next" && orc::daw::kShipped);
+        if (auto* h = orc::ext::Host::current(); h && !known)
+            for (const auto& link : h->uf8Faces()) known = known || link->id() == v;
+        if (!known) { c.error = "not a choice for a LAYER key: " + v; return; }
+        editRme(c, [&](rme::Config& x) { x.layerKeys[static_cast<size_t>(i)] = v; });
+    }
     // The DAW bridge (DawServer.h): Surface's loop starts or stops it on the next pass.
     else if (f == "dawEnabled") editRme(c, [&](rme::Config& x) { x.dawEnabled = on; });
     else if (f == "dawPort") {
@@ -1453,6 +1464,19 @@ std::string stateJson(const Context& c)
 
     // ⇨ THE EXTENSIONS: not sent before ORC ships them (ExtHost.h, kShipped).
     if (orc::ext::kShipped && orc::ext::Host::current()) {
+        // The UF8's LAYER keys (Frank 17.12.2026): the six places and what may go
+        // there. An id no longer installed is still sent, so the page shows it.
+        o += ",\"layerKeys\":" + indexed(rme::Config::kLayerKeys, [&](int i) {
+            return jstr(cfg.layerKeys[static_cast<size_t>(i)]);
+        });
+        {
+            std::string ch = "{\"v\":\"\",\"l\":\"Nothing\"},{\"v\":\"ground\",\"l\":"
+                           + jstr(orc::kRme ? "TotalMix / DAW" : "DAW") + "}";
+            if (orc::daw::kShipped) ch += ",{\"v\":\"daw_next\",\"l\":\"Next DAW slot\"}";
+            for (const auto& link : orc::ext::Host::current()->uf8Faces())
+                ch += ",{\"v\":" + jstr(link->id()) + ",\"l\":" + jstr(link->name()) + "}";
+            o += ",\"layerChoices\":[" + ch + "]";
+        }
         o += ",\"ext\":" + extJson() + ",\"extDir\":" + jstr(orc::supportDir() + "/extensions");
         // The colours a colour field offers (orc.palette()), as Settings' swatches.
         o += ",\"extPalette\":" + arr(orc::ext::palette(), [](std::uint32_t c) {

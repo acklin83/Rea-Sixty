@@ -74,10 +74,6 @@ Uf8Surface::Uf8Surface(rmei::State& in, std::atomic<int>& scBank,
             extIds_.push_back(link->id());
             extAlive_.push_back([link] { return link->alive(); });
             extFaces_.push_back(makeExtensionFace(link));
-            // ⇨ LAYER 2 AND 3 (F1, plan section 15): with the extensions, the Hue
-            // and the DynaMount extension's faces.
-            if (link->id() == "ch.stoersender.hue")       layerExt_[0] = static_cast<int>(extFaces_.size() - 1);
-            if (link->id() == "ch.stoersender.dynamount") layerExt_[1] = static_cast<int>(extFaces_.size() - 1);
         }
         overlays_ = host->uf8Overlays();
     }
@@ -134,11 +130,85 @@ void Uf8Surface::send_(const u8s::Writes& w)
 
 int Uf8Surface::layerMode_(int which) const
 {
-    // Without extensions the C++ side-cars; with them the extension's face, or none
-    // (the key stays dark, F1).
-    if (!ext::kShipped) return static_cast<int>(which == 0 ? Mode::Hue : Mode::Dyna);
-    const int i = layerExt_[which];
-    return i >= 0 && extAlive_[static_cast<size_t>(i)]() ? kExtBase + i : -1;
+    return static_cast<int>(which == 0 ? Mode::Hue : Mode::Dyna);
+}
+
+void Uf8Surface::setLayerKeys(const std::array<std::string, 6>& keys)
+{
+    std::lock_guard<std::mutex> lk(layerMu_);
+    layerKeys_ = keys;
+}
+
+int Uf8Surface::layerPlace_(int key, bool shift) const
+{
+    if (!shift) return key;
+    std::lock_guard<std::mutex> lk(layerMu_);
+    return layerKeys_[static_cast<size_t>(key + 3)].empty() ? key : key + 3;
+}
+
+int Uf8Surface::layerTarget_(int place) const
+{
+    std::string what;
+    {
+        std::lock_guard<std::mutex> lk(layerMu_);
+        what = layerKeys_[static_cast<size_t>(place)];
+    }
+    if (what.empty()) return kLayerNone;
+    // TotalMix, or (Linux, no TotalMix) the DAW; picked again it goes to the
+    // ground state, the DAW while one is connected (as LAYER 1 always did).
+    if (what == "ground") return static_cast<int>(orc::kRme ? Mode::TotalMix : Mode::Daw);
+    if (what == "daw_next") return kLayerDawNext;
+    for (size_t i = 0; i < extIds_.size(); ++i)
+        if (extIds_[i] == what) return extAlive_[i]() ? kExtBase + static_cast<int>(i) : kLayerNone;
+    return kLayerNone;   // not installed, or no UF8 face
+}
+
+void Uf8Surface::layerPress_(int key)
+{
+    if (!ext::kShipped) {   // a build without extensions: as in ORC 1.8
+        if (key == 0) {
+            if (shiftNow_() && daw::bridge().anyConnected()) {
+                if (modeNow_() == static_cast<int>(Mode::Daw)) daw::bridge().cycle();
+                else                                           mode_.store(kGround);
+                return;
+            }
+            setMode_(static_cast<int>(orc::kRme ? Mode::TotalMix : Mode::Daw));
+        } else {
+            setMode_(layerMode_(key - 1));
+        }
+        return;
+    }
+    const int t = layerTarget_(layerPlace_(key, shiftNow_()));
+    if (t == kLayerNone) return;
+    if (t == kLayerDawNext) {
+        // ⇨ THE NEXT DAW SLOT (Frank, F12, 04.12.2026). From a side-car it first
+        // brings the DAW back, on the slot it was on. No DAW: TotalMix.
+        if (daw::bridge().anyConnected()) {
+            if (modeNow_() == static_cast<int>(Mode::Daw)) daw::bridge().cycle();
+            else                                           mode_.store(kGround);
+        } else {
+            setMode_(static_cast<int>(orc::kRme ? Mode::TotalMix : Mode::Daw));
+        }
+        return;
+    }
+    setMode_(t);
+}
+
+int Uf8Surface::layerLamp_(int key, int mode) const
+{
+    if (!ext::kShipped) {
+        if (key == 0) return mode == 0 ? 2 : 1;
+        return mode == layerMode_(key - 1) ? 2 : 1;
+    }
+    // Lit while one of its two places shows, dim while one does something, else dark.
+    int lamp = 0;
+    for (const int place : { layerPlace_(key, false), layerPlace_(key, true) }) {
+        const int t = layerTarget_(place);
+        if (t == kLayerNone) continue;
+        const bool shows = t == kLayerDawNext ? mode == static_cast<int>(Mode::Daw) : mode == t;
+        if ((shows ? 2 : 1) > lamp) lamp = shows ? 2 : 1;   // no std::max: the MSVC macro trap
+    }
+    return lamp;
 }
 
 int Uf8Surface::modeNow_() const
@@ -298,9 +368,9 @@ void Uf8Surface::paintLeds_()
     // (Frank 08.12.2026), dark where it does nothing.
     const Lamp nav = fl.navOffered ? Lamp{ 1, 0xFFFFFF } : Lamp{};
     const struct { G led; Lamp lamp; } want[] = {
-        { G::Layer1,   { mode == 0 ? 2 : 1 } },
-        { G::Layer2,   { layerMode_(0) < 0 ? 0 : mode == layerMode_(0) ? 2 : 1 } },
-        { G::Layer3,   { layerMode_(1) < 0 ? 0 : mode == layerMode_(1) ? 2 : 1 } },
+        { G::Layer1,   { layerLamp_(0, mode) } },
+        { G::Layer2,   { layerLamp_(1, mode) } },
+        { G::Layer3,   { layerLamp_(2, mode) } },
         { G::Flip,     own(kFlip,   { flip_.load() ? 2 : 1 }) },
         { G::Plugin,   own(kPlugin, { side_.chanView.load() ? 2 : 1 }) },
         { G::Fine,     own(kFine,   { fineHeld_.load() ? 2 : 1 }) },
@@ -735,18 +805,11 @@ void Uf8Surface::onButton_(std::uint8_t id, bool pressed)
 
     // The keys that are the same in every mode.
     switch (id) {
-        case kLayer1:
-            // ⇨ SHIFT + LAYER 1: the next DAW slot (Frank, F12, 04.12.2026). From
-            // a side-car it first brings the DAW back, on the slot it was on.
-            if (shiftNow_() && daw::bridge().anyConnected()) {
-                if (modeNow_() == static_cast<int>(Mode::Daw)) daw::bridge().cycle();
-                else                          mode_.store(kGround);
-                return;
-            }
-            setMode_(static_cast<int>(orc::kRme ? Mode::TotalMix : Mode::Daw));
-            return;
-        case kLayer2: if (const int m = layerMode_(0); m >= 0) setMode_(m); return;
-        case kLayer3: if (const int m = layerMode_(1); m >= 0) setMode_(m); return;
+        // ⇨ LAYER 1-3 and SHIFT + LAYER 1-3: what ORC › Surfaces put there
+        // (rme::Config::layerKeys).
+        case kLayer1: layerPress_(0); return;
+        case kLayer2: layerPress_(1); return;
+        case kLayer3: layerPress_(2); return;
         case kFlip:   flip_.store(!flip_.load()); return;
         case kBtn360: settings_.store(true);    return;
         default: break;

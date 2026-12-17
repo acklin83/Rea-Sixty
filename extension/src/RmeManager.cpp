@@ -214,6 +214,10 @@ std::string configToJson(const Config& c)
            + ", \"dialect\": \"" + clean(s.dialect) + "\", \"profile\": \"" + clean(s.profile) + "\" }";
     }
     j += " ] },\n";
+    j += "  \"layerKeys\": [";
+    for (int i = 0; i < Config::kLayerKeys; ++i)
+        j += std::string(i ? ", " : "") + "\"" + clean(c.layerKeys[static_cast<size_t>(i)]) + "\"";
+    j += "],\n";
     j += "  \"colours\": [";
     for (int i = 0; i < 9; ++i) {
         snprintf(buf, sizeof(buf), "%s%d", i ? ", " : "", c.colourMap[i]);
@@ -336,6 +340,10 @@ bool configFromJson(const std::string& json, Config& out)
                 if (const char* v = e->get_string_by_name("profile"); v && *v) s.profile = v;
             }
     }
+    if (const wdl_json_element* lk = root->get_item_by_name("layerKeys"); lk && lk->is_array())
+        for (int i = 0; i < Config::kLayerKeys; ++i)
+            if (const wdl_json_element* e = lk->enum_item(i))
+                if (const char* v = e->get_string_value()) c.layerKeys[static_cast<size_t>(i)] = v;
     if (const wdl_json_element* arr = root->get_item_by_name("colours"); arr && arr->is_array())
         for (int i = 0; i < 9; ++i)
             if (const wdl_json_element* e = arr->enum_item(i))

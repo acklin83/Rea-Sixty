@@ -61,6 +61,9 @@ class Uf8Surface {
     // shut, paint while it is open. `yielding`: REAPER holds the surfaces, the
     // UF8 is closed and left alone (the handover, OrcConfig.h).
     void tick(bool yielding);
+    // The six LAYER places (rme::Config::layerKeys: LAYER 1-3, SHIFT + LAYER 1-3),
+    // from the loop every pass; a key reads them when it is pressed.
+    void setLayerKeys(const std::array<std::string, 6>& keys);
     // Switched off on the UF8 page: closed, and left alone until it is on again.
     void off();
     void close();
@@ -100,9 +103,22 @@ class Uf8Surface {
     // The mode the surface is in: the one picked, or the ground state. A Mode, or
     // kExtBase + an extension face.
     int modeNow_() const;
-    // LAYER 2 / 3 (which 0 / 1): the mode it picks, -1 none (plan section 15).
+    // LAYER 2 / 3 (which 0 / 1) in a build without extensions: the C++ Hue and
+    // DynaMount side-cars (plan section 15).
     int layerMode_(int which) const;
-    int layerExt_[2] = { -1, -1 };   // extFaces_ index of the Hue / DynaMount extension
+    // ⇨ THE LAYER KEYS (Frank 17.12.2026): what place 0..5 does, as a mode to
+    // pick (kGround's TotalMix / DAW choice included), kLayerDawNext, or
+    // kLayerNone. An empty SHIFT place is the plain one (an empty modifier slot
+    // fires plain, as every global key).
+    static constexpr int kLayerNone    = -100;
+    static constexpr int kLayerDawNext = -101;
+    int  layerTarget_(int place) const;
+    int  layerPlace_(int key, bool shift) const;     // key 0..2 -> place 0..5
+    void layerPress_(int key);
+    int  layerLamp_(int key, int mode) const;        // 0 dark, 1 dim, 2 lit
+    mutable std::mutex           layerMu_;
+    std::array<std::string, 6>   layerKeys_{ "ground", "ch.stoersender.hue", "ch.stoersender.dynamount",
+                                             "daw_next", "", "" };
     // ⇨ THE OVERLAYS (plan 19, F1): all of them, and who owns which cell this pass
     // (built in paint_, read by the input on the device thread as one snapshot).
     std::vector<std::shared_ptr<ext::Uf8Overlay>> overlays_;

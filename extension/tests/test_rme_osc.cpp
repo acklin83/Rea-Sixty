@@ -307,6 +307,16 @@ int main()
         check(configFromJson(configToJson(c), rs) && !rs.dawSlots[0].on && rs.dawSlots[1].on
               && rs.dawSlots[1].profile == "Logic Frank", "daw: slots round trip, quotes dropped");
         check(bad.dawSlots[0].on && bad.dawSlots[0].profile == "Logic", "daw: a file without slots keeps the factory");
+        // ORC's six LAYER places (Frank 17.12.2026): the factory is what the keys did.
+        check(c.layerKeys[0] == "ground" && c.layerKeys[1] == "ch.stoersender.hue"
+              && c.layerKeys[2] == "ch.stoersender.dynamount" && c.layerKeys[3] == "daw_next"
+              && c.layerKeys[4].empty() && c.layerKeys[5].empty(), "layer keys: the factory set");
+        c.layerKeys[4] = "ch.test.meter";
+        c.layerKeys[1] = "";
+        Config rl;
+        check(configFromJson(configToJson(c), rl) && rl.layerKeys[4] == "ch.test.meter" && rl.layerKeys[1].empty()
+              && rl.layerKeys[2] == "ch.stoersender.dynamount", "layer keys: round trip, an empty place kept");
+        check(bad.layerKeys[1] == "ch.stoersender.hue", "layer keys: a file without them keeps the factory");
     }
 
     // ── each surface switched on its own (Frank 30.10.2026) ─────────────────

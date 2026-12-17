@@ -195,6 +195,16 @@ struct Config {
     static constexpr int kDawSlots = 3;
     std::array<DawSlot, kDawSlots> dawSlots = { DawSlot{ true }, DawSlot{}, DawSlot{} };
 
+    // ⇨ THE UF8's LAYER KEYS IN ORC (Frank 17.12.2026: "frei wählbar ... und
+    // vergiss den shift-layer nicht, dann haben wir 6 belegbare"): LAYER 1 to 3,
+    // then SHIFT + LAYER 1 to 3. Each is "ground" (TotalMix, or the DAW while
+    // one is connected), "daw_next" (the next DAW slot), an extension's id (its
+    // UF8 face), or "" (nothing). The factory set is what the keys did before.
+    // Rea-Sixty does not read these.
+    static constexpr int kLayerKeys = 6;
+    std::array<std::string, kLayerKeys> layerKeys = {
+        "ground", "ch.stoersender.hue", "ch.stoersender.dynamount", "daw_next", "", "" };
+
     // Host and ports only. A pot or a colour changing must not drop the link.
     bool sameConnection(const Config& o) const
     {

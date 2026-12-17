@@ -236,6 +236,19 @@ static void testRmeEdits()
     EXPECT(rme::manager().config().sleepMinutes == 1);
     set::apply(R"({"t":"rme","f":"sleepMinutes","v":"500"})", c);
     EXPECT(rme::manager().config().sleepMinutes == 99);
+    // The UF8's LAYER places: TotalMix / DAW, nothing, the next DAW slot (where the
+    // bridge ships); an id that is no UF8 face here, or a place out of range, is refused.
+    set::apply(R"({"t":"rme","f":"layerKey","i":5,"v":"ground"})", c);
+    EXPECT(rme::manager().config().layerKeys[5] == "ground");
+    set::apply(R"({"t":"rme","f":"layerKey","i":1,"v":""})", c);
+    EXPECT(rme::manager().config().layerKeys[1].empty());
+    c.error.clear();
+    set::apply(R"({"t":"rme","f":"layerKey","i":2,"v":"ch.nowhere.x"})", c);
+    EXPECT(!c.error.empty() && rme::manager().config().layerKeys[2] == "ch.stoersender.dynamount");
+    c.error.clear();
+    set::apply(R"({"t":"rme","f":"layerKey","i":6,"v":"ground"})", c);
+    EXPECT(!c.error.empty());
+    c.error.clear();
     // Letters are no number: nothing changes.
     const double step = rme::manager().config().jogStepDb;
     set::apply(R"({"t":"rme","f":"jogStepDb","v":"abc"})", c);

@@ -282,7 +282,9 @@ face:show {
 - **Busy script:** while your script is still in a callback, fader moves and V-Pot turns wait and are folded
   together: `onFader` gets the latest position, `onVpot` the sum of the steps.
 - **Colours:** `"RRGGBB"`. ORC maps them to the closest colour the surface can show.
-- **LAYER keys:** LAYER 1 is TotalMix or a DAW, LAYER 2 Hue, LAYER 3 DynaMount. Every other face is called up with
+- **LAYER keys:** the user picks what LAYER 1 to 3 and SHIFT + LAYER 1 to 3 call up on the UF8 (ORC › Surfaces):
+  TotalMix or a DAW, the next DAW slot, or any extension with a UF8 face. Out of the box LAYER 1 is TotalMix or a
+  DAW, LAYER 2 Hue, LAYER 3 DynaMount, SHIFT + LAYER 1 the next DAW slot. Any face can also be called up with
   the action `Show <name>`, which ORC adds for every extension with a face and the user puts on a soft key or any
   other free key. It shows the face on the surface the key is on, or on every surface the extension has a face on if
   there is none on that one. An extension with faces on more than one surface also gets `Show <name> on all

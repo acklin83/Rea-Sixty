@@ -957,6 +957,7 @@ void Surface::loop_()
         // ⇨ AND THE UF8: open it, retry it, paint TotalMix on it. Or leave it
         // alone, switched off on its page.
         if (uf8_) {
+            uf8_->setLayerKeys(use.layerKeys);
             if (use.uf8Enabled) uf8_->tick(/*yielding*/ false);
             else                uf8_->off();
         }
