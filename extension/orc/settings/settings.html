@@ -586,7 +586,7 @@ function edited(el,v){
 }
 document.addEventListener('change',e=>{
   const el=e.target;
-  if(el.dataset&&el.dataset.dawprof){dawProf=el.value;dawDelAsk=false;delete last.dawkeys;draw();return}
+  if(el.dataset&&el.dataset.dawprof){dawProf=el.value;dawDelAsk=false;menuOpen=false;el.blur();delete last.dawkeys;draw();return}
   if(!el.dataset||!el.dataset.m)return;
   edited(el,el.value);
   menuOpen=false;
