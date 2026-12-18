@@ -47,6 +47,9 @@ struct Pair {
     std::unique_ptr<DawClient>    client;
     Profile                       profile;
     std::int64_t                  appCheckMs = 0;
+    // Whether the profile's program runs, once a second from the ticker. Read
+    // on CoreMIDI's thread: a slot whose program does not run hears nothing.
+    std::atomic<bool>             appUp{true};
 };
 
 void send(MIDIEndpointRef src, const std::vector<mcu::Bytes>& msgs)
@@ -89,9 +92,15 @@ void readProc(const MIDIPacketList* list, void* refCon, void*)
 {
     auto* pair = static_cast<Pair*>(refCon);
     const MIDIPacket* pkt = &list->packet[0];
+    // ⇨ A PORT ANSWERS ONLY FOR ITS OWN PROGRAM (Frank 18.12.2026): Logic's
+    // scan made a second Mackie Control on ORC DAW 2, the Studio Pro slot.
+    // Answered, ORC took it for Studio Pro, found Studio Pro not running and
+    // freed the slot once a second, the faders back at the bottom each time
+    // (322 times in /tmp/orc.log). Unanswered, the scan finds no surface there.
+    const bool up = pair->appUp.load();
     for (UInt32 i = 0; i < list->numPackets; ++i) {
         traceSysex(pkt);
-        send(pair->src, pair->client->fromDaw(pkt->data, pkt->length, nowMs()));
+        if (up) send(pair->src, pair->client->fromDaw(pkt->data, pkt->length, nowMs()));
         pkt = MIDIPacketNext(pkt);
     }
 }
@@ -133,6 +142,7 @@ bool open_(State& s, const PortPlan& plan)
         const auto known = findProfile(want.profile);
         pair->profile = known ? *known : Profile{ want.profile, "" };
         pair->client = makeClient(want.dialect, slot, pair->profile.name);
+        pair->appUp.store(appRunning(pair->profile.app));
         CFStringRef n = cfs(portName(slot));
         const OSStatus e1 = MIDISourceCreate(s.client, n, &pair->src);
         const OSStatus e2 = MIDIDestinationCreate(s.client, n, readProc, pair.get(), &pair->dst);
@@ -169,7 +179,9 @@ bool open_(State& s, const PortPlan& plan)
                     if (t - p->appCheckMs >= 1000) {
                         p->appCheckMs = t;
                         const int slot = p->client->slot();
-                        if (slot >= 0 && !appRunning(p->profile.app)) {
+                        const bool up = appRunning(p->profile.app);
+                        p->appUp.store(up);
+                        if (slot >= 0 && !up) {
                             p->client->close();
                             orc::logLine("DAW: %s quit, slot %d free\n", p->profile.name.c_str(), slot + 1);
                         }

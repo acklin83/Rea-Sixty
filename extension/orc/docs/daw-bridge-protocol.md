@@ -356,6 +356,8 @@ ports.
 3. In the DAW, set up a Mackie Control or HUI surface with that port as its input and its output. In Pro Tools:
    Setup, MIDI, MIDI Input Devices, tick `ORC DAW 1`; then Setup, Peripherals, MIDI Controllers, type HUI,
    Receive From and Send To `ORC DAW 1`.
+   On the Mac a port answers only while the program of its profile runs, so a DAW that looks for surfaces
+   (Logic does) finds only the port of its own slot. A profile without a program answers always.
 4. The UF8 shows the DAW while one is connected. SHIFT + LAYER 1 (out of the box) or the actions "DAW slot 1" to "DAW slot 3"
    switch between slots (section 6).
 
