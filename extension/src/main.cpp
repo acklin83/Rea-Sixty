@@ -771,6 +771,10 @@ std::atomic<int>      g_uf1SendGroup{0};
 // within the group. Stepped by ◄ ► while FLIP is on (forum list 2026-12-14, #8);
 // paging with 5-8 keeps it. Was always the first.
 std::atomic<int>      g_uf1SendFaderIdx{0};
+// The same for the Plugin view: which of the page's four parameters rides the
+// fader under FLIP, 0..3. ◄ ► step it while FLIP is on, 5-8 then pages
+// (Frank 22.12.2026, creal on the forum). Paging keeps it.
+std::atomic<int>      g_uf1PluginFaderIdx{0};
 // Routing view side: false = the track's SENDS, true = its RECEIVES. Persisted;
 // see uf1ToggleRecvView_ / uf1RouteSlot_ for why one flag is the whole feature.
 std::atomic<bool>     g_uf1RecvView{false};
@@ -33683,6 +33687,26 @@ int uf1CsVpotParam_(MediaTrack* tr, int fx, int type, int page, int idx)
     const Uf1CsVPot v = uf1CsPageAt_(type, page, tr, fx).slot(idx);
     return v.param ? uf1ParamByName_(tr, fx, v.param) : -1;
 }
+// The parameter a channel V-Pot TURNS, as uf1VpotTurn and the painter resolve
+// it: the explicit map, a learned plug-in through the held FX-Learn layer, else
+// the built-in strip. uf1CsVpotParam_ above takes the learned slot's Normal
+// layer, so with a modifier held it would name another parameter than the pot.
+// For the Plugin view's FLIP fader, which must take what the pot shows.
+static int uf1CsVpotTurnParam_(MediaTrack* tr, int fx, int type, int page, int idx)
+{
+    if (const auto* u1 = uf1ExplicitMapAt_(tr, fx)) {
+        const uf8::UserUf1Slot* s =
+            uf8::uf1SlotAt(u1->vpots, page * uf8::kUserUf1PerPage + idx);
+        return s ? s->vst3Param : -1;
+    }
+    char lnm[256];
+    if (uf1IsLearnedCsBc_(tr, fx, lnm, sizeof(lnm))) {
+        const uf8::UserLinkSlot* sl =
+            uf1LearnedSlotAt_(lnm, /*busComp*/type == 4, /*wantButton*/false, page, idx);
+        return sl ? uf8::fxEffectiveLayer(*sl, reasixty_fxLearnActiveLayer()).vst3Param : -1;
+    }
+    return uf1CsVpotParam_(tr, fx, type, page, idx);
+}
 // Same for a soft-key position (learned → the button/soft-key fill stream).
 int uf1CsSoftKeyParam_(MediaTrack* tr, int fx, int type, int page, int idx)
 {
@@ -38446,6 +38470,17 @@ void uf1PaintChannel_()
                 // Blank when the slot is empty / the param is absent / (learned)
                 // the fill ran out of mapped params on this page.
                 if (p < 0) { sendVpotParam(uint8_t(i), "", ""); setBar(i, 0.0, false, /*empty*/true); continue; }
+                // Under FLIP the parameter on the fader carries '>' before its
+                // name, as the send does in Sends view (Frank 22.12.2026). The
+                // same test as the fader's: not as the Extender, not a toggle.
+                if (g_uf1Flip.load() && !g_uf1Extender.load()
+                    && i == std::clamp(g_uf1PluginFaderIdx.load(), 0, 3)) {
+                    double st = 0, sm = 0, lg = 0; bool tog = false;
+                    const bool toggle =
+                        TrackFX_GetParameterStepSizes(csTr, csFx, p, &st, &sm, &lg, &tog)
+                        && (tog || st >= 0.5);
+                    if (!toggle) label = ">" + label;
+                }
                 char val[64] = {0};
                 TrackFX_GetFormattedParamValue(csTr, csFx, p, val, int(sizeof(val)));
                 sendVpotParam(uint8_t(i), label, val);
@@ -39212,15 +39247,29 @@ void uf1PaintChannel_()
                 }
                 return false;
             }
-            // ⛔ AND ONLY AS THE EXTENDER. Without it there is no parameter on
-            // this fader at all: the UF1 alone has its big display for the four
-            // V-Pots, so the fader is not the way to reach a parameter, and FLIP
-            // means the plain pan swap. This branch used to take the last of the
-            // four display pots here too, and THAT is where Frank's Width came
-            // from — a pot he had turned at some point, arriving on the fader
-            // long after, while the knob above it was on the pan (2026-09-17:
-            // "WIDTH WAR ABER NICHT AUF DEM V-POT", and "nur wenn er Extender
-            // ist! Sonst hat der Channel ja sein grosses Display für das").
+            // ⇨ ALONE, IN THE PLUGIN VIEW: THE PARAMETER ◄ ► PICKED (Frank
+            // 22.12.2026, creal on the forum: "like FLIP in SENDS"). One of
+            // the four on the page, marked '>' on the display, the first
+            // unless ◄ ► moved it; 5-8 pages meanwhile. This replaces the
+            // rule of 2026-09-17 ("nur wenn er Extender ist!") for the Plugin
+            // view only, and keeps what that rule was about: the parameter is
+            // the one the display marks NOW, never one turned some time ago
+            // (Frank's Width). DAW, Sends and Meter views stay as they were.
+            // The right half resolves the page, so it has to be the same
+            // track as the fader's; a toggle stays off the fader as above.
+            if (g_uf1ChannelSubMode.load() == 0 && ftr
+                && ftr == uf1FocusedTrack_()) {
+                MediaTrack* ptr = nullptr; int pfx = -1;
+                const int ptype = uf1ResolveCsFx_(ftr, ptr, pfx);
+                if (ptype < 0 || !ptr || pfx < 0) return false;
+                const int page = std::clamp(g_uf1CsPage.load(), 0,
+                                            uf1CsPageCountFor_(ptype, ptr, pfx) - 1);
+                const int prm = uf1CsVpotTurnParam_(ptr, pfx, ptype, page,
+                    std::clamp(g_uf1PluginFaderIdx.load(), 0, 3));
+                if (prm < 0 || paramIsToggle(ptr, pfx, prm)) return false;
+                flipParamTr = ptr; flipParamFx = pfx; flipParam = prm;
+                return true;
+            }
             return false;
         }();
     // ⛔ FLIP BEATS STRIP MODE NOW. It used to yield: Strip Mode was read as the
@@ -58652,7 +58701,15 @@ void registerBindingHandlers()
         [](bool firing, bool /*pressed*/, int /*param*/) {
             if (!firing || g_uf1MeterView.load()) return;
             const int sub = g_uf1ChannelSubMode.load();
-            if (sub == 1) {
+            if (sub == 0) {
+                // Plugin view with FLIP: ◄ ► are picking the fader's parameter,
+                // so 5-8 steps the page, forward and round (Frank 22.12.2026).
+                // Without FLIP it does nothing here, as before.
+                if (g_uf1Flip.load() && !g_uf1Extender.load()) {
+                    const int np = std::max(1, g_uf1CsActivePages.load());
+                    g_uf1CsPage.store((g_uf1CsPage.load() % np + 1) % np);
+                }
+            } else if (sub == 1) {
                 g_uf1DawGroup.store(g_uf1DawGroup.load() ? 0 : 1);
             } else if (sub == 2) {
                 // ⛔ THE SHIFT BRANCH THAT USED TO LIVE HERE IS A BINDING NOW.
@@ -58667,7 +58724,7 @@ void registerBindingHandlers()
                 g_uf1SendGroup.store((g_uf1SendGroup.load() + 1) % cnt);
             }
         },
-        nullptr, "UF1: 5-8 channel group / send window", false
+        nullptr, "UF1: 5-8 channel group / send window / plug-in page", false
     });
 
     // Sends <-> Receives in the UF1 routing view. Also on Shift + 5-8; this exists
@@ -58744,6 +58801,15 @@ void registerBindingHandlers()
                     const int cnt = std::max(1, g_uf1SendGroupCount.load());
                     g_uf1SendGroup.store((g_uf1SendGroup.load() % cnt + dir + cnt) % cnt);
                 }
+                return;
+            }
+            // PLUGIN view with FLIP: ◄ ► pick which of the page's four
+            // parameters rides the fader, as in Sends (Frank 22.12.2026); 5-8
+            // pages meanwhile. As the Extender FLIP carries the focused
+            // parameter instead, so there the arrows keep paging.
+            if (g_uf1ChannelSubMode.load() == 0 && g_uf1Flip.load()
+                && !g_uf1Extender.load()) {
+                g_uf1PluginFaderIdx.store((g_uf1PluginFaderIdx.load() + dir + 4) % 4);
                 return;
             }
             if (g_uf1ChannelSubMode.load() == 1) {
