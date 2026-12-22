@@ -2012,7 +2012,9 @@ UF8 V-Pots apply the same sensitivity → curve → step math on every encoder m
 
 A V-Pot or UC1 pot can step through a curated list of a plug-in's button / enum options instead of moving a continuous parameter — for example walking an EQ type A → B → C, or a saturation mode, from a single rotary. **Turning** scrubs the list and stops at the ends; **pressing** advances one step and wraps around.
 
-You build a step cycle **in the editor**: in the FX-Learn V-Pot right-click menu (or the on-screen Learn-HUD), pick **Step cycle (turn)** and edit the list — drag to reorder, untick to exclude an option, **+ Add step** to add one by name. The same editor opens for UC1 pots. Re-learning a pot the normal way clears any step cycle on it, so a continuous pot is one re-learn away.
+You build a step cycle **in the editor**: in the FX-Learn V-Pot right-click menu (or the on-screen Learn-HUD), pick **Step cycle (turn)** and edit the list — drag to reorder, untick to exclude an option, **+ Add step** to add one by name. The same editor opens for UC1 pots and buttons and for the **Push cycle** of a UF1 soft-key, where each press goes to the next step.
+
+A parameter without steps of its own (a filter slope the plug-in reports as continuous, for example) can take steps too, with the plug-in open: pick it under **+ Add step**, set the value in the plug-in's window and click **Add current value**, once for each value. Those steps have an `x` to remove them. Re-learning a pot the normal way clears any step cycle on it, so a continuous pot is one re-learn away.
 
 *Building one by touch — wiggling the control with Touch-to-Learn armed and then clicking the plug-in's buttons — is switched off on both surfaces: it wrote step cycles nobody asked for.*
 

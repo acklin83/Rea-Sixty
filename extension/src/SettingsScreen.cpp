@@ -12305,13 +12305,17 @@ struct AddStepCatalog_ {
     int         pcount = -1;
     std::string match;
     bool        live   = false;
-    std::vector<std::pair<int, std::string>> params;   // discrete only, with names
+    std::vector<std::pair<int, std::string>> params;   // with names
 };
 static AddStepCatalog_ g_addStepCatalog;
 
+// ⇨ STEPLESS PARAMETERS TOO, WITH A LIVE PLUG-IN (Frank 22.12.2026, creal's
+// Pro-Q 4 "Slope"): a parameter REAPER reports as continuous can still take a
+// step, the value it has now in the plug-in ("Add current value"). Without a
+// live instance there is no value to take, so the snapshot keeps to options.
 static const std::vector<std::pair<int, std::string>>&
-discreteParamsFor_(const EditingFx& fx, const uf8::UserPluginMap* editing,
-                   int pcount)
+stepParamsFor_(const EditingFx& fx, const uf8::UserPluginMap* editing,
+               int pcount)
 {
     const std::string match = editing ? editing->match : std::string();
     if (g_addStepCatalog.tr == (fx.ok ? fx.tr : nullptr)
@@ -12343,7 +12347,7 @@ discreteParamsFor_(const EditingFx& fx, const uf8::UserPluginMap* editing,
             for (const auto& pi : editing->paramSnapshot)
                 if (pi.vst3Param == p) { opts = pi.wasEnum ? 2 : 0; break; }
         }
-        if (opts < 2) continue;
+        if (opts < 2 && !fx.ok) continue;
         char pn[96] = {0};
         if (editing) paramNameFor_(*editing, fx, p, pn, sizeof(pn));
         if (isReaperMidiParam_(pn)) continue;
@@ -12454,7 +12458,10 @@ void drawPushStepEditor_(ImGui_Context* ctx, const char* idScope, int addKey,
                 v[i].enabled = en;
                 commit(v);
             }
-            if (foreign) {
+            // A step of a stepless bound parameter was added by hand, one value
+            // at a time, so it goes the same way. The options of a stepped one
+            // are the parameter's own: those are unticked, not removed.
+            if (foreign || !boundDiscrete) {
                 ImGui_SameLine(ctx, nullptr, nullptr);
                 char rmId[48];
                 snprintf(rmId, sizeof(rmId), "x##%s_rm_%d", idScope, i);
@@ -12483,8 +12490,8 @@ void drawPushStepEditor_(ImGui_Context* ctx, const char* idScope, int addKey,
         }
     }
 
-    // + Add step — pick a param that exposes discrete options, then one of its
-    // values. Appends to the EFFECTIVE list so a materialised bound-param cycle
+    // + Add step — pick a param, then one of its options, or for a stepless
+    // one the value it has now. Appends to the EFFECTIVE list so a materialised bound-param cycle
     // isn't dropped by writing only the new macro step.
     char addId[64];
     snprintf(addId, sizeof(addId), "+ Add step##%s_add", idScope);
@@ -12511,7 +12518,7 @@ void drawPushStepEditor_(ImGui_Context* ctx, const char* idScope, int addKey,
                                    : "Choose param\xE2\x80\xA6",
                 nullptr)) {
             int shown = 0;
-            for (const auto& ent : discreteParamsFor_(fx, editing, pcount)) {
+            for (const auto& ent : stepParamsFor_(fx, editing, pcount)) {
                 const int   p  = ent.first;
                 const char* pn = ent.second.c_str();
                 if (shown >= 1024) break;
@@ -12546,6 +12553,23 @@ void drawPushStepEditor_(ImGui_Context* ctx, const char* idScope, int addKey,
                         v.push_back(uf8::PushStep{g_fxlAddParam, nrm, true});
                         commit(v);
                     }
+                }
+            } else if (fx.ok) {
+                // Stepless: the value it has now. Set it in the plug-in's
+                // window, add it, set the next one.
+                const float nrm = static_cast<float>(
+                    TrackFX_GetParamNormalized(fx.tr, fx.fxIdx, g_fxlAddParam));
+                char vbuf[64] = {0};
+                TrackFX_FormatParamValueNormalized(fx.tr, fx.fxIdx,
+                    g_fxlAddParam, nrm, vbuf, sizeof(vbuf));
+                ImGui_TextDisabled(ctx, "Set the value in the plug-in, then:");
+                char cid[112];
+                snprintf(cid, sizeof(cid), "Add current value (%s)##%s_cur",
+                         vbuf[0] ? vbuf : "?", idScope);
+                if (ImGui_SmallButton(ctx, cid)) {
+                    std::vector<uf8::PushStep> v = view;
+                    v.push_back(uf8::PushStep{g_fxlAddParam, nrm, true});
+                    commit(v);
                 }
             }
         }
@@ -16199,7 +16223,9 @@ void drawUc1Control_(ImGui_Context* ctx, ImGui_DrawList* dl,
                             v[i].enabled = en;
                             commit(v);
                         }
-                        if (foreign) {
+                        // Hand-added values of a stepless bound parameter go
+                        // the way they came (drawPushStepEditor_).
+                        if (foreign || !boundDiscrete) {
                             ImGui_SameLine(ctx, nullptr, nullptr);
                             char rmId[40];
                             snprintf(rmId, sizeof(rmId), "x##fxl_ps_rm_%d", i);
@@ -16231,9 +16257,9 @@ void drawUc1Control_(ImGui_Context* ctx, ImGui_DrawList* dl,
                     }
                 }
 
-                // + Add step — pick a plugin param (only ones that expose
-                // discrete options), then one of its values. Works off the
-                // live FX when present, else the param snapshot.
+                // + Add step — pick a plugin param, then one of its options,
+                // or with a live FX the value a stepless one has now. Works
+                // off the live FX when present, else the param snapshot.
                 if (ImGui_BeginMenu(ctx, "+ Add step##fxl_ps_add", nullptr)) {
                     const int pcount = editing
                         ? paramCountFor_(*editing, fx) : 0;
@@ -16249,7 +16275,7 @@ void drawUc1Control_(ImGui_Context* ctx, ImGui_DrawList* dl,
                         return searchAllTokensCI_(
                             searchTokensLower_(needle), hay);
                     };
-                    // Param picker combo — only params that have options.
+                    // Param picker combo: options, and with a live FX stepless ones too.
                     char curPName[96] = {0};
                     if (g_fxlAddParam >= 0 && editing)
                         paramNameFor_(*editing, fx, g_fxlAddParam,
@@ -16261,7 +16287,7 @@ void drawUc1Control_(ImGui_Context* ctx, ImGui_DrawList* dl,
                             nullptr)) {
                         int shown = 0;
                         for (const auto& ent :
-                                 discreteParamsFor_(fx, editing, pcount)) {
+                                 stepParamsFor_(fx, editing, pcount)) {
                             const int   p  = ent.first;
                             const char* pn = ent.second.c_str();
                             if (shown >= 1024) break;
@@ -16306,6 +16332,26 @@ void drawUc1Control_(ImGui_Context* ctx, ImGui_DrawList* dl,
                                         g_fxlAddParam, nrm, true});
                                     commit(v);
                                 }
+                            }
+                        } else if (fx.ok) {
+                            // Stepless: the value it has now (drawPushStepEditor_).
+                            const float nrm = static_cast<float>(
+                                TrackFX_GetParamNormalized(fx.tr, fx.fxIdx,
+                                                           g_fxlAddParam));
+                            char vbuf[64] = {0};
+                            TrackFX_FormatParamValueNormalized(fx.tr, fx.fxIdx,
+                                g_fxlAddParam, nrm, vbuf, sizeof(vbuf));
+                            ImGui_TextDisabled(ctx,
+                                "Set the value in the plug-in, then:");
+                            char cid[112];
+                            snprintf(cid, sizeof(cid),
+                                     "Add current value (%s)##fxl_ps_cur",
+                                     vbuf[0] ? vbuf : "?");
+                            if (ImGui_SmallButton(ctx, cid)) {
+                                std::vector<uf8::PushStep> v = view;
+                                v.push_back(uf8::PushStep{
+                                    g_fxlAddParam, nrm, true});
+                                commit(v);
                             }
                         }
                     }
