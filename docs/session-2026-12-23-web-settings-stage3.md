@@ -83,3 +83,27 @@ block on and empty, the banner with one and two changes, the ring. Archivo
 loads, the triangles and arrows are signs and not "?", buttons and lists have
 the new look. Not checked: Mac and Windows, a panel with colours a user has set
 (only by the test), the right-click menus.
+
+## Layers slice merged (`0992dc2f`)
+
+Rows "View:", "Encoder mode:", "Jog Mode:", the UF8 layer row, the MIDI CC layer
+editor, the jog wheel's page, the menu on device tiles (Copy / Paste / Reset),
+dragging on the drawings, label checker entries for the key editor. Backend in
+`webui/BindingsBackend_Layers.h`, model `Model_Bindings_Layers.cpp`; the old
+window's rules extracted into shared functions (`SettingsScreen.cpp`,
+`SettingsScreen_MidiCc.cpp`).
+
+Checked on the StoerPC (build `0992dc2f`, real backend):
+- Old window: jog page, ENC PUSH with its "Encoder mode:" row, NAV up, the CC
+  layer editor draw as before.
+- Web window: the drawings' controls equal the backend's tiles on all three
+  devices (60 / 5 / 43); jog page and mode lists as in the old window; tile menu
+  with the right entries greyed (Paste without a copy, Reset on a soft-key,
+  Paste on a bank key); a drop READ onto WRITE swaps them and a second one swaps
+  back, a drop across families does nothing; MIDI CC on shows the CC editor with
+  the same cells as the old window, off brings the drawing back.
+- `bindings.json` afterwards differed only by the `midi_cc` block the switch to
+  MIDI CC creates; restored from the copy taken before.
+
+Not checked: a drag with a real pointer, Alt as the copy key under Linux,
+CC values typed in, presets saved.
