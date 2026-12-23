@@ -35,6 +35,7 @@
 #include "FavouriteNames.h"
 #include "SearchMatch.h"
 #include "webui/BindingsBackend.h"
+#include "webui/BindingsBackend_Layers.h"
 #include "HttpClient.h"     // in-app "Publish to exchange" upload
 #include "reaper_imgui_functions.h"
 #include "reaper_plugin_functions.h"
@@ -1164,21 +1165,33 @@ static int g_slotEditModIdx = 0;
 // see Cmd during a drag (Frank 2026-11-03: "copy mit cmd nicht"). Ask the system.
 static void captureHeldMods_(ImGui_Context* ctx, bool& ctrl, bool& alt,
                              bool& shift, bool& cmd);
-static uf8::bindings::SoftKeyDrop softKeyDropNow_(ImGui_Context* ctx)
+// What a drop does with these modifiers held, and the words for it while the
+// drag is under way. For both settings windows: the web page reports the
+// modifiers its drop came with.
+static uf8::bindings::SoftKeyDrop softKeyDropFor_(bool cmd, bool alt)
 {
     using uf8::bindings::SoftKeyDrop;
-    bool ctrl = false, alt = false, shift = false, cmd = false;
-    captureHeldMods_(ctx, ctrl, alt, shift, cmd);
 #if defined(__APPLE__)
+    (void)alt;
     return cmd ? SoftKeyDrop::Copy : SoftKeyDrop::Swap;
 #else
+    (void)cmd;
     return alt ? SoftKeyDrop::Copy : SoftKeyDrop::Swap;
 #endif
 }
+static std::string softKeyDragTextFor_(uf8::bindings::SoftKeyDrop drop, const std::string& what)
+{
+    return (drop == uf8::bindings::SoftKeyDrop::Copy ? "Copy " : "Move ") + what;
+}
+static uf8::bindings::SoftKeyDrop softKeyDropNow_(ImGui_Context* ctx)
+{
+    bool ctrl = false, alt = false, shift = false, cmd = false;
+    captureHeldMods_(ctx, ctrl, alt, shift, cmd);
+    return softKeyDropFor_(cmd, alt);
+}
 static std::string softKeyDragText_(ImGui_Context* ctx, const std::string& what)
 {
-    return (softKeyDropNow_(ctx) == uf8::bindings::SoftKeyDrop::Copy ? "Copy " : "Move ")
-        + what;
+    return softKeyDragTextFor_(softKeyDropNow_(ctx), what);
 }
 // Both act on the item just submitted.
 static void softKeyDragSource_(ImGui_Context* ctx, const char* type,
@@ -1315,6 +1328,24 @@ struct BindDrag_ {
     bool  dragging = false;
     float x = 0, y = 0;
 };
+// A key that can be picked up: one of a family, and bound.
+bool bindDragStarts_(uf8::bindings::ButtonId id)
+{
+    return bindDragFamily_(id) && bindingHasAnyAction_(ctxReadBinding_(id, -1, 0));
+}
+// `from` dropped on `over`: the two bindings swap, so an empty target is a
+// move; a copy leaves `from` as it was.
+void bindDragDrop_(uf8::bindings::ButtonId from, uf8::bindings::ButtonId over,
+                   uf8::bindings::SoftKeyDrop drop)
+{
+    const auto a = ctxReadBinding_(from, -1, 0);
+    const auto b = ctxReadBinding_(over, -1, 0);
+    ctxWriteBinding_(over, -1, 0, a);
+    if (drop != uf8::bindings::SoftKeyDrop::Copy)
+        ctxWriteBinding_(from, -1, 0, b);
+}
+// What is being dragged, in the hint: "Move binding" / "Copy binding".
+const char* const kBindDragWhat_ = "binding";
 // Per tile, every frame: a click on a bound key of a family arms it, and the
 // tile of the same family under the mouse is the target.
 void bindDragTile_(BindDrag_& d, uf8::bindings::ButtonId& over,
@@ -1324,7 +1355,7 @@ void bindDragTile_(BindDrag_& d, uf8::bindings::ButtonId& over,
     using uf8::bindings::ButtonId;
     const int fam = bindDragFamily_(id);
     if (!fam) return;
-    if (clicked && bindingHasAnyAction_(ctxReadBinding_(id, -1, 0))) {
+    if (clicked && bindDragStarts_(id)) {
         d.from = id; d.dragging = false; d.x = mx; d.y = my;
     }
     if (d.from != ButtonId::None && hot && fam == bindDragFamily_(d.from))
@@ -1346,19 +1377,88 @@ void bindDragFinish_(ImGui_Context* ctx, BindDrag_& d, uf8::bindings::ButtonId o
     const float dx = mx - d.x, dy = my - d.y;
     if (dx * dx + dy * dy > 36.0f) d.dragging = true;
     if (d.dragging && canvasActive)
-        ImGui_SetTooltip(ctx, softKeyDragText_(ctx, "binding").c_str());
+        ImGui_SetTooltip(ctx, softKeyDragText_(ctx, kBindDragWhat_).c_str());
     if (canvasActive) return;
     if (d.dragging && ImGui_IsMouseReleased(ctx, 0)
         && over != ButtonId::None && over != d.from) {
-        const auto a = ctxReadBinding_(d.from, -1, 0);
-        const auto b = ctxReadBinding_(over, -1, 0);
-        ctxWriteBinding_(over, -1, 0, a);
-        if (softKeyDropNow_(ctx) != uf8::bindings::SoftKeyDrop::Copy)
-            ctxWriteBinding_(d.from, -1, 0, b);
+        bindDragDrop_(d.from, over, softKeyDropNow_(ctx));
         sel = over;
     }
     d.from = ButtonId::None;
     d.dragging = false;
+}
+
+// ---- the tile menu's rules, for both settings windows ----------------------
+// What "Copy binding", "Paste binding" and "Reset binding to factory default"
+// do and when they can be picked. `quick` / `subBank`: the engaged bank a UF8
+// soft-key's slot is read from (-1 / 0 on the UC1 and the UF1).
+void ctxCopyBinding_(uf8::bindings::ButtonId id, int quick, int subBank)
+{
+    s_bindingClipboard = ctxReadBinding_(id, quick, subBank);
+    // The clipboard keeps the WHOLE binding; Paste decides which set to take
+    // from it. Stubbing it down to one set here meant pasting onto an
+    // ordinary button wiped that button's colours and its other slots.
+    s_bindingClipboardFull = true;
+}
+// ⇨ THE SUB-BANK CELLS TAKE NO PASTE.
+// Their action is a hard invariant: upgradeSanitizeBankAndQuickActions_
+// rewrites all six back to softkey_bank_select on every single load, which
+// is what keeps a corrupted cell from leaving a bank dark (Frank 2026-05-13).
+// So a paste onto one was accepted, saved, and silently undone at the next
+// start. Refusing it says the same thing out loud, the way the dynamic-bank
+// slot editor now refuses assignments that could never fire.
+bool ctxPasteEnabled_(uf8::bindings::ButtonId id)
+{
+    using namespace uf8::bindings;
+    const bool ctxIsBankCell = id == ButtonId::VPotBank
+        || (id >= ButtonId::SoftKey1Bank && id <= ButtonId::SoftKey5Bank);
+    return s_bindingClipboardFull && id != ButtonId::None && !ctxIsBankCell;
+}
+void ctxPasteBinding_(uf8::bindings::ButtonId id, int quick, int subBank)
+{
+    if (ctxIsSoftKey_(id)) {
+        // Merge into the destination's set, leaving the other one alone.
+        auto dst = ctxReadBinding_(id, quick, subBank);
+        const int m = g_slotEditModIdx;
+        dst.shortPress[m]  = s_bindingClipboard.shortPress[m];
+        dst.longPress[m]   = s_bindingClipboard.longPress[m];
+        dst.doublePress[m] = s_bindingClipboard.doublePress[m];
+        if (m == 0) {
+            // Everything that belongs to the KEY rather than to a set:
+            // name, behaviour, LED. Dropping these made paste lose colours
+            // and long presses it used to carry.
+            dst.label          = s_bindingClipboard.label;
+            dst.labelIsUserSet = s_bindingClipboard.labelIsUserSet;
+            dst.behavior       = s_bindingClipboard.behavior;
+            dst.hasLongPress   = s_bindingClipboard.hasLongPress;
+            dst.hasDoublePress = s_bindingClipboard.hasDoublePress;
+            dst.brightness         = s_bindingClipboard.brightness;
+            dst.inactiveBrightness = s_bindingClipboard.inactiveBrightness;
+            dst.ledShowWhenEmpty   = s_bindingClipboard.ledShowWhenEmpty;
+            for (int c = 0; c < 3; ++c) {
+                dst.color[c]         = s_bindingClipboard.color[c];
+                dst.inactiveColor[c] = s_bindingClipboard.inactiveColor[c];
+            }
+        } else if (dst.shortPress[m].label.empty()) {
+            dst.shortPress[m].label = s_bindingClipboard.label;
+        }
+        ctxWriteBinding_(id, quick, subBank, dst);
+    } else {
+        ctxWriteBinding_(id, quick, subBank, s_bindingClipboard);
+    }
+}
+// Reset only the right-clicked binding to its factory default. Soft-keys are
+// excluded: resetBindingToDefault works on the LAYER map, and a soft-key does
+// not live there, so on those tiles it would have quietly done nothing to the
+// slot and something to a binding nobody reads. They ship empty anyway, so
+// "clear" is what a reset would mean, and that is the editor's Clear button.
+bool ctxResetEnabled_(uf8::bindings::ButtonId id)
+{
+    return id != uf8::bindings::ButtonId::None && !ctxIsSoftKey_(id);
+}
+void ctxResetBinding_(uf8::bindings::ButtonId id)
+{
+    uf8::bindings::resetBindingToDefault(uf8::bindings::layerForButton(id), id);
 }
 
 void renderBindingContextMenu_(ImGui_Context* ctx, int quick, int subBank)
@@ -1369,86 +1469,19 @@ void renderBindingContextMenu_(ImGui_Context* ctx, int quick, int subBank)
     }
     if (!ImGui_BeginPopup(ctx, "##binding_ctx_menu", nullptr)) return;
 
-    if (ImGui_MenuItem(ctx, "Copy binding",  nullptr, nullptr, nullptr)) {
-        s_bindingClipboard = ctxReadBinding_(s_bindingCtxBtn, quick, subBank);
-        // The clipboard keeps the WHOLE binding; Paste decides which set to take
-        // from it. Stubbing it down to one set here meant pasting onto an
-        // ordinary button wiped that button's colours and its other slots.
-        s_bindingClipboardFull = true;
-    }
-    // ⇨ THE SUB-BANK CELLS TAKE NO PASTE.
-    // Their action is a hard invariant: upgradeSanitizeBankAndQuickActions_
-    // rewrites all six back to softkey_bank_select on every single load, which
-    // is what keeps a corrupted cell from leaving a bank dark (Frank 2026-05-13).
-    // So a paste onto one was accepted, saved, and silently undone at the next
-    // start. Refusing it says the same thing out loud, the way the dynamic-bank
-    // slot editor now refuses assignments that could never fire.
-    const bool ctxIsBankCell = [] {
-        using namespace uf8::bindings;
-        return s_bindingCtxBtn == ButtonId::VPotBank
-            || (s_bindingCtxBtn >= ButtonId::SoftKey1Bank
-                && s_bindingCtxBtn <= ButtonId::SoftKey5Bank);
-    }();
-    bool pasteEnabled = s_bindingClipboardFull
-                     && s_bindingCtxBtn != uf8::bindings::ButtonId::None
-                     && !ctxIsBankCell;
+    if (ImGui_MenuItem(ctx, "Copy binding",  nullptr, nullptr, nullptr))
+        ctxCopyBinding_(s_bindingCtxBtn, quick, subBank);
+    bool pasteEnabled = ctxPasteEnabled_(s_bindingCtxBtn);
     if (ImGui_MenuItem(ctx, "Paste binding", nullptr, nullptr,
                        &pasteEnabled))
-    {
-        if (ctxIsSoftKey_(s_bindingCtxBtn)) {
-            // Merge into the destination's set, leaving the other one alone.
-            auto dst = ctxReadBinding_(s_bindingCtxBtn, quick, subBank);
-            const int m = g_slotEditModIdx;
-            dst.shortPress[m]  = s_bindingClipboard.shortPress[m];
-            dst.longPress[m]   = s_bindingClipboard.longPress[m];
-            dst.doublePress[m] = s_bindingClipboard.doublePress[m];
-            if (m == 0) {
-                // Everything that belongs to the KEY rather than to a set:
-                // name, behaviour, LED. Dropping these made paste lose colours
-                // and long presses it used to carry.
-                dst.label          = s_bindingClipboard.label;
-                dst.labelIsUserSet = s_bindingClipboard.labelIsUserSet;
-                dst.behavior       = s_bindingClipboard.behavior;
-                dst.hasLongPress   = s_bindingClipboard.hasLongPress;
-                dst.hasDoublePress = s_bindingClipboard.hasDoublePress;
-                dst.brightness         = s_bindingClipboard.brightness;
-                dst.inactiveBrightness = s_bindingClipboard.inactiveBrightness;
-                dst.ledShowWhenEmpty   = s_bindingClipboard.ledShowWhenEmpty;
-                for (int c = 0; c < 3; ++c) {
-                    dst.color[c]         = s_bindingClipboard.color[c];
-                    dst.inactiveColor[c] = s_bindingClipboard.inactiveColor[c];
-                }
-            } else if (dst.shortPress[m].label.empty()) {
-                dst.shortPress[m].label = s_bindingClipboard.label;
-            }
-            ctxWriteBinding_(s_bindingCtxBtn, quick, subBank, dst);
-        } else {
-            ctxWriteBinding_(
-                s_bindingCtxBtn, quick, subBank, s_bindingClipboard);
-        }
-    }
+        ctxPasteBinding_(s_bindingCtxBtn, quick, subBank);
 
     ImGui_Separator(ctx);
 
-    // Reset only the right-clicked binding to its factory default. Soft-keys are
-    // excluded: resetBindingToDefault works on the LAYER map, and a soft-key does
-    // not live there, so on those tiles it would have quietly done nothing to the
-    // slot and something to a binding nobody reads. They ship empty anyway, so
-    // "clear" is what a reset would mean, and that is the editor's Clear button.
-    {
-        using namespace uf8::bindings;
-        const bool isSoftKey =
-            (s_bindingCtxBtn >= ButtonId::TopSoftKey1
-             && s_bindingCtxBtn <= ButtonId::TopSoftKey8)
-         || (s_bindingCtxBtn >= ButtonId::Uf1DisplaySoft1
-             && s_bindingCtxBtn <= ButtonId::Uf1DisplaySoft4);
-        bool resetEnabled = (s_bindingCtxBtn != ButtonId::None) && !isSoftKey;
-        if (ImGui_MenuItem(ctx, "Reset binding to factory default", nullptr,
-                           nullptr, &resetEnabled))
-        {
-            resetBindingToDefault(layerForButton(s_bindingCtxBtn), s_bindingCtxBtn);
-        }
-    }
+    bool resetEnabled = ctxResetEnabled_(s_bindingCtxBtn);
+    if (ImGui_MenuItem(ctx, "Reset binding to factory default", nullptr,
+                       nullptr, &resetEnabled))
+        ctxResetBinding_(s_bindingCtxBtn);
     ImGui_EndPopup(ctx);
 }
 
@@ -1907,6 +1940,70 @@ static std::string uf8SoftKeyScribble_(int activeLayer, int editQuick, int editS
     return scribble;
 }
 
+// ⇨ DRAGGING A UF8 SOFT-KEY ONTO ANOTHER, in the engaged bank and the set the
+// pane shows: which keys take a drop, and which can be picked up. For both
+// settings windows.
+struct SoftKeyDragKey_ {
+    bool keyFree  = false;   // the key is the user's: a drop can land on it
+    bool canStart = false;   // and it holds something to drag
+};
+static SoftKeyDragKey_ uf8SoftKeyDrag_(int activeLayer, int editQuick, int editSubBank, int i)
+{
+    // Layer 1 Q1/Q2 are SSL CS/BC (plug-in driven); everything else is a
+    // user-fillable Quick.
+    const bool editIsSslCsBc = (activeLayer == 0 && editQuick <= 1);
+    // A DYNAMIC Sub-Bank computes all 8 keys from the focused track, so its
+    // stored slots sit idle.
+    bool editDynOwnsSet = false;
+    const auto editDynKind =
+        (!editIsSslCsBc && editQuick >= 0 && editQuick <= 2
+         && editSubBank >= 0 && editSubBank <= 5)
+            ? uf8::bindings::getSubBankDynamicFor(activeLayer, editQuick,
+                                                  editSubBank,
+                                                  g_slotEditModIdx,
+                                                  &editDynOwnsSet)
+            : uf8::bindings::DynamicBankKind::None;
+    // ⛔ AND THE ASSIGNED KEY IN THE HELD SET WINS HERE TOO. The surface has
+    // obeyed that since 1a602ba: a set looking at Plain's dynamic bank fires
+    // the key it has assigned (2026-08-27).
+    const bool editSetOwnsKey =
+        editDynKind != uf8::bindings::DynamicBankKind::None
+        && !editDynOwnsSet
+        && uf8::bindings::setOwnsDynamicKey(
+               uf8::bindings::getUserQuickSlot(activeLayer, editQuick,
+                                               editSubBank, i),
+               g_slotEditModIdx);
+    // A key can be dragged where it is the user's: not one the SSL plug-in
+    // fills, and not a computed one, whose stored slot sits idle. A set
+    // looking at Plain's dynamic bank takes a key, as its editor does.
+    const char* const* sslEl = (editIsSslCsBc && editQuick >= 0)
+        ? reasixty_softkeyStockLabels(editQuick == 1 ? 1 : 0, editSubBank)
+        : nullptr;
+    const bool sslOwnsKey = sslEl && sslEl[i] && sslEl[i][0];
+    const bool dynIdle =
+        editDynKind != uf8::bindings::DynamicBankKind::None
+        && (g_slotEditModIdx == 0 || editDynOwnsSet);
+    SoftKeyDragKey_ k;
+    k.keyFree = editQuick >= 0 && editQuick <= 2
+        && editSubBank >= 0 && editSubBank <= 5
+        && !sslOwnsKey && !dynIdle;
+    k.canStart = k.keyFree
+        && uf8::bindings::softKeyHasContent(
+               uf8::bindings::getUserQuickSlot(activeLayer, editQuick,
+                                               editSubBank, i),
+               g_slotEditModIdx)
+        && (editDynKind == uf8::bindings::DynamicBankKind::None
+            || editSetOwnsKey);
+    return k;
+}
+// What is being dragged, in the hint: "Move Soft-Key 3" / "Copy Soft-Key 3".
+static std::string uf8SoftKeyDragWhat_(int i)
+{
+    char what[24];
+    snprintf(what, sizeof(what), "Soft-Key %d", i + 1);
+    return what;
+}
+
 void drawUf8Vector(ImGui_Context* ctx, ButtonId& sel,
                    int editQuick, int editSubBank)
 {
@@ -2116,58 +2213,16 @@ void drawUf8Vector(ImGui_Context* ctx, ButtonId& sel,
         // previews ITS labels here — works offline / regardless of which
         // Quick is live (Frank 2026-06-23). For SSL CS/BC keep the live
         // plug-in / bank resolution.
-        const bool editIsSslCsBc = (activeLayer == 0 && editQuick <= 1);
-        // A DYNAMIC Sub-Bank computes all 8 keys from the focused track, so the
-        // stored slot labels below are dead text. Showing them made this panel
-        // lie about what the hardware would display (Frank 2026-08-18) — worse
-        // than showing nothing, because the labels look plausible. Name the kind
-        // instead; the live labels need track context this panel does not have.
-        bool editDynOwnsSet = false;
-        const auto editDynKind =
-            (!editIsSslCsBc && editQuick >= 0 && editQuick <= 2
-             && editSubBank >= 0 && editSubBank <= 5)
-                ? uf8::bindings::getSubBankDynamicFor(activeLayer, editQuick,
-                                                      editSubBank,
-                                                      g_slotEditModIdx,
-                                                      &editDynOwnsSet)
-                : uf8::bindings::DynamicBankKind::None;
-        // ⛔ AND THE ASSIGNED KEY IN THE HELD SET WINS HERE TOO. The surface has
-        // obeyed that since 1a602ba; this panel did not, so a sub-bank switched
-        // to a dynamic kind drew the kind's name on all eight keys while the
-        // hardware went on firing whatever the old bank had left on Shift. Frank
-        // read "HUE" across the row, pressed, and got a favourite — and the
-        // panel was the reason he could not see why (2026-08-27).
-        const bool editSetOwnsKey =
-            editDynKind != uf8::bindings::DynamicBankKind::None
-            && !editDynOwnsSet
-            && uf8::bindings::setOwnsDynamicKey(
-                   uf8::bindings::getUserQuickSlot(activeLayer, editQuick,
-                                                   editSubBank, i),
-                   g_slotEditModIdx);
         {
-            // A key can be dragged where it is the user's: not one the SSL plug-in
-            // fills, and not a computed one, whose stored slot sits idle. A set
-            // looking at Plain's dynamic bank takes a key, as its editor does.
-            const char* const* sslEl = (editIsSslCsBc && editQuick >= 0)
-                ? reasixty_softkeyStockLabels(editQuick == 1 ? 1 : 0, editSubBank)
-                : nullptr;
-            const bool sslOwnsKey = sslEl && sslEl[i] && sslEl[i][0];
-            const bool dynIdle =
-                editDynKind != uf8::bindings::DynamicBankKind::None
-                && (g_slotEditModIdx == 0 || editDynOwnsSet);
-            const bool keyFree = editQuick >= 0 && editQuick <= 2
-                && editSubBank >= 0 && editSubBank <= 5
-                && !sslOwnsKey && !dynIdle;
+            // Which keys can be dragged and which take a drop: uf8SoftKeyDrag_.
+            const SoftKeyDragKey_ dragKey =
+                uf8SoftKeyDrag_(activeLayer, editQuick, editSubBank, i);
+            const bool keyFree = dragKey.keyFree;
             const float zx = sx + 4, zy = 12, zw = kStripW - 8, zh = 86;
             const bool overZone = mx >= zx && mx <= zx + zw
                                && my >= zy && my <= zy + zh;
-            if (keyFree && canvasClicked && leftBtn == 0 && inside(zx, zy, zw, zh)
-                && uf8::bindings::softKeyHasContent(
-                       uf8::bindings::getUserQuickSlot(activeLayer, editQuick,
-                                                       editSubBank, i),
-                       g_slotEditModIdx)
-                && (editDynKind == uf8::bindings::DynamicBankKind::None
-                    || editSetOwnsKey)) {
+            if (dragKey.canStart && canvasClicked && leftBtn == 0
+                && inside(zx, zy, zw, zh)) {
                 s_keyDragFrom = i;
                 s_keyDragging = false;
                 s_keyDragX = mx;
@@ -2494,9 +2549,7 @@ void drawUf8Vector(ImGui_Context* ctx, ButtonId& sel,
         const float dx = mx - s_keyDragX, dy = my - s_keyDragY;
         if (dx * dx + dy * dy > 36.0f) s_keyDragging = true;
         if (s_keyDragging && canvasActive) {
-            char what[24];
-            snprintf(what, sizeof(what), "Soft-Key %d", s_keyDragFrom + 1);
-            ImGui_SetTooltip(ctx, softKeyDragText_(ctx, what).c_str());
+            ImGui_SetTooltip(ctx, softKeyDragText_(ctx, uf8SoftKeyDragWhat_(s_keyDragFrom)).c_str());
         }
         if (!canvasActive) {
             // Released on this very frame, or the pane went away mid-drag and the
@@ -5680,6 +5733,36 @@ static int editorKindFor_(ButtonId editSel)
     return editSel == ButtonId::Uf1Jog ? kEditJog_ : kEditKey_;
 }
 
+// The rows above the editor, each for the keys it governs: "View:" for the four
+// keys a UF1 view owns, "Encoder mode:" for the UF8's zoom pad and ENC PUSH,
+// "Jog Mode:" for the UF1's nav cross and its jog wheel. `deviceTab` 0 UF8,
+// 1 UC1, 2 UF1; `editSel` is the control the editor is on.
+static bool editorShowsUf1ViewRow_(int deviceTab, ButtonId editSel)
+{
+    ButtonId vBase = ButtonId::None;
+    return deviceTab == 2 && uf8::bindings::splitPerViewUf1Id(editSel, &vBase, nullptr);
+}
+static bool editorShowsUf8EncModeRow_(int deviceTab, ButtonId editSel)
+{
+    return deviceTab == 0 && uf8::bindings::splitPerEncModeUf8Id(editSel, nullptr, nullptr);
+}
+static bool editorShowsUf1JogModeRow_(int deviceTab, ButtonId editSel)
+{
+    const bool jogModeRelevant =
+        editSel == ButtonId::Uf1Jog
+        || uf8::bindings::splitPerModeNavId(editSel, nullptr, nullptr);
+    return deviceTab == 2 && jogModeRelevant;
+}
+static const char* const kEncModeRowTip_ =
+    "The zoom pad and ENC PUSH have their own bindings in every "
+    "encoder mode. Switching here switches the UF8.";
+// A click on a mode's name in the "Jog Mode:" list. A mode that is ticked off
+// can be ticked back on, not selected: the device could not reach it.
+static void pickUf1JogModeFromList_(int mode)
+{
+    if (reasixty_uf1JogModeVisible(mode)) reasixty_setUf1JogMode(mode);
+}
+
 // Order + visibility of the modes the channel encoder's picker walks: the UF1's
 // ring (MODE held + encoder) or the UF8's (ENC PUSH held + encoder).
 static void drawEncoderRingEditor_(ImGui_Context* ctx, bool uf8)
@@ -5728,6 +5811,88 @@ static void drawEncoderRingEditor_(ImGui_Context* ctx, bool uf8)
         ImGui_Text(ctx, reasixty_uf1EncoderModeName(modeInt));
         ImGui_PopID(ctx);
     }
+}
+
+// ---- the jog wheel's page: its rules, for both settings windows --------------
+// Which of the built-in jog modes has fields of its own on the page.
+constexpr int kJogModeItems_ = 2, kJogModeEnvelope_ = 3, kJogModeRazor_ = 4,
+              kJogModeFades_ = 5, kJogModeLanes_ = 6;
+// The user's own mode a jog mode is (0-based), or -1 for a built-in one.
+static int jogUserSlotOf_(int jogMode)
+{
+    const int slot = jogMode - uf8::bindings::kUf1JogFirstUserMode;
+    return (slot >= 0 && slot < uf8::bindings::kUf1JogUserModes) ? slot : -1;
+}
+// What a user mode's name field shows while it is empty.
+static std::string jogUserNameHint_(int slot)
+{
+    char hint[16];
+    snprintf(hint, sizeof(hint), "User %d", slot + 1);
+    return hint;
+}
+static std::string jogUserHeader_(int slot, int jogMode)
+{
+    char hdr[48];
+    snprintf(hdr, sizeof(hdr), "Own jog mode %d: %s", slot + 1,
+             reasixty_uf1JogModeName(jogMode));
+    return hdr;
+}
+// ⛔ Main only. REAPER hands a value only to a Main action
+// (KBD_OnMainActionEx); a MIDI Editor action runs, but without one,
+// so the dispatch fires nothing for it in this kind. The binding
+// with direction is the Turn right one.
+static bool jogUserRelOutsideMain_(int layer, int slot)
+{
+    namespace bnd = uf8::bindings;
+    const bnd::Binding     turn  = bnd::getBinding(layer, bnd::uf1JogUserTurnId(slot, true));
+    const bnd::ActionSlot& relSl = turn.shortPress[static_cast<int>(bnd::Modifier::Plain)];
+    return relSl.type == bnd::ActionType::Reaper
+        && relSl.section != bnd::kActionSectionMain;
+}
+// The line under the two kinds while the stored action is not a Main action.
+static const char* jogUserRelNotice_(bool relative)
+{
+    return relative
+        ? "This action is not a Main action and does nothing here. Use Left / right."
+        : "One action with direction takes Main actions only.";
+}
+static int jogUserDividerClamped_(int divider)
+{
+    return std::clamp(divider, 1, uf8::bindings::kUf1JogUserDividerMax);
+}
+// What stands beside "Turn left...", "Turn right..." and "Action...": the
+// action that turn fires.
+static std::string jogTurnActionText_(int layer, ButtonId tid)
+{
+    namespace bnd = uf8::bindings;
+    const bnd::Binding b = bnd::getBinding(layer, tid);
+    const bnd::ActionSlot& pl = b.shortPress[static_cast<int>(bnd::Modifier::Plain)];
+    if (pl.action.empty())                   return "(no action)";
+    if (pl.type == bnd::ActionType::Reaper)  return reasixty_resolveActionName(pl.action, pl.section);
+    if (pl.type == bnd::ActionType::Builtin) return bnd::builtinDisplayName(pl.action);
+    return pl.action;
+}
+// Per-mode TIME axis unit + amount, for the live mode only. Razor (4)
+// has no time axis at the wheel, so it shows none of this; Lanes (6)
+// steps lanes, at the picker's rate, so neither does it, and the
+// user's own modes count detents.
+static bool jogModeHasTimeAxis_(int jogMode)
+{
+    return jogMode != kJogModeRazor_ && jogMode != kJogModeLanes_
+        && jogMode < uf8::bindings::kUf1JogFirstUserMode;
+}
+// How the amount is written in a unit (0 seconds, 1 zoom, 2 grid): the ImGui
+// field's format, and the same as decimals and a unit for the web field.
+struct JogAmountFormat_ {
+    const char* fmt;
+    int         decimals;
+    const char* unit;
+};
+static JogAmountFormat_ jogAmountFormat_(int unit)
+{
+    if (unit == 0) return {"%.4f s", 4, "s"};
+    if (unit == 2) return {"%.2f grid", 2, "grid"};
+    return {"%.4f view", 4, "view"};
 }
 
 // ⇨ NEVER A CHILD WINDOW BELOW THE FOLD (16.10.2026). The editor's columns are
@@ -5861,8 +6026,8 @@ void drawBindingEditor(ImGui_Context* ctx, int layer, ButtonId id)
                 ImGui_TableSetColumnIndex(ctx, 2);
                 // The user's own modes are named right here, in their row (Frank
                 // 16.11.2026: "namensfeld in die liste"), not only when one is live.
-                const int uslot = m - uf8::bindings::kUf1JogFirstUserMode;
-                if (uslot >= 0 && uslot < uf8::bindings::kUf1JogUserModes) {
+                const int uslot = jogUserSlotOf_(m);
+                if (uslot >= 0) {
                     namespace bnd = uf8::bindings;
                     static char nameBuf[bnd::kUf1JogUserModes][bnd::kUf1JogUserNameMax + 1] = {};
                     static std::string nameSeen[bnd::kUf1JogUserModes];
@@ -5873,10 +6038,10 @@ void drawBindingEditor(ImGui_Context* ctx, int layer, ButtonId id)
                         nameSeen[uslot] = um.name;
                         snprintf(nameBuf[uslot], sizeof(nameBuf[uslot]), "%s", um.name.c_str());
                     }
-                    char hint[16]; snprintf(hint, sizeof(hint), "User %d", uslot + 1);
+                    const std::string hint = jogUserNameHint_(uslot);
                     int nf = 0;
                     ImGui_SetNextItemWidth(ctx, -1.0);
-                    if (ImGui_InputTextWithHint(ctx, "##jogusrname", hint, nameBuf[uslot],
+                    if (ImGui_InputTextWithHint(ctx, "##jogusrname", hint.c_str(), nameBuf[uslot],
                                                 sizeof(nameBuf[uslot]), &nf, nullptr)) {
                         um.name = nameBuf[uslot];
                         nameSeen[uslot] = um.name;
@@ -5926,20 +6091,20 @@ void drawBindingEditor(ImGui_Context* ctx, int layer, ButtonId id)
         // and the time axis below are per-mode, and showing all of them at once
         // was ten rows of which four mattered.
         const int liveJm = reasixty_uf1JogMode();
-        if (liveJm == 2) {   // Items
+        if (liveJm == kJogModeItems_) {
             double trk = reasixty_uf1JogTrackDiv();   // Ctrl+jog: counts per vertical hop
             ImGui_SetNextItemWidth(ctx, 140.0);
             if (ImGui_InputDouble(ctx, "Items vert. step (Ctrl)##jog", &trk, &d1, &f1, "%.1f", &fl))
                 reasixty_setUf1JogTrackDiv(trk);
         }
-        if (liveJm == 3) {   // Envelope
+        if (liveJm == kJogModeEnvelope_) {
             double ev = reasixty_uf1JogEnvValueStep();   // plain jog = point VALUE
             double ed = 0.005, ef = 0.05;
             ImGui_SetNextItemWidth(ctx, 140.0);
             if (ImGui_InputDouble(ctx, "Envelope value step##jog", &ev, &ed, &ef, "%.4f", &fl))
                 reasixty_setUf1JogEnvValueStep(ev);
         }
-        if (liveJm == 5) {   // Fades
+        if (liveJm == kJogModeFades_) {
             double fc = reasixty_uf1JogFadeCurveStep();   // Ctrl+jog = fade CURVE
             double fd = 0.01, ff = 0.1;
             ImGui_SetNextItemWidth(ctx, 140.0);
@@ -5960,7 +6125,7 @@ void drawBindingEditor(ImGui_Context* ctx, int layer, ButtonId id)
                 reasixty_setUf1FadeXfadeEditor(xe);
             help_(ctx, "Empty with nothing selected.");
         }
-        if (liveJm == 6) {   // Lanes: SHIFT + ← loops this long around the cut
+        if (liveJm == kJogModeLanes_) {   // SHIFT + ← loops this long around the cut
             double la = reasixty_laneLoopAround();
             double ld = 0.5, lf = 1.0;
             ImGui_SetNextItemWidth(ctx, 140.0);
@@ -5973,27 +6138,17 @@ void drawBindingEditor(ImGui_Context* ctx, int layer, ButtonId id)
         // (docs/uf1-user-jog-modes-plan.md): name, kind, divider, and the way
         // into its two turn bindings. The bindings are edited in the ordinary
         // editor; this page only says what they are for.
-        if (liveJm >= uf8::bindings::kUf1JogFirstUserMode
-            && liveJm < uf8::bindings::kUf1JogFirstUserMode + uf8::bindings::kUf1JogUserModes) {
+        if (const int slot = jogUserSlotOf_(liveJm); slot >= 0) {
             namespace bnd = uf8::bindings;
-            const int slot = liveJm - bnd::kUf1JogFirstUserMode;
             bnd::Uf1JogUserMode um = bnd::getUf1JogUser(slot);
             ImGui_Separator(ctx);
-            char hdr[48]; snprintf(hdr, sizeof(hdr), "Own jog mode %d: %s", slot + 1,
-                                   reasixty_uf1JogModeName(liveJm));
-            ImGui_Text(ctx, hdr);
+            ImGui_Text(ctx, jogUserHeader_(slot, liveJm).c_str());
             if (ImGui_RadioButton(ctx, "Left / right##jogusrkind", !um.relative)) {
                 um.relative = false; bnd::setUf1JogUser(slot, um);
             }
             ImGui_SameLine(ctx, nullptr, nullptr);
-            // ⛔ Main only. REAPER hands a value only to a Main action
-            // (KBD_OnMainActionEx); a MIDI Editor action runs, but without one,
-            // so the dispatch fires nothing for it in this kind. The binding
-            // with direction is the Turn right one.
-            const bnd::ActionSlot& relSl = bnd::getBinding(layer, bnd::uf1JogUserTurnId(slot, true))
-                                             .shortPress[static_cast<int>(bnd::Modifier::Plain)];
-            const bool relOutsideMain = relSl.type == bnd::ActionType::Reaper
-                                     && relSl.section != bnd::kActionSectionMain;
+            // Main actions only: jogUserRelOutsideMain_.
+            const bool relOutsideMain = jogUserRelOutsideMain_(layer, slot);
             // Locked as plain grey text: the vendored ReaImGui has no
             // BeginDisabled (vendor/reaimgui/reaper_imgui_functions.h).
             if (relOutsideMain && !um.relative) {
@@ -6002,9 +6157,7 @@ void drawBindingEditor(ImGui_Context* ctx, int layer, ButtonId id)
                 um.relative = true; bnd::setUf1JogUser(slot, um);
             }
             if (relOutsideMain)
-                ImGui_TextDisabled(ctx, um.relative
-                    ? "This action is not a Main action and does nothing here. Use Left / right."
-                    : "One action with direction takes Main actions only.");
+                ImGui_TextDisabled(ctx, jogUserRelNotice_(um.relative));
             help_(ctx, "Left / right: each detent fires the left or the right action.\n"
                        "One action with direction: the action gets the detents with their "
                        "direction, for REAPER actions marked MIDI CC relative (scroll, zoom, "
@@ -6012,22 +6165,15 @@ void drawBindingEditor(ImGui_Context* ctx, int layer, ButtonId id)
             int dv = um.divider;
             ImGui_SetNextItemWidth(ctx, 140.0);
             if (ImGui_InputInt(ctx, "Detents per step##jogusrdiv", &dv, nullptr, nullptr, nullptr)) {
-                um.divider = std::clamp(dv, 1, bnd::kUf1JogUserDividerMax);
+                um.divider = jogUserDividerClamped_(dv);
                 bnd::setUf1JogUser(slot, um);
             }
             help_(ctx, "SHIFT without an action of its own makes it finer, by Shift fine div.");
             auto actionLine = [&](bool right, const char* btn) {
                 const bnd::ButtonId tid = bnd::uf1JogUserTurnId(slot, right);
                 if (ImGui_Button(ctx, btn, nullptr, nullptr)) g_jogPendingSelect = tid;
-                const bnd::Binding b = bnd::getBinding(layer, tid);
-                const bnd::ActionSlot& pl = b.shortPress[static_cast<int>(bnd::Modifier::Plain)];
                 ImGui_SameLine(ctx, nullptr, nullptr);
-                std::string what;
-                if (pl.action.empty())                        what = "(no action)";
-                else if (pl.type == bnd::ActionType::Reaper)  what = reasixty_resolveActionName(pl.action, pl.section);
-                else if (pl.type == bnd::ActionType::Builtin) what = bnd::builtinDisplayName(pl.action);
-                else                                          what = pl.action;
-                ImGui_TextDisabled(ctx, what.c_str());
+                ImGui_TextDisabled(ctx, jogTurnActionText_(layer, tid).c_str());
             };
             if (um.relative) {
                 actionLine(true, "Action...##jogusract");
@@ -6038,11 +6184,9 @@ void drawBindingEditor(ImGui_Context* ctx, int layer, ButtonId id)
             if (!reasixty_uf1JogModeVisible(liveJm))
                 ImGui_TextDisabled(ctx, "Hidden: tick it in the list above to reach it with SCRUB + jog.");
         }
-        // Per-mode TIME axis unit + amount, for the live mode only. Razor (4)
-        // has no time axis at the wheel, so it shows none of this; Lanes (6)
-        // steps lanes, at the picker's rate, so neither does it, and the
-        // user's own modes count detents.
-        if (liveJm != 4 && liveJm != 6 && liveJm < uf8::bindings::kUf1JogFirstUserMode) {
+        // Per-mode TIME axis unit + amount, for the live mode only
+        // (jogModeHasTimeAxis_).
+        if (jogModeHasTimeAxis_(liveJm)) {
             const int m = liveJm;
             const int unit = reasixty_uf1JogUnit(m);   // 0 sec, 1 zoom, 2 grid
             ImGui_Text(ctx, reasixty_uf1JogModeName(m));
@@ -6056,7 +6200,7 @@ void drawBindingEditor(ImGui_Context* ctx, int layer, ButtonId id)
             ImGui_SameLine(ctx, nullptr, nullptr);
             snprintf(rid, sizeof(rid), "Seconds##ju%d", m);
             if (ImGui_RadioButton(ctx, rid, unit == 0)) reasixty_setUf1JogUnit(m, 0);
-            const char* fmt = (unit == 0) ? "%.4f s" : (unit == 2) ? "%.2f grid" : "%.4f view";
+            const char* fmt = jogAmountFormat_(unit).fmt;
             double ds = (unit == 2) ? 0.05 : 0.005, fs = (unit == 2) ? 0.25 : 0.05;
             double st = reasixty_uf1JogStep(m);
             char sid[48]; snprintf(sid, sizeof(sid), "amount##jogstep%d", m);
@@ -8751,6 +8895,425 @@ ButtonId idForSlot(const std::string& slot)
 
 } // namespace
 
+// ==== webui/BindingsBackend_Layers.h =========================================
+// The rows above the editor, the jog wheel's page, the menu of a control and
+// dragging one control onto another, as plain values for the web settings
+// window. (The layer row and the MIDI CC editor are in SettingsScreen_MidiCc.cpp.)
+// Every rule is a function the ImGui pane calls too: "the rows above the
+// editor", "the jog wheel's page", "the tile menu's rules", bindDragFamily_ and
+// its neighbours, uf8SoftKeyDrag_.
+static_assert(kJogUserNameMaxBytes == uf8::bindings::kUf1JogUserNameMax,
+              "webui/BindingsBackend_Layers.h names the length of a jog mode's name for the page");
+
+namespace {
+
+// With the editor's helpers, below.
+std::string fieldText(const std::string& text, int maxBytes);
+const char* webFaceLabel(ButtonId id);
+
+// The control the editor is on, cut down to the open device as drawBindings does.
+ButtonId editSel() { return editSelectionFor_(g_sel, deviceTab(), uf8::bindings::getQuickLayer()); }
+// Which device a control belongs to: 0 UF8, 1 UC1, 2 UF1.
+int deviceOf(ButtonId id) { return idIsUc1_(id) ? 1 : idIsUf1_(id) ? 2 : 0; }
+// The open device's drawing is on the page: not on a MIDI CC layer of the UF8,
+// whose editor stands in its place.
+bool drawingShown()
+{
+    using namespace uf8::bindings;
+    return deviceTab() != 0 || layerKind(getQuickLayer()) != LayerKind::MidiCc;
+}
+// The bank a UF8 soft-key's slot is in: what drawBindings hands drawUf8Vector.
+struct EngagedBank {
+    int layer = 0, quick = -1, subBank = 0;
+};
+EngagedBank engagedBank()
+{
+    EngagedBank b;
+    b.layer   = uf8::bindings::getQuickLayer();
+    b.quick   = (b.layer >= 0 && b.layer <= 2) ? reasixty_engagedQuickFor(b.layer) : -1;
+    b.subBank = reasixty_softkeyCurrentBank();
+    return b;
+}
+// A UF8 soft-key's place in its row, -1 for any other control.
+int softKeyIndex(ButtonId id)
+{
+    return (id >= ButtonId::TopSoftKey1 && id <= ButtonId::TopSoftKey8)
+        ? static_cast<int>(id) - static_cast<int>(ButtonId::TopSoftKey1) : -1;
+}
+// The family the UF8's soft-keys form among themselves; bindDragFamily_ counts
+// the keys' from 1.
+constexpr int kSoftKeyDragFamily = 100;
+
+// The control the menu is open for.
+ButtonId g_menuBtn = ButtonId::None;
+
+// Which controls of the drawings have the menu, as the three schematics arm
+// it: every key tile and the UF1's dials (for their push). Not a locked key,
+// not the jog wheel, and not the dial of the UF8's or a UC1's encoder, which
+// the schematics give no right click.
+bool tileHasMenu(ButtonId id, bool dial)
+{
+    if (id == ButtonId::None || id == ButtonId::Uf1Jog || id == ButtonId::Uf1Scrub) return false;
+    if (dial && deviceOf(id) != 2) return false;
+    return true;
+}
+
+// The jog wheel's page is what the editor shows.
+bool onJogWheel() { return editorKindFor_(editSel()) == kEditJog_; }
+// The layer the jog wheel's bindings are read on, as drawBindings hands it.
+int jogLayer() { return uf8::bindings::layerForButton(ButtonId::Uf1Jog); }
+// The user's own mode the surface is in while the page is shown, -1 = none.
+int jogLiveUserSlot() { return onJogWheel() ? jogUserSlotOf_(reasixty_uf1JogMode()) : -1; }
+// One of the jog modes, by its number.
+bool isJogMode(int mode)
+{
+    const int n = reasixty_uf1JogModeCount();
+    for (int pos = 0; pos < n; ++pos)
+        if (reasixty_uf1JogSeqAt(pos) == mode) return true;
+    return false;
+}
+bool isUf8EncoderMode(int mode)
+{
+    const int n = reasixty_uf1EncoderModeTotal();
+    for (int pos = 0; pos < n; ++pos)
+        if (reasixty_uf8EncoderSeqAt(pos) == mode) return true;
+    return false;
+}
+
+} // namespace
+
+// What a text field of the page may hold, for the backend's other file.
+std::string pageFieldText(const std::string& text, int maxBytes) { return fieldText(text, maxBytes); }
+
+// ---- the rows above the editor ----
+ModeRows modeRows()
+{
+    ModeRows r;
+    const int      tab = deviceTab();
+    const ButtonId sel = editSel();
+    r.control = uf8::bindings::toName(sel);
+    if (editorShowsUf1ViewRow_(tab, sel)) {
+        r.viewShown = true;
+        r.view      = reasixty_uf1ViewMode();
+        for (int v = 0; v < uf8::bindings::kUf1ViewCountForKeys; ++v) r.views.push_back({reasixty_uf1ViewName(v), v});
+    }
+    if (editorShowsUf8EncModeRow_(tab, sel)) {
+        r.encShown = true;
+        r.encTip   = kEncModeRowTip_;
+        const int live  = reasixty_uf8EncoderMode();
+        const int total = reasixty_uf1EncoderModeTotal();
+        r.encName = reasixty_uf1EncoderModeName(live);
+        for (int pos = 0; pos < total; ++pos) {
+            const int m = reasixty_uf8EncoderSeqAt(pos);
+            r.encModes.push_back({m, reasixty_uf1EncoderModeName(m), reasixty_uf8EncoderModeVisible(m), m == live});
+        }
+    }
+    if (editorShowsUf1JogModeRow_(tab, sel)) {
+        r.jogShown = true;
+        const int live = reasixty_uf1JogMode();
+        const int jn   = reasixty_uf1JogModeCount();
+        r.jogName = reasixty_uf1JogModeName(live);
+        for (int pos = 0; pos < jn; ++pos) {
+            const int m = reasixty_uf1JogSeqAt(pos);
+            r.jogModes.push_back({m, reasixty_uf1JogModeName(m), reasixty_uf1JogModeVisible(m), m == live});
+        }
+    }
+    return r;
+}
+
+void setUf1View(int view)
+{
+    if (!editorShowsUf1ViewRow_(deviceTab(), editSel())) return;
+    if (view >= 0 && view < uf8::bindings::kUf1ViewCountForKeys) reasixty_setUf1ViewMode(view);
+}
+
+void setUf8EncoderMode(int mode)
+{
+    if (editorShowsUf8EncModeRow_(deviceTab(), editSel()) && isUf8EncoderMode(mode)) reasixty_setUf8EncoderMode(mode);
+}
+
+void setUf8EncoderModeVisible(int mode, bool on)
+{
+    if (editorShowsUf8EncModeRow_(deviceTab(), editSel()) && isUf8EncoderMode(mode)) reasixty_setUf8EncoderModeVisible(mode, on);
+}
+
+void setUf1JogMode(int mode)
+{
+    if (editorShowsUf1JogModeRow_(deviceTab(), editSel()) && isJogMode(mode)) pickUf1JogModeFromList_(mode);
+}
+
+void setUf1JogModeVisible(int mode, bool on)
+{
+    // The tick of the "Jog Mode:" list and "Show" of the jog wheel's page: one setting.
+    if (editorShowsUf1JogModeRow_(deviceTab(), editSel()) && isJogMode(mode)) reasixty_setUf1JogModeVisible(mode, on);
+}
+
+// ---- the jog wheel's page ----
+JogEditor jogEditor()
+{
+    namespace bnd = uf8::bindings;
+    JogEditor e;
+    if (!onJogWheel()) return e;
+    e.shown  = true;
+    e.header = bindingEditorHeader_(jogLayer(), ButtonId::Uf1Jog, webFaceLabel(ButtonId::Uf1Jog));
+    const int jn = reasixty_uf1JogModeCount();
+    for (int pos = 0; pos < jn; ++pos) {
+        const int m = reasixty_uf1JogSeqAt(pos);
+        JogModeRow row;
+        row.mode    = m;
+        row.visible = reasixty_uf1JogModeVisible(m);
+        row.name    = reasixty_uf1JogModeName(m);
+        if (const int uslot = jogUserSlotOf_(m); uslot >= 0) {
+            row.user     = true;
+            row.userName = bnd::getUf1JogUser(uslot).name;
+            row.hint     = jogUserNameHint_(uslot);
+        }
+        row.fader = reasixty_uf1JogFaderTarget(m);
+        e.modes.push_back(row);
+    }
+    for (int t = 0; t < reasixty_uf1JogFaderTargetCount(); ++t) e.faderTargets.push_back(reasixty_uf1JogFaderTargetName(t));
+
+    e.pickSpeed = reasixty_uf1JogPickSpeed();
+    e.fineDiv   = reasixty_uf1JogFineDiv();
+    e.deadzone  = reasixty_uf1JogDeadzone();
+
+    const int liveJm = reasixty_uf1JogMode();
+    if (liveJm == kJogModeItems_) {
+        e.itemsShown = true;
+        e.itemsStep  = reasixty_uf1JogTrackDiv();
+    }
+    if (liveJm == kJogModeEnvelope_) {
+        e.envelopeShown = true;
+        e.envelopeStep  = reasixty_uf1JogEnvValueStep();
+    }
+    if (liveJm == kJogModeFades_) {
+        e.fadesShown      = true;
+        e.fadeCurveStep   = reasixty_uf1JogFadeCurveStep();
+        e.fadeFollow      = reasixty_uf1FadeFollow();
+        e.fadeClosestView = reasixty_uf1FadeFollowMin();
+        e.fadeXfadeEditor = reasixty_uf1FadeXfadeEditor();
+    }
+    if (liveJm == kJogModeLanes_) {
+        e.lanesShown = true;
+        e.laneLoop   = reasixty_laneLoopAround();
+    }
+    if (const int slot = jogUserSlotOf_(liveJm); slot >= 0) {
+        const bnd::Uf1JogUserMode um = bnd::getUf1JogUser(slot);
+        const int  layer = jogLayer();
+        const bool relOutsideMain = jogUserRelOutsideMain_(layer, slot);
+        e.userShown      = true;
+        e.userHeader     = jogUserHeader_(slot, liveJm);
+        e.userRelative   = um.relative;
+        e.relativeLocked = relOutsideMain && !um.relative;
+        if (relOutsideMain) e.relativeNotice = jogUserRelNotice_(um.relative);
+        e.divider     = um.divider;
+        e.dividerMax  = bnd::kUf1JogUserDividerMax;
+        e.leftAction  = jogTurnActionText_(layer, bnd::uf1JogUserTurnId(slot, false));
+        e.rightAction = jogTurnActionText_(layer, bnd::uf1JogUserTurnId(slot, true));
+        e.hiddenNote  = !reasixty_uf1JogModeVisible(liveJm);
+    }
+    if (jogModeHasTimeAxis_(liveJm)) {
+        e.unitShown = true;
+        e.unitMode  = reasixty_uf1JogModeName(liveJm);
+        e.unit      = reasixty_uf1JogUnit(liveJm);
+        e.amount    = reasixty_uf1JogStep(liveJm);
+        const JogAmountFormat_ fmt = jogAmountFormat_(e.unit);
+        e.amountDecimals = fmt.decimals;
+        e.amountUnit     = fmt.unit;
+    }
+    return e;
+}
+
+void moveJogMode(int pos, int dir)
+{
+    if (!onJogWheel() || (dir != -1 && dir != 1)) return;
+    const int to = pos + dir;
+    const int jn = reasixty_uf1JogModeCount();
+    if (pos < 0 || pos >= jn || to < 0 || to >= jn) return;
+    reasixty_uf1JogMoveSeq(pos, dir);
+}
+
+void setJogUserName(int mode, const std::string& name)
+{
+    namespace bnd = uf8::bindings;
+    const int uslot = jogUserSlotOf_(mode);
+    if (!onJogWheel() || uslot < 0) return;
+    bnd::Uf1JogUserMode um = bnd::getUf1JogUser(uslot);
+    um.name = fieldText(name, bnd::kUf1JogUserNameMax);
+    bnd::setUf1JogUser(uslot, um);
+}
+
+void setJogFaderTarget(int mode, int target)
+{
+    if (!onJogWheel() || !isJogMode(mode) || target < 0 || target >= reasixty_uf1JogFaderTargetCount()) return;
+    if (target != reasixty_uf1JogFaderTarget(mode)) reasixty_setUf1JogFaderTarget(mode, target);
+}
+
+void setJogPickSpeed(double v) { if (onJogWheel()) reasixty_setUf1JogPickSpeed(v); }
+void setJogFineDiv(double v) { if (onJogWheel()) reasixty_setUf1JogFineDiv(v); }
+void setJogDeadzone(double v) { if (onJogWheel()) reasixty_setUf1JogDeadzone(v); }
+void setJogItemsStep(double v) { if (onJogWheel() && reasixty_uf1JogMode() == kJogModeItems_) reasixty_setUf1JogTrackDiv(v); }
+void setJogEnvelopeStep(double v) { if (onJogWheel() && reasixty_uf1JogMode() == kJogModeEnvelope_) reasixty_setUf1JogEnvValueStep(v); }
+void setJogFadeCurveStep(double v) { if (onJogWheel() && reasixty_uf1JogMode() == kJogModeFades_) reasixty_setUf1JogFadeCurveStep(v); }
+void setJogFadeFollow(bool on) { if (onJogWheel() && reasixty_uf1JogMode() == kJogModeFades_) reasixty_setUf1FadeFollow(on); }
+void setJogFadeClosestView(double v)
+{
+    // The field is there while "Follow the fade with the view" is ticked.
+    if (onJogWheel() && reasixty_uf1JogMode() == kJogModeFades_ && reasixty_uf1FadeFollow()) reasixty_setUf1FadeFollowMin(v);
+}
+void setJogFadeXfadeEditor(bool on) { if (onJogWheel() && reasixty_uf1JogMode() == kJogModeFades_) reasixty_setUf1FadeXfadeEditor(on); }
+void setJogLaneLoop(double v) { if (onJogWheel() && reasixty_uf1JogMode() == kJogModeLanes_) reasixty_setLaneLoopAround(v); }
+
+void setJogUserRelative(bool relative)
+{
+    namespace bnd = uf8::bindings;
+    const int slot = jogLiveUserSlot();
+    if (slot < 0) return;
+    bnd::Uf1JogUserMode um = bnd::getUf1JogUser(slot);
+    if (um.relative == relative) return;
+    // Locked while the stored action is not a Main action.
+    if (relative && jogUserRelOutsideMain_(jogLayer(), slot)) return;
+    um.relative = relative;
+    bnd::setUf1JogUser(slot, um);
+}
+
+void setJogUserDivider(int divider)
+{
+    namespace bnd = uf8::bindings;
+    const int slot = jogLiveUserSlot();
+    if (slot < 0) return;
+    bnd::Uf1JogUserMode um = bnd::getUf1JogUser(slot);
+    um.divider = jogUserDividerClamped_(divider);
+    bnd::setUf1JogUser(slot, um);
+}
+
+void editJogTurn(bool right)
+{
+    namespace bnd = uf8::bindings;
+    const int slot = jogLiveUserSlot();
+    if (slot < 0) return;
+    // "One action with direction" has the one button, for the Turn right binding.
+    if (!right && bnd::getUf1JogUser(slot).relative) return;
+    // The ImGui button hands its pane the selection through g_jogPendingSelect;
+    // this window's selection is its own.
+    g_sel = bnd::uf1JogUserTurnId(slot, right);
+}
+
+void setJogUnit(int unit)
+{
+    const int m = reasixty_uf1JogMode();
+    if (onJogWheel() && jogModeHasTimeAxis_(m) && unit >= 0 && unit <= 2) reasixty_setUf1JogUnit(m, unit);
+}
+
+void setJogAmount(double v)
+{
+    const int m = reasixty_uf1JogMode();
+    if (onJogWheel() && jogModeHasTimeAxis_(m)) reasixty_setUf1JogStep(m, v);
+}
+
+// ---- the menu of a control ----
+bool openTileMenu(const std::string& slot, bool dial)
+{
+    g_menuBtn = ButtonId::None;
+    if (!drawingShown()) return false;
+    const ButtonId id = idForSlot(slot);
+    if (!tileHasMenu(id, dial) || deviceOf(id) != deviceTab()) return false;
+    g_menuBtn = id;
+    return true;
+}
+
+TileMenu tileMenu()
+{
+    TileMenu m;
+    if (g_menuBtn == ButtonId::None || !drawingShown() || deviceOf(g_menuBtn) != deviceTab()) return m;
+    m.valid        = true;
+    m.control      = uf8::bindings::toName(g_menuBtn);
+    m.pasteEnabled = ctxPasteEnabled_(g_menuBtn);
+    m.resetEnabled = ctxResetEnabled_(g_menuBtn);
+    return m;
+}
+
+void tileMenuCopy()
+{
+    if (!tileMenu().valid) return;
+    const EngagedBank b = engagedBank();
+    ctxCopyBinding_(g_menuBtn, deviceTab() == 0 ? b.quick : -1, deviceTab() == 0 ? b.subBank : 0);
+}
+
+void tileMenuPaste()
+{
+    if (!tileMenu().pasteEnabled) return;
+    const EngagedBank b = engagedBank();
+    ctxPasteBinding_(g_menuBtn, deviceTab() == 0 ? b.quick : -1, deviceTab() == 0 ? b.subBank : 0);
+}
+
+void tileMenuReset()
+{
+    if (tileMenu().resetEnabled) ctxResetBinding_(g_menuBtn);
+}
+
+// ---- dragging one control onto another ----
+DragInfo dragInfo()
+{
+    using uf8::bindings::SoftKeyDrop;
+    DragInfo d;
+    d.copyWithMeta = softKeyDropFor_(/*cmd*/ true, /*alt*/ false) == SoftKeyDrop::Copy;
+    if (!drawingShown()) return d;
+    const int tab = deviceTab();
+    auto add = [&](ButtonId base, int family, bool canStart, const std::string& what) {
+        DragTile t;
+        t.slot     = uf8::bindings::toName(base);
+        t.family   = family;
+        t.canStart = canStart;
+        t.moveText = softKeyDragTextFor_(SoftKeyDrop::Swap, what);
+        t.copyText = softKeyDragTextFor_(SoftKeyDrop::Copy, what);
+        d.tiles.push_back(t);
+    };
+    // Every key of a family, under the name of its tile: the id the surface is
+    // on for a key that has a binding per mode or view.
+    for (int v = 1; v <= static_cast<int>(ButtonId::Uf1Jog); ++v) {
+        const ButtonId base = static_cast<ButtonId>(v);
+        const int      fam  = bindDragFamily_(base);
+        // A key of the nav cross is one tile, whatever jog mode's binding it shows.
+        if (!fam || deviceOf(base) != tab || uf8::bindings::splitPerModeNavId(base, nullptr, nullptr)) continue;
+        add(base, fam, bindDragStarts_(idForSlot(uf8::bindings::toName(base))), kBindDragWhat_);
+    }
+    if (tab == 0) {
+        const EngagedBank b = engagedBank();
+        for (int i = 0; i < 8; ++i) {
+            const SoftKeyDragKey_ k = uf8SoftKeyDrag_(b.layer, b.quick, b.subBank, i);
+            if (!k.keyFree) continue;
+            add(static_cast<ButtonId>(static_cast<int>(ButtonId::TopSoftKey1) + i), kSoftKeyDragFamily, k.canStart,
+                uf8SoftKeyDragWhat_(i));
+        }
+    }
+    return d;
+}
+
+void dropTile(const std::string& from, const std::string& to, bool meta, bool alt)
+{
+    using uf8::bindings::SoftKeyDrop;
+    if (!drawingShown()) return;
+    const ButtonId a = idForSlot(from), b = idForSlot(to);
+    const int tab = deviceTab();
+    if (a == ButtonId::None || b == ButtonId::None || a == b || deviceOf(a) != tab || deviceOf(b) != tab) return;
+    const SoftKeyDrop drop = softKeyDropFor_(/*cmd*/ meta, alt);
+    if (const int i = softKeyIndex(a), j = softKeyIndex(b); i >= 0 || j >= 0) {
+        // A soft-key drops on a soft-key only, in the engaged bank and the set the pane shows.
+        if (i < 0 || j < 0) return;
+        const EngagedBank e = engagedBank();
+        if (!uf8SoftKeyDrag_(e.layer, e.quick, e.subBank, i).canStart) return;
+        if (!uf8SoftKeyDrag_(e.layer, e.quick, e.subBank, j).keyFree) return;
+        if (uf8::bindings::dropUf8Key(e.layer, e.quick, e.subBank, i, j, g_slotEditModIdx, drop)) g_sel = b;
+        return;
+    }
+    const int fam = bindDragFamily_(a);
+    if (!fam || fam != bindDragFamily_(b) || !bindDragStarts_(a)) return;
+    bindDragDrop_(a, b, drop);
+    g_sel = b;
+}
+// ==== end of webui/BindingsBackend_Layers.h ==================================
+
 void shownTick() { g_webBindingsDrew = true; }
 
 Shown shown()
@@ -9890,6 +10453,103 @@ void setMidiData2(const SlotAddr& at, int step, int value)
 } // namespace bindweb
 
 
+// The rows above the editor: "View:", "Encoder mode:" and "Jog Mode:", each for
+// the controls it governs (editorShows...Row_ above). `deviceTab` 0 UF8, 1 UC1,
+// 2 UF1; `editSel` is the control the editor is on.
+static void drawEditorModeRows_(ImGui_Context* ctx, int deviceTab, ButtonId editSel)
+{
+    // ⇨ ONE JOG-MODE PICKER FOR THE WHOLE UF1 PAGE.
+    // It governs both views that are per-mode — the nav cross's bindings and the
+    // jog wheel's feel — instead of one picker hiding inside each editor
+    // (Frank 2026-08-18). Follows the surface and switches it, the same contract
+    // the Quick / Sub-Bank row above has. The ticks are the SAME setting the jog
+    // wheel's page shows: a mode its picker skips cannot be reached on the
+    // device, so its cross bindings would be stranded with no sign of why. A
+    // ticked-off mode can be ticked back on, not selected.
+    // ⚠ ONLY WHERE IT IS NEEDED, never as a permanent row.
+    // The UF1 editor's two 480 px columns are BeginChild windows, and this tab
+    // has already been killed once by pushing them far enough down to be culled
+    // ([[learnings]] #31 — a culled child makes ReaImGui reap the whole Settings
+    // window a defer cycle later). So this block appears for the five cross
+    // tiles and the jog wheel, the two things it governs, and adds no height
+    // anywhere else (Frank 2026-08-18: settings crash on the SCRUB tile).
+    // ⇨ THE VIEW PICKER, next to the jog-object one and built the same way: it
+    // switches the SURFACE, so there is no edit-only view that could drift from
+    // what the UF1 is showing. Shown for the four keys the view owns.
+    if (editorShowsUf1ViewRow_(deviceTab, editSel)) {
+        const int liveView = reasixty_uf1ViewMode();
+        ImGui_Text(ctx, "View:");
+        ImGui_SameLine(ctx, nullptr, nullptr);
+        ImGui_SetNextItemWidth(ctx, 170.0);
+        if (ImGui_BeginCombo(ctx, "##uf1keyview",
+                             reasixty_uf1ViewName(liveView), nullptr)) {
+            for (int v = 0; v < uf8::bindings::kUf1ViewCountForKeys; ++v) {
+                bool sel = (v == liveView);
+                if (ImGui_Selectable(ctx, reasixty_uf1ViewName(v), &sel,
+                                     nullptr, nullptr, nullptr))
+                    reasixty_setUf1ViewMode(v);
+            }
+            ImGui_EndCombo(ctx);
+        }
+        ImGui_Spacing(ctx);
+    }
+
+    // ⇨ THE UF8 ENCODER MODE, for the zoom pad and ENC PUSH. Same contract as
+    // the jog picker below: it follows the surface and switches it. Every mode
+    // can be picked here, a ticked-off one too: on the UF8 the mode keys and
+    // actions reach a mode the ring skips.
+    if (editorShowsUf8EncModeRow_(deviceTab, editSel)) {
+        const int live = reasixty_uf8EncoderMode();
+        const int total = reasixty_uf1EncoderModeTotal();
+        ImGui_Text(ctx, "Encoder mode:");
+        help_(ctx, kEncModeRowTip_);
+        ImGui_SameLine(ctx, nullptr, nullptr);
+        ImGui_SetNextItemWidth(ctx, 190.0);
+        if (ImGui_BeginCombo(ctx, "##uf8encmode",
+                             reasixty_uf1EncoderModeName(live), nullptr)) {
+            for (int pos = 0; pos < total; ++pos) {
+                const int m = reasixty_uf8EncoderSeqAt(pos);
+                char cid[32]; snprintf(cid, sizeof(cid), "##uf8emv%d", m);
+                bool v = reasixty_uf8EncoderModeVisible(m);
+                if (ImGui_Checkbox(ctx, cid, &v))
+                    reasixty_setUf8EncoderModeVisible(m, v);
+                ImGui_SameLine(ctx, nullptr, nullptr);
+                bool sel = (m == live);
+                if (ImGui_Selectable(ctx, reasixty_uf1EncoderModeName(m), &sel,
+                                     nullptr, nullptr, nullptr))
+                    reasixty_setUf8EncoderMode(m);
+            }
+            ImGui_EndCombo(ctx);
+        }
+        ImGui_Spacing(ctx);
+    }
+
+    if (editorShowsUf1JogModeRow_(deviceTab, editSel)) {
+        const int live = reasixty_uf1JogMode();
+        const int jn   = reasixty_uf1JogModeCount();
+        ImGui_Text(ctx, "Jog Mode:");
+        ImGui_SameLine(ctx, nullptr, nullptr);
+        ImGui_SetNextItemWidth(ctx, 170.0);
+        if (ImGui_BeginCombo(ctx, "##uf1jogmode",
+                             reasixty_uf1JogModeName(live), nullptr)) {
+            for (int pos = 0; pos < jn; ++pos) {
+                const int  m   = reasixty_uf1JogSeqAt(pos);
+                char cid[32]; snprintf(cid, sizeof(cid), "##uf1jmv%d", m);
+                bool v = reasixty_uf1JogModeVisible(m);
+                if (ImGui_Checkbox(ctx, cid, &v))
+                    reasixty_setUf1JogModeVisible(m, v);
+                ImGui_SameLine(ctx, nullptr, nullptr);
+                bool sel = (m == live);
+                if (ImGui_Selectable(ctx, reasixty_uf1JogModeName(m), &sel,
+                                     nullptr, nullptr, nullptr))
+                    pickUf1JogModeFromList_(m);
+            }
+            ImGui_EndCombo(ctx);
+        }
+        ImGui_Spacing(ctx);
+    }
+}
+
 void SettingsScreen::drawBindings(ImGui_Context* ctx)
 {
     using namespace uf8::bindings;
@@ -10468,104 +11128,8 @@ void SettingsScreen::drawBindings(ImGui_Context* ctx)
         ImGui_Spacing(ctx);
     }
 
-    // ⇨ ONE JOG-MODE PICKER FOR THE WHOLE UF1 PAGE.
-    // It governs both views that are per-mode — the nav cross's bindings and the
-    // jog wheel's feel — instead of one picker hiding inside each editor
-    // (Frank 2026-08-18). Follows the surface and switches it, the same contract
-    // the Quick / Sub-Bank row above has. The ticks are the SAME setting the jog
-    // wheel's page shows: a mode its picker skips cannot be reached on the
-    // device, so its cross bindings would be stranded with no sign of why. A
-    // ticked-off mode can be ticked back on, not selected.
-    // ⚠ ONLY WHERE IT IS NEEDED, never as a permanent row.
-    // The UF1 editor's two 480 px columns are BeginChild windows, and this tab
-    // has already been killed once by pushing them far enough down to be culled
-    // ([[learnings]] #31 — a culled child makes ReaImGui reap the whole Settings
-    // window a defer cycle later). So this block appears for the five cross
-    // tiles and the jog wheel, the two things it governs, and adds no height
-    // anywhere else (Frank 2026-08-18: settings crash on the SCRUB tile).
-    // ⇨ THE VIEW PICKER, next to the jog-object one and built the same way: it
-    // switches the SURFACE, so there is no edit-only view that could drift from
-    // what the UF1 is showing. Shown for the four keys the view owns.
-    if (uf8::bindings::ButtonId vBase;
-        s_deviceTab == 2
-        && uf8::bindings::splitPerViewUf1Id(editSel, &vBase, nullptr)) {
-        const int liveView = reasixty_uf1ViewMode();
-        ImGui_Text(ctx, "View:");
-        ImGui_SameLine(ctx, nullptr, nullptr);
-        ImGui_SetNextItemWidth(ctx, 170.0);
-        if (ImGui_BeginCombo(ctx, "##uf1keyview",
-                             reasixty_uf1ViewName(liveView), nullptr)) {
-            for (int v = 0; v < uf8::bindings::kUf1ViewCountForKeys; ++v) {
-                bool sel = (v == liveView);
-                if (ImGui_Selectable(ctx, reasixty_uf1ViewName(v), &sel,
-                                     nullptr, nullptr, nullptr))
-                    reasixty_setUf1ViewMode(v);
-            }
-            ImGui_EndCombo(ctx);
-        }
-        ImGui_Spacing(ctx);
-    }
-
-    // ⇨ THE UF8 ENCODER MODE, for the zoom pad and ENC PUSH. Same contract as
-    // the jog picker below: it follows the surface and switches it. Every mode
-    // can be picked here, a ticked-off one too: on the UF8 the mode keys and
-    // actions reach a mode the ring skips.
-    if (s_deviceTab == 0
-        && uf8::bindings::splitPerEncModeUf8Id(editSel, nullptr, nullptr)) {
-        const int live = reasixty_uf8EncoderMode();
-        const int total = reasixty_uf1EncoderModeTotal();
-        ImGui_Text(ctx, "Encoder mode:");
-        help_(ctx, "The zoom pad and ENC PUSH have their own bindings in every "
-                   "encoder mode. Switching here switches the UF8.");
-        ImGui_SameLine(ctx, nullptr, nullptr);
-        ImGui_SetNextItemWidth(ctx, 190.0);
-        if (ImGui_BeginCombo(ctx, "##uf8encmode",
-                             reasixty_uf1EncoderModeName(live), nullptr)) {
-            for (int pos = 0; pos < total; ++pos) {
-                const int m = reasixty_uf8EncoderSeqAt(pos);
-                char cid[32]; snprintf(cid, sizeof(cid), "##uf8emv%d", m);
-                bool v = reasixty_uf8EncoderModeVisible(m);
-                if (ImGui_Checkbox(ctx, cid, &v))
-                    reasixty_setUf8EncoderModeVisible(m, v);
-                ImGui_SameLine(ctx, nullptr, nullptr);
-                bool sel = (m == live);
-                if (ImGui_Selectable(ctx, reasixty_uf1EncoderModeName(m), &sel,
-                                     nullptr, nullptr, nullptr))
-                    reasixty_setUf8EncoderMode(m);
-            }
-            ImGui_EndCombo(ctx);
-        }
-        ImGui_Spacing(ctx);
-    }
-
-    const bool jogModeRelevant =
-        editSel == ButtonId::Uf1Jog
-        || uf8::bindings::splitPerModeNavId(editSel, nullptr, nullptr);
-    if (s_deviceTab == 2 && jogModeRelevant) {
-        const int live = reasixty_uf1JogMode();
-        const int jn   = reasixty_uf1JogModeCount();
-        ImGui_Text(ctx, "Jog Mode:");
-        ImGui_SameLine(ctx, nullptr, nullptr);
-        ImGui_SetNextItemWidth(ctx, 170.0);
-        if (ImGui_BeginCombo(ctx, "##uf1jogmode",
-                             reasixty_uf1JogModeName(live), nullptr)) {
-            for (int pos = 0; pos < jn; ++pos) {
-                const int  m   = reasixty_uf1JogSeqAt(pos);
-                const bool vis = reasixty_uf1JogModeVisible(m);
-                char cid[32]; snprintf(cid, sizeof(cid), "##uf1jmv%d", m);
-                bool v = vis;
-                if (ImGui_Checkbox(ctx, cid, &v))
-                    reasixty_setUf1JogModeVisible(m, v);
-                ImGui_SameLine(ctx, nullptr, nullptr);
-                bool sel = (m == live);
-                if (ImGui_Selectable(ctx, reasixty_uf1JogModeName(m), &sel,
-                                     nullptr, nullptr, nullptr) && vis)
-                    reasixty_setUf1JogMode(m);
-            }
-            ImGui_EndCombo(ctx);
-        }
-        ImGui_Spacing(ctx);
-    }
+    // "View:", "Encoder mode:", "Jog Mode:", for the controls they govern.
+    drawEditorModeRows_(ctx, s_deviceTab, editSel);
 
     if (editSel == ButtonId::None) {
         // Nothing selected — leave the editor area blank. Help text
