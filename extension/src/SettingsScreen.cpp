@@ -25251,20 +25251,8 @@ static void drawHueTab_(ImGui_Context* ctx)
     const std::vector<Group> groups = mgr.groups();
     const std::vector<Scene> scenes = mgr.scenes();
 
-    // deviceRid → room name, so a light can be shown as "Studio > Spot links"
-    // instead of a bare name the user has to guess at.
-    auto roomNameForLight = [&](const Light& L) -> std::string {
-        for (const Group& g : groups) {
-            if (g.isZone) continue;
-            for (const std::string& rid : g.childRids)
-                if (rid == L.ownerRid || rid == L.id) return g.name;
-        }
-        return std::string();
-    };
-    auto lightLabel = [&](const Light& L) -> std::string {
-        const std::string room = roomNameForLight(L);
-        return room.empty() ? L.name : (room + " > " + L.name);
-    };
+    // "Room > Lamp", HueManager.h, the same in the web window's Hue tab.
+    auto lightLabel = [&](const Light& L) -> std::string { return lightMenuLabel(L, groups); };
     auto groupById = [&](const std::string& id) -> const Group* {
         for (const Group& g : groups) if (g.id == id) return &g;
         return nullptr;

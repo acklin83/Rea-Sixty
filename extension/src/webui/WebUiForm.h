@@ -161,6 +161,15 @@ class Form {
         if (!out_) return;
         item("text").kv("text", text).kv("indent", indent).kv("same", same).kv("w", width).endObj();
     }
+    // The control named next stands on the line of the one before it, whatever
+    // its kind (ImGui's SameLine).
+    void sameLine() { nextSame_ = true; }
+    // Text in a tone: 1 = good (it resolves, it is there), 2 = bad (it does not).
+    void toned(const std::string& text, int tone)
+    {
+        if (!out_) return;
+        item("toned").kv("text", text).kv("tone", tone).endObj();
+    }
     // Text that says something is wrong and can be put right.
     void warn(const std::string& text)
     {
@@ -283,7 +292,13 @@ class Form {
     }
 
   private:
-    Json& item(const char* kind) { return out_->obj().kv("k", kind); }
+    Json& item(const char* kind)
+    {
+        out_->obj().kv("k", kind);
+        if (nextSame_) out_->kv("sl", true);
+        nextSame_ = false;
+        return *out_;
+    }
     Json& head(const char* kind, const char* id, const char* label, const char* tip, int indent)
     {
         return item(kind).kv("id", id).kv("label", label ? label : "").kv("tip", tip ? tip : "").kv("indent", indent);
@@ -299,6 +314,7 @@ class Form {
     Json*      out_  = nullptr;
     const Msg* msg_  = nullptr;
     bool       done_ = false;
+    bool       nextSame_ = false;   // sameLine() was called for the next control
 };
 
 // A pane that is a Form: its model is these two lines.

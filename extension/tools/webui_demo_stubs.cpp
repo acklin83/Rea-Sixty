@@ -602,3 +602,73 @@ void recallPreset(int) {}
 void storePreset(int slot) { g_dyna.presets[static_cast<size_t>(slot)].stands = 2; }
 void clearPreset(int slot) { g_dyna.presets[static_cast<size_t>(slot)] = {}; }
 } // namespace uf8::webui::dyna
+
+// ── Modes › Hue ──
+// A bridge with three lamps in two rooms and a zone, and four scenes.
+namespace uf8::webui::hue {
+static View demoHue()
+{
+    View v;
+    v.link     = 2;
+    v.status   = "Online, 3 lights, 4 scenes";
+    v.bridgeId = "001788fffe123456";
+    v.bridgeIp = "192.168.1.20";
+    v.found    = {"192.168.1.20", "192.168.1.21"};
+    v.targets  = {{"L:l1", "Studio > Spot links"}, {"L:l2", "Studio > Spot rechts"}, {"L:l3", "Lounge > Stehlampe"},
+                  {"G:g1", "Room > Studio"}, {"G:g2", "Room > Lounge"}, {"G:g3", "Zone > Regie"}};
+    v.groups   = {{"r1", "Studio"}, {"r2", "Lounge"}, {"r3", "Regie"}};
+    v.scenes   = {{"s1", "Studio > Aufnahme"}, {"s2", "Studio > Mix"}, {"s3", "Lounge > Entspannen"}, {"s4", "Regie > Hell"}};
+    v.slots.resize(8);
+    v.slots[0] = {true, "Spot L", "L:l1", "Spot links", 1, 2, true, "on 80% 2700 K"};
+    v.slots[1] = {true, "Studio", "G:g1", "Studio", 2, 5, false, "on 60%"};
+    v.sceneSlots.resize(8);
+    v.sceneSlots[0] = {"s1", "Studio > Aufnahme", "REC", 0xE02020};
+    v.markers.prefix = "hue:";
+    v.markers.cues   = {{"1.1.00", "hue:Aufnahme", "Studio > Aufnahme"}, {"17.1.00", "hue:Pause", ""}};
+    return v;
+}
+static View g_hue = demoHue();
+static std::string labelOf(const std::vector<Entry>& list, const std::string& key)
+{
+    for (const Entry& e : list)
+        if (e.key == key) return e.label;
+    return {};
+}
+View view() { return g_hue; }
+void findBridge() {}
+void pair() { g_hue.pairing = true; }
+void cancelPairing() { g_hue.pairing = false; }
+void refresh() {}
+void forget() { g_hue.link = 0; g_hue.status.clear(); g_hue.bridgeId.clear(); g_hue.bridgeIp.clear(); }
+void setBridgeIp(const std::string& ip) { g_hue.bridgeIp = ip; }
+void setFillRight(bool right) { g_hue.fillRight = right; }
+void setSlotEnabled(int i, bool on) { g_hue.slots[static_cast<size_t>(i)].enabled = on; }
+void setSlotLabel(int i, const std::string& label) { g_hue.slots[static_cast<size_t>(i)].label = label; }
+void setSlotTarget(int i, const std::string& key)
+{
+    Slot& s = g_hue.slots[static_cast<size_t>(i)];
+    s.target     = key;
+    s.targetName = labelOf(g_hue.targets, key);
+    s.kind       = key.empty() ? 0 : (key[0] == 'G' ? 2 : 1);
+}
+void setSlotColour(int i, int colour) { g_hue.slots[static_cast<size_t>(i)].colour = colour; }
+void setSlotRecLight(int i, bool on) { g_hue.slots[static_cast<size_t>(i)].recLight = on; }
+void setControls(const Controls& c) { g_hue.controls = c; }
+void setSceneSlotScene(int i, const std::string& id)
+{
+    SceneSlot& s = g_hue.sceneSlots[static_cast<size_t>(i)];
+    if (id.empty()) { s = {}; return; }
+    s.scene   = id;
+    s.preview = labelOf(g_hue.scenes, id);
+}
+void setSceneSlotLabel(int i, const std::string& label) { g_hue.sceneSlots[static_cast<size_t>(i)].label = label; }
+void setSceneSlotRgb(int i, int rgb) { g_hue.sceneSlots[static_cast<size_t>(i)].rgb = rgb; }
+void setRecLight(const RecLight& r) { g_hue.rec = r; }
+void toggleRecTest() {}
+void setMarkers(bool enabled, const std::string& prefix, int durationMs)
+{
+    g_hue.markers.enabled    = enabled;
+    g_hue.markers.prefix     = prefix;
+    g_hue.markers.durationMs = durationMs;
+}
+} // namespace uf8::webui::hue

@@ -12,6 +12,7 @@ namespace uf8::webui {
 void modesImportFromOrc(Form& f, const char* id);
 
 void modesTabDyna(Form& f);
+void modesTabHue(Form& f);
 void modesTabObs(Form& f);
 
 } // namespace uf8::webui

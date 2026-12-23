@@ -190,3 +190,5 @@ button.sw.pl{width:52px}
 .menu.swg .sw.on{outline:2px solid var(--fg);outline-offset:1px}
 .card:not(.wide) .tbl .inp{width:100%;min-width:70px}
 .fl .note{white-space:pre-line}
+.tone1{color:var(--ok)}
+.tone2{color:var(--dng)}

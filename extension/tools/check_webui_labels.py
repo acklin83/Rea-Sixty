@@ -61,6 +61,13 @@ PANES = {
         # The id of the old pane's colour popup, never shown.
         {"dm_pal_"},
     ),
+    "modes_hue": (
+        "src/SettingsScreen.cpp", "static void drawHueTab_",
+        ["webui/app.js", "src/webui/Model_Modes_Hue.cpp", "src/webui/Backend_Hue.cpp"],
+        # hue_config is loaded at start (ModeSettings) and saved by the timer, not by a pane; the
+        # id of the old pane's colour popup is never shown.
+        {"hue_config", "hue_pal_"},
+    ),
     "modes_obs": (
         "src/SettingsScreen.cpp", "static void drawObsTab_",
         ["webui/app.js", "src/webui/Model_Modes_Obs.cpp"],

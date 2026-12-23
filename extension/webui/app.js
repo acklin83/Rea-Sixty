@@ -236,8 +236,8 @@ function formPage(pageId) {
   const make = it => {
     const line = el('div', 'fl'); line.style.paddingLeft = (it.indent || 0) * 32 + 'px';   // under the text of a switch
     let update = () => {};
-    if (it.k === 'note' || it.k === 'text' || it.k === 'warn') {
-      const p = el('p', it.k === 'note' ? 'note' : it.k === 'warn' ? 'txt warn' : 'txt'); line.appendChild(p); line.classList.add('tx');
+    if (it.k === 'note' || it.k === 'text' || it.k === 'warn' || it.k === 'toned') {
+      const p = el('p', it.k === 'note' ? 'note' : it.k === 'warn' ? 'txt warn' : it.k === 'toned' ? 'txt tone' + it.tone : 'txt'); line.appendChild(p); line.classList.add('tx');
       update = d => { p.textContent = d.text.trim(); p.style.minWidth = d.w ? d.w + 'px' : ''; };
     } else if (it.k === 'heading') {
       const h = el('h4'); line.appendChild(h); line.classList.add('hd');
@@ -394,6 +394,8 @@ function formPage(pageId) {
       if (t) tabs(t);
       const most = String((form.find(it => it.k === 'cols') || {}).n || 3);
       if (root.dataset.most !== most) { root.dataset.most = most; delete root.dataset.flow; }
+      // `sl`: the form's sameLine() before a control, the same as its own `same`.
+      for (const it of form) if (it.sl) it.same = true;
       const now = form.map((it, i) => it.k + ':' + (it.id || (it.k === 'section' ? it.title : i)) + ':' + (it.same ? 1 : 0)).join('|');
       let keep = null;
       if (now !== shape) {

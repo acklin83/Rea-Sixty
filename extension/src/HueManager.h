@@ -196,6 +196,20 @@ inline std::string sceneMenuLabel(const Scene& sc, const std::vector<Group>& gro
     return sc.name;
 }
 
+// ⇨ A LAMP IN A MENU: "Room > Lamp", so a light reads as "Studio > Spot links"
+// instead of a bare name the user has to guess at. The room is the one that
+// holds the lamp's device (or the lamp itself); zones do not count. The ImGui
+// Hue tab and the web window's list them this way.
+inline std::string lightMenuLabel(const Light& L, const std::vector<Group>& groups)
+{
+    for (const Group& g : groups) {
+        if (g.isZone) continue;
+        for (const std::string& rid : g.childRids)
+            if (rid == L.ownerRid || rid == L.id) return g.name.empty() ? L.name : g.name + " > " + L.name;
+    }
+    return L.name;
+}
+
 class HueManager {
 public:
     HueManager() = default;
