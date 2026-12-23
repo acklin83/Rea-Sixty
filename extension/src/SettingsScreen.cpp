@@ -13593,6 +13593,47 @@ CurveEditorTarget curveTargetForUf8VPot_(int strip, int bank,
 void fxlUc1UnbindAll_();
 void fxlUf8UnbindAll_();
 void fxlUf1UnbindAll_();
+// "Knob travel:" of a menu (UC1 knob, UF8 V-Pot).
+struct FxlTravel {
+    bool        stepped = false;   // the parameter has steps: Min and Max snap to them
+    double      pStep   = 0.0;
+    std::string note;              // beside "Reset": "• curve + custom sens" / "• custom sens" / ""
+    std::string reach;             // "~3 steps reachable in this range", "" = not stepped
+};
+FxlTravel   fxlTravel_(const EditingFx& fx, int mapped, float rangeMin, float rangeMax, bool hasCurve, bool customSens);
+float       fxlTravelSnap_(const FxlTravel& t, float v);
+// "0.5" beside a push reset value: a bipolar parameter that does not rest in the middle.
+bool        fxlShowCentre_(bool bipolar, double defaultNorm);
+// A push / step cycle as its editor lists it (UC1 knob and button, UF8 V-Pot, UF1 soft-key).
+struct FxlStepList {
+    int    boundParam = -1;     // the control's own parameter, -1 = none
+    bool   uc1 = false;         // the UC1's list: empty means "cycle all options", and it has no ceiling on options
+    bool   stored = false;      // steps are stored (the list shown may be the options made up)
+    std::vector<uf8::PushStep> view;   // what is listed
+    int    boundOpts = 0;
+    double boundStep = 1.0;
+    bool   boundDiscrete = false;
+};
+int         fxlStepOptionCount_(const EditingFx& fx, const UserPluginMap* editing, int p, double& pStepOut, bool ceiling);
+FxlStepList fxlStepList_(const EditingFx& fx, const UserPluginMap* editing, int boundParam, bool uc1,
+                         std::vector<uf8::PushStep> stored);
+std::vector<uf8::PushStep> fxlStepCommit_(const FxlStepList& l, std::vector<uf8::PushStep> v);
+std::string fxlStepRowText_(const EditingFx& fx, const UserPluginMap* editing, const FxlStepList& l,
+                            const uf8::PushStep& st, bool* foreign);
+bool        fxlStepRemovable_(const FxlStepList& l, bool foreign);
+std::vector<uf8::PushStep> fxlStepMoved_(const std::vector<uf8::PushStep>& view, int dragFrom, int dragTo);
+const char* fxlStepResetLabel_(const FxlStepList& l);
+void        fxlStepAddFor_(int addKey);
+std::string fxlStepAddPreview_(const EditingFx& fx, const UserPluginMap* editing);
+std::vector<std::pair<int, std::string>> fxlStepAddParams_(const EditingFx& fx, const UserPluginMap* editing);
+// What "+ Add step" offers for the parameter picked.
+struct FxlStepAddOpts {
+    std::vector<std::pair<float, std::string>> options;   // a stepped parameter: value and its text
+    bool        current = false;                          // a stepless one with a live plug-in: the value it has now
+    float       currentNorm = 0.0f;
+    std::string currentText;                              // "Add current value (-3.0 dB)"
+};
+FxlStepAddOpts fxlStepAddOpts_(const EditingFx& fx, const UserPluginMap* editing, bool ceiling);
 // ---- end of the declarations ---------------------------------------------------
 
 // Curve-editor modal. Inside the long-lived Settings ctx — standalone
@@ -14740,51 +14781,12 @@ void drawPushStepEditor_(ImGui_Context* ctx, const char* idScope, int addKey,
                          const std::function<std::vector<uf8::PushStep>()>& read,
                          const std::function<void(std::vector<uf8::PushStep>)>& write)
 {
-    if (g_fxlAddLinkIdx != addKey) {
-        g_fxlAddLinkIdx   = addKey;
-        g_fxlAddParam     = -1;
-        g_fxlAddNorm      = 0.5f;
-        g_fxlAddFilter[0] = '\0';
-    }
-    // Discrete-options probe: option count (>= 2) for a param, 0 when it has
-    // none (continuous → useless in a cycle). Live FX step sizes when an
-    // instance is loaded, else the snapshot's wasEnum flag.
-    auto optionCountFor = [&](int p, double& pStepOut) -> int {
-        pStepOut = 1.0;
-        if (fx.ok) {
-            double s = 0.0, a = 0.0, b = 0.0; bool isT = false;
-            if (!TrackFX_GetParameterStepSizes(fx.tr, fx.fxIdx, p, &s, &a, &b, &isT))
-                return 0;
-            if (isT) { pStepOut = 1.0; return 2; }          // on/off
-            if (s > 0.0 && s < 1.0) {
-                // Same ceiling as hudParamOptions_: a reported step size does
-                // not make a continuous parameter an option list.
-                const int n = uf8::numStepsFor(static_cast<float>(s));
-                if (n > 64) return 0;
-                pStepOut = s;
-                return n;
-            }
-            return 0;
-        }
-        if (editing)
-            for (const auto& pi : editing->paramSnapshot)
-                if (pi.vst3Param == p) return pi.wasEnum ? 2 : 0;
-        return 0;
-    };
-
-    double boundStep = 1.0;
-    const int boundOpts = (boundParam >= 0) ? optionCountFor(boundParam, boundStep) : 0;
-    const bool boundDiscrete = boundOpts >= 2;
-
-    std::vector<uf8::PushStep> view = read();
-    if (view.empty() && boundDiscrete) {
-        for (int i = 0; i < boundOpts; ++i) {
-            float nrm = static_cast<float>(i * boundStep);
-            if (nrm > 1.0f) nrm = 1.0f;
-            view.push_back(uf8::PushStep{boundParam, nrm, true});
-        }
-    }
-    auto commit = [&](std::vector<uf8::PushStep> v) { write(std::move(v)); };
+    fxlStepAddFor_(addKey);
+    // The list as shown: what is stored, or the bound param's discrete options
+    // while nothing is (fxlStepList_). Stored as it is edited.
+    const FxlStepList sl = fxlStepList_(fx, editing, boundParam, /*uc1*/ false, read());
+    const std::vector<uf8::PushStep>& view = sl.view;
+    auto commit = [&](std::vector<uf8::PushStep> v) { write(fxlStepCommit_(sl, std::move(v))); };
 
     char payloadId[32];
     snprintf(payloadId, sizeof(payloadId), "%s_PSORD", idScope);
@@ -14795,20 +14797,9 @@ void drawPushStepEditor_(ImGui_Context* ctx, const char* idScope, int addKey,
         int dragFrom = -1, dragTo = -1, removeIdx = -1;
         for (int i = 0; i < static_cast<int>(view.size()); ++i) {
             const uf8::PushStep& st = view[i];
-            const bool foreign = (boundParam < 0) || st.vst3Param != boundParam;
-            char pn[96] = {0};
-            if (foreign && editing)
-                paramNameFor_(*editing, fx, st.vst3Param, pn, sizeof(pn));
-            char vb[64] = {0};
-            if (fx.ok)
-                TrackFX_FormatParamValueNormalized(fx.tr, fx.fxIdx,
-                    st.vst3Param, st.norm, vb, sizeof(vb));
-            char disp[180];
-            if (foreign)
-                snprintf(disp, sizeof(disp), "%s = %s",
-                         pn[0] ? pn : "(param)", vb[0] ? vb : "?");
-            else
-                snprintf(disp, sizeof(disp), "%s", vb[0] ? vb : "(option)");
+            bool foreign = false;
+            const std::string dispStr = fxlStepRowText_(fx, editing, sl, st, &foreign);
+            const char* const disp = dispStr.c_str();
             char cbId[224];
             snprintf(cbId, sizeof(cbId), "%s##%s_cb_%d", disp, idScope, i);
             char hId[48];
@@ -14839,7 +14830,7 @@ void drawPushStepEditor_(ImGui_Context* ctx, const char* idScope, int addKey,
             // A step of a stepless bound parameter was added by hand, one value
             // at a time, so it goes the same way. The options of a stepped one
             // are the parameter's own: those are unticked, not removed.
-            if (foreign || !boundDiscrete) {
+            if (fxlStepRemovable_(sl, foreign)) {
                 ImGui_SameLine(ctx, nullptr, nullptr);
                 char rmId[48];
                 snprintf(rmId, sizeof(rmId), "x##%s_rm_%d", idScope, i);
@@ -14852,18 +14843,11 @@ void drawPushStepEditor_(ImGui_Context* ctx, const char* idScope, int addKey,
             commit(v);
         } else if (dragFrom >= 0 && dragTo >= 0 && dragFrom != dragTo
                    && dragFrom < static_cast<int>(view.size())) {
-            std::vector<uf8::PushStep> v = view;
-            uf8::PushStep moved = v[dragFrom];
-            v.erase(v.begin() + dragFrom);
-            int dst = dragTo > dragFrom ? dragTo - 1 : dragTo;
-            if (dst < 0) dst = 0;
-            if (dst > static_cast<int>(v.size())) dst = static_cast<int>(v.size());
-            v.insert(v.begin() + dst, moved);
-            commit(v);
+            commit(fxlStepMoved_(view, dragFrom, dragTo));
         }
         if (!read().empty()) {
             char clrId[64];
-            snprintf(clrId, sizeof(clrId), "Clear steps##%s_reset", idScope);
+            snprintf(clrId, sizeof(clrId), "%s##%s_reset", fxlStepResetLabel_(sl), idScope);
             if (ImGui_SmallButton(ctx, clrId)) write({});
         }
     }
@@ -14874,34 +14858,20 @@ void drawPushStepEditor_(ImGui_Context* ctx, const char* idScope, int addKey,
     char addId[64];
     snprintf(addId, sizeof(addId), "+ Add step##%s_add", idScope);
     if (ImGui_BeginMenu(ctx, addId, nullptr)) {
-        const int pcount = editing ? paramCountFor_(*editing, fx) : 0;
         int fFlags = 0;
         char filtId[48];
         snprintf(filtId, sizeof(filtId), "##%s_filter", idScope);
         ImGui_SetNextItemWidth(ctx, scaleW_(ctx, 200.0));
         ImGui_InputText(ctx, filtId, g_fxlAddFilter, sizeof(g_fxlAddFilter),
                         &fFlags, nullptr);
-        auto icontains = [](const char* hay, const char* needle) {
-            if (!needle || !needle[0]) return true;
-            if (!hay) return false;
-            return searchAllTokensCI_(searchTokensLower_(needle), hay);
-        };
-        char curPName[96] = {0};
-        if (g_fxlAddParam >= 0 && editing)
-            paramNameFor_(*editing, fx, g_fxlAddParam, curPName, sizeof(curPName));
         char comboId[48];
         snprintf(comboId, sizeof(comboId), "##%s_param", idScope);
         if (ImGui_BeginCombo(ctx, comboId,
-                g_fxlAddParam >= 0 ? (curPName[0] ? curPName : "(param)")
-                                   : "Choose param\xE2\x80\xA6",
+                fxlStepAddPreview_(fx, editing).c_str(),
                 nullptr)) {
-            int shown = 0;
-            for (const auto& ent : stepParamsFor_(fx, editing, pcount)) {
+            for (const auto& ent : fxlStepAddParams_(fx, editing)) {
                 const int   p  = ent.first;
                 const char* pn = ent.second.c_str();
-                if (shown >= 1024) break;
-                if (!icontains(pn, g_fxlAddFilter)) continue;
-                ++shown;
                 bool sel = (g_fxlAddParam == p);
                 char rid[128];
                 snprintf(rid, sizeof(rid), "%s##%s_p_%d", pn, idScope, p);
@@ -14911,20 +14881,14 @@ void drawPushStepEditor_(ImGui_Context* ctx, const char* idScope, int addKey,
             ImGui_EndCombo(ctx);
         }
         if (g_fxlAddParam >= 0) {
-            double pStep = 1.0;
-            const int numSteps = optionCountFor(g_fxlAddParam, pStep);
-            if (numSteps >= 2) {
+            const FxlStepAddOpts ao = fxlStepAddOpts_(fx, editing, /*ceiling*/ true);
+            if (!ao.options.empty()) {
                 ImGui_TextDisabled(ctx, "Add option:");
-                for (int i = 0; i < numSteps; ++i) {
-                    float nrm = static_cast<float>(i * pStep);
-                    if (nrm > 1.0f) nrm = 1.0f;
-                    char vbuf[64] = {0};
-                    if (fx.ok)
-                        TrackFX_FormatParamValueNormalized(fx.tr, fx.fxIdx,
-                            g_fxlAddParam, nrm, vbuf, sizeof(vbuf));
+                for (int i = 0; i < static_cast<int>(ao.options.size()); ++i) {
+                    const float nrm = ao.options[static_cast<size_t>(i)].first;
                     char oid[112];
                     snprintf(oid, sizeof(oid), "%s##%s_opt_%d",
-                             vbuf[0] ? vbuf : (i == 0 ? "OFF" : "ON"),
+                             ao.options[static_cast<size_t>(i)].second.c_str(),
                              idScope, i);
                     if (ImGui_SmallButton(ctx, oid)) {
                         std::vector<uf8::PushStep> v = view;
@@ -14932,21 +14896,15 @@ void drawPushStepEditor_(ImGui_Context* ctx, const char* idScope, int addKey,
                         commit(v);
                     }
                 }
-            } else if (fx.ok) {
+            } else if (ao.current) {
                 // Stepless: the value it has now. Set it in the plug-in's
                 // window, add it, set the next one.
-                const float nrm = static_cast<float>(
-                    TrackFX_GetParamNormalized(fx.tr, fx.fxIdx, g_fxlAddParam));
-                char vbuf[64] = {0};
-                TrackFX_FormatParamValueNormalized(fx.tr, fx.fxIdx,
-                    g_fxlAddParam, nrm, vbuf, sizeof(vbuf));
                 ImGui_TextDisabled(ctx, "Set the value in the plug-in, then:");
-                char cid[112];
-                snprintf(cid, sizeof(cid), "Add current value (%s)##%s_cur",
-                         vbuf[0] ? vbuf : "?", idScope);
+                char cid[160];
+                snprintf(cid, sizeof(cid), "%s##%s_cur", ao.currentText.c_str(), idScope);
                 if (ImGui_SmallButton(ctx, cid)) {
                     std::vector<uf8::PushStep> v = view;
-                    v.push_back(uf8::PushStep{g_fxlAddParam, nrm, true});
+                    v.push_back(uf8::PushStep{g_fxlAddParam, ao.currentNorm, true});
                     commit(v);
                 }
             }
@@ -18138,6 +18096,50 @@ static void pushSchematicLabelFont_(ImGui_Context* ctx, float scale)
     ImGui_PushFont(ctx, /*font*/ nullptr, 12.0 * scale);
 }
 
+// ---- the UC1 view's rules, for both settings windows ----------------------------
+// Defined in the section "what FX Learn shows and does, for both settings
+// windows" before drawFxLearnEditor_; declared here for the ImGui view below.
+// A control of the UC1 view as it stands on the layer being edited.
+struct FxlUc1Ctl {
+    const uf8::LinkSlot* slot = nullptr;   // null: the map's layout has no such slot, the control takes nothing
+    int  mapped   = -1;                    // the parameter on the layer being edited
+    bool isMapped = false, isListen = false, exists = false;
+    bool isPushCycleKnob = false;          // a knob: its list is a "Step cycle (turn)"
+    bool isStepCycleCtrl = false;          // it can carry a push / step cycle (all but the two IN toggles)
+    bool hasPushSteps    = false;
+    bool inheritsNormal  = false;          // nothing of its own on this layer, bound on Normal
+    // The marks of a bound control. ⇨ Read from the slot's base (the Normal
+    // layer) on every layer, as the view always has; the menu reads the layer
+    // being edited.
+    bool  inverted = false;
+    float rangeMin = 0.0f, rangeMax = 1.0f, sens = 1.0f;
+    bool  hasCurve = false, knobCustom = false;
+};
+enum { kFxlCtlMissing = 0, kFxlCtlListening, kFxlCtlBound, kFxlCtlSteps, kFxlCtlInherited, kFxlCtlUnbound };
+FxlUc1Ctl   fxlUc1Ctl_(const Uc1Control& ctrl, const uf8::PluginMap& topo);
+int         fxlUc1State_(const FxlUc1Ctl& c);
+std::string fxlUc1Tip_(const FxlUc1Ctl& c, const EditingFx& fx);
+void        fxlUc1Click_(const Uc1Control& ctrl, const FxlUc1Ctl& c);
+inline int  fxlUc1Class_(const Uc1Control& ctrl) { return (ctrl.kind == Uc1Control::Knob) ? 0 : 1; }
+void        fxlUc1DropParam_(const Uc1Control& ctrl, const uf8::PluginMap& topo, int p);
+void        fxlUc1DropControl_(int linkFrom, int layerFrom, int classFrom, const Uc1Control& to, bool copy);
+bool        fxlUc1HasMenu_(const FxlUc1Ctl& c);
+std::string fxlUc1MenuTitle_(const FxlUc1Ctl& c, const EditingFx& fx);
+// What the menu reads from the layer being edited.
+struct FxlUc1MenuVals {
+    bool        inverted = false;
+    std::string label;
+    float       rangeMin = 0.0f, rangeMax = 1.0f, sensitivity = 1.0f;
+    bool        hasCurve = false;
+    uf8::VPotPolarity polarity = uf8::VPotPolarity::Unipolar;
+    double      defaultNorm = 0.5;
+};
+FxlUc1MenuVals fxlUc1MenuVals_(int linkIdx);
+bool        fxlUc1HasTrackPolarity_(const Uc1Control& ctrl);
+void        fxlUc1SendToUf1_(int linkIdx);
+void        fxlUc1Clear_(int linkIdx);
+// ---- end of the declarations ---------------------------------------------------
+
 // Render the FX-Learn interactive overlay on top of one already-painted
 // UC1 control (drawUc1Face_ has already drawn the cap, ring, indicator,
 // and silk-screen label). Adds:
@@ -18167,33 +18169,15 @@ void drawUc1Control_(ImGui_Context* ctx, ImGui_DrawList* dl,
     const float kcy = ctrl.cy * scale;
     const float kr  = ctrl.r  * scale;
 
-    const LinkSlot* slot = findSlotByLinkIdx(topo, ctrl.linkIdx);
-    const int  mapped    = mappedVst3For_(ctrl.linkIdx);
-    const bool isMapped  = (mapped >= 0);
-    const bool isListen  = (g_listeningLinkIdx == ctrl.linkIdx);
-    const bool exists    = (slot != nullptr);
-    // Push-cycle applies to the discrete channel-strip buttons (EQ Type,
-    // HF/LF Bell, Fast Attack, Peak, Expand, Gate Attack, …) — any button-
-    // kind control except the plug-in-bypass IN toggles (linkIdx 0). A
-    // macro slot has steps but no bound param, so track that separately
-    // from isMapped for the ring colour + popup gate.
-    const bool isButtonCtrl = (ctrl.kind == Uc1Control::DynBtn
-                               || ctrl.kind == Uc1Control::Toggle);
-    const bool isPushCycleBtn = isButtonCtrl && ctrl.linkIdx != 0;
-    // A UC1 KNOB can also carry a step-cycle (turn scrubs the option list) —
-    // same pushSteps model, just driven by rotation. linkIdx 0 (bypass) excl.
-    const bool isPushCycleKnob = (ctrl.kind == Uc1Control::Knob)
-                                 && ctrl.linkIdx != 0;
-    const bool isStepCycleCtrl = isPushCycleBtn || isPushCycleKnob;
-    const bool hasPushSteps   = isStepCycleCtrl
-                              && !slotPushSteps_(ctrl.linkIdx).empty();
-    // When an Option/Control tab is active and this control has no overlay of
-    // its own, it inherits its Normal mapping at runtime — show that as a
-    // dim "ghost" ring so the user can tell which controls they've actually
-    // remapped on this layer vs. which pass through.
-    const bool editingOverlay = (g_fxLearnEditLayer != uf8::FxLayer::Normal);
-    const bool inheritsNormal = editingOverlay && !isMapped && !hasPushSteps
-                              && mappedVst3Normal_(ctrl.linkIdx) >= 0;
+    // What the control is, on the layer being edited (fxlUc1Ctl_).
+    const FxlUc1Ctl c = fxlUc1Ctl_(ctrl, topo);
+    const LinkSlot* slot = c.slot;
+    const int  mapped    = c.mapped;
+    const bool isMapped  = c.isMapped;
+    const bool isListen  = c.isListen;
+    const bool exists    = c.exists;
+    const bool isPushCycleKnob = c.isPushCycleKnob;
+    const bool isStepCycleCtrl = c.isStepCycleCtrl;
 
     // Bounding box (scaled) — knob = (cx-r, cy-r, 2r, 2r); toggle/btn = (cx, cy, w, h).
     float bx, by, bw, bh;
@@ -18208,18 +18192,21 @@ void drawUc1Control_(ImGui_Context* ctx, ImGui_DrawList* dl,
 
     // State → ring colour.
     uint32_t ringCol;
-    if (!exists)        ringCol = 0x303338FF;
-    else if (isListen) {
-        const double t     = ImGui_GetTime(ctx);
-        const double pulse = 0.5 + 0.5 * std::sin(t * 6.0);
-        const uint32_t bA  =
-            static_cast<uint32_t>(140 + 115 * pulse) & 0xFFu;
-        ringCol = (0xFFE040u << 8) | bA;
+    switch (fxlUc1State_(c)) {
+        case kFxlCtlMissing:   ringCol = 0x303338FF; break;
+        case kFxlCtlListening: {
+            const double t     = ImGui_GetTime(ctx);
+            const double pulse = 0.5 + 0.5 * std::sin(t * 6.0);
+            const uint32_t bA  =
+                static_cast<uint32_t>(140 + 115 * pulse) & 0xFFu;
+            ringCol = (0xFFE040u << 8) | bA;
+            break;
+        }
+        case kFxlCtlBound:     ringCol = 0x60C060FF; break;
+        case kFxlCtlSteps:     ringCol = 0x60C060FF; break;  // macro: customised
+        case kFxlCtlInherited: ringCol = 0x5878A0AA; break;  // ghost: inherits Normal
+        default:               ringCol = 0x808890FF; break;
     }
-    else if (isMapped)  ringCol = 0x60C060FF;
-    else if (hasPushSteps) ringCol = 0x60C060FF;  // macro: customised
-    else if (inheritsNormal) ringCol = 0x5878A0AA; // ghost: inherits Normal
-    else                ringCol = 0x808890FF;
 
     // Ring overlay on top of drawUc1Face_'s already-painted control.
     if (ctrl.kind == Uc1Control::Knob) {
@@ -18243,31 +18230,12 @@ void drawUc1Control_(ImGui_Context* ctx, ImGui_DrawList* dl,
     // Also pull the knob-travel fields here so the schematic can
     // visualise customised range / curve on the ring (single map walk
     // amortises across the two reads).
-    bool   slotInverted   = false;
-    float  slotRangeMin   = 0.0f;
-    float  slotRangeMax   = 1.0f;
-    float  slotSens       = 1.0f;   // shown in the hover tooltip when != 1
-    bool   slotHasCurve   = false;
-    bool   slotKnobCustom = false;  // any non-default knob-travel field
+    const bool   slotInverted   = c.inverted;
+    const float  slotRangeMin   = c.rangeMin;
+    const float  slotRangeMax   = c.rangeMax;
+    const bool   slotHasCurve   = c.hasCurve;
+    const bool   slotKnobCustom = c.knobCustom;  // any non-default knob-travel field
     if (isMapped) {
-        for (const auto& m : uf8::user_plugins::get().maps) {
-            if (m.match != g_editingMatch) continue;
-            for (const auto& s : m.slots) {
-                if (s.linkIdx == ctrl.linkIdx) {
-                    slotInverted   = s.inverted;
-                    slotRangeMin   = s.rangeMin;
-                    slotRangeMax   = s.rangeMax;
-                    slotSens       = s.sensitivity;
-                    slotHasCurve   = !s.curvePoints.empty();
-                    slotKnobCustom = slotHasCurve
-                                  || slotRangeMin != 0.0f
-                                  || slotRangeMax != 1.0f
-                                  || s.sensitivity != 1.0f;
-                    break;
-                }
-            }
-            break;
-        }
         if (slotInverted) {
             pushSchematicLabelFont_(ctx, scale);
             ImGui_DrawList_AddText(dl,
@@ -18340,7 +18308,7 @@ void drawUc1Control_(ImGui_Context* ctx, ImGui_DrawList* dl,
     // A bound control drags onto another of its kind, on this layer or,
     // through the layer buttons, another one (#22, 2026-12-14). Knob = 0,
     // button = 1 in the payload, so the drop can refuse the other kind.
-    const int uc1Class = (ctrl.kind == Uc1Control::Knob) ? 0 : 1;
+    const int uc1Class = fxlUc1Class_(ctrl);
     if (exists && isMapped && !isListen) {
         char pl[40];
         snprintf(pl, sizeof(pl), "%d %d %d", ctrl.linkIdx, g_fxLearnEditLayer, uc1Class);
@@ -18348,47 +18316,10 @@ void drawUc1Control_(ImGui_Context* ctx, ImGui_DrawList* dl,
                            slot && slot->name ? slot->name : "control");
     }
 
-    if (exists && padClicked) {
-        g_listeningLinkIdx = isListen ? -1 : ctrl.linkIdx;
-        g_listeningUf1.clear();          // all three listens are exclusive (v11)
-        g_listeningExt = -1;
-    }
+    if (exists && padClicked) fxlUc1Click_(ctrl, c);
 
-    if (exists && ImGui_IsItemHovered(ctx, nullptr)) {
-        char tip[256];
-        if (isMapped) {
-            char pname[128] = {};
-            if (fx.ok) {
-                TrackFX_GetParamName(fx.tr, fx.fxIdx, mapped,
-                                     pname, sizeof(pname));
-            } else {
-                // Snapshot fallback so the tooltip stays meaningful when
-                // no instance is loaded.
-                for (const auto& um : user_plugins::get().maps) {
-                    if (um.match != g_editingMatch) continue;
-                    for (const auto& pi : um.paramSnapshot) {
-                        if (pi.vst3Param == mapped) {
-                            std::strncpy(pname, pi.name.c_str(),
-                                         sizeof(pname) - 1);
-                            break;
-                        }
-                    }
-                    break;
-                }
-            }
-            char sensStr[40] = {};
-            if (slotSens != 1.0f)
-                snprintf(sensStr, sizeof(sensStr), "\n  sensitivity x%.2g", slotSens);
-            snprintf(tip, sizeof(tip),
-                "%s\n  -> param %d  '%s'%s",
-                slot->name ? slot->name : "(slot)", mapped, pname, sensStr);
-        } else {
-            snprintf(tip, sizeof(tip),
-                "%s\n  unmapped — drag a param here or click to listen",
-                slot->name ? slot->name : "(slot)");
-        }
-        ImGui_SetTooltip(ctx, tip);
-    }
+    if (exists && ImGui_IsItemHovered(ctx, nullptr))
+        ImGui_SetTooltip(ctx, fxlUc1Tip_(c, fx).c_str());
 
     if (exists && ImGui_BeginDragDropTarget(ctx)) {
         char payload[16] = {};
@@ -18396,21 +18327,15 @@ void drawUc1Control_(ImGui_Context* ctx, ImGui_DrawList* dl,
         if (ImGui_AcceptDragDropPayload(ctx, "FXL_PARAM",
                                         payload, int(sizeof(payload)),
                                         &dropFlags)) {
-            const int p = std::atoi(payload);
-            if (p >= 0) {
-                bindSlot_(ctrl.linkIdx, p);
-                if (g_listeningLinkIdx == ctrl.linkIdx)
-                    autoAdvanceListening_(topo);
-            }
+            fxlUc1DropParam_(ctrl, topo, std::atoi(payload));
         }
         char cellPl[40] = {};
         int cellFlags = 0;
         if (ImGui_AcceptDragDropPayload(ctx, "FXL_UCCELL", cellPl,
                                         int(sizeof(cellPl)), &cellFlags)) {
             int li = -1, ly = 0, cls = -1;
-            if (std::sscanf(cellPl, "%d %d %d", &li, &ly, &cls) == 3
-                && cls == uc1Class)
-                dropUc1Layer_(li, ly, ctrl.linkIdx, g_fxLearnEditLayer,
+            if (std::sscanf(cellPl, "%d %d %d", &li, &ly, &cls) == 3)
+                fxlUc1DropControl_(li, ly, cls, ctrl,
                     softKeyDropNow_(ctx) == uf8::bindings::SoftKeyDrop::Copy);
         }
         ImGui_EndDragDropTarget(ctx);
@@ -18419,7 +18344,7 @@ void drawUc1Control_(ImGui_Context* ctx, ImGui_DrawList* dl,
     // Open the popup for mapped controls and for the discrete push-cycle
     // buttons even when unmapped, so an unmapped button can host the
     // "Push cycle" builder (right-click → pick params/values to step).
-    if (exists && (isMapped || isStepCycleCtrl)) {
+    if (fxlUc1HasMenu_(c)) {
         // Popup id must be unique per *physical* control, not per linkIdx:
         // two controls can share a linkIdx (e.g. the centre IN-Gain knob and
         // a Channel-IN toggle both bind the same slot). Keying the popup on
@@ -18432,65 +18357,24 @@ void drawUc1Control_(ImGui_Context* ctx, ImGui_DrawList* dl,
                  ctrl.linkIdx, static_cast<int>(ctrl.cx),
                  static_cast<int>(ctrl.cy));
         if (ImGui_BeginPopupContextItem(ctx, popId, nullptr)) {
-            char title[200];
-            char pname[128] = {0};
             const UserPluginMap* editing = nullptr;
             for (const auto& m : uf8::user_plugins::get().maps) {
                 if (m.match == g_editingMatch) { editing = &m; break; }
             }
-            if (editing) {
-                paramNameFor_(*editing, fx, mapped, pname, sizeof(pname));
-            }
-            if (pname[0]) {
-                snprintf(title, sizeof(title),
-                    "%s  ->  %s",
-                    slot->name ? slot->name : "(slot)", pname);
-            } else if (mapped >= 0) {
-                snprintf(title, sizeof(title),
-                    "%s  ->  param %d",
-                    slot->name ? slot->name : "(slot)", mapped);
-            } else if (hasPushSteps) {
-                snprintf(title, sizeof(title),
-                    "%s  ->  push cycle",
-                    slot->name ? slot->name : "(slot)");
-            } else {
-                snprintf(title, sizeof(title),
-                    "%s  ->  unmapped",
-                    slot->name ? slot->name : "(slot)");
-            }
-            ImGui_TextDisabled(ctx, title);
+            ImGui_TextDisabled(ctx, fxlUc1MenuTitle_(c, fx).c_str());
             ImGui_Separator(ctx);
 
-            bool inverted = false;
-            std::string curLabel;
-            float curRangeMin = 0.0f, curRangeMax = 1.0f, curSensitivity = 1.0f;
-            bool  curHasCurve = false;
-            uf8::VPotPolarity curPolarity = uf8::VPotPolarity::Unipolar;
-            double curDefaultNorm = 0.5;
-            for (const auto& m : uf8::user_plugins::get().maps) {
-                if (m.match != g_editingMatch) continue;
-                for (const auto& s : m.slots) {
-                    if (s.linkIdx == ctrl.linkIdx) {
-                        // Read the layer currently being edited (Normal /
-                        // Option / Control), matching the mutators which all
-                        // write editLayerRef_. Reading base `s` showed the
-                        // Normal values even on an overlay tab, so the Display
-                        // label (and invert / range / curve) didn't follow a
-                        // layer switch — Frank 2026-06-15.
-                        const uf8::SlotLayer& lay = editLayerRef_(s);
-                        inverted        = lay.inverted;
-                        curLabel        = lay.customLabel;
-                        curRangeMin     = lay.rangeMin;
-                        curRangeMax     = lay.rangeMax;
-                        curSensitivity  = lay.sensitivity;
-                        curHasCurve     = !lay.curvePoints.empty();
-                        curPolarity     = lay.polarity;
-                        curDefaultNorm  = lay.defaultNorm;
-                        break;
-                    }
-                }
-                break;
-            }
+            // The layer currently being edited (Normal / Option / Control),
+            // matching the mutators which all write editLayerRef_
+            // (fxlUc1MenuVals_).
+            const FxlUc1MenuVals mv = fxlUc1MenuVals_(ctrl.linkIdx);
+            const bool        inverted       = mv.inverted;
+            const std::string curLabel       = mv.label;
+            const float       curRangeMin    = mv.rangeMin, curRangeMax = mv.rangeMax;
+            const float       curSensitivity = mv.sensitivity;
+            const bool        curHasCurve    = mv.hasCurve;
+            const uf8::VPotPolarity curPolarity = mv.polarity;
+            const double      curDefaultNorm = mv.defaultNorm;
             char invLbl[40];
             snprintf(invLbl, sizeof(invLbl),
                 inverted ? "Inverted [on]" : "Inverted [off]");
@@ -18502,8 +18386,7 @@ void drawUc1Control_(ImGui_Context* ctx, ImGui_DrawList* dl,
             // toggles REAPER's per-track phase (B_PHASE); unticked = it drives
             // the param FX-Learned onto this slot, like any other button.
             // Only on the CS Polarity slot (linkIdx 5). Frank 2026-06-02.
-            if (ctrl.linkIdx == 5 &&
-                ctrl.domain == uf8::Domain::ChannelStrip) {
+            if (fxlUc1HasTrackPolarity_(ctrl)) {
                 bool useTrack = getUseTrackPolarity_();
                 if (ImGui_Checkbox(ctx,
                         "Reaper Track Polarity##fxl_pol_trk", &useTrack))
@@ -18522,79 +18405,17 @@ void drawUc1Control_(ImGui_Context* ctx, ImGui_DrawList* dl,
                                                 : "Push cycle:");
 
                 // Reset the +Add-step picker state when switching buttons.
-                if (g_fxlAddLinkIdx != ctrl.linkIdx) {
-                    g_fxlAddLinkIdx  = ctrl.linkIdx;
-                    g_fxlAddParam    = -1;
-                    g_fxlAddNorm     = 0.5f;
-                    g_fxlAddFilter[0] = '\0';
-                }
+                fxlStepAddFor_(ctrl.linkIdx);
 
-                // Discrete-options probe: option count (>=2) for a param, or
-                // 0 when it has none (continuous → useless in a cycle, the
-                // value would just sit there). Uses live FX step sizes; falls
-                // back to the snapshot's wasEnum flag when no instance is
-                // loaded. `pStepOut` is the normalised step between options.
-                auto optionCountFor = [&](int p, double& pStepOut) -> int {
-                    pStepOut = 1.0;
-                    if (fx.ok) {
-                        double s=0.0, a=0.0, b=0.0; bool isT=false;
-                        if (!TrackFX_GetParameterStepSizes(fx.tr, fx.fxIdx, p,
-                                &s, &a, &b, &isT))
-                            return 0;
-                        if (isT) { pStepOut = 1.0; return 2; }   // on/off
-                        if (s > 0.0 && s < 1.0) {
-                            pStepOut = s;
-                            return uf8::numStepsFor(static_cast<float>(s));
-                        }
-                        return 0;
-                    }
-                    if (editing)
-                        for (const auto& pi : editing->paramSnapshot)
-                            if (pi.vst3Param == p) return pi.wasEnum ? 2 : 0;
-                    return 0;
-                };
-
-                // The bound param's discrete options (if any). An empty
-                // pushSteps + a discrete bound param shows ALL options as a
-                // checkbox list (the "untick to exclude" view) — excluded
-                // options stay in place, no separate layout to flip to.
-                double boundStep = 1.0;
-                const int boundOpts =
-                    isMapped ? optionCountFor(mapped, boundStep) : 0;
-                const bool boundDiscrete = boundOpts >= 2;
-
-                // Effective ordered list. When nothing is stored yet but the
-                // bound param is discrete, synthesise all options (enabled,
-                // natural order) so they're visible + reorderable from the
-                // start; the first edit materialises this into pushSteps.
-                std::vector<uf8::PushStep> view = slotPushSteps_(ctrl.linkIdx);
-                if (view.empty() && boundDiscrete) {
-                    for (int i = 0; i < boundOpts; ++i) {
-                        float nrm = static_cast<float>(i * boundStep);
-                        if (nrm > 1.0f) nrm = 1.0f;
-                        view.push_back(uf8::PushStep{mapped, nrm, true});
-                    }
-                }
-
-                // Persist an edited list. If it's exactly the bound param's
-                // options, all enabled in natural order, revert to auto-cycle
-                // (store nothing) so "all on" stays the lightweight default.
+                // The list as shown, and what an edit of it stores: the bound
+                // param's discrete options made up while nothing is stored, and
+                // "exactly those, all on, in their order" stored as nothing
+                // (fxlStepList_, fxlStepCommit_).
+                const FxlStepList sl = fxlStepList_(fx, editing, isMapped ? mapped : -1, /*uc1*/ true,
+                                                    slotPushSteps_(ctrl.linkIdx));
+                const std::vector<uf8::PushStep>& view = sl.view;
                 auto commit = [&](std::vector<uf8::PushStep> v) {
-                    bool canonical = boundDiscrete
-                        && static_cast<int>(v.size()) == boundOpts;
-                    if (canonical) {
-                        for (int i = 0; i < static_cast<int>(v.size()); ++i) {
-                            float nrm = static_cast<float>(i * boundStep);
-                            if (nrm > 1.0f) nrm = 1.0f;
-                            const auto& s = v[i];
-                            const float dn = s.norm > nrm ? s.norm - nrm
-                                                          : nrm - s.norm;
-                            if (s.vst3Param != mapped || !s.enabled
-                                || dn > 1e-4f) { canonical = false; break; }
-                        }
-                    }
-                    setSlotPushSteps_(ctrl.linkIdx,
-                        canonical ? std::vector<uf8::PushStep>{} : v);
+                    setSlotPushSteps_(ctrl.linkIdx, fxlStepCommit_(sl, std::move(v)));
                 };
 
                 // Unified list: every entry stays visible. The ≡ handle drags
@@ -18607,22 +18428,9 @@ void drawUc1Control_(ImGui_Context* ctx, ImGui_DrawList* dl,
                     int dragFrom = -1, dragTo = -1, removeIdx = -1;
                     for (int i = 0; i < static_cast<int>(view.size()); ++i) {
                         const uf8::PushStep& st = view[i];
-                        const bool foreign = !isMapped || st.vst3Param != mapped;
-                        char pn[96] = {0};
-                        if (foreign && editing)
-                            paramNameFor_(*editing, fx, st.vst3Param,
-                                          pn, sizeof(pn));
-                        char vb[64] = {0};
-                        if (fx.ok)
-                            TrackFX_FormatParamValueNormalized(fx.tr, fx.fxIdx,
-                                st.vst3Param, st.norm, vb, sizeof(vb));
-                        char disp[180];
-                        if (foreign)
-                            snprintf(disp, sizeof(disp), "%s = %s",
-                                     pn[0] ? pn : "(param)", vb[0] ? vb : "?");
-                        else
-                            snprintf(disp, sizeof(disp), "%s",
-                                     vb[0] ? vb : "(option)");
+                        bool foreign = false;
+                        const std::string dispStr = fxlStepRowText_(fx, editing, sl, st, &foreign);
+                        const char* const disp = dispStr.c_str();
                         char cbId[208];
                         snprintf(cbId, sizeof(cbId), "%s##fxl_ps_cb_%d", disp, i);
 
@@ -18656,7 +18464,7 @@ void drawUc1Control_(ImGui_Context* ctx, ImGui_DrawList* dl,
                         }
                         // Hand-added values of a stepless bound parameter go
                         // the way they came (drawPushStepEditor_).
-                        if (foreign || !boundDiscrete) {
+                        if (fxlStepRemovable_(sl, foreign)) {
                             ImGui_SameLine(ctx, nullptr, nullptr);
                             char rmId[40];
                             snprintf(rmId, sizeof(rmId), "x##fxl_ps_rm_%d", i);
@@ -18670,20 +18478,11 @@ void drawUc1Control_(ImGui_Context* ctx, ImGui_DrawList* dl,
                     } else if (dragFrom >= 0 && dragTo >= 0
                                && dragFrom != dragTo
                                && dragFrom < static_cast<int>(view.size())) {
-                        std::vector<uf8::PushStep> v = view;
-                        uf8::PushStep moved = v[dragFrom];
-                        v.erase(v.begin() + dragFrom);
-                        int dst = dragTo > dragFrom ? dragTo - 1 : dragTo;
-                        if (dst < 0) dst = 0;
-                        if (dst > static_cast<int>(v.size()))
-                            dst = static_cast<int>(v.size());
-                        v.insert(v.begin() + dst, moved);
-                        commit(v);
+                        commit(fxlStepMoved_(view, dragFrom, dragTo));
                     }
                     if (!slotPushSteps_(ctrl.linkIdx).empty()) {
-                        if (ImGui_SmallButton(ctx, boundDiscrete
-                                ? "Reset (cycle all)##fxl_ps_reset"
-                                : "Clear steps##fxl_ps_reset"))
+                        const std::string resetId = std::string(fxlStepResetLabel_(sl)) + "##fxl_ps_reset";
+                        if (ImGui_SmallButton(ctx, resetId.c_str()))
                             setSlotPushSteps_(ctrl.linkIdx, {});
                     }
                 }
@@ -18692,38 +18491,18 @@ void drawUc1Control_(ImGui_Context* ctx, ImGui_DrawList* dl,
                 // or with a live FX the value a stepless one has now. Works
                 // off the live FX when present, else the param snapshot.
                 if (ImGui_BeginMenu(ctx, "+ Add step##fxl_ps_add", nullptr)) {
-                    const int pcount = editing
-                        ? paramCountFor_(*editing, fx) : 0;
                     // Param search box.
                     int fFlags = 0;
                     ImGui_SetNextItemWidth(ctx, scaleW_(ctx, 200.0));
                     ImGui_InputText(ctx, "##fxl_ps_filter", g_fxlAddFilter,
                                     sizeof(g_fxlAddFilter), &fFlags, nullptr);
-                    auto icontains = [](const char* hay, const char* needle) {
-                        if (!needle || !needle[0]) return true;
-                        if (!hay) return false;
-                        // Additive: every whitespace token must be present.
-                        return searchAllTokensCI_(
-                            searchTokensLower_(needle), hay);
-                    };
                     // Param picker combo: options, and with a live FX stepless ones too.
-                    char curPName[96] = {0};
-                    if (g_fxlAddParam >= 0 && editing)
-                        paramNameFor_(*editing, fx, g_fxlAddParam,
-                                      curPName, sizeof(curPName));
                     if (ImGui_BeginCombo(ctx, "##fxl_ps_param",
-                            g_fxlAddParam >= 0 ? (curPName[0] ? curPName
-                                                              : "(param)")
-                                               : "Choose param…",
+                            fxlStepAddPreview_(fx, editing).c_str(),
                             nullptr)) {
-                        int shown = 0;
-                        for (const auto& ent :
-                                 stepParamsFor_(fx, editing, pcount)) {
+                        for (const auto& ent : fxlStepAddParams_(fx, editing)) {
                             const int   p  = ent.first;
                             const char* pn = ent.second.c_str();
-                            if (shown >= 1024) break;
-                            if (!icontains(pn, g_fxlAddFilter)) continue;
-                            ++shown;
                             bool sel = (g_fxlAddParam == p);
                             char rid[112];
                             snprintf(rid, sizeof(rid), "%s##fxl_ps_p_%d", pn, p);
@@ -18737,22 +18516,14 @@ void drawUc1Control_(ImGui_Context* ctx, ImGui_DrawList* dl,
 
                     // Value picker — discrete options of the chosen param.
                     if (g_fxlAddParam >= 0) {
-                        double pStep = 1.0;
-                        const int numSteps = optionCountFor(g_fxlAddParam, pStep);
-                        if (numSteps >= 2) {
+                        const FxlStepAddOpts ao = fxlStepAddOpts_(fx, editing, /*ceiling*/ false);
+                        if (!ao.options.empty()) {
                             ImGui_TextDisabled(ctx, "Add option:");
-                            for (int i = 0; i < numSteps; ++i) {
-                                float nrm = static_cast<float>(i * pStep);
-                                if (nrm > 1.0f) nrm = 1.0f;
-                                char vbuf[64] = {0};
-                                if (fx.ok)
-                                    TrackFX_FormatParamValueNormalized(fx.tr,
-                                        fx.fxIdx, g_fxlAddParam, nrm,
-                                        vbuf, sizeof(vbuf));
+                            for (int i = 0; i < static_cast<int>(ao.options.size()); ++i) {
+                                const float nrm = ao.options[static_cast<size_t>(i)].first;
                                 char oid[96];
                                 snprintf(oid, sizeof(oid), "%s##fxl_ps_opt_%d",
-                                         vbuf[0] ? vbuf
-                                                 : (i == 0 ? "OFF" : "ON"), i);
+                                         ao.options[static_cast<size_t>(i)].second.c_str(), i);
                                 if (ImGui_SmallButton(ctx, oid)) {
                                     // Append to the effective list so the
                                     // bound param's options are materialised
@@ -18764,24 +18535,15 @@ void drawUc1Control_(ImGui_Context* ctx, ImGui_DrawList* dl,
                                     commit(v);
                                 }
                             }
-                        } else if (fx.ok) {
+                        } else if (ao.current) {
                             // Stepless: the value it has now (drawPushStepEditor_).
-                            const float nrm = static_cast<float>(
-                                TrackFX_GetParamNormalized(fx.tr, fx.fxIdx,
-                                                           g_fxlAddParam));
-                            char vbuf[64] = {0};
-                            TrackFX_FormatParamValueNormalized(fx.tr, fx.fxIdx,
-                                g_fxlAddParam, nrm, vbuf, sizeof(vbuf));
                             ImGui_TextDisabled(ctx,
                                 "Set the value in the plug-in, then:");
-                            char cid[112];
-                            snprintf(cid, sizeof(cid),
-                                     "Add current value (%s)##fxl_ps_cur",
-                                     vbuf[0] ? vbuf : "?");
-                            if (ImGui_SmallButton(ctx, cid)) {
+                            const std::string cid = ao.currentText + "##fxl_ps_cur";
+                            if (ImGui_SmallButton(ctx, cid.c_str())) {
                                 std::vector<uf8::PushStep> v = view;
                                 v.push_back(uf8::PushStep{
-                                    g_fxlAddParam, nrm, true});
+                                    g_fxlAddParam, ao.currentNorm, true});
                                 commit(v);
                             }
                         }
@@ -18828,18 +18590,9 @@ void drawUc1Control_(ImGui_Context* ctx, ImGui_DrawList* dl,
             ImGui_Text(ctx, "Knob travel:");
             // Probe stepped-info up front so the rangeRow setters can
             // snap Min/Max to the step grid and we can show the
-            // reachable-step-count hint below the table.
-            double slotPStep = 0.0;
-            bool   slotIsStepped = false;
-            if (fx.ok) {
-                double pSm=0.0, pL=0.0; bool isT=false;
-                if (TrackFX_GetParameterStepSizes(fx.tr, fx.fxIdx, mapped,
-                        &slotPStep, &pSm, &pL, &isT)
-                    && !isT && slotPStep > 0.0)
-                {
-                    slotIsStepped = true;
-                }
-            }
+            // reachable-step-count hint below the table (fxlTravel_).
+            const FxlTravel travel = fxlTravel_(fx, mapped, curRangeMin, curRangeMax,
+                                                curHasCurve, curSensitivity != 1.0f);
             {
                 // Fixed-width 4-col table so Min and Max rows align
                 // pixel-perfect: Label | Slider | Input | Set. Frank
@@ -18897,25 +18650,15 @@ void drawUc1Control_(ImGui_Context* ctx, ImGui_DrawList* dl,
                              "##fxl_range_min_i",
                              "Set##fxl_range_min_cap",
                              static_cast<double>(curRangeMin),
-                             [linkIdx = ctrl.linkIdx,
-                              slotIsStepped, slotPStep](float v) {
-                                 if (slotIsStepped) {
-                                     v = uf8::snapToStep(v,
-                                         static_cast<float>(slotPStep));
-                                 }
-                                 setSlotRangeMin_(linkIdx, v);
+                             [linkIdx = ctrl.linkIdx, &travel](float v) {
+                                 setSlotRangeMin_(linkIdx, fxlTravelSnap_(travel, v));
                              });
                     rangeRow("Max:", "##fxl_range_max_s",
                              "##fxl_range_max_i",
                              "Set##fxl_range_max_cap",
                              static_cast<double>(curRangeMax),
-                             [linkIdx = ctrl.linkIdx,
-                              slotIsStepped, slotPStep](float v) {
-                                 if (slotIsStepped) {
-                                     v = uf8::snapToStep(v,
-                                         static_cast<float>(slotPStep));
-                                 }
-                                 setSlotRangeMax_(linkIdx, v);
+                             [linkIdx = ctrl.linkIdx, &travel](float v) {
+                                 setSlotRangeMax_(linkIdx, fxlTravelSnap_(travel, v));
                              });
                     ImGui_EndTable(ctx);
                 }
@@ -18923,28 +18666,13 @@ void drawUc1Control_(ImGui_Context* ctx, ImGui_DrawList* dl,
                     setSlotRangeMin_(ctrl.linkIdx, 0.0f);
                     setSlotRangeMax_(ctrl.linkIdx, 1.0f);
                 }
-                if (curHasCurve || curSensitivity != 1.0f) {
+                if (!travel.note.empty()) {
                     ImGui_SameLine(ctx, nullptr, nullptr);
-                    ImGui_TextDisabled(ctx,
-                        curHasCurve ? "• curve + custom sens"
-                                    : "• custom sens");
+                    ImGui_TextDisabled(ctx, travel.note.c_str());
                 }
                 // Stepped-param hint — count of reachable steps in the
-                // current Min..Max window. The +1 in the count comes
-                // from inclusive endpoints (e.g. Min=0.0, Max=1.0 with
-                // pStep=1/9 → 10 steps).
-                if (slotIsStepped) {
-                    const double span = static_cast<double>(curRangeMax)
-                                      - static_cast<double>(curRangeMin);
-                    int reach = static_cast<int>(std::floor(
-                        span / slotPStep + 0.5)) + 1;
-                    if (reach < 1) reach = 1;
-                    char hint[64];
-                    snprintf(hint, sizeof(hint),
-                        "~%d step%s reachable in this range",
-                        reach, reach == 1 ? "" : "s");
-                    ImGui_TextDisabled(ctx, hint);
-                }
+                // current Min..Max window.
+                if (travel.stepped) ImGui_TextDisabled(ctx, travel.reach.c_str());
             }
 
             // Push-reset value. UC1 knobs have no physical push, so this
@@ -18973,8 +18701,7 @@ void drawUc1Control_(ImGui_Context* ctx, ImGui_DrawList* dl,
                     setSlotDefaultNorm_(ctrl.linkIdx, tmpDn);
                 }
                 // Bipolar hint — non-binding nudge toward 0.5.
-                if (curPolarity == uf8::VPotPolarity::Bipolar
-                    && std::abs(curDefaultNorm - 0.5) > 0.01)
+                if (fxlShowCentre_(curPolarity == uf8::VPotPolarity::Bipolar, curDefaultNorm))
                 {
                     ImGui_SameLine(ctx, nullptr, nullptr);
                     if (ImGui_SmallButton(ctx, "0.5##fxl_slot_dn_centre")) {
@@ -19076,26 +18803,15 @@ void drawUc1Control_(ImGui_Context* ctx, ImGui_DrawList* dl,
                 const int cur = mappedVst3For_(lid);
                 if (cur >= 0) {
                     ImGui_Separator(ctx);
-                    if (ImGui_MenuItem(ctx, "Send to UF1", nullptr, nullptr, nullptr)) {
-                        // Carry the tuning of the layer being EDITED, not the
-                        // Normal one: `cur` already came from editLayerRef_, so
-                        // sending from a Ctrl/Opt overlay must bring that
-                        // overlay's feel — which is the whole point of moving an
-                        // overlay param onto the (layer-free) UF1.
-                        uf8::UserLinkSlot snap{};
-                        const bool haveSnap = fetchSlotSnapshot_(lid, snap);
-                        sendToUf1_(g_editingMatch, cur, std::string(),
-                                   haveSnap ? &editLayerRef_(snap) : nullptr);
-                    }
+                    if (ImGui_MenuItem(ctx, "Send to UF1", nullptr, nullptr, nullptr))
+                        fxlUc1SendToUf1_(lid);
                 }
             }
 
             ImGui_Separator(ctx);
             if (ImGui_MenuItem(ctx, "Clear binding", nullptr,
                                nullptr, nullptr)) {
-                if (g_listeningLinkIdx == ctrl.linkIdx)
-                    g_listeningLinkIdx = -1;
-                unbindSlot_(ctrl.linkIdx);
+                fxlUc1Clear_(ctrl.linkIdx);
             }
             closeMenuOnEnter_(ctx);
             ImGui_EndPopup(ctx);
@@ -24679,6 +24395,502 @@ void fxlParamRowClick_(int p, const PluginMap* topo)
                  reasixty_uf8LearnAsToggle());
         g_listeningUf8.clear();
     }
+}
+
+// ---- the UC1 view: a control ---------------------------------------------------
+FxlUc1Ctl fxlUc1Ctl_(const Uc1Control& ctrl, const uf8::PluginMap& topo)
+{
+    FxlUc1Ctl c;
+    c.slot     = findSlotByLinkIdx(topo, ctrl.linkIdx);
+    c.mapped   = mappedVst3For_(ctrl.linkIdx);
+    c.isMapped = (c.mapped >= 0);
+    c.isListen = (g_listeningLinkIdx == ctrl.linkIdx);
+    c.exists   = (c.slot != nullptr);
+    // Push-cycle applies to the discrete channel-strip buttons (EQ Type,
+    // HF/LF Bell, Fast Attack, Peak, Expand, Gate Attack, …) — any button-
+    // kind control except the plug-in-bypass IN toggles (linkIdx 0). A
+    // macro slot has steps but no bound param, so track that separately
+    // from isMapped for the ring colour + popup gate.
+    const bool isButtonCtrl = (ctrl.kind == Uc1Control::DynBtn
+                               || ctrl.kind == Uc1Control::Toggle);
+    const bool isPushCycleBtn = isButtonCtrl && ctrl.linkIdx != 0;
+    // A UC1 KNOB can also carry a step-cycle (turn scrubs the option list) —
+    // same pushSteps model, just driven by rotation. linkIdx 0 (bypass) excl.
+    c.isPushCycleKnob = (ctrl.kind == Uc1Control::Knob)
+                        && ctrl.linkIdx != 0;
+    c.isStepCycleCtrl = isPushCycleBtn || c.isPushCycleKnob;
+    c.hasPushSteps    = c.isStepCycleCtrl
+                     && !slotPushSteps_(ctrl.linkIdx).empty();
+    // When an Option/Control tab is active and this control has no overlay of
+    // its own, it inherits its Normal mapping at runtime — show that as a
+    // dim "ghost" ring so the user can tell which controls they've actually
+    // remapped on this layer vs. which pass through.
+    const bool editingOverlay = (g_fxLearnEditLayer != uf8::FxLayer::Normal);
+    c.inheritsNormal = editingOverlay && !c.isMapped && !c.hasPushSteps
+                    && mappedVst3Normal_(ctrl.linkIdx) >= 0;
+    // "i" inverted-flag indicator and the knob-travel fields, so the view can
+    // show customised range / curve on the ring (single map walk for both).
+    if (c.isMapped) {
+        for (const auto& m : uf8::user_plugins::get().maps) {
+            if (m.match != g_editingMatch) continue;
+            for (const auto& s : m.slots) {
+                if (s.linkIdx == ctrl.linkIdx) {
+                    c.inverted   = s.inverted;
+                    c.rangeMin   = s.rangeMin;
+                    c.rangeMax   = s.rangeMax;
+                    c.sens       = s.sensitivity;   // shown in the hover tooltip when != 1
+                    c.hasCurve   = !s.curvePoints.empty();
+                    c.knobCustom = c.hasCurve
+                                || c.rangeMin != 0.0f
+                                || c.rangeMax != 1.0f
+                                || s.sensitivity != 1.0f;
+                    break;
+                }
+            }
+            break;
+        }
+    }
+    return c;
+}
+// Which of its looks the control has: the first that applies.
+int fxlUc1State_(const FxlUc1Ctl& c)
+{
+    if (!c.exists)        return kFxlCtlMissing;
+    if (c.isListen)       return kFxlCtlListening;
+    if (c.isMapped)       return kFxlCtlBound;
+    if (c.hasPushSteps)   return kFxlCtlSteps;
+    if (c.inheritsNormal) return kFxlCtlInherited;
+    return kFxlCtlUnbound;
+}
+// The hover text of a control the layout has (`c.exists`).
+std::string fxlUc1Tip_(const FxlUc1Ctl& c, const EditingFx& fx)
+{
+    const LinkSlot* slot = c.slot;
+    const int mapped = c.mapped;
+    char tip[256];
+    if (c.isMapped) {
+        char pname[128] = {};
+        if (fx.ok) {
+            TrackFX_GetParamName(fx.tr, fx.fxIdx, mapped,
+                                 pname, sizeof(pname));
+        } else {
+            // Snapshot fallback so the tooltip stays meaningful when
+            // no instance is loaded.
+            for (const auto& um : user_plugins::get().maps) {
+                if (um.match != g_editingMatch) continue;
+                for (const auto& pi : um.paramSnapshot) {
+                    if (pi.vst3Param == mapped) {
+                        std::strncpy(pname, pi.name.c_str(),
+                                     sizeof(pname) - 1);
+                        break;
+                    }
+                }
+                break;
+            }
+        }
+        char sensStr[40] = {};
+        if (c.sens != 1.0f)
+            snprintf(sensStr, sizeof(sensStr), "\n  sensitivity x%.2g", c.sens);
+        snprintf(tip, sizeof(tip),
+            "%s\n  -> param %d  '%s'%s",
+            slot->name ? slot->name : "(slot)", mapped, pname, sensStr);
+    } else {
+        snprintf(tip, sizeof(tip),
+            "%s\n  unmapped — drag a param here or click to listen",
+            slot->name ? slot->name : "(slot)");
+    }
+    return tip;
+}
+// A click arms the control, a second one disarms it.
+// ⇨ As it always was: this ends a UF1 and an EXT FUNCS listen, not a UF8 one.
+void fxlUc1Click_(const Uc1Control& ctrl, const FxlUc1Ctl& c)
+{
+    g_listeningLinkIdx = c.isListen ? -1 : ctrl.linkIdx;
+    g_listeningUf1.clear();          // all three listens are exclusive (v11)
+    g_listeningExt = -1;
+}
+// A parameter of the list dropped on it. While it listens, the listen moves on.
+void fxlUc1DropParam_(const Uc1Control& ctrl, const uf8::PluginMap& topo, int p)
+{
+    if (p >= 0) {
+        bindSlot_(ctrl.linkIdx, p);
+        if (g_listeningLinkIdx == ctrl.linkIdx)
+            autoAdvanceListening_(topo);
+    }
+}
+// Another control dropped on it, from the layer it was picked up on: knob onto
+// knob, button onto button, never across.
+void fxlUc1DropControl_(int linkFrom, int layerFrom, int classFrom, const Uc1Control& to, bool copy)
+{
+    if (classFrom == fxlUc1Class_(to))
+        dropUc1Layer_(linkFrom, layerFrom, to.linkIdx, g_fxLearnEditLayer, copy);
+}
+// Its menu opens for mapped controls and for the discrete push-cycle
+// buttons even when unmapped, so an unmapped button can host the
+// "Push cycle" builder (right-click → pick params/values to step).
+bool fxlUc1HasMenu_(const FxlUc1Ctl& c)
+{
+    return c.exists && (c.isMapped || c.isStepCycleCtrl);
+}
+std::string fxlUc1MenuTitle_(const FxlUc1Ctl& c, const EditingFx& fx)
+{
+    const LinkSlot* slot = c.slot;
+    const int mapped = c.mapped;
+    char title[200];
+    char pname[128] = {0};
+    const UserPluginMap* editing = nullptr;
+    for (const auto& m : uf8::user_plugins::get().maps) {
+        if (m.match == g_editingMatch) { editing = &m; break; }
+    }
+    if (editing) {
+        paramNameFor_(*editing, fx, mapped, pname, sizeof(pname));
+    }
+    if (pname[0]) {
+        snprintf(title, sizeof(title),
+            "%s  ->  %s",
+            slot->name ? slot->name : "(slot)", pname);
+    } else if (mapped >= 0) {
+        snprintf(title, sizeof(title),
+            "%s  ->  param %d",
+            slot->name ? slot->name : "(slot)", mapped);
+    } else if (c.hasPushSteps) {
+        snprintf(title, sizeof(title),
+            "%s  ->  push cycle",
+            slot->name ? slot->name : "(slot)");
+    } else {
+        snprintf(title, sizeof(title),
+            "%s  ->  unmapped",
+            slot->name ? slot->name : "(slot)");
+    }
+    return title;
+}
+FxlUc1MenuVals fxlUc1MenuVals_(int linkIdx)
+{
+    FxlUc1MenuVals v;
+    for (const auto& m : uf8::user_plugins::get().maps) {
+        if (m.match != g_editingMatch) continue;
+        for (const auto& s : m.slots) {
+            if (s.linkIdx == linkIdx) {
+                // Read the layer currently being edited (Normal /
+                // Option / Control), matching the mutators which all
+                // write editLayerRef_. Reading base `s` showed the
+                // Normal values even on an overlay tab, so the Display
+                // label (and invert / range / curve) didn't follow a
+                // layer switch — Frank 2026-06-15.
+                const uf8::SlotLayer& lay = editLayerRef_(s);
+                v.inverted     = lay.inverted;
+                v.label        = lay.customLabel;
+                v.rangeMin     = lay.rangeMin;
+                v.rangeMax     = lay.rangeMax;
+                v.sensitivity  = lay.sensitivity;
+                v.hasCurve     = !lay.curvePoints.empty();
+                v.polarity     = lay.polarity;
+                v.defaultNorm  = lay.defaultNorm;
+                break;
+            }
+        }
+        break;
+    }
+    return v;
+}
+// POL button special case: ticked (default) = the Polarity button
+// toggles REAPER's per-track phase (B_PHASE); unticked = it drives
+// the param FX-Learned onto this slot, like any other button.
+// Only on the CS Polarity slot (linkIdx 5). Frank 2026-06-02.
+bool fxlUc1HasTrackPolarity_(const Uc1Control& ctrl)
+{
+    return ctrl.linkIdx == 5 && ctrl.domain == uf8::Domain::ChannelStrip;
+}
+// "Send to UF1" (v11): put this slot's param on the next free UF1
+// V-Pot, creating + seeding the UF1 layer if there is none. Keeps the UC1
+// binding; the param simply exists on both surfaces. Offered while the slot
+// has a parameter on the layer being edited.
+void fxlUc1SendToUf1_(int lid)
+{
+    const int cur = mappedVst3For_(lid);
+    if (cur < 0) return;
+    // Carry the tuning of the layer being EDITED, not the
+    // Normal one: `cur` already came from editLayerRef_, so
+    // sending from a Ctrl/Opt overlay must bring that
+    // overlay's feel — which is the whole point of moving an
+    // overlay param onto the (layer-free) UF1.
+    uf8::UserLinkSlot snap{};
+    const bool haveSnap = fetchSlotSnapshot_(lid, snap);
+    sendToUf1_(g_editingMatch, cur, std::string(),
+               haveSnap ? &editLayerRef_(snap) : nullptr);
+}
+// "Clear binding".
+void fxlUc1Clear_(int linkIdx)
+{
+    if (g_listeningLinkIdx == linkIdx)
+        g_listeningLinkIdx = -1;
+    unbindSlot_(linkIdx);
+}
+
+// ---- "Knob travel:" and a push reset value, in a menu -------------------------
+// Probe stepped-info up front so the Min / Max setters can snap to the step
+// grid and the reachable-step-count hint can be shown below the table.
+FxlTravel fxlTravel_(const EditingFx& fx, int mapped, float rangeMin, float rangeMax, bool hasCurve, bool customSens)
+{
+    FxlTravel t;
+    if (fx.ok) {
+        double pSm=0.0, pL=0.0; bool isT=false;
+        if (TrackFX_GetParameterStepSizes(fx.tr, fx.fxIdx, mapped,
+                &t.pStep, &pSm, &pL, &isT)
+            && !isT && t.pStep > 0.0)
+        {
+            t.stepped = true;
+        }
+    }
+    if (hasCurve || customSens)
+        t.note = hasCurve ? "• curve + custom sens"
+                          : "• custom sens";
+    // Stepped-param hint — count of reachable steps in the
+    // current Min..Max window. The +1 in the count comes
+    // from inclusive endpoints (e.g. Min=0.0, Max=1.0 with
+    // pStep=1/9 → 10 steps).
+    if (t.stepped) {
+        const double span = static_cast<double>(rangeMax)
+                          - static_cast<double>(rangeMin);
+        int reach = static_cast<int>(std::floor(
+            span / t.pStep + 0.5)) + 1;
+        if (reach < 1) reach = 1;
+        char hint[64];
+        snprintf(hint, sizeof(hint),
+            "~%d step%s reachable in this range",
+            reach, reach == 1 ? "" : "s");
+        t.reach = hint;
+    }
+    return t;
+}
+float fxlTravelSnap_(const FxlTravel& t, float v)
+{
+    if (t.stepped) {
+        v = uf8::snapToStep(v,
+            static_cast<float>(t.pStep));
+    }
+    return v;
+}
+// Bipolar hint — non-binding nudge toward 0.5.
+bool fxlShowCentre_(bool bipolar, double defaultNorm)
+{
+    return bipolar && std::abs(defaultNorm - 0.5) > 0.01;
+}
+
+// ---- a push / step cycle's list ---------------------------------------------------
+// Discrete-options probe: option count (>=2) for a param, or
+// 0 when it has none (continuous → useless in a cycle, the
+// value would just sit there). Uses live FX step sizes; falls
+// back to the snapshot's wasEnum flag when no instance is
+// loaded. `pStepOut` is the normalised step between options.
+// `ceiling`: more than 64 options is a continuous parameter, not an option list
+// (the UF8's and the UF1's lists; ⇨ the UC1's has never had that ceiling).
+int fxlStepOptionCount_(const EditingFx& fx, const UserPluginMap* editing, int p, double& pStepOut, bool ceiling)
+{
+    pStepOut = 1.0;
+    if (fx.ok) {
+        double s=0.0, a=0.0, b=0.0; bool isT=false;
+        if (!TrackFX_GetParameterStepSizes(fx.tr, fx.fxIdx, p,
+                &s, &a, &b, &isT))
+            return 0;
+        if (isT) { pStepOut = 1.0; return 2; }   // on/off
+        if (s > 0.0 && s < 1.0) {
+            const int n = uf8::numStepsFor(static_cast<float>(s));
+            // Same ceiling as hudParamOptions_: a reported step size does
+            // not make a continuous parameter an option list.
+            if (ceiling && n > 64) return 0;
+            pStepOut = s;
+            return n;
+        }
+        return 0;
+    }
+    if (editing)
+        for (const auto& pi : editing->paramSnapshot)
+            if (pi.vst3Param == p) return pi.wasEnum ? 2 : 0;
+    return 0;
+}
+// The list as shown. The bound param's discrete options (if any): an empty
+// stored list + a discrete bound param shows ALL options as a checkbox list
+// (the "untick to exclude" view), so they're visible + reorderable from the
+// start; the first edit materialises this into the stored steps.
+FxlStepList fxlStepList_(const EditingFx& fx, const UserPluginMap* editing, int boundParam, bool uc1,
+                         std::vector<uf8::PushStep> stored)
+{
+    FxlStepList l;
+    l.boundParam = boundParam;
+    l.uc1        = uc1;
+    l.stored     = !stored.empty();
+    l.boundOpts  = (boundParam >= 0) ? fxlStepOptionCount_(fx, editing, boundParam, l.boundStep, /*ceiling*/ !uc1) : 0;
+    l.boundDiscrete = l.boundOpts >= 2;
+    l.view = std::move(stored);
+    if (l.view.empty() && l.boundDiscrete) {
+        for (int i = 0; i < l.boundOpts; ++i) {
+            float nrm = static_cast<float>(i * l.boundStep);
+            if (nrm > 1.0f) nrm = 1.0f;
+            l.view.push_back(uf8::PushStep{boundParam, nrm, true});
+        }
+    }
+    return l;
+}
+// What an edited list is stored as. The UC1's: if it's exactly the bound
+// param's options, all enabled in natural order, revert to auto-cycle (store
+// nothing) so "all on" stays the lightweight default. On UF8/UF1 an empty list
+// means something else entirely, so there the list is stored as it is.
+std::vector<uf8::PushStep> fxlStepCommit_(const FxlStepList& l, std::vector<uf8::PushStep> v)
+{
+    if (!l.uc1) return v;
+    const int mapped = l.boundParam;
+    bool canonical = l.boundDiscrete
+        && static_cast<int>(v.size()) == l.boundOpts;
+    if (canonical) {
+        for (int i = 0; i < static_cast<int>(v.size()); ++i) {
+            float nrm = static_cast<float>(i * l.boundStep);
+            if (nrm > 1.0f) nrm = 1.0f;
+            const auto& s = v[i];
+            const float dn = s.norm > nrm ? s.norm - nrm
+                                          : nrm - s.norm;
+            if (s.vst3Param != mapped || !s.enabled
+                || dn > 1e-4f) { canonical = false; break; }
+        }
+    }
+    return canonical ? std::vector<uf8::PushStep>{} : v;
+}
+// A line of the list: the value's text for a step of the control's own
+// parameter, "<param> = <value>" for a macro step (a param other than the bound
+// one, `foreign`).
+std::string fxlStepRowText_(const EditingFx& fx, const UserPluginMap* editing, const FxlStepList& l,
+                            const uf8::PushStep& st, bool* foreign)
+{
+    *foreign = (l.boundParam < 0) || st.vst3Param != l.boundParam;
+    char pn[96] = {0};
+    if (*foreign && editing)
+        paramNameFor_(*editing, fx, st.vst3Param,
+                      pn, sizeof(pn));
+    char vb[64] = {0};
+    if (fx.ok)
+        TrackFX_FormatParamValueNormalized(fx.tr, fx.fxIdx,
+            st.vst3Param, st.norm, vb, sizeof(vb));
+    char disp[180];
+    if (*foreign)
+        snprintf(disp, sizeof(disp), "%s = %s",
+                 pn[0] ? pn : "(param)", vb[0] ? vb : "?");
+    else
+        snprintf(disp, sizeof(disp), "%s",
+                 vb[0] ? vb : "(option)");
+    return disp;
+}
+// A step of a stepless bound parameter was added by hand, one value at a time,
+// so it goes the same way, and so does a macro step. The options of a stepped
+// one are the parameter's own: those are unticked, not removed.
+bool fxlStepRemovable_(const FxlStepList& l, bool foreign)
+{
+    return foreign || !l.boundDiscrete;
+}
+// The list after the line `dragFrom` was dropped on the line `dragTo`.
+std::vector<uf8::PushStep> fxlStepMoved_(const std::vector<uf8::PushStep>& view, int dragFrom, int dragTo)
+{
+    std::vector<uf8::PushStep> v = view;
+    if (!(dragFrom >= 0 && dragTo >= 0 && dragFrom != dragTo
+          && dragFrom < static_cast<int>(view.size())))
+        return v;
+    uf8::PushStep moved = v[dragFrom];
+    v.erase(v.begin() + dragFrom);
+    int dst = dragTo > dragFrom ? dragTo - 1 : dragTo;
+    if (dst < 0) dst = 0;
+    if (dst > static_cast<int>(v.size()))
+        dst = static_cast<int>(v.size());
+    v.insert(v.begin() + dst, moved);
+    return v;
+}
+// The button under a list that has stored steps.
+const char* fxlStepResetLabel_(const FxlStepList& l)
+{
+    return (l.uc1 && l.boundDiscrete) ? "Reset (cycle all)" : "Clear steps";
+}
+// "+ Add step": its picker starts anew when another control's menu is opened.
+// `addKey` names the control (a UC1 link index, or a number of its own for a
+// UF8 V-Pot and a UF1 soft-key).
+void fxlStepAddFor_(int addKey)
+{
+    if (g_fxlAddLinkIdx != addKey) {
+        g_fxlAddLinkIdx   = addKey;
+        g_fxlAddParam     = -1;
+        g_fxlAddNorm      = 0.5f;
+        g_fxlAddFilter[0] = '\0';
+    }
+}
+// The closed text of its parameter list.
+std::string fxlStepAddPreview_(const EditingFx& fx, const UserPluginMap* editing)
+{
+    char curPName[96] = {0};
+    if (g_fxlAddParam >= 0 && editing)
+        paramNameFor_(*editing, fx, g_fxlAddParam,
+                      curPName, sizeof(curPName));
+    return g_fxlAddParam >= 0 ? (curPName[0] ? curPName : "(param)")
+                              : "Choose param\xE2\x80\xA6";
+}
+// The list's lines: the parameters a step can be made of that the search
+// leaves (every word of it), a thousand at most.
+std::vector<std::pair<int, std::string>> fxlStepAddParams_(const EditingFx& fx, const UserPluginMap* editing)
+{
+    std::vector<std::pair<int, std::string>> out;
+    const int pcount = editing
+        ? paramCountFor_(*editing, fx) : 0;
+    auto icontains = [](const char* hay, const char* needle) {
+        if (!needle || !needle[0]) return true;
+        if (!hay) return false;
+        // Additive: every whitespace token must be present.
+        return searchAllTokensCI_(
+            searchTokensLower_(needle), hay);
+    };
+    int shown = 0;
+    for (const auto& ent :
+             stepParamsFor_(fx, editing, pcount)) {
+        const char* pn = ent.second.c_str();
+        if (shown >= 1024) break;
+        if (!icontains(pn, g_fxlAddFilter)) continue;
+        ++shown;
+        out.push_back(ent);
+    }
+    return out;
+}
+// Value picker — the discrete options of the chosen param, or with a live FX
+// the value a stepless one has now.
+FxlStepAddOpts fxlStepAddOpts_(const EditingFx& fx, const UserPluginMap* editing, bool ceiling)
+{
+    FxlStepAddOpts o;
+    if (g_fxlAddParam < 0) return o;
+    double pStep = 1.0;
+    const int numSteps = fxlStepOptionCount_(fx, editing, g_fxlAddParam, pStep, ceiling);
+    if (numSteps >= 2) {
+        for (int i = 0; i < numSteps; ++i) {
+            float nrm = static_cast<float>(i * pStep);
+            if (nrm > 1.0f) nrm = 1.0f;
+            char vbuf[64] = {0};
+            if (fx.ok)
+                TrackFX_FormatParamValueNormalized(fx.tr,
+                    fx.fxIdx, g_fxlAddParam, nrm,
+                    vbuf, sizeof(vbuf));
+            o.options.emplace_back(nrm, vbuf[0] ? vbuf
+                                                : (i == 0 ? "OFF" : "ON"));
+        }
+    } else if (fx.ok) {
+        // Stepless: the value it has now. Set it in the plug-in's
+        // window, add it, set the next one.
+        o.current     = true;
+        o.currentNorm = static_cast<float>(
+            TrackFX_GetParamNormalized(fx.tr, fx.fxIdx,
+                                       g_fxlAddParam));
+        char vbuf[64] = {0};
+        TrackFX_FormatParamValueNormalized(fx.tr, fx.fxIdx,
+            g_fxlAddParam, o.currentNorm, vbuf, sizeof(vbuf));
+        char cid[112];
+        snprintf(cid, sizeof(cid),
+                 "Add current value (%s)",
+                 vbuf[0] ? vbuf : "?");
+        o.currentText = cid;
+    }
+    return o;
 }
 
 // ---- the UC1 view: the "Layer:" row, the off-face list, EXT FUNCS ---------------
