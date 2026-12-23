@@ -39,11 +39,49 @@ Json& Json::num(double v)
     return *this;
 }
 
+// How many bytes the UTF-8 character at v[i] has, 0 if what stands there is not
+// one (a byte of another encoding, a character cut in half, an overlong form).
+static size_t utf8CharLen(const std::string& v, size_t i)
+{
+    const auto at = [&](size_t k) { return k < v.size() ? static_cast<unsigned char>(v[k]) : 0u; };
+    const unsigned c = at(i);
+    const auto cont = [&](size_t k) { return (at(k) & 0xC0u) == 0x80u; };
+    if (c >= 0xC2 && c <= 0xDF) return cont(i + 1) ? 2 : 0;
+    if (c >= 0xE0 && c <= 0xEF) {
+        const unsigned b = at(i + 1);
+        if (!cont(i + 1) || !cont(i + 2)) return 0;
+        if (c == 0xE0 && b < 0xA0) return 0;   // overlong
+        if (c == 0xED && b > 0x9F) return 0;   // a surrogate
+        return 3;
+    }
+    if (c >= 0xF0 && c <= 0xF4) {
+        const unsigned b = at(i + 1);
+        if (!cont(i + 1) || !cont(i + 2) || !cont(i + 3)) return 0;
+        if (c == 0xF0 && b < 0x90) return 0;   // overlong
+        if (c == 0xF4 && b > 0x8F) return 0;   // beyond U+10FFFF
+        return 4;
+    }
+    return 0;
+}
+
 void Json::quote(const std::string& v)
 {
     s_ += '"';
-    for (const char ch : v) {
+    for (size_t i = 0; i < v.size();) {
+        const char ch = v[i];
         const auto c = static_cast<unsigned char>(ch);
+        if (c >= 0x80) {
+            // UTF-8 goes through as it is. ⛔ What is NOT UTF-8 must not: the
+            // state is a WebSocket text message, and one wrong byte in it ends
+            // the page's connection (a plug-in's parameter name in Latin-1, a
+            // name a fixed buffer cut inside a character). It becomes U+FFFD.
+            const size_t len = utf8CharLen(v, i);
+            if (len) s_.append(v, i, len);
+            else     s_ += "\xEF\xBF\xBD";
+            i += len ? len : 1;
+            continue;
+        }
+        ++i;
         switch (c) {
             case '"':  s_ += "\\\""; break;
             case '\\': s_ += "\\\\"; break;
@@ -56,7 +94,7 @@ void Json::quote(const std::string& v)
                     snprintf(u, sizeof(u), "\\u%04x", c);
                     s_ += u;
                 } else {
-                    s_ += ch;   // UTF-8 goes through as it is
+                    s_ += ch;
                 }
         }
     }

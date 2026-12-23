@@ -370,6 +370,18 @@ int main()
         return 1;
     }
     manualPane();
+    // ⛔ The state is a WebSocket text message: a byte that is not UTF-8 in it
+    // ends the page's connection (seen in WebKit: the page stays empty). A
+    // name in another encoding, or one cut inside a character, goes out as
+    // U+FFFD instead.
+    {
+        uf8::webui::Json o;
+        o.str("180\xB0 \xC3\xA4 \xE2\x80");
+        if (o.text() != "\"180\xEF\xBF\xBD \xC3\xA4 \xEF\xBF\xBD\xEF\xBF\xBD\"") {
+            std::printf("  FAIL json: a string that is not UTF-8 went into the state as it is\n");
+            ++g_bad;
+        }
+    }
     if (g_bad) {
         std::printf("FAILED: %d\n", g_bad);
         return 1;
