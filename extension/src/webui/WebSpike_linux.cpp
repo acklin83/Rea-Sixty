@@ -43,7 +43,7 @@ void spawnDetached(const char* prog, const std::string& arg)
             // 23.12.2026, Chrome held REAPER's listening ports after REAPER had quit.
             long max = sysconf(_SC_OPEN_MAX);
             if (max < 0 || max > 65536) max = 65536;
-            for (int fd = 3; fd < max; ++fd) close(fd);
+            for (int fd = 3; fd < max; ++fd) ::close(fd);
             execlp(prog, prog, arg.c_str(), static_cast<char*>(nullptr));
             _exit(127);
         }

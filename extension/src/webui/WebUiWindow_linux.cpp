@@ -30,7 +30,10 @@ bool spawnDetached(const std::vector<std::string>& args)
             // 23.12.2026, Chrome held REAPER's listening ports after REAPER had quit.
             long max = sysconf(_SC_OPEN_MAX);
             if (max < 0 || max > 65536) max = 65536;
-            for (int fd = 3; fd < max; ++fd) close(fd);
+            // ⛔ ::close, with the colons: this namespace has a close(int) of its own
+            // (the window's), and without them the loop called that one and closed
+            // nothing. Found by looking at Chrome's open files on Linux.
+            for (int fd = 3; fd < max; ++fd) ::close(fd);
             std::vector<char*> argv;
             for (const std::string& a : args) argv.push_back(const_cast<char*>(a.c_str()));
             argv.push_back(nullptr);
