@@ -64,3 +64,22 @@ Then: Bindings out of the WIP gate, check on the StoerPC, stage 4 (FX Learn).
   open. To look at in stage 7.
 - At 1170 px width the three editor cards are narrow: the built-in field cuts
   its text and the LED rows wrap.
+
+## Stage 6 on the way: panel, banner, ring (same day)
+
+Built by a helper in its own worktree, merged as `a7872cc0` and `036d7fbb`:
+new factory colours and spacing after the mockup, Archivo (two TrueType
+instances in `extension/scripts/fonts`, embedded, written to
+`Scripts/rea-sixty/fonts/`, loaded with `ImGui_CreateFontFromFile`; without the
+file the scripts draw in 'sans-serif' as before; signs Archivo lacks are drawn
+in 'sans-serif'). A colour the user has set stays; only untouched keys take the
+new factory value. The inserts overlay is unchanged (the mockup keeps its
+colours). New ctest `companion_scripts` (needs Lua 5.3+ on the build machine;
+CI has none, so it does not run there).
+
+Checked on the StoerPC (Ubuntu, REAPER 7.65, build `036d7fbb`) with
+`extension/tools/companion_windows_cycle.lua`: the panel as shipped, with every
+block on and empty, the banner with one and two changes, the ring. Archivo
+loads, the triangles and arrows are signs and not "?", buttons and lists have
+the new look. Not checked: Mac and Windows, a panel with colours a user has set
+(only by the test), the right-click menus.

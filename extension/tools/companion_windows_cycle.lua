@@ -159,6 +159,10 @@ log("start")
 local function step()
   local now = reaper.time_precise()
   if phase == "wait" and now - t0 > 3.0 then
+    -- The panel reads its place and size once, at its start: large enough for
+    -- the step with every block on, so nothing of it is cut off in the picture.
+    -- (A panel the extension has already started keeps the size it has.)
+    hold("focused_panel_imgui_rect", "140,560,940,250", true)
     local ok = start("rea_sixty_focused_panel_imgui.lua", "focused_panel_imgui_running")
            and start("rea_sixty_mode_banner.lua", "mode_banner_running")
     if not ok then
