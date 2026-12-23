@@ -961,4 +961,31 @@ void MixerWindow::onRunTick()
     }
 }
 
+// ── For the web settings window (webui/WebUi.cpp) ────────────────────────────
+// The same two tables this window draws from, so the two cannot drift apart.
+void settingsRailForWeb(void (*row)(const char* label, const char* id, bool separatorBefore, void* user), void* user)
+{
+    for (const RailEntry& e : kRail) row(e.label, e.id, e.separatorBefore, user);
+}
+
+// The hits for `query` as the rail lists them: the label, the line under it, the
+// whole trail (the tooltip) and the id of the pane it lives in. The filter and
+// the matcher are the result list's own.
+void settingsSearchForWeb(const char* query,
+                          void (*hit)(const char* label, const char* second, const char* crumb, const char* paneId,
+                                      void* user),
+                          void* user)
+{
+    const std::vector<std::string> toks = settingsSearchTokens(query);
+    if (toks.empty()) return;
+    for (const SearchEntry& s : kSearchIndex) {
+        if (!reasixty_settingsShowsDevice(s.dev)) continue;
+        if (s.needsOrc && !reasixty_rmeAvailable()) continue;
+        const std::string crumb = searchBreadcrumb(s, /*withGroup*/ true);
+        if (!settingsSearchMatches(toks, crumb)) continue;
+        const std::string second = searchParentTrail(s);
+        hit(s.label, second.c_str(), crumb.c_str(), railIdFor(s.section), user);
+    }
+}
+
 } // namespace uf8

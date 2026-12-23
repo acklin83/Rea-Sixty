@@ -1,0 +1,19 @@
+#pragma once
+//
+// Rea-Sixty's settings as a web window (.local-docs/gui-facelift/BAUPLAN.md,
+// stage 1): the shell. One local server (LocalPageServer), one window per page
+// set (WebUiWindow), the page embedded in the extension (extension/webui), and
+// one model per pane (WebUiModel.h).
+//
+// ⇨ HIDDEN FOR NOW. It runs from its own action, "Rea-Sixty: Settings (web,
+// in progress)", and the ImGui window stays the settings window until every
+// pane has moved.
+//
+namespace uf8::webui {
+
+// Main thread. Opens the web settings window, or closes it when it is open.
+void toggleSettings();
+// REAPER is unloading the extension.
+void shutdown();
+
+} // namespace uf8::webui

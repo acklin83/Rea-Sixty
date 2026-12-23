@@ -1,0 +1,124 @@
+#!/usr/bin/env python3
+"""Every text of a settings pane must be in its web page, word for word.
+
+The settings move from the ImGui window to a web window pane by pane
+(src/webui, webui/). While both exist, a label that is in the old pane and not
+in the new page is a control the move forgot, and that is the one mistake this
+move must not make. This reads the string literals of the pane's draw function
+and looks for each in the page's script and its model.
+
+Only what the user reads is compared: ids after "##" are dropped, format
+strings are cut at their first placeholder, and the developer-only block of
+About (behind rea_sixty/dev_probes) is left out, because the web page does not
+have it.
+
+Run from anywhere:  python3 extension/tools/check_webui_labels.py
+"""
+import re
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+
+# pane: (source file, function, files of the web page, literals that are not text)
+PANES = {
+    "about": (
+        "src/SettingsScreen.cpp", "void SettingsScreen::drawAbout",
+        ["webui/app.js", "src/webui/Model_About.cpp"],
+        {"rea_sixty", "dev_probes", "0", "reaper_uf8_frames.log", "reaper_uf8_colors.log"},
+    ),
+}
+
+LITERAL = re.compile(r'"((?:[^"\\\n]|\\.)*)"')
+
+
+def function_body(src: str, signature: str) -> str:
+    start = src.index(signature)
+    end = src.index("\n}\n", start)
+    return src[start:end]
+
+
+def without_dev_probes(body: str) -> str:
+    """Cuts the block that only a developer sees (About)."""
+    m = re.search(r'if \(const char\* dp = GetExtState\("rea_sixty", "dev_probes"\);', body)
+    if not m:
+        return body
+    end = body.find("dev_probes ends HERE", m.start())
+    if end < 0:
+        sys.exit("check_webui_labels: the dev_probes block has no end marker any more")
+    return body[:m.start()] + body[body.index("\n", end):]
+
+
+def unescape(s: str) -> str:
+    """A C++ literal as the text it stands for (\\xNN bytes are UTF-8)."""
+    out, i = bytearray(), 0
+    while i < len(s):
+        m = re.match(r"\\x([0-9A-Fa-f]{2})", s[i:])
+        if m:
+            out.append(int(m.group(1), 16))
+            i += 4
+        elif s.startswith('\\"', i):
+            out += b'"'
+            i += 2
+        elif s.startswith("\\n", i):
+            out += b"\n"
+            i += 2
+        elif s.startswith("\\\\", i):
+            out += b"\\"
+            i += 2
+        else:
+            out += s[i].encode("utf-8")
+            i += 1
+    return out.decode("utf-8", "replace")
+
+
+def literals(body: str):
+    """The texts of the pane: adjacent literals joined, as the compiler joins them."""
+    body = re.sub(r"//[^\n]*", "", body)
+    out, pos = [], 0
+    while True:
+        m = LITERAL.search(body, pos)
+        if not m:
+            break
+        text, pos = m.group(1), m.end()
+        while True:
+            n = re.compile(r'\s*"((?:[^"\\\n]|\\.)*)"').match(body, pos)
+            if not n:
+                break
+            text += n.group(1)
+            pos = n.end()
+        out.append(unescape(text))
+    return out
+
+
+def readable(text: str) -> str:
+    text = text.split("##")[0]              # ImGui ids are never shown
+    text = re.split(r"%[-0-9.]*[a-zA-Z]", text)[0]   # up to the first placeholder
+    return " ".join(text.split())
+
+
+def main() -> int:
+    bad = 0
+    for pane, (src_file, signature, page_files, skip) in PANES.items():
+        src = (ROOT / src_file).read_text(encoding="utf-8", errors="replace")
+        body = without_dev_probes(function_body(src, signature))
+        page = " ".join(" ".join((ROOT / f).read_text(encoding="utf-8").split()) for f in page_files)
+        seen = set()
+        for lit in literals(body):
+            text = readable(lit)
+            if len(text) < 3 or text in skip or text in seen:
+                continue
+            seen.add(text)
+            if text not in page:
+                print(f"  {pane}: in the old pane, not in the web page: {text!r}")
+                bad += 1
+        print(f"check_webui_labels: {pane}: {len(seen)} texts compared")
+    if bad:
+        print(f"check_webui_labels: {bad} text(s) missing from the web page")
+        return 1
+    print("check_webui_labels: every text of the moved panes is in its web page")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

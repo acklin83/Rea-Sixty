@@ -1,0 +1,129 @@
+// The Mac's windows for Rea-Sixty's web pages: an NSWindow with a WKWebView, made
+// straight in AppKit like the other .mm files here (macos_pin_fx_gui.mm says why
+// SWELL is not asked). Compiled with ARC. Measured in stage 0 (WebSpike.h): a web
+// view comes up inside REAPER's process and takes letters and paste as it is.
+#import <AppKit/AppKit.h>
+#import <WebKit/WebKit.h>
+
+#include "WebUiWindow.h"
+
+@interface RSWebWindow : NSObject <NSWindowDelegate, WKNavigationDelegate, WKUIDelegate>
+@property (nonatomic, strong) NSWindow*  window;
+@property (nonatomic, strong) WKWebView* web;
+@property (nonatomic, assign) int        ident;
+@end
+
+@implementation RSWebWindow
+
+- (void)buildWithTitle:(NSString*)title width:(int)width height:(int)height
+{
+    NSRect want = NSMakeRect(0, 0, width, height);
+    const NSRect screen = NSScreen.mainScreen.visibleFrame;
+    want.size.width  = MIN(want.size.width, screen.size.width);
+    want.size.height = MIN(want.size.height, screen.size.height);
+    self.window = [[NSWindow alloc] initWithContentRect:want
+                                              styleMask:NSWindowStyleMaskTitled | NSWindowStyleMaskClosable
+                                                      | NSWindowStyleMaskMiniaturizable | NSWindowStyleMaskResizable
+                                                backing:NSBackingStoreBuffered
+                                                  defer:NO];
+    self.window.title = title;
+    self.window.contentMinSize = NSMakeSize(720, 480);
+    self.window.releasedWhenClosed = NO;
+    self.window.delegate = self;
+    // The page is dark: no white flash before it has drawn.
+    self.window.backgroundColor = [NSColor colorWithSRGBRed:0x19 / 255.0 green:0x1A / 255.0 blue:0x1D / 255.0 alpha:1];
+    [self.window center];
+    // Where it was last, and how big: macOS keeps it under this name.
+    [self.window setFrameAutosaveName:[NSString stringWithFormat:@"ReaSixtyWeb%d", self.ident]];
+    self.web = [[WKWebView alloc] initWithFrame:self.window.contentView.bounds
+                                  configuration:[[WKWebViewConfiguration alloc] init]];
+    self.web.autoresizingMask = NSViewWidthSizable | NSViewHeightSizable;
+    self.web.navigationDelegate = self;
+    self.web.UIDelegate = self;
+    [self.window.contentView addSubview:self.web];
+}
+
+- (void)webView:(WKWebView*)webView didFinishNavigation:(WKNavigation*)navigation { webView.alphaValue = 1; }
+
+- (void)webView:(WKWebView*)webView didFailProvisionalNavigation:(WKNavigation*)navigation withError:(NSError*)error
+{
+    webView.alphaValue = 1;
+    uf8::webui::window::logLine("mac: the page did not load: %s", error.localizedDescription.UTF8String ?: "?");
+}
+
+- (void)webViewWebContentProcessDidTerminate:(WKWebView*)webView
+{
+    uf8::webui::window::logLine("mac: the web content process ended, loading the page again");
+    [webView reload];
+}
+
+// A link that opens a new window goes to the browser.
+- (WKWebView*)webView:(WKWebView*)webView createWebViewWithConfiguration:(WKWebViewConfiguration*)configuration
+   forNavigationAction:(WKNavigationAction*)navigationAction windowFeatures:(WKWindowFeatures*)windowFeatures
+{
+    if (navigationAction.request.URL) [NSWorkspace.sharedWorkspace openURL:navigationAction.request.URL];
+    return nil;
+}
+
+- (void)windowWillClose:(NSNotification*)note
+{
+    // Nothing of the page stays alive behind a closed window.
+    [self.web loadHTMLString:@"" baseURL:nil];
+    uf8::webui::window::closed(self.ident);
+}
+
+@end
+
+namespace {
+RSWebWindow* g_win[uf8::webui::window::kWindows] = {};
+bool validId(int id) { return id >= 0 && id < uf8::webui::window::kWindows; }
+}
+
+namespace uf8::webui::window {
+
+const char* platName() { return "mac"; }
+
+bool open(int id, const std::string& url, const char* title, int width, int height)
+{
+    if (!validId(id)) return false;
+    if (!g_win[id]) {
+        g_win[id] = [[RSWebWindow alloc] init];
+        g_win[id].ident = id;
+        [g_win[id] buildWithTitle:[NSString stringWithUTF8String:title ? title : "Rea-Sixty"] width:width height:height];
+    }
+    RSWebWindow* w = g_win[id];
+    if (!w.window || !w.web) return false;
+    if (!w.window.isVisible) {
+        NSURL* u = [NSURL URLWithString:[NSString stringWithUTF8String:url.c_str()]];
+        if (!u) return false;
+        w.web.alphaValue = 0;   // shown when it has drawn
+        [w.web loadRequest:[NSURLRequest requestWithURL:u]];
+    }
+    [NSApp activateIgnoringOtherApps:YES];
+    [w.window makeKeyAndOrderFront:nil];
+    return true;
+}
+
+void close(int id)
+{
+    if (validId(id) && g_win[id].window.isVisible) [g_win[id].window close];
+}
+
+bool visible(int id) { return validId(id) && g_win[id] != nil && g_win[id].window.isVisible; }
+
+bool isKey()
+{
+    NSWindow* key = NSApp.keyWindow;
+    if (!key) return false;
+    for (RSWebWindow* w : g_win)
+        if (w != nil && w.window == key) return true;
+    return false;
+}
+
+void eval(int id, const std::string& js)
+{
+    if (!visible(id)) return;
+    [g_win[id].web evaluateJavaScript:[NSString stringWithUTF8String:js.c_str()] completionHandler:nil];
+}
+
+} // namespace uf8::webui::window

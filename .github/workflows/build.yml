@@ -172,6 +172,12 @@ jobs:
         if: matrix.container == '' && runner.os == 'macOS'
         run: python3 extension/tools/check_no_std_snprintf.py
 
+      # Source-only: the settings move to a web window pane by pane. A text that
+      # is in the old pane and not in the new page is a control the move forgot.
+      - name: Verify every text of a moved pane is in its web page
+        if: matrix.container == '' && runner.os == 'macOS'
+        run: python3 extension/tools/check_webui_labels.py
+
       # Source-only: the public docs for extension authors and the DAW bridge
       # name every orc.* call, event, manifest field and bridge "ev" the code
       # has, and none it does not (orc-extensions-plan section 17, stage 6).

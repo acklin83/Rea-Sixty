@@ -356,6 +356,37 @@ if(WIN32)
         DEPENDS ${REASIXTY_WINUSB_INF_HEADER})
 endif()
 
+# The web settings window's page (webui/), embedded the same way: one header per
+# file, served from memory by src/webui/WebUi.cpp. No file beside the extension.
+set(REASIXTY_WEBUI_HEADERS "")
+foreach(pair
+        "index.html|webui_index_html.h|kWebUiIndexHtml"
+        "app.css|webui_app_css.h|kWebUiAppCss"
+        "app.js|webui_app_js.h|kWebUiAppJs"
+        "archivo.woff2|webui_archivo_woff2.h|kWebUiArchivoWoff2")
+    string(REPLACE "|" ";" parts "${pair}")
+    list(GET parts 0 webui_file)
+    list(GET parts 1 webui_header)
+    list(GET parts 2 webui_symbol)
+    set(webui_src "${CMAKE_CURRENT_SOURCE_DIR}/webui/${webui_file}")
+    set(webui_out "${CMAKE_CURRENT_BINARY_DIR}/generated/${webui_header}")
+    add_custom_command(
+        OUTPUT ${webui_out}
+        COMMAND ${CMAKE_COMMAND}
+            -DSRCFILE=${webui_src}
+            -DOUTFILE=${webui_out}
+            -DSYMBOL=${webui_symbol}
+            -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/embed_factory_bundle.cmake
+        DEPENDS
+            ${webui_src}
+            ${CMAKE_CURRENT_SOURCE_DIR}/cmake/embed_factory_bundle.cmake
+        COMMENT "Embedding webui/${webui_file}"
+        VERBATIM
+    )
+    list(APPEND REASIXTY_WEBUI_HEADERS ${webui_out})
+endforeach()
+add_custom_target(reasixty_webui_gen ALL DEPENDS ${REASIXTY_WEBUI_HEADERS})
+
 add_library(reaper_uf8 MODULE
     src/main.cpp
     # Per-platform location of our diagnostic logs (/tmp vs %TEMP%)
@@ -462,6 +493,15 @@ add_library(reaper_uf8 MODULE
     src/webui/WebSpike.cpp
     src/webui/WebSpike_win.cpp
     src/webui/WebSpike_linux.cpp
+    # The web settings window (BAUPLAN.md, stage 1): the local server (with ORC's
+    # HTTP and WebSocket half), the shell, one model per pane, a window per platform.
+    src/webui/LocalPageServer.cpp
+    orc/WebSocket.cpp
+    "${WDL_DIR}/WDL/sha.cpp"
+    src/webui/WebUi.cpp
+    src/webui/Model_About.cpp
+    src/webui/WebUiWindow_win.cpp
+    src/webui/WebUiWindow_linux.cpp
 )
 
 if(APPLE)
@@ -487,8 +527,8 @@ if(APPLE)
     set_source_files_properties(src/macos_http.mm PROPERTIES
         COMPILE_FLAGS "-fno-objc-arc")
     # The stage-0 web test window (WKWebView). New code, so with ARC.
-    target_sources(reaper_uf8 PRIVATE src/webui/WebSpike_mac.mm)
-    set_source_files_properties(src/webui/WebSpike_mac.mm PROPERTIES
+    target_sources(reaper_uf8 PRIVATE src/webui/WebSpike_mac.mm src/webui/WebUiWindow_mac.mm)
+    set_source_files_properties(src/webui/WebSpike_mac.mm src/webui/WebUiWindow_mac.mm PROPERTIES
         COMPILE_FLAGS "-fobjc-arc")
 endif()
 
@@ -625,6 +665,9 @@ add_dependencies(reaper_uf8 reasixty_assignment_hud_lua_gen)
 add_dependencies(reaper_uf8 reasixty_focused_panel_lua_gen)
 add_dependencies(reaper_uf8 reasixty_mode_banner_lua_gen)
 add_dependencies(reaper_uf8 reasixty_user_manual_gen)
+add_dependencies(reaper_uf8 reasixty_webui_gen)
+set_source_files_properties(src/webui/WebUi.cpp
+    PROPERTIES OBJECT_DEPENDS "${REASIXTY_WEBUI_HEADERS}")
 # Recompile the manual renderer whenever the embedded header changes so a
 # fresh docs/user-manual.md propagates into the binary.
 set_source_files_properties(src/ManualView.cpp
@@ -1329,8 +1372,25 @@ if(APPLE OR WIN32)
     add_test(NAME orc_phones_server COMMAND test_orc_phones_server)
 endif()
 
+# The server behind Rea-Sixty's web windows (src/webui/LocalPageServer), end to
+# end over loopback on a port the system hands the test.
+add_executable(test_webui_server tests/test_webui_server.cpp
+    src/webui/LocalPageServer.cpp orc/WebSocket.cpp
+    src/Sha256.cpp "${WDL_DIR}/WDL/sha.cpp")
+target_include_directories(test_webui_server PRIVATE src orc "${WDL_DIR}")
+target_link_libraries(test_webui_server PRIVATE Threads::Threads)
+add_test(NAME webui_server COMMAND test_webui_server)
+# The web settings window's page without REAPER (tools/webui_demo.cpp): the real
+# embedded page from the real server, to look at in a browser. Built on request.
+add_executable(webui_demo EXCLUDE_FROM_ALL tools/webui_demo.cpp
+    src/webui/LocalPageServer.cpp orc/WebSocket.cpp
+    src/Sha256.cpp "${WDL_DIR}/WDL/sha.cpp")
+target_include_directories(webui_demo PRIVATE src orc "${WDL_DIR}" ${CMAKE_CURRENT_BINARY_DIR}/generated)
+target_link_libraries(webui_demo PRIVATE Threads::Threads)
+add_dependencies(webui_demo reasixty_webui_gen)
+
 foreach(t test_orc_keys test_orc_handover test_orc_phones test_orc_websocket
-          test_rme_osc test_rme_input test_rme_softkeys test_rme_face)
+          test_rme_osc test_rme_input test_rme_softkeys test_rme_face test_webui_server)
     orc_windows_settings(${t})
 endforeach()
 if(WIN32)
