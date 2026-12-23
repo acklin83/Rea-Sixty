@@ -360,8 +360,45 @@ def readable(text: str) -> str:
     return " ".join(text.split())
 
 
-def main() -> int:
+def learn_slots() -> int:
+    """FX Learn's UC1: the controls of the extension's table, of the page's
+    drawing and of the demo's stand-ins must be the same, knob for knob.
+
+    A control is named cs_<link index> or bc_<link index> in all three
+    (src/webui/FxLearnBackend_Surface.h). One that the drawing lacks could never
+    be learned in the web window; one that only the drawing has takes no click.
+    """
+    src = (ROOT / "src/SettingsScreen.cpp").read_text(encoding="utf-8", errors="replace")
+    start = src.index("constexpr Uc1Control kUc1Controls[] = {")
+    table = re.sub(r"//[^\n]*", "", src[start:src.index("\n};", start)])
+    ext = {}
+    for kind, link, dom in re.findall(r"\{\s*Uc1Control::(\w+),\s*(\d+),\s*uf8::Domain::(\w+)", table):
+        ext[("bc_" if dom == "BusComp" else "cs_") + link] = kind == "Knob"
+    js = (ROOT / "webui/devices.js").read_text(encoding="utf-8")
+    full = js[js.index("function uc1Full("):js.index("const DEV = {")]
+    page = {}
+    for call, slot in re.findall(r"\b(kn|ky)\(\d+, \d+, '((?:cs|bc)_\d+)'", full):
+        page[slot] = call == "kn"
+    stubs = (ROOT / "tools/webui_demo_stubs_fxlearn.cpp").read_text(encoding="utf-8")
+    demo = {slot: knob == "true" for slot, knob in re.findall(r'\{"((?:cs|bc)_\d+)", "[^"]*", (true|false)\}', stubs)}
     bad = 0
+    for name, other in (("the page's drawing (webui/devices.js, uc1Full)", page), ("the demo's stand-ins (kCsFace, kBcFace)", demo)):
+        for slot in sorted(set(ext) | set(other)):
+            if slot not in other:
+                print(f"  learn slots: {slot} is in kUc1Controls, not in {name}")
+            elif slot not in ext:
+                print(f"  learn slots: {slot} is in {name}, not in kUc1Controls")
+            elif ext[slot] != other[slot]:
+                print(f"  learn slots: {slot} is a {'knob' if ext[slot] else 'key'} in kUc1Controls, not in {name}")
+            else:
+                continue
+            bad += 1
+    print(f"check_webui_labels: learn slots: {len(ext)} UC1 controls compared")
+    return bad
+
+
+def main() -> int:
+    bad = learn_slots()
     for pane, (src_file, signature, page_files, skip) in PANES.items():
         src = (ROOT / src_file).read_text(encoding="utf-8", errors="replace")
         body = without_dev_probes(function_body(src, signature))
