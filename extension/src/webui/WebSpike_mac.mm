@@ -6,6 +6,29 @@
 
 #include "WebSpike.h"
 
+// AppKit asks the key window for a key equivalent before the main menu, and the
+// menu is where REAPER's shortcuts sit. Field E of round 2: while it has the
+// keyboard, a plain key goes straight to whoever is typing.
+@interface RSSpikeWindow : NSWindow
+@end
+
+@implementation RSSpikeWindow
+- (BOOL)performKeyEquivalent:(NSEvent*)event
+{
+    if (event.type == NSEventTypeKeyDown) {
+        const bool take = uf8::webspike::windowTakesKeys()
+            && !(event.modifierFlags & (NSEventModifierFlagCommand | NSEventModifierFlagControl));
+        uf8::webspike::logLine("mac: key equivalent asked, key code %d, %s", static_cast<int>(event.keyCode),
+                               take ? "taken for the field" : "left to AppKit");
+        if (take) {
+            [self.firstResponder keyDown:event];
+            return YES;
+        }
+    }
+    return [super performKeyEquivalent:event];
+}
+@end
+
 @interface RSWebSpike : NSObject <NSWindowDelegate, WKScriptMessageHandler, WKNavigationDelegate>
 @property (nonatomic, strong) NSWindow*  window;
 @property (nonatomic, strong) WKWebView* web;
@@ -15,8 +38,8 @@
 
 - (void)build
 {
-    const NSRect want = NSMakeRect(0, 0, 760, 600);
-    self.window = [[NSWindow alloc] initWithContentRect:want
+    const NSRect want = NSMakeRect(0, 0, 800, 680);
+    self.window = [[RSSpikeWindow alloc] initWithContentRect:want
                                               styleMask:NSWindowStyleMaskTitled | NSWindowStyleMaskClosable
                                                       | NSWindowStyleMaskMiniaturizable | NSWindowStyleMaskResizable
                                                 backing:NSBackingStoreBuffered

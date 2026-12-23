@@ -40,6 +40,8 @@ const char* platName();
 void fromPage(const std::string& kind, const std::string& text);
 // The window went away (close box, or platClose).
 void windowClosed();
+// Field E of round 2: the window hands plain keys to its field before the menu.
+bool windowTakesKeys();
 void logLine(const char* fmt, ...);
 
 } // namespace uf8::webspike
