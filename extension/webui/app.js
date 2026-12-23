@@ -559,7 +559,7 @@ function formPage(pageId) {
         shape = now; cards = []; parts = []; popups = [];
         // `host`: where the next line goes, the card, a table's cell or a list
         // folded out. `last`: the line before, for a control that shares it.
-        let card = null, host = null, last = null, table = null, tr = null;
+        let card = null, host = null, last = null, table = null, tr = null, tableHost = null;
         const unders = [];
         const folds = [];
         for (const it of form) {
@@ -575,11 +575,12 @@ function formPage(pageId) {
           if (it.k === 'table') {
             table = el('table', 'tbl');
             if (it.head.length) { const r = el('tr'); for (const h of it.head) r.appendChild(el('th', '', h)); table.appendChild(r); }
-            card.appendChild(table); parts.push(null); continue;
+            // Where the table stands is where its lines would: the card, or a dialog or a fold in it.
+            tableHost = host; host.appendChild(table); parts.push(null); continue;
           }
           if (it.k === 'tr') { tr = el('tr'); tr.dataset.head = it.head ? 1 : ''; table.appendChild(tr); parts.push(null); continue; }
           if (it.k === 'td') { host = el(tr.dataset.head ? 'th' : 'td'); tr.appendChild(host); last = null; parts.push(null); continue; }
-          if (it.k === 'endtable') { host = card; last = null; table = tr = null; parts.push(null); continue; }
+          if (it.k === 'endtable') { host = tableHost || card; last = null; table = tr = tableHost = null; parts.push(null); continue; }
           if (it.k === 'fold') {
             // A line that is clicked, and what is under it. Nested folds and a
             // fold inside a list work: the place to go back to is kept per fold.
