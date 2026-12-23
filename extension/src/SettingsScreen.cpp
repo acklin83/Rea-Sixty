@@ -37,6 +37,7 @@
 #include "webui/BindingsBackend.h"
 #include "webui/BindingsBackend_Layers.h"
 #include "webui/FxLearnBackend.h"
+#include "webui/FxLearnBackend_Surface.h"
 #include "HttpClient.h"     // in-app "Publish to exchange" upload
 #include "reaper_imgui_functions.h"
 #include "reaper_plugin_functions.h"
@@ -1217,6 +1218,7 @@ static bool softKeyDropTarget_(ImGui_Context* ctx, const char* type,
 // switch) for a moment: true once, so the caller switches there and the drop
 // lands on the page it opened (FX Learn, forum list 2026-12-14, #22). `key`
 // names the switch; leaving it re-arms.
+constexpr double kDragDwellSeconds = 0.45;   // also what the web window's page waits
 static bool dragDwellSwitch_(ImGui_Context* ctx, const char* type, const char* key)
 {
     static std::string sKey;
@@ -1234,7 +1236,7 @@ static bool dragDwellSwitch_(ImGui_Context* ctx, const char* type, const char* k
     const double now = ImGui_GetTime(ctx);
     if (sKey != key || frame > sFrame + 2) { sKey = key; sSince = now; sFired = false; }
     sFrame = frame;
-    if (!sFired && now - sSince > 0.45) { sFired = true; return true; }
+    if (!sFired && now - sSince > kDragDwellSeconds) { sFired = true; return true; }
     return false;
 }
 
@@ -13605,6 +13607,8 @@ void        fxlCurvePreset_(const uf8::KnobTravel& sl, int which);
 // The feel presets' menu.
 std::string fxlFeelSlotLabel_(int i);
 bool        fxlFeelAnyUsed_();
+bool        fxlFeelSave_(int i, const feel_presets::KnobFeel& current);
+bool        fxlFeelNameCommit_();
 // "Knob travel:" of a menu (UC1 knob, UF8 V-Pot).
 struct FxlTravel {
     bool        stepped = false;   // the parameter has steps: Min and Max snap to them
@@ -15182,11 +15186,7 @@ void drawFeelNamePrompt_(ImGui_Context* ctx)
                                         g_feelNamePrompt.buf,
                                         sizeof(g_feelNamePrompt.buf),
                                         &inFlags, nullptr);
-    if (commit && g_feelNamePrompt.slot >= 0 && g_feelNamePrompt.buf[0]) {
-        g_feelNamePrompt.pending.name = g_feelNamePrompt.buf;
-        feel_presets::set(g_feelNamePrompt.slot, g_feelNamePrompt.pending);
-        ImGui_CloseCurrentPopup(ctx);
-    }
+    if (commit && fxlFeelNameCommit_()) ImGui_CloseCurrentPopup(ctx);
     ImGui_EndPopup(ctx);
 }
 
@@ -15205,19 +15205,8 @@ void drawFeelPresetMenu_(
         for (int i = 0; i < feel_presets::kCount; ++i) {
             snprintf(lbl, sizeof(lbl), "%s##sv_%s_%d",
                      fxlFeelSlotLabel_(i).c_str(), idScope, i);
-            if (ImGui_MenuItem(ctx, lbl, nullptr, nullptr, nullptr)) {
-                if (presets[i].used) {
-                    // Overwrite in place, keeping the slot's name — no rename
-                    // dialog. The dialog path didn't reliably overwrite an
-                    // already-used slot, so the old feel came back on Apply
-                    // (Frank 2026-06-02).
-                    feel_presets::KnobFeel nf = current();
-                    nf.name = presets[i].name;
-                    feel_presets::set(i, nf);
-                } else {
-                    requestFeelSave_(i, current(), "");
-                }
-            }
+            if (ImGui_MenuItem(ctx, lbl, nullptr, nullptr, nullptr))
+                fxlFeelSave_(i, current());
         }
         ImGui_EndMenu(ctx);
     }
@@ -25108,6 +25097,34 @@ bool fxlFeelAnyUsed_()
     for (const auto& p : feel_presets::get()) if (p.used) { anyUsed = true; break; }
     return anyUsed;
 }
+// "Save feel to" a slot. True: the slot is empty, so a name is asked for first
+// (the prompt is staged, fxlFeelNameCommit_ saves).
+bool fxlFeelSave_(int i, const feel_presets::KnobFeel& current)
+{
+    const auto& presets = feel_presets::get();
+    if (presets[i].used) {
+        // Overwrite in place, keeping the slot's name — no rename
+        // dialog. The dialog path didn't reliably overwrite an
+        // already-used slot, so the old feel came back on Apply
+        // (Frank 2026-06-02).
+        feel_presets::KnobFeel nf = current;
+        nf.name = presets[i].name;
+        feel_presets::set(i, nf);
+        return false;
+    }
+    requestFeelSave_(i, current, "");
+    return true;
+}
+// Enter in "Preset name (Enter to save):". True: saved; an empty name saves nothing.
+bool fxlFeelNameCommit_()
+{
+    if (g_feelNamePrompt.slot >= 0 && g_feelNamePrompt.buf[0]) {
+        g_feelNamePrompt.pending.name = g_feelNamePrompt.buf;
+        feel_presets::set(g_feelNamePrompt.slot, g_feelNamePrompt.pending);
+        return true;
+    }
+    return false;
+}
 
 // ---- a push / step cycle's list ---------------------------------------------------
 // Discrete-options probe: option count (>=2) for a param, or
@@ -28425,10 +28442,10 @@ void SettingsScreen::drawFxLearn(ImGui_Context* ctx)
 // the fxl…_ functions before drawFxLearnEditor_, which the ImGui pane calls
 // too: nothing is decided here.
 //
-// ⇨ NOT HERE YET, with the surface views: the editor's click-and-turn polls
-// (UC1, EXT FUNCS, UF8, UF1 in drawFxLearnEditor_), ESC ending a listen, the
-// modifier tap that changes the edit layer. They run in the ImGui pane only;
-// what arms a listen from the web window has to bring them here (shownTick).
+// The surface views (webui/FxLearnBackend_Surface.h) are at the end of this
+// section. shownTick() runs what the ImGui editor does under its top rows as it
+// draws: the click-and-turn polls, the modifier tap that changes the edit
+// layer, the views following the hardware (surfaceTick_).
 namespace fxlweb {
 
 namespace {
@@ -28534,6 +28551,31 @@ AutoLearnRow previewRow(const Row& r, int kind, int i)
 
 } // namespace
 
+namespace {
+// A field of the page has the keyboard (setBusy).
+bool g_busy = false;
+// The UF1's pages as the last tick settled them.
+FxlUf1Pages g_uf1Pages;
+
+// What the ImGui editor does under its top rows as it draws, in its order: the
+// four click-and-turn polls, the tap of a modifier that changes the layer the
+// UC1 view edits (Normal is forced for UF8 and UF1), and the UF8's fader bank
+// and the UF1's page following the hardware.
+void surfaceTick_(const UserPluginMap* editing)
+{
+    const PluginMap* topo = canonicalTopology_(editing->domain);
+    // A domain without a layout: the editor shows nothing below its top rows.
+    if (!topo && editing->domain != uf8::Domain::None) return;
+    fxlListenPolls_(editing, topo);
+    editing = editingMap();   // a poll that bound something changed the catalog
+    if (!editing) return;
+    const int mockup = fxlMockupFor_(editing);
+    fxlEditLayerTick_(mockup, g_busy);
+    if (mockup == 1) g_uf8EditingFaderBank = ::reasixty_uf8FaderBank();
+    if (mockup == 2) g_uf1Pages = fxlUf1PagesTick_();
+}
+} // namespace
+
 void shownTick()
 {
     g_scanned = false;
@@ -28546,6 +28588,7 @@ void shownTick()
     pumpUpload_();
     fxlGrSmoothTick_(editing, g_fx);
     if (g_previewShown) fxlAutoLearnListenPoll_(editing);
+    surfaceTick_(editing);
 }
 
 Shown shown()
@@ -29119,6 +29162,1194 @@ void autoLearnApply()
     if (editing) fxlApplyAutoLearn_(editing);
 }
 void autoLearnCancel() { g_previewShown = false; }
+
+// ---- the surface views (webui/FxLearnBackend_Surface.h) -------------------------
+// What the UC1, UF8 and UF1 views show and do, through the same fxl…_ functions
+// the ImGui views draw from: nothing is decided here. A control is named by its
+// slot (the header says how).
+namespace {
+
+static_assert(kCtlLabelMaxBytes == static_cast<int>(sizeof(g_fxlLabelBuf)) - 1, "webui/FxLearnBackend_Surface.h names the display label's length");
+static_assert(kStepFilterMaxBytes == static_cast<int>(sizeof(g_fxlAddFilter)) - 1, "webui/FxLearnBackend_Surface.h names the step search's length");
+static_assert(kFeelNameMaxBytes == static_cast<int>(sizeof(g_feelNamePrompt.buf)) - 1, "webui/FxLearnBackend_Surface.h names a feel preset's name length");
+
+// The web window shows the curve editor (on g_curveEditorTarget).
+bool g_curveShown = false;
+// Where a dragged control was picked up: the layer, the banks or the page may
+// move on under the drag (a rest on a layer button, a bank key, a page).
+struct Grab {
+    int dev = -1;        // 0 UC1, 1 UF8, 2 UF1
+    int a = 0, b = 0, c = 0;   // UC1: link index, layer, class. UF8: fader bank, V-Pot bank, strip. UF1: soft-keys, position.
+} g_grab;
+
+// The control a slot names, on the surface shown.
+struct SlotRef {
+    int dev = -1;                        // 0 UC1, 1 UF8, 2 UF1; -1 = no such control here
+    const Uc1Control* uc1 = nullptr;
+    const Uf8Control* uf8 = nullptr;     // not for a colour bar
+    bool bar = false;                    // a UF8 strip's colour bar
+    int  strip = 0;                      // UF8: 0..7
+    bool softKeys = false;               // UF1
+    int  idx = 0;                        // UF1: 0..3
+};
+// "tsk_3": the number after `prefix`, 1-based, as 0-based; -1 = not this prefix.
+int numbered(const std::string& slot, const char* prefix, int count)
+{
+    const size_t n = std::strlen(prefix);
+    if (slot.compare(0, n, prefix) != 0 || slot.size() == n) return -1;
+    for (size_t i = n; i < slot.size(); ++i)
+        if (slot[i] < '0' || slot[i] > '9') return -1;
+    const int v = std::atoi(slot.c_str() + n);
+    return (v >= 1 && v <= count) ? v - 1 : -1;
+}
+const Uf8Control* uf8Control(int kind, int strip)
+{
+    int n = 0;
+    const Uf8Control* tbl = uf8Controls_(&n);
+    for (int i = 0; i < n; ++i)
+        if (tbl[i].kind == kind && (tbl[i].strip == strip || kind == Uf8Control::BankLeftBtn || kind == Uf8Control::BankRightBtn))
+            return &tbl[i];
+    return nullptr;
+}
+std::string uc1SlotName(const Uc1Control& c)
+{
+    return std::string(c.domain == uf8::Domain::BusComp ? "bc_" : "cs_") + std::to_string(c.linkIdx);
+}
+SlotRef slotRef(const UserPluginMap* editing, const std::string& slot)
+{
+    SlotRef r;
+    if (!editing) return r;
+    const int mockup = fxlMockupFor_(editing);
+    if (mockup == 0) {
+        // Only the controls of the map's own domain take anything.
+        for (int i = 0; i < kUc1ControlsCount; ++i) {
+            const Uc1Control& c = kUc1Controls[i];
+            if (c.domain != editing->domain || uc1SlotName(c) != slot) continue;
+            r.dev = 0;
+            r.uc1 = &c;
+            break;
+        }
+    } else if (mockup == 1) {
+        struct Kind { const char* prefix; int kind; };
+        static const Kind kKinds[] = {
+            {"tsk_", Uf8Control::TopSoftKey}, {"vpot_", Uf8Control::VPot}, {"solo_", Uf8Control::SoloBtn},
+            {"cut_", Uf8Control::CutBtn},     {"sel_", Uf8Control::SelBtn}, {"fader_", Uf8Control::Fader},
+        };
+        for (const Kind& k : kKinds) {
+            const int strip = numbered(slot, k.prefix, 8);
+            if (strip < 0) continue;
+            r.uf8 = uf8Control(k.kind, strip);
+            r.strip = strip;
+        }
+        if (slot == "bank_left")  r.uf8 = uf8Control(Uf8Control::BankLeftBtn, 0);
+        if (slot == "bank_right") r.uf8 = uf8Control(Uf8Control::BankRightBtn, 0);
+        if (const int strip = numbered(slot, "bar_", 8); strip >= 0) {
+            r.bar = true;
+            r.strip = strip;
+        }
+        if (r.uf8 || r.bar) r.dev = 1;
+    } else if (mockup == 2) {
+        const int sk = numbered(slot, "sk_", uf8::kUserUf1PerPage);
+        const int vp = numbered(slot, "vp_", uf8::kUserUf1PerPage);
+        if (sk >= 0 || vp >= 0) {
+            r.dev = 2;
+            r.softKeys = sk >= 0;
+            r.idx = sk >= 0 ? sk : vp;
+        }
+    }
+    return r;
+}
+// The UF8 view follows the hardware's fader bank, as its ImGui view does each
+// time it draws; its controls then read the V-Pot bank (fxlUf8Ctl_).
+void uf8Follow()
+{
+    g_uf8EditingFaderBank = ::reasixty_uf8FaderBank();
+}
+bool isUf8Nav(const Uf8Control& c)
+{
+    return c.kind == Uf8Control::BankLeftBtn || c.kind == Uf8Control::BankRightBtn;
+}
+int paletteRgb(int index)
+{
+    int n = 0;
+    const uf8::PaletteRgb* palette = uf8::selPaletteRgb(&n);
+    if (index < 0 || index >= n) return -1;
+    return (int(palette[index].r) << 16) | (int(palette[index].g) << 8) | int(palette[index].b);
+}
+int stateOf(int fxlState)
+{
+    switch (fxlState) {
+        case kFxlCtlMissing:   return kCtlMissing;
+        case kFxlCtlListening: return kCtlListening;
+        case kFxlCtlBound:     return kCtlBound;
+        case kFxlCtlSteps:     return kCtlBound;      // a cycle of its own counts as bound
+        case kFxlCtlInherited: return kCtlInherited;
+        default:               return kCtlUnbound;
+    }
+}
+void dragTexts(SurfaceCtl& s, const std::string& what)
+{
+    s.dragMove = softKeyDragTextFor_(uf8::bindings::SoftKeyDrop::Swap, what);
+    s.dragCopy = softKeyDragTextFor_(uf8::bindings::SoftKeyDrop::Copy, what);
+}
+
+} // namespace
+
+void setBusy(bool busy) { g_busy = busy; }
+bool listening() { return fxlAnyListen_(); }
+void cancelListens() { fxlCancelListens_(); }
+
+Surface surface()
+{
+    Surface out;
+    const UserPluginMap* editing = resolve();
+    if (!editing) return out;
+    out.device = fxlMockupFor_(editing);
+#if defined(__APPLE__)
+    out.copyWithAlt = false;
+#else
+    out.copyWithAlt = true;
+#endif
+    out.dwellMs = static_cast<int>(kDragDwellSeconds * 1000.0);
+    if (out.device == 0) {
+        const PluginMap* topo = canonicalTopology_(editing->domain);
+        if (!topo) { out.drawn = false; return out; }
+        if (editing->domain != uf8::Domain::ChannelStrip && editing->domain != uf8::Domain::BusComp) {
+            out.noSchematic = true;
+            return out;
+        }
+        out.part = editing->domain == uf8::Domain::BusComp ? "bc" : "cs";
+        for (int i = 0; i < kUc1ControlsCount; ++i) {
+            const Uc1Control& ctrl = kUc1Controls[i];
+            if (ctrl.domain != editing->domain) continue;
+            const FxlUc1Ctl c = fxlUc1Ctl_(ctrl, *topo);
+            SurfaceCtl s;
+            s.slot  = uc1SlotName(ctrl);
+            s.state = stateOf(fxlUc1State_(c));
+            if (c.exists) {
+                s.tip        = fxlUc1Tip_(c, g_fx);
+                s.takesParam = true;
+                s.family     = fxlUc1Class_(ctrl);
+                s.dragFrom   = c.isMapped && !c.isListen;
+                dragTexts(s, c.slot->name ? c.slot->name : "control");
+            }
+            s.inverted = c.isMapped && c.inverted;
+            if (c.isMapped && ctrl.kind == Uc1Control::Knob && c.knobCustom) {
+                s.travel    = true;
+                s.travelMin = c.rangeMin;
+                s.travelMax = c.rangeMax;
+                s.curve     = c.hasCurve;
+            }
+            out.controls.push_back(std::move(s));
+        }
+    } else if (out.device == 1) {
+        uf8Follow();
+        int n = 0;
+        const Uf8Control* tbl = uf8Controls_(&n);
+        static const char* const kPrefix[] = {"fader_", "vpot_", "tsk_", "solo_", "cut_", "sel_"};
+        for (int i = 0; i < n; ++i) {
+            const Uf8Control& ctrl = tbl[i];
+            const FxlUf8Ctl c = fxlUf8Ctl_(ctrl);
+            SurfaceCtl s;
+            s.state = stateOf(fxlUf8State_(c));
+            if (ctrl.kind == Uf8Control::TopSoftKey) {
+                s.slot   = kPrefix[ctrl.kind] + std::to_string(ctrl.strip + 1);
+                s.text   = fxlUf8SoftKeyText_(ctrl.strip);
+                s.active = fxlUf8SoftKeyActive_(ctrl.strip);
+                s.dwell  = true;
+            } else {
+                s.slot = ctrl.kind == Uf8Control::BankLeftBtn ? "bank_left"
+                       : ctrl.kind == Uf8Control::BankRightBtn ? "bank_right"
+                       : kPrefix[ctrl.kind] + std::to_string(ctrl.strip + 1);
+                s.tip        = fxlUf8Tip_(ctrl, c, g_fx);
+                s.takesParam = true;
+                s.inverted   = c.isMapped && (ctrl.kind == Uf8Control::Fader || ctrl.kind == Uf8Control::VPot)
+                            && uf8Inverted_(ctrl.kind, ctrl.strip, c.bank);
+                if (ctrl.kind == Uf8Control::VPot) {
+                    s.family   = 0;
+                    s.dragFrom = c.isMapped && !c.isListen;
+                    dragTexts(s, fxlUf8DragName_(ctrl.strip));
+                }
+            }
+            out.controls.push_back(std::move(s));
+        }
+        const int bank = reasixty_softKeyBankRaw();
+        for (int strip = 0; strip < 8; ++strip) {
+            SurfaceCtl s;
+            s.slot = "bar_" + std::to_string(strip + 1);
+            const uint32_t rgb = getUf8StripColour_(strip, bank);
+            s.tint = rgb ? static_cast<int>(rgb) : -1;
+            s.tip  = fxlUf8BarTip_(strip, bank);
+            out.controls.push_back(std::move(s));
+        }
+    } else {
+        for (const bool softKeys : {true, false}) {
+            for (int i = 0; i < uf8::kUserUf1PerPage; ++i) {
+                const FxlUf1Cell c = fxlUf1Cell_(g_fx, softKeys, i);
+                SurfaceCtl s;
+                s.slot  = (softKeys ? "sk_" : "vp_") + std::to_string(i + 1);
+                s.state = c.isListen ? kCtlListening : c.isMapped ? kCtlBound : c.isInherited ? kCtlInherited : kCtlUnbound;
+                s.text  = c.isListen ? fxlUf1ListeningText_() : c.shown;
+                s.tip   = fxlUf1CellTip_(c, softKeys, i);
+                s.tint  = c.tintText ? static_cast<int>(c.ledRgb & 0xFFFFFFu) : -1;
+                s.takesParam = true;
+                s.family     = softKeys ? 0 : 1;
+                s.dragFrom   = c.isMapped && !c.isListen;
+                dragTexts(s, c.shown);
+                out.controls.push_back(std::move(s));
+            }
+        }
+    }
+    return out;
+}
+
+void surfaceClick(const std::string& slot)
+{
+    const UserPluginMap* editing = resolve();
+    const SlotRef r = slotRef(editing, slot);
+    if (r.dev == 0) {
+        const PluginMap* topo = canonicalTopology_(editing->domain);
+        if (!topo) return;
+        const FxlUc1Ctl c = fxlUc1Ctl_(*r.uc1, *topo);
+        if (c.exists) fxlUc1Click_(*r.uc1, c);
+    } else if (r.dev == 1 && r.uf8) {
+        uf8Follow();
+        // Mockup TopSoftKey N click = bank N switch in the editor's view,
+        // also onto a bank with no V-Pot bound yet.
+        if (r.uf8->kind == Uf8Control::TopSoftKey) reasixty_setSoftKeyBank(r.strip);
+        else                                       fxlUf8Click_(*r.uf8, fxlUf8Ctl_(*r.uf8));
+    } else if (r.dev == 2) {
+        fxlUf1Click_(fxlUf1Cell_(g_fx, r.softKeys, r.idx), r.softKeys);
+    }
+}
+
+void surfaceDropParam(const std::string& slot, int param)
+{
+    const UserPluginMap* editing = resolve();
+    const SlotRef r = slotRef(editing, slot);
+    if (r.dev < 0 || param < 0 || param >= paramCountFor_(*editing, g_fx)) return;
+    if (r.dev == 0) {
+        const PluginMap* topo = canonicalTopology_(editing->domain);
+        if (topo && findSlotByLinkIdx(*topo, r.uc1->linkIdx)) fxlUc1DropParam_(*r.uc1, *topo, param);
+    } else if (r.dev == 1 && r.uf8 && r.uf8->kind != Uf8Control::TopSoftKey) {
+        uf8Follow();
+        fxlUf8DropParam_(*r.uf8, fxlUf8Ctl_(*r.uf8), param);
+    } else if (r.dev == 2) {
+        fxlUf1DropParam_(fxlUf1Cell_(g_fx, r.softKeys, r.idx), r.softKeys, param);
+    }
+}
+
+void surfaceGrab(const std::string& slot)
+{
+    g_grab = {};
+    const UserPluginMap* editing = resolve();
+    const SlotRef r = slotRef(editing, slot);
+    if (r.dev == 0) {
+        const PluginMap* topo = canonicalTopology_(editing->domain);
+        if (!topo) return;
+        const FxlUc1Ctl c = fxlUc1Ctl_(*r.uc1, *topo);
+        if (c.exists && c.isMapped && !c.isListen) g_grab = {0, r.uc1->linkIdx, g_fxLearnEditLayer, fxlUc1Class_(*r.uc1)};
+    } else if (r.dev == 1 && r.uf8 && r.uf8->kind == Uf8Control::VPot) {
+        uf8Follow();
+        const FxlUf8Ctl c = fxlUf8Ctl_(*r.uf8);
+        if (c.isMapped && !c.isListen) g_grab = {1, g_uf8EditingFaderBank, c.bank, r.strip};
+    } else if (r.dev == 2) {
+        const FxlUf1Cell c = fxlUf1Cell_(g_fx, r.softKeys, r.idx);
+        if (c.isMapped && !c.isListen) g_grab = {2, r.softKeys ? 1 : 0, c.pos, 0};
+    }
+}
+
+void surfaceDropControl(const std::string& to, bool meta, bool alt)
+{
+    const Grab from = g_grab;
+    g_grab = {};
+    const UserPluginMap* editing = resolve();
+    const SlotRef r = slotRef(editing, to);
+    if (r.dev < 0 || r.dev != from.dev) return;
+    const bool copy = softKeyDropFor_(meta, alt) == uf8::bindings::SoftKeyDrop::Copy;
+    if (r.dev == 0) {
+        const PluginMap* topo = canonicalTopology_(editing->domain);
+        if (topo && findSlotByLinkIdx(*topo, r.uc1->linkIdx)) fxlUc1DropControl_(from.a, from.b, from.c, *r.uc1, copy);
+    } else if (r.dev == 1 && r.uf8) {
+        uf8Follow();
+        fxlUf8DropVpot_(from.a, from.b, from.c, *r.uf8, fxlUf8Ctl_(*r.uf8), copy);
+    } else if (r.dev == 2) {
+        fxlUf1DropCell_(from.a == 1, from.b, r.softKeys, fxlUf1Cell_(g_fx, r.softKeys, r.idx).pos, copy);
+    }
+}
+
+void surfaceDwell(const std::string& key)
+{
+    const UserPluginMap* editing = resolve();
+    if (!editing) return;
+    const int mockup = fxlMockupFor_(editing);
+    // Only the drag that is under way opens anything, and only on its own surface.
+    if (g_grab.dev != mockup) return;
+    const size_t colon = key.find(':');
+    if (colon == std::string::npos) return;
+    const std::string what = key.substr(0, colon);
+    const int n = std::atoi(key.c_str() + colon + 1);
+    if (mockup == 0 && what == "layer") {
+        if (n >= 0 && n < kNumFxLayers) g_fxLearnEditLayer = n;
+    } else if (mockup == 1 && what == "tsk") {
+        if (n >= 1 && n <= 8) reasixty_setSoftKeyBank(n - 1);
+    } else if (mockup == 1 && what == "fbank") {
+        if (n >= 0 && n < uf8::kUserUf8FaderBankCount) fxlUf8SetFaderBank_(n);
+    } else if (mockup == 2 && what == "page") {
+        if (n >= 0 && n < g_uf1Pages.shownPages) fxlUf1PickPage_(g_uf1Pages, n);
+    }
+}
+
+// ---- the rows around the drawing ---------------------------------------------------
+Uc1Row uc1Row()
+{
+    Uc1Row r;
+    r.layer = g_fxLearnEditLayer;
+    if (g_fxLearnEditLayer != uf8::FxLayer::Normal) r.hint = fxlLayerHint_();
+    r.unbindAllText = fxlUc1UnbindAllText_();
+    return r;
+}
+void uc1SetLayer(int layer)
+{
+    if (layer >= 0 && layer < kNumFxLayers) g_fxLearnEditLayer = layer;
+}
+void uc1CopyFromNormal()
+{
+    if (resolve() && g_fxLearnEditLayer != uf8::FxLayer::Normal) copyNormalToEditLayer_();
+}
+void uc1UnbindAll()
+{
+    if (resolve()) fxlUc1UnbindAll_();
+}
+
+std::vector<OffFace> offFace()
+{
+    std::vector<OffFace> out;
+    const UserPluginMap* editing = resolve();
+    if (!editing || fxlMockupFor_(editing) != 0) return out;
+    const PluginMap* topo = canonicalTopology_(editing->domain);
+    if (!topo) return out;
+    for (const FxlOffFace& o : fxlOffFace_(editing, topo, g_fx)) out.push_back({o.linkIdx, o.row});
+    return out;
+}
+void offFaceClear(int linkIdx)
+{
+    for (const OffFace& o : offFace())
+        if (o.linkIdx == linkIdx) { fxlOffFaceClear_(linkIdx); return; }
+}
+
+ExtFuncs extFuncs()
+{
+    ExtFuncs out;
+    const UserPluginMap* editing = resolve();
+    if (!editing || fxlMockupFor_(editing) != 0 || editing->domain != uf8::Domain::ChannelStrip) return out;
+    out.shown      = true;
+    out.noSnapshot = editing->paramSnapshot.empty();
+    for (int slot = 0; slot < static_cast<int>(editing->extFuncs.size()); ++slot) {
+        const auto& e = editing->extFuncs[static_cast<size_t>(slot)];
+        out.slots.push_back({g_listeningExt == slot, e.name, e.vst3Param, fxlExtPreview_(editing, slot)});
+    }
+    return out;
+}
+namespace {
+// The map with its EXT FUNCS slot `slot`, null if there is none.
+const UserPluginMap* extMap(int slot)
+{
+    const UserPluginMap* editing = resolve();
+    if (!editing || fxlMockupFor_(editing) != 0 || editing->domain != uf8::Domain::ChannelStrip) return nullptr;
+    return (slot >= 0 && slot < static_cast<int>(editing->extFuncs.size())) ? editing : nullptr;
+}
+} // namespace
+std::vector<Choice> extParamChoices(int slot)
+{
+    std::vector<Choice> out;
+    const UserPluginMap* editing = extMap(slot);
+    if (!editing) return out;
+    const int cur = editing->extFuncs[static_cast<size_t>(slot)].vst3Param;
+    for (const auto& pi : editing->paramSnapshot) out.push_back({pi.name, pi.vst3Param, pi.vst3Param == cur});
+    return out;
+}
+void extToggleLearn(int slot)
+{
+    if (extMap(slot)) fxlExtToggleLearn_(slot);
+}
+void extSetName(int slot, const std::string& text)
+{
+    if (const UserPluginMap* editing = extMap(slot))
+        setExtFunc_(slot, fieldText(text, kExtNameMaxBytes), editing->extFuncs[static_cast<size_t>(slot)].vst3Param);
+}
+void extSetParam(int slot, int param)
+{
+    const UserPluginMap* editing = extMap(slot);
+    if (!editing) return;
+    bool known = param < 0;
+    for (const auto& pi : editing->paramSnapshot) known = known || pi.vst3Param == param;
+    if (known) setExtFunc_(slot, editing->extFuncs[static_cast<size_t>(slot)].name, param < 0 ? -1 : param);
+}
+void extSendToUf1(int slot)
+{
+    const UserPluginMap* editing = extMap(slot);
+    if (!editing) return;
+    const auto e = editing->extFuncs[static_cast<size_t>(slot)];   // by value: the call below changes the catalog
+    if (e.vst3Param >= 0) sendToUf1_(g_editingMatch, e.vst3Param, e.name);
+}
+
+Uf8Row uf8Row()
+{
+    Uf8Row r;
+    r.faderBank  = ::reasixty_uf8FaderBank();
+    r.faderBanks = uf8::kUserUf8FaderBankCount;
+    return r;
+}
+void uf8SetFaderBank(int bank)
+{
+    if (resolve() && bank >= 0 && bank < uf8::kUserUf8FaderBankCount) fxlUf8SetFaderBank_(bank);
+}
+void uf8UnbindAll()
+{
+    if (resolve()) fxlUf8UnbindAll_();
+}
+
+Uf1Row uf1Row()
+{
+    Uf1Row r;
+    const UserPluginMap* editing = resolve();
+    if (!editing) return r;
+    const FxlUf1Pages& pg = g_uf1Pages;
+    for (int p = 0; p < pg.shownPages; ++p) r.pages.push_back({fxlUf1PageLabel_(pg, p), fxlUf1PageIsSpare_(pg, p)});
+    r.page     = g_uf1EditingPage;
+    r.linked   = pg.linked;
+    r.eqShown  = showsDev(kDevUf1);
+    r.eqGlobal = ::reasixty_uf1EqGraphLearned();
+    r.eqMode   = uf1EqGraphMode_(g_editingMatch);
+    r.eqFollow = fxlUf1EqFollowLabel_(r.eqGlobal);
+    return r;
+}
+void uf1SetPage(int page)
+{
+    if (resolve() && page >= 0 && page < g_uf1Pages.shownPages) fxlUf1PickPage_(g_uf1Pages, page);
+}
+void uf1Fill(int which)
+{
+    if (resolve() && which >= 0 && which <= 2) fxlUf1Fill_(which, g_fx);
+}
+void uf1UnbindAll()
+{
+    if (resolve()) fxlUf1UnbindAll_();
+}
+void uf1SetEqGlobal(bool on) { ::reasixty_setUf1EqGraphLearned(on); }
+void uf1SetEqMode(int mode)
+{
+    if (resolve() && mode >= 0 && mode <= 2) setUf1EqGraph_(g_editingMatch, mode);
+}
+
+// ---- the menus ---------------------------------------------------------------------------
+std::vector<int> ledPalette()
+{
+    std::vector<int> out;
+    int n = 0;
+    uf8::selPaletteRgb(&n);
+    for (int i = 0; i < n; ++i) out.push_back(paletteRgb(i));
+    return out;
+}
+
+namespace {
+// A UC1 control with its state, if `slot` names one that has a menu.
+struct Uc1At {
+    bool              ok = false;
+    const Uc1Control* ctrl = nullptr;
+    const PluginMap*  topo = nullptr;
+    FxlUc1Ctl         c;
+};
+Uc1At uc1At(const std::string& slot)
+{
+    Uc1At a;
+    const UserPluginMap* editing = resolve();
+    const SlotRef r = slotRef(editing, slot);
+    if (r.dev != 0) return a;
+    a.topo = canonicalTopology_(editing->domain);
+    if (!a.topo) return a;
+    a.ctrl = r.uc1;
+    a.c    = fxlUc1Ctl_(*r.uc1, *a.topo);
+    a.ok   = fxlUc1HasMenu_(a.c);
+    return a;
+}
+bool isKnob(const Uc1At& a) { return a.ok && a.ctrl->kind == Uc1Control::Knob; }
+// A UF8 control with its state, if `slot` names one (not a colour bar).
+struct Uf8At {
+    bool              ok = false;
+    const Uf8Control* ctrl = nullptr;
+    FxlUf8Ctl         c;
+};
+Uf8At uf8At(const std::string& slot)
+{
+    Uf8At a;
+    const SlotRef r = slotRef(resolve(), slot);
+    if (r.dev != 1 || !r.uf8) return a;
+    uf8Follow();
+    a.ctrl = r.uf8;
+    a.c    = fxlUf8Ctl_(*r.uf8);
+    a.ok   = true;
+    return a;
+}
+// One that has the menu of a bound control: not a soft-key, and bound.
+bool hasUf8Menu(const Uf8At& a) { return a.ok && a.ctrl->kind != Uf8Control::TopSoftKey && a.c.isMapped; }
+bool isVpot(const Uf8At& a) { return hasUf8Menu(a) && a.ctrl->kind == Uf8Control::VPot; }
+// A UF1 cell with its state, if `slot` names one.
+struct Uf1At {
+    bool       ok = false;
+    bool       softKeys = false;
+    int        idx = 0;
+    FxlUf1Cell c;
+};
+Uf1At uf1At(const std::string& slot)
+{
+    Uf1At a;
+    const SlotRef r = slotRef(resolve(), slot);
+    if (r.dev != 2) return a;
+    a.softKeys = r.softKeys;
+    a.idx      = r.idx;
+    a.c        = fxlUf1Cell_(g_fx, r.softKeys, r.idx);
+    a.ok       = true;
+    return a;
+}
+Travel travelOf(const FxlTravel& t, float rangeMin, float rangeMax)
+{
+    Travel out;
+    out.rangeMin = rangeMin;
+    out.rangeMax = rangeMax;
+    out.note     = t.note;
+    out.reach    = t.reach;
+    return out;
+}
+FxlTravel uc1Travel(const Uc1At& a)
+{
+    const FxlUc1MenuVals mv = fxlUc1MenuVals_(a.ctrl->linkIdx);
+    return fxlTravel_(g_fx, a.c.mapped, mv.rangeMin, mv.rangeMax, mv.hasCurve, mv.sensitivity != 1.0f);
+}
+FxlTravel uf8Travel(const Uf8At& a, const uf8::KnobTravel& cur)
+{
+    return fxlTravel_(g_fx, a.c.mapped, cur.rangeMin, cur.rangeMax, !cur.curvePoints.empty(), cur.sensitivity != 1.0f);
+}
+} // namespace
+
+Uc1Menu uc1Menu(const std::string& slot)
+{
+    Uc1Menu m;
+    const Uc1At a = uc1At(slot);
+    if (!a.ok) return m;
+    const FxlUc1MenuVals mv = fxlUc1MenuVals_(a.ctrl->linkIdx);
+    m.has      = true;
+    m.title    = fxlUc1MenuTitle_(a.c, g_fx);
+    m.inverted = mv.inverted;
+    m.trackPolarityRow = fxlUc1HasTrackPolarity_(*a.ctrl);
+    m.trackPolarity    = m.trackPolarityRow && getUseTrackPolarity_();
+    m.steps    = a.c.isStepCycleCtrl;
+    m.knob     = a.ctrl->kind == Uc1Control::Knob;
+    m.bipolar  = mv.polarity == uf8::VPotPolarity::Bipolar;
+    if (m.knob) m.travel = travelOf(uc1Travel(a), mv.rangeMin, mv.rangeMax);
+    m.pushReset = mv.defaultNorm;
+    m.centre    = fxlShowCentre_(m.bipolar, mv.defaultNorm);
+    m.live      = g_fx.ok;
+    m.label     = mv.label;
+    m.bound     = a.c.isMapped;
+    return m;
+}
+void uc1SetTrackPolarity(bool on)
+{
+    if (resolve()) setUseTrackPolarity_(on);
+}
+void uc1ApplyFeelToAll(const std::string& slot)
+{
+    const Uc1At a = uc1At(slot);
+    if (isKnob(a)) applyFeelToAllSlots_(feelFromLinkSlot_(a.ctrl->linkIdx));
+}
+void uc1SendToUf1(const std::string& slot)
+{
+    const Uc1At a = uc1At(slot);
+    if (a.ok) fxlUc1SendToUf1_(a.ctrl->linkIdx);
+}
+
+Uf8KeyMenu uf8KeyMenu(const std::string& slot)
+{
+    Uf8KeyMenu m;
+    const Uf8At a = uf8At(slot);
+    if (!a.ok || a.ctrl->kind != Uf8Control::TopSoftKey) return m;
+    const int strip = a.ctrl->strip;
+    m.title  = fxlUf8SoftKeyMenuTitle_(strip);
+    m.label  = getUf8TopSoftKeyLabel_(strip);
+    m.colour = static_cast<int>(getUf8TopSoftKeyColour_(strip));
+    m.bound  = a.c.isMapped;
+    m.fillSequential = m.bound && fxlUf8CanFillSeq_(strip, a.c.mapped, g_fx);
+    return m;
+}
+void uf8KeySetColour(const std::string& slot, int paletteIndex)
+{
+    const Uf8At a = uf8At(slot);
+    if (!a.ok || a.ctrl->kind != Uf8Control::TopSoftKey) return;
+    const int rgb = paletteIndex < 0 ? 0xFFFFFF : paletteRgb(paletteIndex);
+    if (rgb >= 0) setUf8TopSoftKeyColour_(a.ctrl->strip, static_cast<uint32_t>(rgb));
+}
+void uf8KeyClearVpot(const std::string& slot)
+{
+    const Uf8At a = uf8At(slot);
+    if (a.ok && a.ctrl->kind == Uf8Control::TopSoftKey && a.c.isMapped) unbindUf8_(Uf8Control::VPot, a.ctrl->strip, a.c.bank);
+}
+
+Uf8Menu uf8Menu(const std::string& slot)
+{
+    Uf8Menu m;
+    const Uf8At a = uf8At(slot);
+    if (!hasUf8Menu(a)) return m;
+    const int strip = a.ctrl->strip, bank = a.c.bank;
+    m.has      = true;
+    m.kind     = a.ctrl->kind;
+    m.title    = fxlUf8MenuTitle_(*a.ctrl, a.c, g_fx);
+    m.inverted = uf8Inverted_(a.ctrl->kind, strip, bank);
+    m.live     = g_fx.ok;
+    if (a.ctrl->kind == Uf8Control::VPot) {
+        uf8::KnobTravel cur{};
+        m.travelShown = fetchUf8VPotTravel_(strip, bank, cur);
+        if (m.travelShown) m.travel = travelOf(uf8Travel(a, cur), cur.rangeMin, cur.rangeMax);
+        const FxlUf8VpotVals vv = fxlUf8VpotVals_(strip, bank);
+        m.mode      = vv.mode == uf8::VPotMode::Toggle ? 1 : vv.mode == uf8::VPotMode::StepCycle ? 2 : 0;
+        m.label     = vv.label;
+        m.pushReset = vv.deflt;
+        m.bipolar   = getUf8VPotPolarity_(strip, bank) == uf8::VPotPolarity::Bipolar;
+        m.centre    = fxlShowCentre_(m.bipolar, vv.deflt);
+    } else if (a.ctrl->kind == Uf8Control::Fader) {
+        m.label = fxlUf8FaderLabel_(strip);
+    } else {
+        m.colour = static_cast<int>(getUf8Colour_(a.ctrl->kind, strip, bank));
+    }
+    m.fillSequential = !isUf8Nav(*a.ctrl) && fxlUf8CanFillSeq_(strip, a.c.mapped, g_fx);
+    return m;
+}
+void uf8SetMode(const std::string& slot, int mode)
+{
+    const Uf8At a = uf8At(slot);
+    if (!isVpot(a)) return;
+    if (mode == 0)      setUf8VPotMode_(a.ctrl->strip, a.c.bank, uf8::VPotMode::Value);
+    else if (mode == 1) setUf8VPotMode_(a.ctrl->strip, a.c.bank, uf8::VPotMode::Toggle);
+    else if (mode == 2) fxlUf8SetStepCycle_(a.ctrl->strip, a.c.bank, a.c.mapped, g_fx);
+}
+void uf8SetColour(const std::string& slot, int paletteIndex)
+{
+    const Uf8At a = uf8At(slot);
+    if (!hasUf8Menu(a)) return;
+    const int kind = a.ctrl->kind;
+    if (kind != Uf8Control::SoloBtn && kind != Uf8Control::CutBtn && kind != Uf8Control::SelBtn) return;
+    const int rgb = paletteIndex < 0 ? 0 : paletteRgb(paletteIndex);
+    if (rgb >= 0) setUf8Colour_(kind, a.ctrl->strip, a.c.bank, static_cast<uint32_t>(rgb));
+}
+void fillSequential(const std::string& slot)
+{
+    const Uf8At a = uf8At(slot);
+    if (!a.ok || !a.c.isMapped || isUf8Nav(*a.ctrl)) return;
+    if (!fxlUf8CanFillSeq_(a.ctrl->strip, a.c.mapped, g_fx)) return;
+    // A soft-key fills its V-Pots.
+    const int kind = a.ctrl->kind == Uf8Control::TopSoftKey ? static_cast<int>(Uf8Control::VPot) : static_cast<int>(a.ctrl->kind);
+    fillSequentialUf8_(kind, a.ctrl->strip, a.c.bank, a.c.mapped, g_fx);
+}
+
+int uf8BarColour(const std::string& slot)
+{
+    const SlotRef r = slotRef(resolve(), slot);
+    if (r.dev != 1 || !r.bar) return 0;
+    uf8Follow();
+    return static_cast<int>(getUf8StripColour_(r.strip, reasixty_softKeyBankRaw()));
+}
+void uf8BarSetColour(const std::string& slot, int paletteIndex)
+{
+    const SlotRef r = slotRef(resolve(), slot);
+    if (r.dev != 1 || !r.bar) return;
+    uf8Follow();
+    const int rgb = paletteIndex < 0 ? 0 : paletteRgb(paletteIndex);
+    if (rgb >= 0) setUf8StripColour_(r.strip, reasixty_softKeyBankRaw(), static_cast<uint32_t>(rgb));
+}
+void uf8BarFillAll(int paletteIndex)
+{
+    const UserPluginMap* editing = resolve();
+    if (!editing || fxlMockupFor_(editing) != 1) return;
+    uf8Follow();
+    const int rgb = paletteIndex < 0 ? 0 : paletteRgb(paletteIndex);
+    if (rgb >= 0) fillAllStripColours_(reasixty_softKeyBankRaw(), static_cast<uint32_t>(rgb));
+}
+
+Uf1Menu uf1Menu(const std::string& slot)
+{
+    Uf1Menu m;
+    const Uf1At a = uf1At(slot);
+    if (!a.ok) return m;
+    const uf8::UserUf1Slot snap = fxlUf1Snap_(a.softKeys, a.c.pos);
+    m.softKey   = a.softKeys;
+    m.header    = fxlUf1MenuHeader_(a.c, a.softKeys, a.idx);
+    m.bound     = a.c.isMapped;
+    m.bipolar   = snap.polarity == uf8::VPotPolarity::Bipolar;
+    m.pushReset = snap.defaultNorm;
+    m.centre    = fxlShowCentre_(m.bipolar, snap.defaultNorm);
+    m.capture   = g_fx.ok && a.c.mapped >= 0;
+    if (a.softKeys) {
+        for (const Uf1SpecialChoice& c : kUf1Specials) m.actions.push_back(c.label);
+        m.action = fxlUf1SpecialIndex_(snap.special);
+        m.led    = static_cast<int>(snap.ledRgb & 0xFFFFFFu);
+        const FxlUf1StepColours sc = fxlUf1StepColours_(g_fx, a.c.pos, a.c.mapped);
+        m.stepColours        = sc.show;
+        m.stepColoursTooMany = sc.tooMany;
+        for (const FxlUf1StepColours::Row& row : sc.rows) m.stepRows.push_back({static_cast<int>(row.rgb & 0xFFFFFFu), row.text});
+    }
+    m.inverted = snap.inverted;
+    if (m.bound) {
+        const FxlUf1Uc1Targets ut = fxlUf1Uc1Targets_(g_fx);
+        m.sendState = ut.state;
+        for (const FxlUf1Uc1Targets::Item& it : ut.items) m.sendTargets.push_back({it.linkIdx, it.label});
+    }
+    m.nameCaption = fxlUf1NameCaption_(a.softKeys);
+    m.name        = fxlUf1NameSeed_(a.softKeys, a.c.pos, a.c.mapped);
+    m.nameClear   = fxlUf1NameClearable_(a.softKeys, a.c.pos, a.c.mapped);
+    return m;
+}
+void uf1Learn(const std::string& slot)
+{
+    const Uf1At a = uf1At(slot);
+    if (a.ok) fxlUf1Arm_(a.softKeys, a.c.pos);
+}
+void uf1SetAction(const std::string& slot, int action)
+{
+    const Uf1At a = uf1At(slot);
+    if (a.ok && a.softKeys && action >= 0 && action < static_cast<int>(std::size(kUf1Specials)))
+        setUf1Special_(a.c.pos, kUf1Specials[action].v);
+}
+void uf1SetLed(const std::string& slot, int paletteIndex)
+{
+    const Uf1At a = uf1At(slot);
+    if (!a.ok || !a.softKeys) return;
+    const int rgb = paletteIndex < 0 ? 0 : paletteRgb(paletteIndex);
+    if (rgb >= 0) setUf1LedRgb_(a.c.pos, static_cast<uint32_t>(rgb));
+}
+void uf1SetStepColour(const std::string& slot, int step, int paletteIndex)
+{
+    const Uf1At a = uf1At(slot);
+    if (!a.ok || !a.softKeys) return;
+    const FxlUf1StepColours sc = fxlUf1StepColours_(g_fx, a.c.pos, a.c.mapped);
+    if (step < 0 || step >= static_cast<int>(sc.rows.size())) return;
+    const int rgb = paletteIndex < 0 ? 0 : paletteRgb(paletteIndex);
+    if (rgb >= 0) setUf1StepRgb_(a.c.pos, step, static_cast<uint32_t>(rgb));
+}
+void uf1SendToUc1(const std::string& slot, int linkIdx)
+{
+    const Uf1At a = uf1At(slot);
+    if (!a.ok || !a.c.isMapped) return;
+    const FxlUf1Uc1Targets ut = fxlUf1Uc1Targets_(g_fx);
+    for (const FxlUf1Uc1Targets::Item& it : ut.items)
+        if (it.linkIdx == linkIdx) { fxlUf1SendToUc1_(a.softKeys, a.c.pos, linkIdx); return; }
+}
+
+void toggleInverted(const std::string& slot)
+{
+    if (const Uc1At a = uc1At(slot); a.ok) { toggleInverted_(a.ctrl->linkIdx); return; }
+    if (const Uf8At a = uf8At(slot); hasUf8Menu(a)) { toggleUf8Inverted_(a.ctrl->kind, a.ctrl->strip, a.c.bank); return; }
+    if (const Uf1At a = uf1At(slot); a.ok && a.c.isMapped) toggleUf1Inverted_(a.softKeys, a.c.pos);
+}
+void setBipolar(const std::string& slot, bool on)
+{
+    const uf8::VPotPolarity p = on ? uf8::VPotPolarity::Bipolar : uf8::VPotPolarity::Unipolar;
+    if (const Uc1At a = uc1At(slot); isKnob(a)) { setSlotPolarity_(a.ctrl->linkIdx, p); return; }
+    if (const Uf8At a = uf8At(slot); isVpot(a)) { setUf8VPotPolarity_(a.ctrl->strip, a.c.bank, p); return; }
+    if (const Uf1At a = uf1At(slot); a.ok && !a.softKeys) fxlUf1SetBipolar_(a.softKeys, a.c.pos, on);
+}
+void setRange(const std::string& slot, bool upper, double v)
+{
+    if (const Uc1At a = uc1At(slot); isKnob(a)) {
+        const float x = fxlTravelSnap_(uc1Travel(a), static_cast<float>(v));
+        if (upper) setSlotRangeMax_(a.ctrl->linkIdx, x);
+        else       setSlotRangeMin_(a.ctrl->linkIdx, x);
+        return;
+    }
+    if (const Uf8At a = uf8At(slot); isVpot(a)) {
+        uf8::KnobTravel cur{};
+        if (!fetchUf8VPotTravel_(a.ctrl->strip, a.c.bank, cur)) return;
+        const float x = fxlTravelSnap_(uf8Travel(a, cur), static_cast<float>(v));
+        if (upper) setUf8VPotRangeMax_(a.ctrl->strip, a.c.bank, x);
+        else       setUf8VPotRangeMin_(a.ctrl->strip, a.c.bank, x);
+    }
+}
+void captureRange(const std::string& slot, bool upper)
+{
+    if (!resolve() || !g_fx.ok) return;
+    int mapped = -1;
+    if (const Uc1At a = uc1At(slot); isKnob(a)) mapped = a.c.mapped;
+    else if (const Uf8At b = uf8At(slot); isVpot(b)) mapped = b.c.mapped;
+    else return;
+    setRange(slot, upper, TrackFX_GetParamNormalized(g_fx.tr, g_fx.fxIdx, mapped));
+}
+void resetRange(const std::string& slot)
+{
+    if (const Uc1At a = uc1At(slot); isKnob(a)) {
+        setSlotRangeMin_(a.ctrl->linkIdx, 0.0f);
+        setSlotRangeMax_(a.ctrl->linkIdx, 1.0f);
+        return;
+    }
+    if (const Uf8At a = uf8At(slot); isVpot(a)) {
+        setUf8VPotRangeMin_(a.ctrl->strip, a.c.bank, 0.0f);
+        setUf8VPotRangeMax_(a.ctrl->strip, a.c.bank, 1.0f);
+    }
+}
+void setPushReset(const std::string& slot, double v)
+{
+    if (const Uc1At a = uc1At(slot); isKnob(a)) { setSlotDefaultNorm_(a.ctrl->linkIdx, v); return; }
+    if (const Uf8At a = uf8At(slot); isVpot(a)) { setUf8DefaultNorm_(a.ctrl->strip, a.c.bank, v); return; }
+    if (const Uf1At a = uf1At(slot); a.ok && !a.softKeys) setUf1DefaultNorm_(a.softKeys, a.c.pos, v);
+}
+void capturePushReset(const std::string& slot)
+{
+    if (!resolve() || !g_fx.ok) return;
+    int mapped = -1;
+    if (const Uc1At a = uc1At(slot); isKnob(a)) mapped = a.c.mapped;
+    else if (const Uf8At b = uf8At(slot); isVpot(b)) mapped = b.c.mapped;
+    else if (const Uf1At c = uf1At(slot); c.ok && !c.softKeys && c.c.mapped >= 0) mapped = c.c.mapped;
+    else return;
+    setPushReset(slot, TrackFX_GetParamNormalized(g_fx.tr, g_fx.fxIdx, mapped));
+}
+void setLabel(const std::string& slot, const std::string& text)
+{
+    if (const Uc1At a = uc1At(slot); a.ok) {
+        setCustomLabel_(a.ctrl->linkIdx, fieldText(text, kCtlLabelMaxBytes));
+        g_fxlLabelLinkIdx = -1;   // the ImGui menu's field reads it again
+        return;
+    }
+    if (const Uf8At a = uf8At(slot); a.ok) {
+        const std::string t = fieldText(text, kUf8LabelMaxBytes);
+        if (a.ctrl->kind == Uf8Control::TopSoftKey)      setUf8TopSoftKeyLabel_(a.ctrl->strip, t);
+        else if (!hasUf8Menu(a))                         return;
+        else if (a.ctrl->kind == Uf8Control::VPot)       setUf8Label_(a.ctrl->strip, a.c.bank, t);
+        else if (a.ctrl->kind == Uf8Control::Fader)      setUf8FaderLabel_(a.ctrl->strip, t);
+        return;
+    }
+    if (const Uf1At a = uf1At(slot); a.ok) setUf1CustomLabel_(a.softKeys, a.c.pos, fieldText(text, kCtlLabelMaxBytes).c_str());
+}
+void clearBinding(const std::string& slot)
+{
+    if (const Uc1At a = uc1At(slot); a.ok) { fxlUc1Clear_(a.ctrl->linkIdx); return; }
+    if (const Uf8At a = uf8At(slot); hasUf8Menu(a)) { fxlUf8Clear_(*a.ctrl, a.c); return; }
+    if (const Uf1At a = uf1At(slot); a.ok && a.c.isMapped) unbindUf1_(a.softKeys, a.c.pos);
+}
+
+// ---- a push / step cycle's list ----------------------------------------------------------
+namespace {
+// The list a slot's menu carries, with how it is read and written.
+struct StepTarget {
+    bool ok = false;
+    bool uc1 = false;
+    int  boundParam = -1;
+    int  addKey = 0;
+    std::function<std::vector<uf8::PushStep>()>     read;
+    std::function<void(std::vector<uf8::PushStep>)> write;
+};
+StepTarget stepTarget(const std::string& slot)
+{
+    StepTarget t;
+    if (const Uc1At a = uc1At(slot); a.ok) {
+        if (!a.c.isStepCycleCtrl) return t;
+        const int linkIdx = a.ctrl->linkIdx;
+        t.ok = true;
+        t.uc1 = true;
+        t.boundParam = a.c.isMapped ? a.c.mapped : -1;
+        t.addKey = linkIdx;
+        t.read  = [linkIdx] { return slotPushSteps_(linkIdx); };
+        t.write = [linkIdx](std::vector<uf8::PushStep> v) { setSlotPushSteps_(linkIdx, std::move(v)); };
+        return t;
+    }
+    if (const Uf8At a = uf8At(slot); isVpot(a)) {
+        const int st = a.ctrl->strip, bk = a.c.bank;
+        if (fxlUf8VpotVals_(st, bk).mode != uf8::VPotMode::StepCycle) return t;
+        t.ok = true;
+        t.boundParam = a.c.mapped;
+        t.addKey = fxlUf8StepAddKey_(st, bk);
+        t.read  = [st, bk] { return uf8VpotSteps_(st, bk); };
+        t.write = [st, bk](std::vector<uf8::PushStep> v) { setUf8VpotSteps_(st, bk, std::move(v)); };
+        return t;
+    }
+    if (const Uf1At a = uf1At(slot); a.ok && a.softKeys) {
+        const int pp = a.c.pos;
+        t.ok = true;
+        t.boundParam = a.c.mapped;
+        t.addKey = fxlUf1StepAddKey_(pp);
+        t.read  = [pp] { return uf1PushSteps_(true, pp); };
+        t.write = [pp](std::vector<uf8::PushStep> v) { setUf1PushSteps_(true, pp, std::move(v)); };
+    }
+    return t;
+}
+// The list as it is shown, and "+ Add step" on this control.
+FxlStepList stepList(const StepTarget& t)
+{
+    fxlStepAddFor_(t.addKey);
+    return fxlStepList_(g_fx, editingMap(), t.boundParam, t.uc1, t.read());
+}
+} // namespace
+
+Steps steps(const std::string& slot)
+{
+    Steps out;
+    const StepTarget t = stepTarget(slot);
+    if (!t.ok) return out;
+    const UserPluginMap* editing = editingMap();
+    const FxlStepList l = stepList(t);
+    for (const uf8::PushStep& st : l.view) {
+        bool foreign = false;
+        StepRow row;
+        row.text      = fxlStepRowText_(g_fx, editing, l, st, &foreign);
+        row.enabled   = st.enabled;
+        row.removable = fxlStepRemovable_(l, foreign);
+        out.rows.push_back(std::move(row));
+    }
+    if (l.stored) out.resetLabel = fxlStepResetLabel_(l);
+    out.filter     = g_fxlAddFilter;
+    out.addPreview = fxlStepAddPreview_(g_fx, editing);
+    out.addParam   = g_fxlAddParam;
+    const FxlStepAddOpts ao = fxlStepAddOpts_(g_fx, editing, /*ceiling*/ !t.uc1);
+    for (const auto& o : ao.options) out.addOptions.push_back(o.second);
+    if (ao.current) out.addCurrent = ao.currentText;
+    return out;
+}
+std::vector<Choice> stepAddParams(const std::string& slot)
+{
+    std::vector<Choice> out;
+    const StepTarget t = stepTarget(slot);
+    if (!t.ok) return out;
+    fxlStepAddFor_(t.addKey);
+    for (const auto& ent : fxlStepAddParams_(g_fx, editingMap())) out.push_back({ent.second, ent.first, ent.first == g_fxlAddParam});
+    return out;
+}
+void stepSetEnabled(const std::string& slot, int row, bool on)
+{
+    const StepTarget t = stepTarget(slot);
+    if (!t.ok) return;
+    const FxlStepList l = stepList(t);
+    if (row < 0 || row >= static_cast<int>(l.view.size())) return;
+    std::vector<uf8::PushStep> v = l.view;
+    v[static_cast<size_t>(row)].enabled = on;
+    t.write(fxlStepCommit_(l, std::move(v)));
+}
+void stepRemove(const std::string& slot, int row)
+{
+    const StepTarget t = stepTarget(slot);
+    if (!t.ok) return;
+    const FxlStepList l = stepList(t);
+    if (row < 0 || row >= static_cast<int>(l.view.size())) return;
+    bool foreign = false;
+    fxlStepRowText_(g_fx, editingMap(), l, l.view[static_cast<size_t>(row)], &foreign);
+    if (!fxlStepRemovable_(l, foreign)) return;
+    std::vector<uf8::PushStep> v = l.view;
+    v.erase(v.begin() + row);
+    t.write(fxlStepCommit_(l, std::move(v)));
+}
+void stepMove(const std::string& slot, int from, int to)
+{
+    const StepTarget t = stepTarget(slot);
+    if (!t.ok) return;
+    const FxlStepList l = stepList(t);
+    const int n = static_cast<int>(l.view.size());
+    if (from < 0 || to < 0 || from == to || from >= n || to >= n) return;
+    t.write(fxlStepCommit_(l, fxlStepMoved_(l.view, from, to)));
+}
+void stepReset(const std::string& slot)
+{
+    const StepTarget t = stepTarget(slot);
+    if (t.ok && !t.read().empty()) t.write({});
+}
+void stepAddSetFilter(const std::string& slot, const std::string& text)
+{
+    const StepTarget t = stepTarget(slot);
+    if (!t.ok) return;
+    fxlStepAddFor_(t.addKey);
+    copyTo(g_fxlAddFilter, sizeof(g_fxlAddFilter), text);
+}
+void stepAddPickParam(const std::string& slot, int param)
+{
+    const StepTarget t = stepTarget(slot);
+    if (!t.ok) return;
+    fxlStepAddFor_(t.addKey);
+    const UserPluginMap* editing = editingMap();
+    if (!editing) return;
+    for (const auto& ent : stepParamsFor_(g_fx, editing, paramCountFor_(*editing, g_fx)))
+        if (ent.first == param) { g_fxlAddParam = param; return; }
+}
+void stepAddOption(const std::string& slot, int option)
+{
+    const StepTarget t = stepTarget(slot);
+    if (!t.ok) return;
+    const FxlStepList l = stepList(t);
+    const FxlStepAddOpts ao = fxlStepAddOpts_(g_fx, editingMap(), /*ceiling*/ !t.uc1);
+    if (option < 0 || option >= static_cast<int>(ao.options.size())) return;
+    // Appended to the list as shown, so the bound param's options are
+    // materialised too.
+    std::vector<uf8::PushStep> v = l.view;
+    v.push_back(uf8::PushStep{g_fxlAddParam, ao.options[static_cast<size_t>(option)].first, true});
+    t.write(fxlStepCommit_(l, std::move(v)));
+}
+void stepAddCurrent(const std::string& slot)
+{
+    const StepTarget t = stepTarget(slot);
+    if (!t.ok) return;
+    const FxlStepList l = stepList(t);
+    const FxlStepAddOpts ao = fxlStepAddOpts_(g_fx, editingMap(), /*ceiling*/ !t.uc1);
+    if (!ao.current) return;
+    std::vector<uf8::PushStep> v = l.view;
+    v.push_back(uf8::PushStep{g_fxlAddParam, ao.currentNorm, true});
+    t.write(fxlStepCommit_(l, std::move(v)));
+}
+
+// ---- feel presets -----------------------------------------------------------------------------
+namespace {
+// The knob a slot names, as the feel presets read and write it.
+struct FeelTarget {
+    bool ok = false;
+    std::function<feel_presets::KnobFeel()>            current;
+    std::function<void(const feel_presets::KnobFeel&)> apply;
+};
+FeelTarget feelTarget(const std::string& slot)
+{
+    FeelTarget t;
+    if (const Uc1At a = uc1At(slot); isKnob(a)) {
+        const int lid = a.ctrl->linkIdx;
+        t.ok = true;
+        t.current = [lid] { return feelFromLinkSlot_(lid); };
+        t.apply   = [lid](const feel_presets::KnobFeel& f) { applyFeelToLinkSlot_(lid, f); };
+    } else if (const Uf8At b = uf8At(slot); isVpot(b)) {
+        const int st = b.ctrl->strip, bk = b.c.bank;
+        t.ok = true;
+        t.current = [st, bk] { return feelFromUf8VPot_(st, bk); };
+        t.apply   = [st, bk](const feel_presets::KnobFeel& f) { applyFeelToUf8VPot_(st, bk, f); };
+    } else if (const Uf1At c = uf1At(slot); c.ok && !c.softKeys) {
+        const bool sk = c.softKeys;
+        const int  pp = c.c.pos;
+        t.ok = true;
+        t.current = [sk, pp] { return feelFromUf1_(sk, pp); };
+        t.apply   = [sk, pp](const feel_presets::KnobFeel& f) { applyFeelToUf1_(sk, pp, f); };
+    }
+    return t;
+}
+} // namespace
+
+std::vector<FeelSlot> feelSlots()
+{
+    std::vector<FeelSlot> out;
+    const auto& presets = feel_presets::get();
+    for (int i = 0; i < feel_presets::kCount; ++i) out.push_back({fxlFeelSlotLabel_(i), presets[static_cast<size_t>(i)].used});
+    return out;
+}
+bool feelSave(const std::string& slot, int preset)
+{
+    const FeelTarget t = feelTarget(slot);
+    if (!t.ok || preset < 0 || preset >= feel_presets::kCount) return false;
+    const bool asks = fxlFeelSave_(preset, t.current());
+    // The name is asked for in this window; the ImGui pane's prompt stays shut.
+    g_feelNamePrompt.requestOpen = false;
+    return asks;
+}
+void feelApply(const std::string& slot, int preset)
+{
+    const FeelTarget t = feelTarget(slot);
+    if (!t.ok || preset < 0 || preset >= feel_presets::kCount) return;
+    const feel_presets::KnobFeel f = feel_presets::get()[static_cast<size_t>(preset)];
+    if (f.used) t.apply(f);
+}
+void feelClear(int preset)
+{
+    if (preset >= 0 && preset < feel_presets::kCount && feel_presets::get()[static_cast<size_t>(preset)].used) feel_presets::clear(preset);
+}
+void feelReset(const std::string& slot)
+{
+    const FeelTarget t = feelTarget(slot);
+    if (t.ok) t.apply(feel_presets::KnobFeel{});
+}
+std::string feelName() { return g_feelNamePrompt.buf; }
+void feelNameSet(const std::string& text) { copyTo(g_feelNamePrompt.buf, sizeof(g_feelNamePrompt.buf), text); }
+bool feelNameCommit() { return fxlFeelNameCommit_(); }
+
+// ---- the curve editor ----------------------------------------------------------------------------
+void curveOpen(const std::string& slot)
+{
+    CurveEditorTarget t;
+    if (const Uc1At a = uc1At(slot); isKnob(a)) {
+        t = curveTargetForSlot_(a.ctrl->linkIdx, a.c.slot && a.c.slot->name ? a.c.slot->name : nullptr);
+    } else if (const Uf8At b = uf8At(slot); isVpot(b)) {
+        uf8::KnobTravel cur{};
+        if (!fetchUf8VPotTravel_(b.ctrl->strip, b.c.bank, cur)) return;
+        t = curveTargetForUf8VPot_(b.ctrl->strip, b.c.bank, "V-Pot");
+    } else if (const Uf1At c = uf1At(slot); c.ok && !c.softKeys) {
+        t = curveTargetForUf1_(c.softKeys, c.c.pos, c.c.shown.c_str());
+    } else {
+        return;
+    }
+    // The target is the editor's one and only; which window shows it is each window's own.
+    g_curveEditorTarget = std::move(t);
+    g_curveShown = true;
+}
+Curve curve()
+{
+    Curve out;
+    uf8::KnobTravel sl{};
+    if (!g_curveShown || !g_curveEditorTarget.valid() || !g_curveEditorTarget.read(sl)) {
+        g_curveShown = false;
+        return out;
+    }
+    out.valid = true;
+    out.sensitivityShown = g_curveEditorTarget.supportsSensitivity;
+    out.sensitivity      = sl.sensitivity;
+    double pStep = 0.0;
+    int    numSteps = 0;
+    out.stepped = g_curveEditorTarget.fetchSteppedInfo && g_curveEditorTarget.fetchSteppedInfo(pStep, numSteps);
+    if (out.stepped) {
+        out.steppedText = fxlCurveSteppedText_(numSteps, pStep);
+        return out;
+    }
+    for (const auto& pt : sl.curvePoints) out.points.emplace_back(pt.first, fxlCurveCanvasNorm_(sl, pt.second));
+    out.endLow  = fxlCurveCanvasNorm_(sl, sl.rangeMin);
+    out.endHigh = fxlCurveCanvasNorm_(sl, sl.rangeMax);
+    return out;
+}
+namespace {
+// The curve the editor is on, if the web window shows it and it can be drawn on.
+bool curveNow(uf8::KnobTravel& sl)
+{
+    if (!g_curveShown || !g_curveEditorTarget.valid() || !g_curveEditorTarget.read(sl)) return false;
+    double pStep = 0.0;
+    int    numSteps = 0;
+    return !(g_curveEditorTarget.fetchSteppedInfo && g_curveEditorTarget.fetchSteppedInfo(pStep, numSteps));
+}
+} // namespace
+void curveSetSensitivity(double v)
+{
+    if (g_curveShown && g_curveEditorTarget.valid() && g_curveEditorTarget.supportsSensitivity) fxlCurveSetSensitivity_(v);
+}
+void curveResetSensitivity()
+{
+    if (g_curveShown && g_curveEditorTarget.valid() && g_curveEditorTarget.supportsSensitivity) g_curveEditorTarget.setSensitivity(1.0f);
+}
+void curveAddPoint(double across, double up)
+{
+    uf8::KnobTravel sl{};
+    if (curveNow(sl)) fxlCurveAddPoint_(sl, static_cast<float>(across), static_cast<float>(up));
+}
+int curveMovePoint(int point, double across, double up)
+{
+    uf8::KnobTravel sl{};
+    if (!curveNow(sl)) return point;
+    return fxlCurveMovePoint_(sl, point, static_cast<float>(across), static_cast<float>(up));
+}
+void curveRemovePoint(int point)
+{
+    uf8::KnobTravel sl{};
+    if (curveNow(sl)) fxlCurveRemovePoint_(sl, point);
+}
+void curvePreset(int which)
+{
+    uf8::KnobTravel sl{};
+    if (curveNow(sl) && which >= kFxlCurveLinear && which <= kFxlCurveResetAll) fxlCurvePreset_(sl, which);
+}
+void curveClose() { g_curveShown = false; }
 
 } // namespace fxlweb
 // ---- end of the web settings window's FX Learn (webui/FxLearnBackend.h) -------
