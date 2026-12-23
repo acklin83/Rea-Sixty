@@ -160,7 +160,8 @@ bool platOpen(const std::string& html)
         wc.cbSize = sizeof(wc);
         wc.lpfnWndProc = windowProc;
         wc.hInstance = ::GetModuleHandleW(nullptr);
-        wc.hCursor = ::LoadCursorW(nullptr, IDC_ARROW);
+        // The extension builds without UNICODE, so IDC_ARROW is the narrow form.
+        wc.hCursor = ::LoadCursor(nullptr, IDC_ARROW);
         wc.hbrBackground = static_cast<HBRUSH>(::GetStockObject(BLACK_BRUSH));
         wc.lpszClassName = kClass;
         g_classRegistered = ::RegisterClassExW(&wc) != 0;
