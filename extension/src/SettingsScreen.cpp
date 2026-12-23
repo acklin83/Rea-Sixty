@@ -13585,6 +13585,16 @@ CurveEditorTarget curveTargetForUf8VPot_(int strip, int bank,
     return t;
 }
 
+// ---- FX Learn's surface views: rules both settings windows share ---------------
+// Declared here because the ImGui views below draw from them; they stand with
+// the rest in the section "what FX Learn shows and does, for both settings
+// windows" before drawFxLearnEditor_. The web window's pane calls the same
+// (webui/FxLearnBackend_Surface.h).
+void fxlUc1UnbindAll_();
+void fxlUf8UnbindAll_();
+void fxlUf1UnbindAll_();
+// ---- end of the declarations ---------------------------------------------------
+
 // Curve-editor modal. Inside the long-lived Settings ctx — standalone
 // Begin() windows broke input in the QuickLearn experiment, so this
 // stays a BeginPopupModal under the parent context. Sensitivity slider
@@ -22819,8 +22829,7 @@ void drawFxLearnUf1Schematic_(ImGui_Context* ctx, const EditingFx& fx)
         ImGui_SetTooltip(ctx, "Empty the UF1 layer. The layer itself stays on.");
     if (confirmModal_(ctx, "Unbind all?###uf1_unbind_all_confirm",
                       "Empty the UF1 layer of this plug-in, every page?", "Unbind all"))
-        guardedEditorAction_("Unbind all", [&] {
-            uf1ClearAll_(g_editingMatch); });
+        fxlUf1UnbindAll_();
     // Our EQ graph for a LEARNED CS. The built-in strips draw it from SSL's own
     // parameter names; a learned plug-in names them differently, so the curve
     // stayed blank until it could be resolved through the UC1 slots instead.
@@ -22930,9 +22939,7 @@ void drawFxLearnUf8Schematic_(ImGui_Context* ctx, const EditingFx& fx)
         if (confirmModal_(ctx, "Unbind all?###fxl_uf8_unbind_all_confirm",
                           "Empty the UF8 layer of this plug-in, both fader banks?",
                           "Unbind all"))
-            guardedEditorAction_("Unbind all", [&] {
-                g_listeningUf8.clear();
-                uf8ClearAll_(g_editingMatch); });
+            fxlUf8UnbindAll_();
         ImGui_Spacing(ctx);
     }
 
@@ -24674,6 +24681,346 @@ void fxlParamRowClick_(int p, const PluginMap* topo)
     }
 }
 
+// ---- the UC1 view: the "Layer:" row, the off-face list, EXT FUNCS ---------------
+// Beside "Copy from Normal": how the layer being edited is reached on the
+// keyboard. Not asked on the Normal layer.
+const char* fxlLayerHint_()
+{
+    return (g_fxLearnEditLayer == uf8::FxLayer::Option)
+               ? "(hold Option on the keyboard)"
+         : (g_fxLearnEditLayer == uf8::FxLayer::Control)
+               ? "(hold Control on the keyboard)"
+               : "(hold Control+Option on the keyboard)";
+}
+// "Unbind all?" for the UC1: what it asks, and what "Unbind all" then does.
+std::string fxlUc1UnbindAllText_()
+{
+    const int L = g_fxLearnEditLayer;
+    const char* name = (L == uf8::FxLayer::Option)  ? "Option"
+                     : (L == uf8::FxLayer::Control) ? "Control"
+                     : (L == uf8::FxLayer::ControlOption) ? "Ctrl+Opt"
+                     : "Normal";
+    std::string txt = std::string("Empty the UC1 ") + name
+                    + " layer of this plug-in?";
+    if (L == uf8::FxLayer::Normal)
+        txt += " This empties the Option, Control and Ctrl+Opt layers too.";
+    return txt;
+}
+void fxlUc1UnbindAll_()
+{
+    guardedEditorAction_("Unbind all", [&] {
+        g_listeningLinkIdx = -1;
+        uc1ClearLayer_(g_editingMatch); });
+}
+void fxlUf8UnbindAll_()
+{
+    guardedEditorAction_("Unbind all", [&] {
+        g_listeningUf8.clear();
+        uf8ClearAll_(g_editingMatch); });
+}
+void fxlUf1UnbindAll_()
+{
+    guardedEditorAction_("Unbind all", [&] {
+        uf1ClearAll_(g_editingMatch); });
+}
+
+// SSL 360 Link slots with NO control on the UC1 face — Fader, Pan, the
+// quick-access buttons, Comp Mix, SAT, GRP… They bind legitimately but
+// never appear on the mockup, so before this there was no way to see or
+// clear a stray one (Frank's Comp Mix double-bound to the LMF Freq param
+// — invisible, un-clearable). Every off-face normal-layer binding, with what
+// its line says. on-face = the linkIdx has a control in kUc1Controls for this
+// domain (the same table the schematic draws from).
+struct FxlOffFace {
+    int         linkIdx = -1;
+    std::string row;       // "    Comp Mix  ->  LC Mix"
+};
+std::vector<FxlOffFace> fxlOffFace_(const UserPluginMap* editing, const PluginMap* topo, const EditingFx& fx)
+{
+    std::vector<FxlOffFace> out;
+    auto onFace = [&](int li) { return linkIdxOnUc1Face_(editing->domain, li); };
+    std::vector<int> offFace;
+    for (const auto& slt : editing->slots) {
+        if (slt.vst3Param < 0) continue;      // base layer unbound
+        if (onFace(slt.linkIdx)) continue;    // shown on the face already
+        offFace.push_back(slt.linkIdx);
+    }
+    char pn[128];
+    for (int li : offFace) {
+        const LinkSlot* bs = findSlotByLinkIdx(*topo, li);
+        int vp = -1;
+        for (const auto& slt : editing->slots)
+            if (slt.linkIdx == li) { vp = slt.vst3Param; break; }
+        pn[0] = 0;
+        if (vp >= 0) paramNameFor_(*editing, fx, vp, pn, sizeof(pn));
+        char row[256];
+        snprintf(row, sizeof(row), "    %s  ->  %s",
+                 (bs && bs->name) ? bs->name : "(slot)",
+                 pn[0] ? pn : "(bound)");
+        out.push_back({li, row});
+    }
+    return out;
+}
+// "Clear" on a line of it: the WHOLE slot (all layers), independent of the
+// held-modifier edit layer — this is a removal, not an overlay tweak.
+void fxlOffFaceClear_(int li)
+{
+    const int savedLayer = g_fxLearnEditLayer;
+    g_fxLearnEditLayer = uf8::FxLayer::Normal;
+    if (g_listeningLinkIdx == li) g_listeningLinkIdx = -1;
+    unbindSlot_(li);
+    g_fxLearnEditLayer = savedLayer;
+}
+
+// EXT FUNCS, the slot's "Learn": click, then move the parameter on the plug-in.
+// A second click cancels. Exclusive with the UC1 / UF8 / UF1 listens (22.09.).
+void fxlExtToggleLearn_(int slot)
+{
+    const bool armed = (g_listeningExt == slot);
+    g_listeningExt = armed ? -1 : slot;
+    g_listeningLinkIdx = -1;
+    g_listeningUf8.clear();
+    g_listeningUf1.clear();
+}
+// The closed text of a slot's parameter list.
+std::string fxlExtPreview_(const UserPluginMap* editing, int slot)
+{
+    const auto& e = editing->extFuncs[slot];
+    std::string curLabel = "(none)";
+    if (e.vst3Param >= 0) {
+        curLabel = "#" + std::to_string(e.vst3Param);
+        for (const auto& pi : editing->paramSnapshot)
+            if (pi.vst3Param == e.vst3Param) { curLabel = pi.name; break; }
+    }
+    return curLabel;
+}
+
+// ---- listening: ESC, the click-and-turn polls, the layer being edited ----------
+// One control listens at a time (UC1, EXT FUNCS, UF8, UF1): arming one clears
+// the others. Both settings windows end a listen and poll for the wiggle through
+// these, once per pass of a pane that shows the editor.
+bool fxlAnyListen_()
+{
+    return g_listeningLinkIdx >= 0 || g_listeningUf8.active() || g_listeningUf1.active()
+        || g_listeningExt >= 0;
+}
+// ESC.
+void fxlCancelListens_()
+{
+    g_listeningLinkIdx = -1;
+    g_listeningUf8.clear();
+    g_listeningUf1.clear();
+    g_listeningExt = -1;
+}
+// `topo`: the map's canonical layout, null for a map without a UC1 domain.
+void fxlListenPolls_(const UserPluginMap* editing, const PluginMap* topo)
+{
+    // Click-and-turn: while listening, poll REAPER's GetLastTouchedFX
+    // and bind the touched param to the listening slot if the touched
+    // FX's name contains our editing match. Snapshot baseline whenever
+    // listening just started or auto-advanced so prior touches don't
+    // auto-bind on entry.
+    if (g_listeningLinkIdx >= 0 && g_listeningLinkIdx != g_listeningPrevIdx) {
+        int t = -1, f = -1, p = -1;
+        if (GetLastTouchedFX(&t, &f, &p)) {
+            g_lastTouchedTr = t; g_lastTouchedFx = f; g_lastTouchedParam = p;
+        } else {
+            g_lastTouchedTr = -1; g_lastTouchedFx = -1; g_lastTouchedParam = -1;
+        }
+    }
+    g_listeningPrevIdx = g_listeningLinkIdx;
+
+    if (g_listeningLinkIdx >= 0) {
+        int t = -1, f = -1, p = -1;
+        if (GetLastTouchedFX(&t, &f, &p)) {
+            const bool changed = (t != g_lastTouchedTr ||
+                                  f != g_lastTouchedFx ||
+                                  p != g_lastTouchedParam);
+            if (changed) {
+                MediaTrack* tr = nullptr;
+                if (t == 0)      tr = GetMasterTrack(nullptr);
+                else if (t > 0)  tr = GetTrack(nullptr, t - 1);
+                if (tr) {
+                    char fxName[256] = {};
+                    if (uf8::fxIdentityName(tr, f, fxName, sizeof(fxName)) &&
+                        fxIsMapNamed_(tr, f, editing->match))
+                    {
+                        bindSlot_(g_listeningLinkIdx, p);
+                        if (topo) autoAdvanceListening_(*topo);
+                    }
+                }
+                g_lastTouchedTr = t; g_lastTouchedFx = f; g_lastTouchedParam = p;
+            }
+        }
+    }
+
+    // ⇨ EXT FUNCS, CLICK AND WIGGLE (Frank 22.09.: "wie die andern Potis und
+    // Buttons auch"). Same poll shape as the UC1 listen above: baseline on the
+    // arm edge, the next change of the last-touched param on THIS plug-in binds.
+    // One slot per click, no advance. An empty name takes the param's name.
+    {
+        static int sExtPrev = -1;
+        static int sExtTr = -1, sExtFx = -1, sExtP = -1;
+        static std::string sExtMatch;
+        if (g_listeningExt >= 0 && g_listeningExt != sExtPrev) {
+            if (!GetLastTouchedFX(&sExtTr, &sExtFx, &sExtP)) { sExtTr = sExtFx = sExtP = -1; }
+            sExtMatch = editing->match;
+        }
+        // Armed on one map, never binds into another (list pick, follow, import).
+        if (g_listeningExt >= 0 && editing->match != sExtMatch) g_listeningExt = -1;
+        sExtPrev = g_listeningExt;
+        int t = -1, f = -1, p = -1;
+        if (g_listeningExt >= 0 && GetLastTouchedFX(&t, &f, &p)
+            && (t != sExtTr || f != sExtFx || p != sExtP)) {
+            sExtTr = t; sExtFx = f; sExtP = p;
+            MediaTrack* tr = (t == 0) ? GetMasterTrack(nullptr)
+                           : (t > 0)  ? GetTrack(nullptr, t - 1) : nullptr;
+            char fxName[256] = {};
+            if (tr && uf8::fxIdentityName(tr, f, fxName, sizeof(fxName))
+                && fxIsMapNamed_(tr, f, editing->match)) {
+                const int slot = g_listeningExt;
+                std::string nm = editing->extFuncs[slot].name;
+                if (nm.empty()) {
+                    char pn[256] = {};
+                    TrackFX_GetParamName(tr, f, p, pn, sizeof(pn));
+                    nm = pn;
+                }
+                g_listeningExt = -1;
+                setExtFunc_(slot, nm, p);
+            }
+        }
+    }
+
+    // Same click-and-turn polling for the UF8 listen state. Mutually
+    // exclusive with the UC1 listen above (clicking a UF8 control clears
+    // g_listeningLinkIdx, and vice versa).
+    static int s_uf8PrevKind = -1, s_uf8PrevStrip = -1, s_uf8PrevBank = -1;
+    const bool uf8ListenChanged =
+        g_listeningUf8.kind  != s_uf8PrevKind  ||
+        g_listeningUf8.strip != s_uf8PrevStrip ||
+        g_listeningUf8.bank  != s_uf8PrevBank;
+    if (g_listeningUf8.active() && uf8ListenChanged) {
+        int t = -1, f = -1, p = -1;
+        if (GetLastTouchedFX(&t, &f, &p)) {
+            g_lastTouchedTr = t; g_lastTouchedFx = f; g_lastTouchedParam = p;
+        } else {
+            g_lastTouchedTr = -1; g_lastTouchedFx = -1; g_lastTouchedParam = -1;
+        }
+    }
+    s_uf8PrevKind  = g_listeningUf8.kind;
+    s_uf8PrevStrip = g_listeningUf8.strip;
+    s_uf8PrevBank  = g_listeningUf8.bank;
+
+    if (g_listeningUf8.active()) {
+        int t = -1, f = -1, p = -1;
+        if (GetLastTouchedFX(&t, &f, &p)) {
+            const bool changed = (t != g_lastTouchedTr ||
+                                  f != g_lastTouchedFx ||
+                                  p != g_lastTouchedParam);
+            if (changed) {
+                MediaTrack* tr = nullptr;
+                if (t == 0)      tr = GetMasterTrack(nullptr);
+                else if (t > 0)  tr = GetTrack(nullptr, t - 1);
+                if (tr) {
+                    char fxName[256] = {};
+                    if (uf8::fxIdentityName(tr, f, fxName, sizeof(fxName)) &&
+                        fxIsMapNamed_(tr, f, editing->match))
+                    {
+                        bindUf8_(g_listeningUf8.kind,
+                                 g_listeningUf8.strip,
+                                 g_listeningUf8.bank, p,
+                                 reasixty_uf8LearnAsToggle());
+                        g_listeningUf8.clear();
+                    }
+                }
+                g_lastTouchedTr = t; g_lastTouchedFx = f; g_lastTouchedParam = p;
+            }
+        }
+    }
+
+    // Same click-and-turn polling for the UF1 listen state (v11). Identical
+    // shape to the UF8 block above: on ARM, snapshot the current last-touched
+    // param so a stale one can't bind instantly; then bind on the first change
+    // that lands on this map's plug-in.
+    {
+        static int  s_uf1PrevPos = -1;
+        static bool s_uf1PrevSk  = false;
+        const bool listenChanged = (g_listeningUf1.pos      != s_uf1PrevPos ||
+                                    g_listeningUf1.softKeys != s_uf1PrevSk);
+        if (g_listeningUf1.active() && listenChanged) {
+            int t = -1, f = -1, p = -1;
+            if (GetLastTouchedFX(&t, &f, &p)) {
+                g_lastTouchedTr = t; g_lastTouchedFx = f; g_lastTouchedParam = p;
+            } else {
+                g_lastTouchedTr = -1; g_lastTouchedFx = -1; g_lastTouchedParam = -1;
+            }
+        }
+        s_uf1PrevPos = g_listeningUf1.pos;
+        s_uf1PrevSk  = g_listeningUf1.softKeys;
+
+        if (g_listeningUf1.active()) {
+            int t = -1, f = -1, p = -1;
+            if (GetLastTouchedFX(&t, &f, &p)) {
+                const bool changed = (t != g_lastTouchedTr ||
+                                      f != g_lastTouchedFx ||
+                                      p != g_lastTouchedParam);
+                if (changed) {
+                    MediaTrack* tr = nullptr;
+                    if (t == 0)      tr = GetMasterTrack(nullptr);
+                    else if (t > 0)  tr = GetTrack(nullptr, t - 1);
+                    if (tr) {
+                        char fxName[256] = {};
+                        if (uf8::fxIdentityName(tr, f, fxName, sizeof(fxName)) &&
+                            fxIsMapNamed_(tr, f, editing->match))
+                        {
+                            bindUf1_(g_listeningUf1.softKeys,
+                                     g_listeningUf1.pos, p);
+                            g_listeningUf1.clear();
+                        }
+                    }
+                    g_lastTouchedTr = t; g_lastTouchedFx = f; g_lastTouchedParam = p;
+                }
+            }
+        }
+    }
+}
+
+// The layer the schematic edits, settled once per pass. `mockup`: the surface
+// shown. `busy`: something in the window is being typed into or dragged.
+// UC1-ONLY: the modifier layers were removed from UF8, so the UF8 editor
+// (mockup 1) shows no tabs and edits the base mapping only. Force the edit layer
+// back to Normal there so a layer left selected from a prior UC1 edit doesn't
+// leak into the (now base-only) UF8 mutators. Same for the UF1 editor (mockup
+// 2): an explicit UF1 map is layer-free by design (v11).
+void fxlEditLayerTick_(int mockup, bool busy)
+{
+    if (mockup == 1 || mockup == 2) {
+        g_fxLearnEditLayer = uf8::FxLayer::Normal;
+        return;
+    }
+    // Switch layers by TAPPING the modifier, like a toggle (Frank
+    // 2026-07-21): tap Ctrl / Opt / Ctrl+Opt to jump to that overlay, tap the
+    // SAME combo again to drop back to Normal — so you never have to reach for
+    // the Normal radio. Edge-triggered on ENGAGING more modifiers (live layer
+    // rising above the previous frame's), which means: (a) releasing never
+    // toggles, so a rename — whose native dialog releases the modifier — keeps
+    // the layer you switched to; and (b) a staggered Ctrl-then-Opt climbs to
+    // Ctrl+Opt instead of stopping on whichever key landed first. Uses the same
+    // live resolver the HUD badge reads, so a DISABLED layer (enable toggle
+    // off) reports Normal and can't be tabbed to. Radios still work manually.
+    // Held while something in the window is active — same suppression as the
+    // soft-key bank row (settingsEditorBusy_): renaming a map or a parameter
+    // must not tab the editor onto another layer mid-word.
+    static int s_prevLiveLayer = uf8::FxLayer::Normal;
+    const int liveLayer = reasixty_fxLearnActiveLayer();
+    if (liveLayer > s_prevLiveLayer && !busy
+        && liveLayer > uf8::FxLayer::Normal && liveLayer < kNumFxLayers) {
+        g_fxLearnEditLayer = (g_fxLearnEditLayer == liveLayer)
+                           ? uf8::FxLayer::Normal : liveLayer;
+    }
+    s_prevLiveLayer = liveLayer;
+}
+
 // ---- which map the editor is on ---------------------------------------------------
 // Live-follow the focused FX (Frank 2026-06-20, "Learn FX soll
 // immer mit aktivem FX laden"): switch the editor's map + instance to
@@ -25280,15 +25627,9 @@ void drawFxLearnEditor_(ImGui_Context* ctx)
 
     // ESC clears any in-progress listening (UC1, UF8 or UF1 — all mutually
     // exclusive). Only fires when nothing else is capturing keyboard.
-    if (g_listeningLinkIdx >= 0 || g_listeningUf8.active() || g_listeningUf1.active()
-        || g_listeningExt >= 0) {
+    if (fxlAnyListen_()) {
         bool repeat = false;
-        if (ImGui_IsKeyPressed(ctx, ImGui_Key_Escape, &repeat)) {
-            g_listeningLinkIdx = -1;
-            g_listeningUf8.clear();
-            g_listeningUf1.clear();
-            g_listeningExt = -1;
-        }
+        if (ImGui_IsKeyPressed(ctx, ImGui_Key_Escape, &repeat)) fxlCancelListens_();
     }
 
     // ---- Header row -----------------------------------------------------
@@ -26379,174 +26720,8 @@ void drawFxLearnEditor_(ImGui_Context* ctx)
         return;
     }
 
-    // Click-and-turn: while listening, poll REAPER's GetLastTouchedFX
-    // and bind the touched param to the listening slot if the touched
-    // FX's name contains our editing match. Snapshot baseline whenever
-    // listening just started or auto-advanced so prior touches don't
-    // auto-bind on entry.
-    if (g_listeningLinkIdx >= 0 && g_listeningLinkIdx != g_listeningPrevIdx) {
-        int t = -1, f = -1, p = -1;
-        if (GetLastTouchedFX(&t, &f, &p)) {
-            g_lastTouchedTr = t; g_lastTouchedFx = f; g_lastTouchedParam = p;
-        } else {
-            g_lastTouchedTr = -1; g_lastTouchedFx = -1; g_lastTouchedParam = -1;
-        }
-    }
-    g_listeningPrevIdx = g_listeningLinkIdx;
-
-    if (g_listeningLinkIdx >= 0) {
-        int t = -1, f = -1, p = -1;
-        if (GetLastTouchedFX(&t, &f, &p)) {
-            const bool changed = (t != g_lastTouchedTr ||
-                                  f != g_lastTouchedFx ||
-                                  p != g_lastTouchedParam);
-            if (changed) {
-                MediaTrack* tr = nullptr;
-                if (t == 0)      tr = GetMasterTrack(nullptr);
-                else if (t > 0)  tr = GetTrack(nullptr, t - 1);
-                if (tr) {
-                    char fxName[256] = {};
-                    if (uf8::fxIdentityName(tr, f, fxName, sizeof(fxName)) &&
-                        fxIsMapNamed_(tr, f, editing->match))
-                    {
-                        bindSlot_(g_listeningLinkIdx, p);
-                        if (topo) autoAdvanceListening_(*topo);
-                    }
-                }
-                g_lastTouchedTr = t; g_lastTouchedFx = f; g_lastTouchedParam = p;
-            }
-        }
-    }
-
-    // ⇨ EXT FUNCS, CLICK AND WIGGLE (Frank 22.09.: "wie die andern Potis und
-    // Buttons auch"). Same poll shape as the UC1 listen above: baseline on the
-    // arm edge, the next change of the last-touched param on THIS plug-in binds.
-    // One slot per click, no advance. An empty name takes the param's name.
-    {
-        static int sExtPrev = -1;
-        static int sExtTr = -1, sExtFx = -1, sExtP = -1;
-        static std::string sExtMatch;
-        if (g_listeningExt >= 0 && g_listeningExt != sExtPrev) {
-            if (!GetLastTouchedFX(&sExtTr, &sExtFx, &sExtP)) { sExtTr = sExtFx = sExtP = -1; }
-            sExtMatch = editing->match;
-        }
-        // Armed on one map, never binds into another (list pick, follow, import).
-        if (g_listeningExt >= 0 && editing->match != sExtMatch) g_listeningExt = -1;
-        sExtPrev = g_listeningExt;
-        int t = -1, f = -1, p = -1;
-        if (g_listeningExt >= 0 && GetLastTouchedFX(&t, &f, &p)
-            && (t != sExtTr || f != sExtFx || p != sExtP)) {
-            sExtTr = t; sExtFx = f; sExtP = p;
-            MediaTrack* tr = (t == 0) ? GetMasterTrack(nullptr)
-                           : (t > 0)  ? GetTrack(nullptr, t - 1) : nullptr;
-            char fxName[256] = {};
-            if (tr && uf8::fxIdentityName(tr, f, fxName, sizeof(fxName))
-                && fxIsMapNamed_(tr, f, editing->match)) {
-                const int slot = g_listeningExt;
-                std::string nm = editing->extFuncs[slot].name;
-                if (nm.empty()) {
-                    char pn[256] = {};
-                    TrackFX_GetParamName(tr, f, p, pn, sizeof(pn));
-                    nm = pn;
-                }
-                g_listeningExt = -1;
-                setExtFunc_(slot, nm, p);
-            }
-        }
-    }
-
-    // Same click-and-turn polling for the UF8 listen state. Mutually
-    // exclusive with the UC1 listen above (clicking a UF8 control clears
-    // g_listeningLinkIdx, and vice versa).
-    static int s_uf8PrevKind = -1, s_uf8PrevStrip = -1, s_uf8PrevBank = -1;
-    const bool uf8ListenChanged =
-        g_listeningUf8.kind  != s_uf8PrevKind  ||
-        g_listeningUf8.strip != s_uf8PrevStrip ||
-        g_listeningUf8.bank  != s_uf8PrevBank;
-    if (g_listeningUf8.active() && uf8ListenChanged) {
-        int t = -1, f = -1, p = -1;
-        if (GetLastTouchedFX(&t, &f, &p)) {
-            g_lastTouchedTr = t; g_lastTouchedFx = f; g_lastTouchedParam = p;
-        } else {
-            g_lastTouchedTr = -1; g_lastTouchedFx = -1; g_lastTouchedParam = -1;
-        }
-    }
-    s_uf8PrevKind  = g_listeningUf8.kind;
-    s_uf8PrevStrip = g_listeningUf8.strip;
-    s_uf8PrevBank  = g_listeningUf8.bank;
-
-    if (g_listeningUf8.active()) {
-        int t = -1, f = -1, p = -1;
-        if (GetLastTouchedFX(&t, &f, &p)) {
-            const bool changed = (t != g_lastTouchedTr ||
-                                  f != g_lastTouchedFx ||
-                                  p != g_lastTouchedParam);
-            if (changed) {
-                MediaTrack* tr = nullptr;
-                if (t == 0)      tr = GetMasterTrack(nullptr);
-                else if (t > 0)  tr = GetTrack(nullptr, t - 1);
-                if (tr) {
-                    char fxName[256] = {};
-                    if (uf8::fxIdentityName(tr, f, fxName, sizeof(fxName)) &&
-                        fxIsMapNamed_(tr, f, editing->match))
-                    {
-                        bindUf8_(g_listeningUf8.kind,
-                                 g_listeningUf8.strip,
-                                 g_listeningUf8.bank, p,
-                                 reasixty_uf8LearnAsToggle());
-                        g_listeningUf8.clear();
-                    }
-                }
-                g_lastTouchedTr = t; g_lastTouchedFx = f; g_lastTouchedParam = p;
-            }
-        }
-    }
-
-    // Same click-and-turn polling for the UF1 listen state (v11). Identical
-    // shape to the UF8 block above: on ARM, snapshot the current last-touched
-    // param so a stale one can't bind instantly; then bind on the first change
-    // that lands on this map's plug-in.
-    {
-        static int  s_uf1PrevPos = -1;
-        static bool s_uf1PrevSk  = false;
-        const bool listenChanged = (g_listeningUf1.pos      != s_uf1PrevPos ||
-                                    g_listeningUf1.softKeys != s_uf1PrevSk);
-        if (g_listeningUf1.active() && listenChanged) {
-            int t = -1, f = -1, p = -1;
-            if (GetLastTouchedFX(&t, &f, &p)) {
-                g_lastTouchedTr = t; g_lastTouchedFx = f; g_lastTouchedParam = p;
-            } else {
-                g_lastTouchedTr = -1; g_lastTouchedFx = -1; g_lastTouchedParam = -1;
-            }
-        }
-        s_uf1PrevPos = g_listeningUf1.pos;
-        s_uf1PrevSk  = g_listeningUf1.softKeys;
-
-        if (g_listeningUf1.active()) {
-            int t = -1, f = -1, p = -1;
-            if (GetLastTouchedFX(&t, &f, &p)) {
-                const bool changed = (t != g_lastTouchedTr ||
-                                      f != g_lastTouchedFx ||
-                                      p != g_lastTouchedParam);
-                if (changed) {
-                    MediaTrack* tr = nullptr;
-                    if (t == 0)      tr = GetMasterTrack(nullptr);
-                    else if (t > 0)  tr = GetTrack(nullptr, t - 1);
-                    if (tr) {
-                        char fxName[256] = {};
-                        if (uf8::fxIdentityName(tr, f, fxName, sizeof(fxName)) &&
-                            fxIsMapNamed_(tr, f, editing->match))
-                        {
-                            bindUf1_(g_listeningUf1.softKeys,
-                                     g_listeningUf1.pos, p);
-                            g_listeningUf1.clear();
-                        }
-                    }
-                    g_lastTouchedTr = t; g_lastTouchedFx = f; g_lastTouchedParam = p;
-                }
-            }
-        }
-    }
+    // The four click-and-turn polls (UC1, EXT FUNCS, UF8, UF1).
+    fxlListenPolls_(editing, topo);
 
     double avX = 0.0, avY = 0.0;
     ImGui_GetContentRegionAvail(ctx, &avX, &avY);
@@ -26596,30 +26771,10 @@ void drawFxLearnEditor_(ImGui_Context* ctx)
     // edit doesn't leak into the (now base-only) UF8 mutators.
     // Same for the UF1 editor (s_mockup == 2): an explicit UF1 map is layer-free
     // by design (v11), so it must not inherit a layer either.
-    if (s_mockup == 1 || s_mockup == 2) {
-        g_fxLearnEditLayer = uf8::FxLayer::Normal;
-    } else {
-        // Switch layers by TAPPING the modifier, like a toggle (Frank
-        // 2026-07-21): tap Ctrl / Opt / Ctrl+Opt to jump to that overlay, tap the
-        // SAME combo again to drop back to Normal — so you never have to reach for
-        // the Normal radio. Edge-triggered on ENGAGING more modifiers (live layer
-        // rising above the previous frame's), which means: (a) releasing never
-        // toggles, so a rename — whose native dialog releases the modifier — keeps
-        // the layer you switched to; and (b) a staggered Ctrl-then-Opt climbs to
-        // Ctrl+Opt instead of stopping on whichever key landed first. Uses the same
-        // live resolver the HUD badge reads, so a DISABLED layer (enable toggle
-        // off) reports Normal and can't be tabbed to. Radios still work manually.
-        // Held while something in the window is active — same suppression as the
-        // soft-key bank row (settingsEditorBusy_): renaming a map or a parameter
-        // must not tab the editor onto another layer mid-word.
-        static int s_prevLiveLayer = uf8::FxLayer::Normal;
-        const int liveLayer = reasixty_fxLearnActiveLayer();
-        if (liveLayer > s_prevLiveLayer && !settingsEditorBusy_(ctx)
-            && liveLayer > uf8::FxLayer::Normal && liveLayer < kNumFxLayers) {
-            g_fxLearnEditLayer = (g_fxLearnEditLayer == liveLayer)
-                               ? uf8::FxLayer::Normal : liveLayer;
-        }
-        s_prevLiveLayer = liveLayer;
+    // The tap of a modifier that changes the layer, held while something in the
+    // window is active (fxlEditLayerTick_).
+    fxlEditLayerTick_(s_mockup, settingsEditorBusy_(ctx));
+    if (!(s_mockup == 1 || s_mockup == 2)) {
         ImGui_TextDisabled(ctx, "Layer:");
         ImGui_SameLine(ctx, nullptr, nullptr);
         // A UC1 control dragged over a layer button opens that layer (#22).
@@ -26652,13 +26807,7 @@ void drawFxLearnEditor_(ImGui_Context* ctx)
                              nullptr, nullptr))
                 copyNormalToEditLayer_();
             ImGui_SameLine(ctx, nullptr, nullptr);
-            const char* hint =
-                (g_fxLearnEditLayer == uf8::FxLayer::Option)
-                    ? "(hold Option on the keyboard)"
-                  : (g_fxLearnEditLayer == uf8::FxLayer::Control)
-                    ? "(hold Control on the keyboard)"
-                    : "(hold Control+Option on the keyboard)";
-            ImGui_TextDisabled(ctx, hint);
+            ImGui_TextDisabled(ctx, fxlLayerHint_());
         }
         // Empty the open layer in one go (Frank 2026-12-23, forum #654: a Copy
         // from Normal by mistake meant clearing control by control).
@@ -26667,22 +26816,9 @@ void drawFxLearnEditor_(ImGui_Context* ctx)
             ImGui_OpenPopup(ctx, "Unbind all?###fxl_uc1_unbind_all_confirm", nullptr);
         if (ImGui_IsItemHovered(ctx, nullptr))
             ImGui_SetTooltip(ctx, "Empty this UC1 layer of the plug-in.");
-        {
-            const int L = g_fxLearnEditLayer;
-            const char* name = (L == uf8::FxLayer::Option)  ? "Option"
-                             : (L == uf8::FxLayer::Control) ? "Control"
-                             : (L == uf8::FxLayer::ControlOption) ? "Ctrl+Opt"
-                             : "Normal";
-            std::string txt = std::string("Empty the UC1 ") + name
-                            + " layer of this plug-in?";
-            if (L == uf8::FxLayer::Normal)
-                txt += " This empties the Option, Control and Ctrl+Opt layers too.";
-            if (confirmModal_(ctx, "Unbind all?###fxl_uc1_unbind_all_confirm",
-                              txt, "Unbind all"))
-                guardedEditorAction_("Unbind all", [&] {
-                    g_listeningLinkIdx = -1;
-                    uc1ClearLayer_(g_editingMatch); });
-        }
+        if (confirmModal_(ctx, "Unbind all?###fxl_uc1_unbind_all_confirm",
+                          fxlUc1UnbindAllText_(), "Unbind all"))
+            fxlUc1UnbindAll_();
     }
 
     // Left pane — hardware face mockup. UC1 / UF8 selected via the radio
@@ -26714,13 +26850,7 @@ void drawFxLearnEditor_(ImGui_Context* ctx)
         // mockup added (== 2) the old negative form leaked this UC1-only list
         // onto the UF1 tab (Frank 2026-08-08).
         if (s_mockup == 0 && topo) {
-            auto onFace = [&](int li) { return linkIdxOnUc1Face_(editing->domain, li); };
-            std::vector<int> offFace;
-            for (const auto& slt : editing->slots) {
-                if (slt.vst3Param < 0) continue;      // base layer unbound
-                if (onFace(slt.linkIdx)) continue;    // shown on the face already
-                offFace.push_back(slt.linkIdx);
-            }
+            const std::vector<FxlOffFace> offFace = fxlOffFace_(editing, topo, fx);
             if (!offFace.empty()) {
                 ImGui_Spacing(ctx);
                 ImGui_Separator(ctx);
@@ -26729,31 +26859,13 @@ void drawFxLearnEditor_(ImGui_Context* ctx)
                 ImGui_TextDisabled(ctx,
                     "SSL Link slots with no control on the face (Fader, Pan, QA, "
                     "Comp Mix, SAT…). Real bindings — Clear a stray one here.");
-                char pn[128];
-                for (int li : offFace) {
-                    const LinkSlot* bs = findSlotByLinkIdx(*topo, li);
-                    int vp = -1;
-                    for (const auto& slt : editing->slots)
-                        if (slt.linkIdx == li) { vp = slt.vst3Param; break; }
-                    pn[0] = 0;
-                    if (vp >= 0) paramNameFor_(*editing, fx, vp, pn, sizeof(pn));
-                    char row[256];
-                    snprintf(row, sizeof(row), "    %s  ->  %s",
-                             (bs && bs->name) ? bs->name : "(slot)",
-                             pn[0] ? pn : "(bound)");
-                    ImGui_Text(ctx, row);
+                for (const FxlOffFace& o : offFace) {
+                    ImGui_Text(ctx, o.row.c_str());
                     ImGui_SameLine(ctx, nullptr, nullptr);
                     char bid[48];
-                    snprintf(bid, sizeof(bid), "Clear##fxl_offface_%d", li);
+                    snprintf(bid, sizeof(bid), "Clear##fxl_offface_%d", o.linkIdx);
                     if (ImGui_Button(ctx, bid, nullptr, nullptr)) {
-                        // Clear the WHOLE slot (all layers), independent of the
-                        // held-modifier edit layer — this is a removal, not an
-                        // overlay tweak.
-                        const int savedLayer = g_fxLearnEditLayer;
-                        g_fxLearnEditLayer = uf8::FxLayer::Normal;
-                        if (g_listeningLinkIdx == li) g_listeningLinkIdx = -1;
-                        unbindSlot_(li);
-                        g_fxLearnEditLayer = savedLayer;
+                        fxlOffFaceClear_(o.linkIdx);
                         break;   // offFace is now stale — re-render next frame
                     }
                 }
@@ -26803,12 +26915,7 @@ void drawFxLearnEditor_(ImGui_Context* ctx)
                     char lId[40];
                     snprintf(lId, sizeof(lId), "%s##fxl_ef_learn_%d",
                              armed ? "Wiggle" : "Learn", slot);
-                    if (ImGui_SmallButton(ctx, lId)) {
-                        g_listeningExt = armed ? -1 : slot;
-                        g_listeningLinkIdx = -1;
-                        g_listeningUf8.clear();
-                        g_listeningUf1.clear();
-                    }
+                    if (ImGui_SmallButton(ctx, lId)) fxlExtToggleLearn_(slot);
                     if (armed) { int n = 2; ImGui_PopStyleColor(ctx, &n); }
                     if (ImGui_IsItemHovered(ctx, nullptr))
                         ImGui_SetTooltip(ctx, armed
@@ -26830,12 +26937,7 @@ void drawFxLearnEditor_(ImGui_Context* ctx)
                 ImGui_SameLine(ctx, nullptr, nullptr);
 
                 // Assignment combo — current plug-in's params + "(none)".
-                std::string curLabel = "(none)";
-                if (e.vst3Param >= 0) {
-                    curLabel = "#" + std::to_string(e.vst3Param);
-                    for (const auto& pi : editing->paramSnapshot)
-                        if (pi.vst3Param == e.vst3Param) { curLabel = pi.name; break; }
-                }
+                const std::string curLabel = fxlExtPreview_(editing, slot);
                 char comboId[32];
                 snprintf(comboId, sizeof(comboId), "##fxl_ef_p_%d", slot);
                 ImGui_SetNextItemWidth(ctx, assignW);
