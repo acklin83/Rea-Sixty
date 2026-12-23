@@ -26,6 +26,11 @@ bool spawnDetached(const std::vector<std::string>& args)
     if (pid == 0) {
         // Twice, so the browser is nobody's child and REAPER never waits for it.
         if (fork() == 0) {
+            // ⛔ The browser keeps none of REAPER's open files and sockets: measured
+            // 23.12.2026, Chrome held REAPER's listening ports after REAPER had quit.
+            long max = sysconf(_SC_OPEN_MAX);
+            if (max < 0 || max > 65536) max = 65536;
+            for (int fd = 3; fd < max; ++fd) close(fd);
             std::vector<char*> argv;
             for (const std::string& a : args) argv.push_back(const_cast<char*>(a.c_str()));
             argv.push_back(nullptr);
