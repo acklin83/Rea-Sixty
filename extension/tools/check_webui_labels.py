@@ -55,6 +55,12 @@ PANES = {
         ["webui/app.js", "src/webui/Model_Modes_Obs.cpp"],
         set(),
     ),
+    "modes_dyna": (
+        "src/SettingsScreen.cpp", "static void drawDynaMountTab_",
+        ["webui/app.js", "src/webui/Model_Modes_Dyna.cpp", "src/webui/Backend_Dyna.cpp"],
+        # The id of the old pane's colour popup, never shown.
+        {"dm_pal_"},
+    ),
     "modes_obs": (
         "src/SettingsScreen.cpp", "static void drawObsTab_",
         ["webui/app.js", "src/webui/Model_Modes_Obs.cpp"],

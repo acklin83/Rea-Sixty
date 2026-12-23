@@ -3,9 +3,8 @@
 // FX / Cycle, REC, NAV and Nudge. Control for control, with its conditions,
 // arranged in cards as in the mockup Frank approved (23.12.2026).
 //
-// OBS is Model_Modes_Obs.cpp.
-// ⇨ Dynamount and Hue have NOT moved yet: their tabs are listed and cannot be
-// opened here. They move with their own files.
+// Dynamount is Model_Modes_Dyna.cpp, OBS is Model_Modes_Obs.cpp.
+// ⇨ Hue has NOT moved yet: its tab is listed and cannot be opened here.
 //
 // The open tab is the one the ImGui pane remembers (ExtState modes_subtab), so
 // both windows open Modes where it was left.
@@ -147,7 +146,7 @@ struct Tab {
 };
 const Tab kTabs[] = {
     {"AUTO", true}, {"FX / Cycle", true}, {"REC", true}, {"NAV", true},
-    {"Nudge", true}, {"Dynamount", false}, {"Hue", false}, {"OBS", true},
+    {"Nudge", true}, {"Dynamount", true}, {"Hue", false}, {"OBS", true},
 };
 constexpr int kTabCount = static_cast<int>(sizeof(kTabs) / sizeof(kTabs[0]));
 
@@ -489,6 +488,7 @@ void describe(Form& f)
         case 2: tabRec(f); break;
         case 3: tabNav(f); break;
         case 4: tabNudge(f); break;
+        case 5: modesTabDyna(f); break;
         case 7: modesTabObs(f); break;
         default: break;
     }

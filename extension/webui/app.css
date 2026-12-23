@@ -183,3 +183,10 @@ table.tbl{border-collapse:collapse;margin:8px 0}
 .dot.bad{background:var(--dng)}
 .fl.live{color:var(--ok)}
 .fl.live .dot{background:var(--ok)}
+/* A key colour of the surfaces: the swatch, and the palette folded out under it */
+button.sw{display:block;width:26px;height:22px;border:1px solid var(--bt-bd);border-radius:5px;cursor:pointer}
+button.sw.pl{width:52px}
+.menu.swg{min-width:0;width:max-content;display:grid;grid-template-columns:repeat(5,26px);gap:5px;padding:8px}
+.menu.swg .sw.on{outline:2px solid var(--fg);outline-offset:1px}
+.card:not(.wide) .tbl .inp{width:100%;min-width:70px}
+.fl .note{white-space:pre-line}

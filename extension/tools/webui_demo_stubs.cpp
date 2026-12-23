@@ -563,3 +563,42 @@ void setPort(int port) { g_obs.port = port; }
 void setPassword(const std::string& password) { g_obs.password = password; }
 void refreshScenes() {}
 } // namespace uf8::webui::obs
+
+// ── Modes › Dynamount ──
+namespace uf8::webui {
+std::vector<int> surfacePalette()
+{
+    return {0xFF2020, 0xFF8A1C, 0xF5F01A, 0x1FE01F, 0x20F0F0, 0x2030FF, 0x8A20FF, 0xFF20E0, 0xFF2080, 0xFFFFFF};
+}
+} // namespace uf8::webui
+namespace uf8::webui::dyna {
+static View demoView()
+{
+    View v;
+    v.mounts.resize(8);
+    v.presets.resize(8);
+    v.mounts[0] = {true, "Kick In", "192.168.1.50", 0, "v2"};
+    v.mounts[1] = {true, "OH L", "192.168.1.51", 5, "offline"};
+    for (size_t i = 2; i < 8; ++i) v.mounts[i].status = "--";
+    v.presets[0] = {"Rock", 2};
+    return v;
+}
+static View g_dyna = demoView();
+View view() { return g_dyna; }
+void setFillRight(bool right) { g_dyna.fillRight = right; }
+void setMount(int idx, bool enabled, const std::string& name, const std::string& ip, int color)
+{
+    Mount& m = g_dyna.mounts[static_cast<size_t>(idx)];
+    m.enabled = enabled;
+    m.name    = name;
+    m.ip      = ip;
+    m.color   = color;
+    m.status  = enabled ? "offline" : "--";
+}
+void detect(int) {}
+void home(int) {}
+void setPresetName(int slot, const std::string& name) { g_dyna.presets[static_cast<size_t>(slot)].name = name; }
+void recallPreset(int) {}
+void storePreset(int slot) { g_dyna.presets[static_cast<size_t>(slot)].stands = 2; }
+void clearPreset(int slot) { g_dyna.presets[static_cast<size_t>(slot)] = {}; }
+} // namespace uf8::webui::dyna

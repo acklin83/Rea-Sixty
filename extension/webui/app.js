@@ -87,13 +87,23 @@ function flow(root, cards) {
   if (root.dataset.flow === key) return;
   root.dataset.flow = key;
   root.replaceChildren();
-  let cols = null;
+  let cols = null, band = null;
   for (const c of visible) {
-    if (c.classList.contains('wide')) { root.appendChild(c); cols = null; continue; }
+    if (c.classList.contains('wide')) { root.appendChild(c); cols = band = null; continue; }
+    // Cards with a weight stand side by side, each as wide as its weight says;
+    // one under the other where the page has room for one column only.
+    if (c.dataset.w) {
+      cols = null;
+      if (n < 2) { root.appendChild(c); continue; }
+      if (!band) { band = el('div', 'cols'); root.appendChild(band); }
+      const col = el('div', 'col'); col.style.flex = c.dataset.w + ' 1 0'; col.appendChild(c); band.appendChild(col);
+      continue;
+    }
+    band = null;
     if (!cols) {
-      const band = el('div', 'cols'); cols = [];
-      for (let i = 0; i < n; i++) { const col = el('div', 'col'); cols.push(col); band.appendChild(col); }
-      root.appendChild(band);
+      const row = el('div', 'cols'); cols = [];
+      for (let i = 0; i < n; i++) { const col = el('div', 'col'); cols.push(col); row.appendChild(col); }
+      root.appendChild(row);
     }
     let best = cols[0];
     for (const col of cols) if (col.offsetHeight < best.offsetHeight) best = col;
@@ -232,6 +242,24 @@ function formPage(pageId) {
     } else if (it.k === 'heading') {
       const h = el('h4'); line.appendChild(h); line.classList.add('hd');
       update = d => { h.textContent = d.text; };
+    } else if (it.k === 'palette') {
+      // The surfaces' key colours. Which swatch is folded out is the page's own, as a list's is.
+      const wrap = el('span', 'pop'), b = el('button', 'sw pl'), menu = el('div', 'menu swg');
+      const me = { wrap, open: false, close: () => { me.open = false; menu.style.display = 'none'; } };
+      b.onclick = () => { me.open = !me.open; menu.style.display = me.open ? '' : 'none'; };
+      menu.style.display = 'none'; wrap.append(b, menu); line.appendChild(wrap); popups.push(me);
+      let key = '';
+      const hex = c => '#' + c.toString(16).padStart(6, '0');
+      update = d => {
+        const k = d.colors.join(',');
+        if (k !== key) {
+          key = k; menu.textContent = '';
+          d.colors.forEach((c, i) => { const s = el('button', 'sw'); s.style.background = hex(c); s.onclick = () => { me.close(); set(it.id, i); }; menu.appendChild(s); });
+        }
+        const n = d.colors.length, i = Math.max(0, Math.min(n - 1, d.v));
+        b.style.background = n ? hex(d.colors[i]) : '#808080';
+        [...menu.children].forEach((s, j) => s.classList.toggle('on', j === i));
+      };
     } else if (it.k === 'bullet') {
       const p = el('p', 'txt bul'); line.appendChild(p); line.classList.add('tx');
       update = d => { p.textContent = d.text; };
@@ -381,6 +409,7 @@ function formPage(pageId) {
         for (const it of form) {
           if (it.k === 'section') {
             card = el('div', 'card' + (it.wide ? ' wide' : ''));
+            if (it.weight) card.dataset.w = it.weight;
             if (it.title) { const h = el('h3', '', it.title); if (it.help) h.appendChild(tipMark(it.help)); card.appendChild(h); }
             cards.push(card); parts.push(null); host = card; last = null; table = tr = null;
             continue;

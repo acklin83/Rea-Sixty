@@ -41,11 +41,12 @@ class Form {
 
     // A card with this heading ("" = none); `help` explains the whole section.
     // `wide`: the card takes the page's whole width (a table), the others are
-    // dealt into columns.
-    void section(const char* title, const char* help = nullptr, bool wide = false)
+    // dealt into columns. `weight`: cards that follow each other with a weight
+    // stand side by side, each as wide as its weight says (3 beside 2).
+    void section(const char* title, const char* help = nullptr, bool wide = false, int weight = 0)
     {
         if (!out_) return;
-        item("section").kv("title", title).kv("help", help ? help : "").kv("wide", wide).endObj();
+        item("section").kv("title", title).kv("help", help ? help : "").kv("wide", wide).kv("weight", weight).endObj();
     }
     // The pane's tabs, in its heading. A tab that is `off` is listed and cannot
     // be opened (its part of the pane has not moved yet).
@@ -191,6 +192,19 @@ class Form {
     {
         if (out_) { head("color", id, label, nullptr, indent).kv("v", rgb & 0xFFFFFF).endObj(); return; }
         if (mine(id)) set(static_cast<int>(msg_->num) & 0xFFFFFF);
+    }
+    // One of the surfaces' key colours: `v` is its place in `colours` (0xRRGGBB each).
+    void palette(const char* id, int v, const std::vector<int>& colours, const std::function<void(int)>& set)
+    {
+        if (out_) {
+            head("palette", id, "", nullptr, 0).kv("v", v).key("colors").arr();
+            for (const int c : colours) out_->num(c & 0xFFFFFF);
+            out_->endArr().endObj();
+            return;
+        }
+        if (!mine(id)) return;
+        const int k = static_cast<int>(msg_->num);
+        if (k >= 0 && k < static_cast<int>(colours.size())) set(k);
     }
     // A slider with its value field. `decimals` 0 = whole numbers.
     void slider(const char* id, const char* label, double v, double lo, double hi, int decimals,

@@ -80,6 +80,9 @@ std::vector<Item> controls(const Shell& sh, bool* ok, std::vector<std::string>* 
         it.has    = str(e, "has") == "true";
         if (const wdl_json_element* opts = e->get_item_by_name("options"))
             for (int j = 0; opts->enum_item(j); ++j) it.optionOff.push_back(str(opts->enum_item(j), "off") == "true");
+        // A palette's colours are its entries, every one to choose.
+        if (const wdl_json_element* cols = e->get_item_by_name("colors"))
+            for (int j = 0; cols->enum_item(j); ++j) it.optionOff.push_back(false);
         out.push_back(it);
     }
     return out;
@@ -170,7 +173,7 @@ int walkShown(Shell& sh, const std::string& pane, const std::string& skip)
                 const Item* q = find(list, id);
                 if (q && q->on != want) fail(pane, id, want ? "switched on, the state says off" : "switched off, the state says on");
             }
-        } else if (it.k == "radio" || it.k == "combo") {
+        } else if (it.k == "radio" || it.k == "combo" || it.k == "palette") {
             for (size_t i = 0; i < it.optionOff.size(); ++i) {
                 if (it.optionOff[i]) continue;
                 list = set(sh, pane, id, "set", static_cast<double>(i), false);

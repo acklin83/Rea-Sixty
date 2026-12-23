@@ -11,6 +11,7 @@ namespace uf8::webui {
 // Hue, OBS and DynaMount over at once. `id` tells the tabs' buttons apart.
 void modesImportFromOrc(Form& f, const char* id);
 
+void modesTabDyna(Form& f);
 void modesTabObs(Form& f);
 
 } // namespace uf8::webui

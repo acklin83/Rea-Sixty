@@ -397,6 +397,7 @@ set(REASIXTY_WEBUI_PANES
     src/webui/Model_Behaviour.cpp
     src/webui/Model_Devices.cpp
     src/webui/Model_Modes.cpp
+    src/webui/Model_Modes_Dyna.cpp
     src/webui/Model_Modes_Obs.cpp
     src/webui/Model_Favourites.cpp
     src/webui/Model_SelectionSets.cpp
@@ -519,6 +520,7 @@ add_library(reaper_uf8 MODULE
     src/webui/WebUi.cpp
     ${REASIXTY_WEBUI_PANES}
     # What the Modes pane's device tabs read and set, from the managers (ModesBackends.h).
+    src/webui/Backend_Dyna.cpp
     src/webui/Backend_Obs.cpp
     src/webui/WebUiWindow_win.cpp
     src/webui/WebUiWindow_linux.cpp
