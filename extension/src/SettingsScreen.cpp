@@ -14538,6 +14538,59 @@ int uf1ClearAll_(const std::string& match)
     return 0;
 }
 
+// Empty the UF8 layer, every fader bank: bindings, labels, colours. The layer
+// flag stays on, like the UF1's (Frank 2026-12-23, forum #654).
+int uf8ClearAll_(const std::string& match)
+{
+    if (match.empty()) return 0;
+    auto cat = user_plugins::get();
+    for (auto& m : cat.maps) {
+        if (m.match != match) continue;
+        m.uf8 = UserUf8Map{};
+        user_plugins::upsert(m);        // never setAll from an editor frame
+        persistAndReport_();
+        return 1;
+    }
+    return 0;
+}
+
+// Empty the UC1 layer open in the editor, the way "Clear binding" empties one
+// control (unbindSlot_), for every control at once (Frank 2026-12-23, forum
+// #654). On Option / Control / Ctrl+Opt only that overlay goes. On Normal every
+// control is retired with its overlays, exactly as a single Clear binding on
+// Normal does. Returns how many controls changed.
+int uc1ClearLayer_(const std::string& match)
+{
+    if (match.empty()) return 0;
+    auto cat = user_plugins::get();
+    for (auto& m : cat.maps) {
+        if (m.match != match) continue;
+        int n = 0;
+        if (g_fxLearnEditLayer == uf8::FxLayer::Normal) {
+            n = int(m.slots.size());
+            m.slots.clear();
+        } else {
+            for (auto& sl : m.slots) {
+                uf8::SlotLayer& lay = editLayerRef_(sl);
+                if (!uf8::fxLayerNonDefault(lay)) continue;
+                lay = uf8::SlotLayer{};
+                ++n;
+            }
+            m.slots.erase(
+                std::remove_if(m.slots.begin(), m.slots.end(),
+                    [](const uf8::UserLinkSlot& sl) {
+                        return !uf8::fxLayerMapped(sl) && !uf8::hasAnyModLayer(sl);
+                    }),
+                m.slots.end());
+        }
+        if (!n) return 0;
+        user_plugins::upsert(m);
+        persistAndReport_();
+        return n;
+    }
+    return 0;
+}
+
 // Mirror the UC1 mapping onto the UF1 — the state the UF1 starts in before any
 // UF1 editing, made explicit. Splits the same way the implicit fill does: a
 // linkIdx driven by a UC1 BUTTON goes to the soft-keys, everything else to the
@@ -20499,6 +20552,19 @@ void drawFxLearnUf8Schematic_(ImGui_Context* ctx, const EditingFx& fx)
                 ImGui_PopStyleColor(ctx, &popN);
             }
         }
+        // Empty the whole UF8 layer, like the UF1's Unbind all (Frank
+        // 2026-12-23, forum #654). On this row so the face keeps its place.
+        ImGui_SameLine(ctx, nullptr, nullptr);
+        if (ImGui_Button(ctx, "Unbind all##fxl_uf8_unbind_all", nullptr, nullptr))
+            ImGui_OpenPopup(ctx, "Unbind all?###fxl_uf8_unbind_all_confirm", nullptr);
+        if (ImGui_IsItemHovered(ctx, nullptr))
+            ImGui_SetTooltip(ctx, "Empty the UF8 layer. The layer itself stays on.");
+        if (confirmModal_(ctx, "Unbind all?###fxl_uf8_unbind_all_confirm",
+                          "Empty the UF8 layer of this plug-in, both fader banks?",
+                          "Unbind all"))
+            guardedEditorAction_("Unbind all", [&] {
+                g_listeningUf8.clear();
+                uf8ClearAll_(g_editingMatch); });
         ImGui_Spacing(ctx);
     }
 
@@ -20666,6 +20732,46 @@ static void pumpUpload_() {
         g_uploadStatus = "Upload failed: HTTP " + std::to_string(r.status);
         g_uploadColor  = 0xCC8844FF;
     }
+}
+
+// ---- Undo / Redo in FX Learn (Frank 2026-12-23) ---------------------------
+// ⛔ ASKED FOR, NOT DONE, UNTIL THE NEXT FRAME BEGINS. Undo puts a whole new
+// catalog in place, and the editor holds pointers into the old one for the rest
+// of the frame (`editing` and every `const UserLinkSlot*` it hands out). So the
+// button only records the wish; drawFxLearn carries it out first thing, before
+// anything resolves a map. +1 = undo, -1 = redo.
+// ⛔ NO Cmd+Z. ReaImGui passes a key the window does not use on to REAPER, so
+// Cmd+Z here would also undo the project. Buttons only.
+int g_fxlUndoReq = 0;
+
+void applyFxLearnUndoReq_()
+{
+    const int req = g_fxlUndoReq;
+    g_fxlUndoReq = 0;
+    if (!req) return;
+    const bool done = (req > 0) ? uf8::user_plugins::undo() : uf8::user_plugins::redo();
+    if (!done) return;
+    // A listen armed on a control may point at a binding that is gone now.
+    g_listeningLinkIdx = -1;
+    g_listeningUf8.clear();
+    g_listeningUf1.clear();
+    g_listeningExt = -1;
+    g_lastSaveOk = true; g_lastSaveError.clear();
+}
+
+void drawFxLearnUndoButtons_(ImGui_Context* ctx)
+{
+    const bool canU = uf8::user_plugins::canUndo();
+    const bool canR = uf8::user_plugins::canRedo();
+    auto one = [&](const char* label, bool can, int req, const char* tip) {
+        if (!can) ImGui_PushStyleColor(ctx, ImGui_Col_Text, 0x6A6E78FF);
+        if (ImGui_Button(ctx, label, nullptr, nullptr) && can) g_fxlUndoReq = req;
+        if (!can) { int popN = 1; ImGui_PopStyleColor(ctx, &popN); }
+        if (ImGui_IsItemHovered(ctx, nullptr)) ImGui_SetTooltip(ctx, tip);
+    };
+    one("Undo##fxl_undo", canU, +1, "Undo the last change in FX Learn.");
+    ImGui_SameLine(ctx, nullptr, nullptr);
+    one("Redo##fxl_redo", canR, -1, "Redo what Undo took back.");
 }
 
 // Render the Editor-View. Pre-condition: g_editingMatch is non-empty and
@@ -21272,6 +21378,11 @@ void drawFxLearnEditor_(ImGui_Context* ctx)
             SetExtState("ReaSixty", "fxLearnMockup", "2", true);
         }
     }
+    // On the same line, so the panes below keep their height (learnings #31).
+    ImGui_SameLine(ctx, nullptr, nullptr);
+    ImGui_TextDisabled(ctx, " ");
+    ImGui_SameLine(ctx, nullptr, nullptr);
+    drawFxLearnUndoButtons_(ctx);
 
     // Bank-combo removed (Frank 2026-05-13: "Bank dropdown oben weg").
     // The editing bank now lives in g_softKeyBank — the same global that
@@ -22898,6 +23009,29 @@ void drawFxLearnEditor_(ImGui_Context* ctx)
                     : "(hold Control+Option on the keyboard)";
             ImGui_TextDisabled(ctx, hint);
         }
+        // Empty the open layer in one go (Frank 2026-12-23, forum #654: a Copy
+        // from Normal by mistake meant clearing control by control).
+        ImGui_SameLine(ctx, nullptr, nullptr);
+        if (ImGui_Button(ctx, "Unbind all##fxl_uc1_unbind_all", nullptr, nullptr))
+            ImGui_OpenPopup(ctx, "Unbind all?###fxl_uc1_unbind_all_confirm", nullptr);
+        if (ImGui_IsItemHovered(ctx, nullptr))
+            ImGui_SetTooltip(ctx, "Empty this UC1 layer of the plug-in.");
+        {
+            const int L = g_fxLearnEditLayer;
+            const char* name = (L == uf8::FxLayer::Option)  ? "Option"
+                             : (L == uf8::FxLayer::Control) ? "Control"
+                             : (L == uf8::FxLayer::ControlOption) ? "Ctrl+Opt"
+                             : "Normal";
+            std::string txt = std::string("Empty the UC1 ") + name
+                            + " layer of this plug-in?";
+            if (L == uf8::FxLayer::Normal)
+                txt += " This empties the Option, Control and Ctrl+Opt layers too.";
+            if (confirmModal_(ctx, "Unbind all?###fxl_uc1_unbind_all_confirm",
+                              txt, "Unbind all"))
+                guardedEditorAction_("Unbind all", [&] {
+                    g_listeningLinkIdx = -1;
+                    uc1ClearLayer_(g_editingMatch); });
+        }
     }
 
     // Left pane — hardware face mockup. UC1 / UF8 selected via the radio
@@ -23734,6 +23868,7 @@ void SettingsScreen::drawFxLearn(ImGui_Context* ctx)
 {
     using namespace uf8;
 
+    applyFxLearnUndoReq_();   // before anything below takes a pointer into a map
     const auto& cat = user_plugins::get();
 
     // Modifier layers — the global enable flags for the held-modifier overlays
@@ -23825,6 +23960,11 @@ void SettingsScreen::drawFxLearn(ImGui_Context* ctx)
             } else if (!err.empty()) {
                 g_lastSaveOk = false; g_lastSaveError = "Import failed: " + err;
             }
+        }
+        // Also here: deleting the last map lands on this page.
+        if (user_plugins::canUndo()) {
+            ImGui_SameLine(ctx, nullptr, nullptr);
+            drawFxLearnUndoButtons_(ctx);
         }
         drawSaveNote_(ctx, /*leadingSpace*/ true);
     } else {

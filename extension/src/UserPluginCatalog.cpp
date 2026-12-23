@@ -21,6 +21,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <deque>
 #include <list>
 #include <mutex>
 #include <set>
@@ -62,6 +63,35 @@ struct ViewCacheEntry {
     std::list<std::string>  customLabelPool;
 };
 std::vector<ViewCacheEntry> g_viewCache;
+
+// Undo history (see undo() in the header). Every entry is a whole catalog as
+// serialize_ writes it, so a step restores exactly what was on disk. Guarded by
+// g_mutex like the catalog itself.
+std::string             g_undoBase;            // the catalog as last written
+bool                    g_undoBaseSet = false;
+std::deque<std::string> g_undoStack;
+std::deque<std::string> g_redoStack;
+constexpr size_t        kUndoDepth = 30;
+
+// Called with g_mutex held and the catalog serialised. A changed catalog makes
+// the previous one an undo step; a new change also ends any redo.
+void undoCheckpointLocked_(const std::string& json)
+{
+    if (!g_undoBaseSet) { g_undoBase = json; g_undoBaseSet = true; return; }
+    if (json == g_undoBase) return;
+    g_undoStack.push_back(std::move(g_undoBase));
+    while (g_undoStack.size() > kUndoDepth) g_undoStack.pop_front();
+    g_redoStack.clear();
+    g_undoBase = json;
+}
+
+void undoResetLocked_(const std::string& json)
+{
+    g_undoStack.clear();
+    g_redoStack.clear();
+    g_undoBase = json;
+    g_undoBaseSet = true;
+}
 
 // ---- path helpers ----------------------------------------------------------
 
@@ -1496,6 +1526,13 @@ void load()
                     configPath_().c_str());
         }
     }
+    // Serialised as save() would write it, so an old file's version number is
+    // not taken for a change on the first write.
+    {
+        UserPluginCatalog asSaved = g_catalog;
+        asSaved.formatVersion = kCurrentFormatVersion;
+        undoResetLocked_(serialize_(asSaved));
+    }
     rebuildViewCache_();
     g_generation.fetch_add(1, std::memory_order_relaxed);
 }
@@ -1529,7 +1566,10 @@ bool importFromFile(const std::string& path, std::string* errOut)
     std::lock_guard<std::mutex> lk(g_mutex);
     g_catalog = std::move(tmp);
     ensureConfigDir_();
-    if (!writeFileAtomic_(configPath_(), serialize_(g_catalog))) {
+    g_catalog.formatVersion = kCurrentFormatVersion;
+    const std::string json = serialize_(g_catalog);
+    undoCheckpointLocked_(json);   // an import is one undo step
+    if (!writeFileAtomic_(configPath_(), json)) {
         if (errOut) *errOut = "imported, but could not persist to user_plugins.json";
         // Don't return false — in-memory state is good. UI will see
         // it; persistence error is informational.
@@ -1777,11 +1817,72 @@ SaveResult save()
 
     ensureConfigDir_();
     g_catalog.formatVersion = kCurrentFormatVersion;
-    if (!writeFileAtomic_(configPath_(), serialize_(g_catalog))) {
+    const std::string json = serialize_(g_catalog);
+    // Before the write: the change happened in memory whether or not the
+    // disk takes it, and Undo is about what the editor shows.
+    undoCheckpointLocked_(json);
+    if (!writeFileAtomic_(configPath_(), json)) {
         logErr_("atomic write failed for %s", configPath_().c_str());
         return SaveResult::IoError;
     }
     return SaveResult::Ok;
+}
+
+namespace {
+// One direction of undo/redo: `from` gives the catalog to go back to, `to`
+// takes the one being left. g_mutex held by the caller.
+bool undoStepLocked_(std::deque<std::string>& from, std::deque<std::string>& to)
+{
+    ensureConfigDir_();
+    g_catalog.formatVersion = kCurrentFormatVersion;
+    // An edit still waiting for its write is the newest step: take it in first,
+    // so Undo goes back to before it, not to before the one ahead of it.
+    undoCheckpointLocked_(serialize_(g_catalog));
+    if (from.empty()) return false;
+    UserPluginCatalog tmp;
+    tmp.formatVersion = kCurrentFormatVersion;
+    if (!parse_(from.back(), tmp)) {
+        logErr_("undo: a stored step did not parse, dropped");
+        from.pop_back();
+        return false;
+    }
+    from.pop_back();
+    to.push_back(std::move(g_undoBase));
+    while (to.size() > kUndoDepth) to.pop_front();
+    g_catalog = std::move(tmp);
+    g_undoBase = serialize_(g_catalog);
+    if (!writeFileAtomic_(configPath_(), g_undoBase))
+        logErr_("atomic write failed for %s", configPath_().c_str());
+    // Written just now: a write still owed would only write the same again.
+    g_saveDirty.store(false, std::memory_order_release);
+    rebuildViewCache_();
+    g_generation.fetch_add(1, std::memory_order_relaxed);
+    return true;
+}
+}  // namespace
+
+bool undo()
+{
+    std::lock_guard<std::mutex> lk(g_mutex);
+    return undoStepLocked_(g_undoStack, g_redoStack);
+}
+
+bool redo()
+{
+    std::lock_guard<std::mutex> lk(g_mutex);
+    return undoStepLocked_(g_redoStack, g_undoStack);
+}
+
+bool canUndo()
+{
+    std::lock_guard<std::mutex> lk(g_mutex);
+    return !g_undoStack.empty() || g_saveDirty.load(std::memory_order_acquire);
+}
+
+bool canRedo()
+{
+    std::lock_guard<std::mutex> lk(g_mutex);
+    return !g_redoStack.empty() && !g_saveDirty.load(std::memory_order_acquire);
 }
 
 const UserPluginCatalog& get()

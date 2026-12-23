@@ -1126,6 +1126,15 @@ if(NOT WIN32)
     target_compile_definitions(test_plugin_key PRIVATE WDL_NO_DEFINE_MINMAX)
     add_test(NAME plugin_key COMMAND test_plugin_key)
 
+    # FX Learn Undo / Redo (2026-12-23). Includes UserPluginCatalog.cpp
+    # directly, like test_plugin_key.
+    add_executable(test_catalog_undo tests/test_catalog_undo.cpp
+        src/PluginMap.cpp src/LogPath.cpp)
+    target_include_directories(test_catalog_undo PRIVATE
+        src "${REAPER_SDK_DIR}/sdk" "${WDL_DIR}")
+    target_compile_definitions(test_catalog_undo PRIVATE WDL_NO_DEFINE_MINMAX)
+    add_test(NAME catalog_undo COMMAND test_catalog_undo)
+
     add_executable(test_param_groups tests/test_param_groups.cpp)
     target_include_directories(test_param_groups PRIVATE src)
     add_test(NAME param_groups COMMAND test_param_groups)

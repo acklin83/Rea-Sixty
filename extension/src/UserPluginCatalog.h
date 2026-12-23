@@ -965,6 +965,23 @@ bool       savePending();
 // quiet. Returns Ok when there was nothing to do.
 SaveResult saveFlush(bool force, int quietMs = 350);
 
+// ---- Undo / Redo for FX Learn (Frank 2026-12-23) ---------------------------
+// ⇨ A STEP IS WHAT ONE WRITE CHANGED. save() compares the catalog it writes
+// with the one it wrote last and keeps the older one as an undo step when they
+// differ. The editor writes once its edits have been quiet for 350 ms
+// (saveFlush), so a slider drag, a Copy from Normal or an Unbind all is one step,
+// not one per frame. Import is a step too; load() starts a fresh history.
+// undo()/redo() first fold in an edit still waiting for its write, then put the
+// catalog back, write it and bump generation() like an import, so every cache
+// keyed on it reads again. Each returns false when there is nothing to do.
+// ⚠ A change the extension makes by itself (a map adopting a plug-in's ID, the
+// UF1 layer seeding) rides along with the next step and is undone with it; it
+// happens again by itself the next time it applies.
+bool undo();
+bool redo();
+bool canUndo();
+bool canRedo();
+
 // Export the current in-memory catalog to an arbitrary path (file
 // dialog target). Same on-disk format as user_plugins.json. Returns
 // true on success; on failure fills `*errOut` (if non-null) with a
