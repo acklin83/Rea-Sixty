@@ -123,6 +123,7 @@ const PageModel* const kModels[] = {
     &kBehaviourModel,
     &kBindingsModel,
     &kModesModel,
+    &kFxLearnModel,
     &kFavouritesModel,
     &kSelectionSetsModel,
     &kStickyPotModel,
@@ -133,9 +134,10 @@ const PageModel* const kModels[] = {
 };
 
 // Panes that are being moved and are not complete yet. Listed only for a
-// developer: ExtState rea_sixty / web_wip = 1.
+// developer: ExtState rea_sixty / web_wip = 1. None right now: every pane has
+// moved. (The Learn-HUD's window is gated by the same key, in WebUi.cpp.)
 const PageModel* const kWipModels[] = {
-    &kFxLearnModel,
+    nullptr,
 };
 
 bool wipShown()
@@ -154,7 +156,7 @@ const PageModel* modelFor(const std::string& id)
     if (id == kHudModel.id) return &kHudModel;
     if (wipShown())
         for (const PageModel* m : kWipModels)
-            if (id == m->id) return m;
+            if (m && id == m->id) return m;
     return nullptr;
 }
 
