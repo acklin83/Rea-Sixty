@@ -142,3 +142,53 @@ same map with the same values. Files and ExtState the test made were removed.
 Not checked: Mac and Windows in REAPER, hardware (modifier edge, the UF1 panel
 preview while a bank is renamed), a drag with a real pointer, presets saved and
 recalled, factory banks loaded, AutoLearn, Share, the light theme of FX Learn.
+
+## Stage 4 complete: FX Learn's surface views (`fb33c507`), FX Learn out of the gate (`c1166233`)
+
+The three devices in learn mode on the drawings of `webui/devices.js`
+(`Surface.make(dev, handlers, {mode:'learn'})`; the Bindings drawings are
+byte-identical before and after), the rows around them (UC1 "Layer:", off-face
+list, EXT FUNCS; UF8 fader banks; UF1 pages, fill buttons, EQ graph switches),
+learning by click and by dropping a parameter, every right-click menu, step
+lists, feel presets, the curve editor, the three "Unbind all?" dialogs. Backend
+`webui/FxLearnBackend_Surface.h`; the old pane's four listen polls, ESC and the
+modifier tap are shared functions now and run from `fxlweb::shownTick()` too.
+
+Checked on the StoerPC (build `fb33c507`, real backend): a CS map with UF8 layer
+for ReaComp; "Threshold" dropped on V-Pot 1 binds it and the parameter list says
+"-> V-Pot 1.1.1"; a click on V-Pot 2 listens ("Listening for UF8 V-Pot strip
+2"), ESC ends it; the V-Pot menu and the UC1 knob menu with all entries; "Ratio"
+dropped on the UC1's LPF; the old window shows the same two bindings; Undo twice
+takes both away; the map deleted, files and ExtState restored.
+
+Decisions to look at:
+- Knob travel marks (Min/Max ticks, the curve dot) are drawn in neutral ink
+  beside the knob. If they read as LEDs: one CSS block in `devices.css` (`.tk`,
+  `.cd`).
+- While a control listens, the curve editor is open or a menu that takes Enter
+  is open, the page claims the keyboard so ESC and Enter reach it.
+- Parameter names are not shown in the UF8 displays of the learn view (the old
+  pane does not show them either; the mockup did).
+
+Not checked: learning by moving a parameter on the plug-in (no mouse on the
+test machine), hardware following, the UF1 view against the real backend, the
+curve editor against the real backend, Mac, Windows.
+
+## Stage 5 started
+
+`fff7e2a5`: the Learn-HUD's window (`window::kHud`), the action "Rea-Sixty:
+Learn-HUD (web, in progress)" (nothing without `web_wip=1`), the page's view
+`?view=hud`, its state under `"hud"`, `Model_Hud.cpp` empty. Each page says
+every two seconds which window it is the page of.
+
+## Installed
+
+Frank's Mac Studio, 24.12.2026 00:35: `reaper_rea-sixty.dylib` of `c1166233`
+in UserPlugins (REAPER was not running; SHA-256 equal to the build's).
+
+## What stage 7 waits for
+
+BAUPLAN section 7 lists "WebView2 in REAPER's process" as not measured; stage 0
+was never run under Windows. The web window has been seen in REAPER on the Mac
+only at stage 1 and under Linux at every stage. Making it the default settings
+window before Windows is measured would go against the plan's own gate.
