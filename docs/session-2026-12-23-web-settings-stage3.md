@@ -1,0 +1,66 @@
+# Web settings, stage 3: Bindings (23.12.2026)
+
+Stage 3 of the GUI rebuild (plan: `.local-docs/gui-facelift/BAUPLAN.md`). The
+Bindings pane moves into the web window. It stays behind the WIP gate
+(ExtState `rea_sixty` / `web_wip` = 1) until every part of it is there.
+
+## What is built
+
+| Commit | What |
+|---|---|
+| `6294028b` | State backend (`webui/BindingsBackend.h`, implemented in the web section of `SettingsScreen.cpp`), gated page model, rules shared with the old pane |
+| `39aba7eb` | The three devices drawn in the page after their photos (`webui/devices.js`, `devices.css`) |
+| `44761b2e` | Key editor backend: the old editor's rules as plain values and setters, extracted, not copied |
+| `3cbd226e` | `Form::foldBegin` / `foldEnd` |
+| `4acfd1d7` | The key editor in the page (`Model_Bindings_Editor.cpp`): short press, long press, modifier slots, steps with all five kinds, built-in list with search, key capture, LED block, encoder modes |
+| `4128bb66` | ExtState `debug_bindings_pick` so the test machine can photograph a control's editor in the old window without a mouse |
+| `cdabbdeb` | `Form::menu` (at the pointer, with menus inside), `Form::dialog`, disabled buttons and entries, `Kinds` registry, `softkeys.js` / `softkeys.css` |
+
+## Decisions
+
+- What a step does is picked from a list, not five radio buttons (mockup, approved).
+- While a row records a key combination the page hands every key over
+  (`Form::keyCapture`) and reports the keyboard as its own.
+- A control's id in the page carries the name of the key the editor is on, so a
+  late message for a key the editor has left finds nothing.
+- The pane test walks every entry of a choice together with the controls that
+  entry shows, and every control of a drawing with its editor (21 823 controls
+  on the stand-in data).
+
+## Checked
+
+- Mac: full build, `ctest` 83 of 83, `test_webui_panes`, `check_webui_labels`,
+  `check_no_std_snprintf`.
+- StoerPC, Ubuntu, REAPER 7.65, build `4128bb66`:
+  - Old window after the extraction: PLAY, Channel Encoder, SEL, ENC PUSH,
+    UC1 Encoder 1 and FLIP photographed, each editor as before.
+  - Web window against the real backend: FLIP, SEL, ENC PUSH and Channel
+    Encoder show the same bindings as the old window; 340 built-ins in 27
+    categories, search for "spill" finds five; "Flip onto V-Pots" switched off
+    and on again writes through and comes back; no page errors, no overflow.
+
+## Not checked
+
+- Mac and Windows inside REAPER, any hardware.
+- Key capture, "Browse Action...", "Load ReaScript..." against the real backend
+  (only against the stand-ins).
+
+## Open in stage 3
+
+In work, each as a whole slice (backend, model, page, stand-ins, test):
+
+- Soft-keys: "Soft-Key Sets" matrix, UF8 slot and bank cell editors, UF1
+  "Soft-Key Banks" matrix, bank settings, presets, factory banks, their menus
+  and dialogs.
+- Layers and the rest: rows "View:", "Encoder mode:", "Jog Mode:", the UF8 layer
+  row, the MIDI CC layer editor, the jog wheel editor, the menu on device tiles,
+  dragging on the drawings, label checker entries for the key editor.
+
+Then: Bindings out of the WIP gate, check on the StoerPC, stage 4 (FX Learn).
+
+## Seen on the way
+
+- When REAPER is ended with a signal, the web window (Chrome in app mode) stays
+  open. To look at in stage 7.
+- At 1170 px width the three editor cards are narrow: the built-in field cuts
+  its text and the LED rows wrap.
