@@ -480,3 +480,72 @@ void FavouriteNames::pool(bool cs, Pool& out) const
     else    for (const auto& e : kDemoBc) out.push_back({e.first, e.second});
 }
 } // namespace uf8
+
+// ── Modes ──
+void reasixty_openUrl(const char*);
+DEMO_BOOL(autoHideReadTrim, setAutoHideReadTrim, false)
+DEMO_BOOL(autoFillFromRight, setAutoFillFromRight, false)
+DEMO_INT(selsetAutoMode, setSelsetAutoMode, -1)
+DEMO_INT(focusSetAutoMode, setFocusSetAutoMode, -1)
+DEMO_INT(cycleControlMask, setCycleControlMask, 0x01)
+DEMO_INT(cycleOpenMode, setCycleOpenMode, 0)
+DEMO_BOOL(recRmeEnabled, setRecRmeEnabled, true)
+bool reasixty_totalReaperPresent() { return false; }
+bool reasixty_openTotalReaperInReaPack() { return false; }
+DEMO_BOOL(recVpotRotateGain, setRecVpotRotateGain, false)
+DEMO_BOOL(recVpotShiftInputCh, setRecVpotShiftInputCh, false)
+DEMO_INT(recVpotPush, setRecVpotPush, 0)
+DEMO_INT(recCut, setRecCut, 0)
+DEMO_INT(recSolo, setRecSolo, 0)
+DEMO_BOOL(recUc1Enc2RotateGain, setRecUc1Enc2RotateGain, false)
+DEMO_BOOL(recUc1Enc2ShiftInputCh, setRecUc1Enc2ShiftInputCh, false)
+DEMO_INT(recUc1Enc2Push, setRecUc1Enc2Push, 1)
+DEMO_INT(recUc1Cut, setRecUc1Cut, 2)
+DEMO_INT(recUc1Solo, setRecUc1Solo, 0)
+DEMO_INT(recUc1Polarity, setRecUc1Polarity, 3)
+DEMO_BOOL(recUf1RotateGain, setRecUf1RotateGain, true)
+DEMO_BOOL(recUf1ShiftInputCh, setRecUf1ShiftInputCh, true)
+DEMO_INT(recUf1VpotPush, setRecUf1VpotPush, 1)
+DEMO_INT(recUf1Cut, setRecUf1Cut, 2)
+DEMO_INT(recUf1Solo, setRecUf1Solo, 3)
+// Nav: some getters are C functions in the extension (the companion reads them).
+#define DEMO_NAV_INT(get, set, init) \
+    static int g_##get = init;       \
+    extern "C" int reasixty_##get() { return g_##get; } \
+    void reasixty_##set(int v) { g_##get = v; }
+#define DEMO_NAV_FLAG(get, set, init) \
+    static int g_##get = init;        \
+    extern "C" int reasixty_##get() { return g_##get; } \
+    void reasixty_##set(bool on) { g_##get = on ? 1 : 0; }
+DEMO_INT(navUf8Mode, setNavUf8Mode, 0)
+DEMO_INT(navUc1Mode, setNavUc1Mode, 0)
+DEMO_NAV_INT(navUf1Mode, setNavUf1Mode, 3)
+DEMO_NAV_FLAG(navUf8Show, setNavUf8Show, 1)
+DEMO_NAV_FLAG(navUc1Show, setNavUc1Show, 1)
+DEMO_NAV_FLAG(navUf1Show, setNavUf1Show, 1)
+DEMO_NAV_FLAG(navUf8Takeover, setNavUf8Takeover, 0)
+DEMO_NAV_FLAG(navUc1Takeover, setNavUc1Takeover, 1)
+DEMO_NAV_FLAG(navUf1Takeover, setNavUf1Takeover, 0)
+DEMO_INT(navLowerRow, setNavLowerRow, 0)
+DEMO_INT(navColorBar, setNavColorBar, 0)
+DEMO_NAV_INT(navUf8Push, setNavUf8Push, 0)
+DEMO_NAV_INT(navUf8PushShift, setNavUf8PushShift, 2)
+DEMO_NAV_INT(navUf8LongPress, setNavUf8LongPress, 3)
+DEMO_NAV_INT(navUc1Push, setNavUc1Push, 0)
+DEMO_NAV_INT(navUc1PushShift, setNavUc1PushShift, 2)
+DEMO_NAV_INT(navUc1LongPress, setNavUc1LongPress, 3)
+DEMO_NAV_INT(navUf1Push, setNavUf1Push, 0)
+DEMO_NAV_INT(navUf1PushShift, setNavUf1PushShift, 2)
+DEMO_NAV_INT(navUf1LongPress, setNavUf1LongPress, 3)
+DEMO_INT(navRegionPress, setNavRegionPress, 2)
+DEMO_BOOL(navAutoFollow, setNavAutoFollow, false)
+DEMO_INT(nudgeUnit, setNudgeUnit, 2)
+DEMO_DOUBLE(nudgeAmount, setNudgeAmount, 1.0)
+namespace uf8 {
+// One toggle sits on two keys, one on none: both forms of the line show.
+std::string settingsBoundKeysText(const char* builtin)
+{
+    if (std::strcmp(builtin, "marker_overlay_toggle") == 0) return "Layer 1 SOFT KEY 3; Layer 2 NAV + Shift (long press)";
+    return {};
+}
+} // namespace uf8

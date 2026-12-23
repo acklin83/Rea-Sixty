@@ -4,11 +4,17 @@
 // pane can be looked at in a browser and clicked through; what it sets lands in
 // the stand-ins and comes back in the next state, as it would from REAPER.
 //
-//   webui_demo [seconds] [mac|windows|linux] [pane]
+//   webui_demo [seconds] [mac|windows|linux] [pane] [key=value ...]
+//
+// key=value: an ExtState of section rea_sixty set before the first state, to
+// open a pane where it is to be looked at (modes_subtab=3 = Modes on NAV).
 //
 // Prints the address, then every message the page sends. Ends after `seconds`.
 #include "webui/LocalPageServer.h"
 #include "webui/WebUiPages.h"
+
+#include "reaper_plugin.h"
+#include "reaper_plugin_functions.h"
 
 #include "webui_app_css.h"
 #include "webui_app_js.h"
@@ -39,6 +45,11 @@ int main(int argc, char** argv)
     const std::string platform = argc > 2 ? argv[2] : "mac";
     uf8::webui::Shell shell;
     if (argc > 3) shell.page = argv[3];
+    for (int i = 4; i < argc; ++i) {
+        const std::string kv = argv[i];
+        const size_t eq = kv.find('=');
+        if (eq != std::string::npos && SetExtState) SetExtState("rea_sixty", kv.substr(0, eq).c_str(), kv.substr(eq + 1).c_str(), false);
+    }
 
     uf8::webui::LocalPageServer srv;
     const std::string url = srv.start(serve, [](const std::string& line) { std::printf("log: %s\n", line.c_str()); std::fflush(stdout); });

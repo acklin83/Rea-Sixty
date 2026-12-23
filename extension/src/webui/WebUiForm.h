@@ -33,6 +33,12 @@ class Form {
     Form(const Form&)            = delete;
     Form& operator=(const Form&) = delete;
 
+    // One entry of a list or one tab.
+    struct Option {
+        std::string text;
+        bool        off = false;   // listed, but not to choose
+    };
+
     // A card with this heading ("" = none); `help` explains the whole section.
     // `wide`: the card takes the page's whole width (a table), the others are
     // dealt into columns.
@@ -40,6 +46,33 @@ class Form {
     {
         if (!out_) return;
         item("section").kv("title", title).kv("help", help ? help : "").kv("wide", wide).endObj();
+    }
+    // The pane's tabs, in its heading. A tab that is `off` is listed and cannot
+    // be opened (its part of the pane has not moved yet).
+    void tabs(const char* id, int v, const std::vector<Option>& names, const std::function<void(int)>& set)
+    {
+        if (out_) {
+            item("tabs").kv("id", id).kv("v", v).key("options").arr();
+            for (const Option& o : names) out_->obj().kv("t", o.text).kv("off", o.off).endObj();
+            out_->endArr().endObj();
+            return;
+        }
+        if (!mine(id)) return;
+        const int i = static_cast<int>(msg_->num);
+        if (i >= 0 && i < static_cast<int>(names.size()) && !names[static_cast<size_t>(i)].off) set(i);
+    }
+    // At most this many columns of cards (the page takes up to three): a pane
+    // whose cards hold tables wants them wider.
+    void columns(int most)
+    {
+        if (!out_) return;
+        item("cols").kv("n", most).endObj();
+    }
+    // A point in a list: a round mark and the text.
+    void bullet(const std::string& text)
+    {
+        if (!out_) return;
+        item("bullet").kv("text", text).endObj();
     }
     // A table: tableBegin, then per line row() and per field cell(); the
     // controls after a cell() stand in it. `head` may be empty.
@@ -162,12 +195,14 @@ class Form {
         if (x > hi) x = hi;
         set(x);
     }
-    // A number typed in. `decimals` as the slider's.
+    // A number typed in. `decimals` as the slider's; -1 = as short as it goes
+    // ("%g"). `same`: on the line of the control before it.
     void number(const char* id, const char* label, double v, int decimals, const std::function<void(double)>& set,
-                const char* tip = nullptr, const char* unit = nullptr, int indent = 0)
+                const char* tip = nullptr, const char* unit = nullptr, int indent = 0, bool same = false)
     {
         if (out_) {
-            head("number", id, label, tip, indent).kv("v", v).kv("dec", decimals).kv("unit", unit ? unit : "").endObj();
+            head("number", id, label, tip, indent).kv("same", same).kv("v", v).kv("dec", decimals).kv("unit", unit ? unit : "")
+                .endObj();
             return;
         }
         if (mine(id)) set(msg_->num);
@@ -197,10 +232,6 @@ class Form {
         }
         if (mine(id) && msg_->num >= 0 && msg_->num < static_cast<double>(options.size())) set(static_cast<int>(msg_->num));
     }
-    struct Option {
-        std::string text;
-        bool        off = false;   // listed, but not to choose
-    };
     // One of a list, folded up.
     // `same`: on the line of the control before it.
     void combo(const char* id, const char* label, int v, const std::vector<Option>& options,

@@ -396,6 +396,7 @@ set(REASIXTY_WEBUI_PANES
     src/webui/Model_Appearance.cpp
     src/webui/Model_Behaviour.cpp
     src/webui/Model_Devices.cpp
+    src/webui/Model_Modes.cpp
     src/webui/Model_Favourites.cpp
     src/webui/Model_SelectionSets.cpp
     src/webui/Model_StickyPot.cpp

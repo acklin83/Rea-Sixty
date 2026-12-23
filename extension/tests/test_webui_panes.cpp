@@ -122,14 +122,13 @@ std::vector<Item> set(Shell& sh, const std::string& pane, const std::string& id,
 
 bool about(double a, double b) { return std::fabs(a - b) < 1e-6; }
 
-int walk(const std::string& pane)
+// Goes through every control of the pane as it stands in `sh`, and through what
+// each one brings out. `skip`: a control left alone (the tabs, which the caller
+// turns). Hands back how many controls it went through.
+int walkShown(Shell& sh, const std::string& pane, const std::string& skip)
 {
-    Shell sh;
-    sh.page = pane;
     bool ok = false;
-    std::vector<Item> first = controls(sh, &ok);
-    if (!ok) return -1;   // not a list of controls (About)
-
+    const std::vector<Item> first = controls(sh, &ok);
     std::vector<std::string> todo;
     std::set<std::string>    known, twice;
     // What a control brings out (a switch its dependants, a list its entries) is
@@ -141,6 +140,7 @@ int walk(const std::string& pane)
         for (const Item& it : list) {
             if (!inThisState.insert(it.id).second && twice.insert(it.id).second)
                 fail(pane, it.id, "two controls of the pane share this id");
+            if (it.id == skip) continue;
             if (known.insert(it.id).second) todo.insert(todo.begin() + static_cast<std::ptrdiff_t>(at++), it.id);
         }
     };
@@ -206,6 +206,35 @@ int walk(const std::string& pane)
         learn(list);
     }
     return static_cast<int>(todo.size());
+}
+
+// A pane: as it opens, or tab by tab where it has tabs. -1: not a list of controls.
+int walk(const std::string& pane)
+{
+    Shell sh;
+    sh.page = pane;
+    bool ok = false;
+    const std::vector<Item> first = controls(sh, &ok);
+    if (!ok) return -1;   // About
+    const Item* tabs = nullptr;
+    for (const Item& it : first)
+        if (it.k == "tabs") tabs = &it;
+    if (!tabs) return walkShown(sh, pane, "");
+
+    const Item t = *tabs;
+    int total = 0, opened = 0;
+    for (size_t i = 0; i < t.optionOff.size(); ++i) {
+        if (t.optionOff[i]) continue;
+        const std::vector<Item> now = set(sh, pane, t.id, "set", static_cast<double>(i), false);
+        const Item* q = find(now, t.id);
+        if (!q || !about(q->v, static_cast<double>(i))) fail(pane, t.id, "opened a tab, the state shows another");
+        const int n = walkShown(sh, pane, t.id);
+        if (n == 0) fail(pane, t.id, "a tab without a control");
+        total += n;
+        ++opened;
+    }
+    if (opened == 0) fail(pane, t.id, "no tab can be opened");
+    return total;
 }
 
 } // namespace

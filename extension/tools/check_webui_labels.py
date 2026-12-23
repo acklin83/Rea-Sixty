@@ -42,6 +42,14 @@ PANES = {
     # A pane's own title heads the web page from the rail's table, so it is not
     # in the pane's files; a table's name, its columns' names and a line's id
     # are never shown.
+    # The pane's inline tabs (AUTO, FX / Cycle, REC, NAV, Nudge) and the names of
+    # all eight. Dynamount, Hue and OBS are functions of their own and are added
+    # here when they move.
+    "modes": (
+        "src/SettingsScreen.cpp", "void SettingsScreen::drawModes",
+        ["webui/app.js", "src/webui/Model_Modes.cpp"],
+        {"Modes", "modes_subtabs", "nav_per_surface", "nav_push_actions", "label", "uf8", "uc1", "uf1"},
+    ),
     "favourites": (
         "src/SettingsScreen.cpp", "void SettingsScreen::drawFavourites",
         ["webui/app.js", "src/webui/Model_Favourites.cpp"],

@@ -79,7 +79,10 @@ const toggle = (label, onchange) => {
 // set of visible cards or the font changes; never by CSS columns (app.css says why).
 function flow(root, cards) {
   const visible = cards.filter(c => c.style.display !== 'none');
-  const n = Math.max(1, Math.min(3, Math.floor((root.clientWidth + 12) / 312)));
+  // Up to three columns, or as many as the pane asks for (root.dataset.most). A
+  // pane that asks for fewer has wide content (tables): its columns need more room.
+  const most = +root.dataset.most || 3;
+  const n = Math.max(1, Math.min(most, Math.floor((root.clientWidth + 12) / (most < 3 ? 452 : 312))));
   const key = n + ':' + visible.map(c => cards.indexOf(c)).join(',');
   if (root.dataset.flow === key) return;
   root.dataset.flow = key;
@@ -209,6 +212,17 @@ function formPage(pageId) {
   const root = el('div', 'pg');
   const set = (id, v) => send({ t: 'set', page: pageId, id, v });
   let shape = '', cards = [], parts = [], focusNew = null;
+  // The pane's tabs stand in the page's heading (render puts `head` there).
+  const head = el('span', 'seg tabs');
+  let tabsKey = '';
+  const tabs = d => {
+    const key = JSON.stringify(d.options);
+    if (key !== tabsKey) {
+      tabsKey = key; head.textContent = '';
+      d.options.forEach((o, i) => { const b = el('button', o.off ? 'off' : '', o.t); if (!o.off) b.onclick = () => set(d.id, i); head.appendChild(b); });
+    }
+    [...head.children].forEach((b, i) => b.classList.toggle('on', i === d.v));
+  };
   const make = it => {
     const line = el('div', 'fl'); line.style.paddingLeft = (it.indent || 0) * 32 + 'px';   // under the text of a switch
     let update = () => {};
@@ -218,6 +232,9 @@ function formPage(pageId) {
     } else if (it.k === 'heading') {
       const h = el('h4'); line.appendChild(h); line.classList.add('hd');
       update = d => { h.textContent = d.text; };
+    } else if (it.k === 'bullet') {
+      const p = el('p', 'txt bul'); line.appendChild(p); line.classList.add('tx');
+      update = d => { p.textContent = d.text; };
     } else if (it.k === 'marked') {
       const dot = el('i', 'dot acc'), t = el('span'); line.append(dot, t);
       update = d => { dot.style.visibility = d.on ? '' : 'hidden'; t.textContent = d.text; };
@@ -297,7 +314,8 @@ function formPage(pageId) {
       n.onkeydown = e => { if (e.key === 'Enter') n.blur(); };
       const box = el('span', 'nf'), unit = el('em');
       box.append(n, unit); line.append(box, lab);
-      update = d => { dec = d.dec; lab.textContent = d.label; unit.textContent = d.unit || ''; unit.style.display = d.unit ? '' : 'none'; if (document.activeElement !== n) n.value = d.v.toFixed(dec); };
+      // dec < 0: as short as the number goes.
+      update = d => { dec = d.dec; lab.textContent = d.label; lab.style.display = d.label ? '' : 'none'; unit.textContent = d.unit || ''; unit.style.display = d.unit ? '' : 'none'; if (document.activeElement !== n) n.value = dec < 0 ? String(+d.v.toPrecision(6)) : d.v.toFixed(dec); };
     } else if (it.k === 'radio') {
       const lab = el('span', 'lbl'), seg = el('span', 'seg'); line.append(lab, seg);
       let opts = '';
@@ -333,10 +351,16 @@ function formPage(pageId) {
   };
   return {
     root,
+    head,
     get cards() { return cards; },
     reflow() { delete root.dataset.flow; flow(root, cards); },
     update(d) {
       const form = d.form || [];
+      const t = form.find(it => it.k === 'tabs');
+      head.style.display = t ? '' : 'none';
+      if (t) tabs(t);
+      const most = String((form.find(it => it.k === 'cols') || {}).n || 3);
+      if (root.dataset.most !== most) { root.dataset.most = most; delete root.dataset.flow; }
       const now = form.map((it, i) => it.k + ':' + (it.id || (it.k === 'section' ? it.title : i)) + ':' + (it.same ? 1 : 0)).join('|');
       let keep = null;
       if (now !== shape) {
@@ -356,6 +380,7 @@ function formPage(pageId) {
             cards.push(card); parts.push(null); host = card; last = null; table = tr = null;
             continue;
           }
+          if (it.k === 'tabs' || it.k === 'cols') { parts.push(null); continue; }
           if (!card) { card = el('div', 'card'); cards.push(card); host = card; }
           if (it.k === 'table') {
             table = el('table', 'tbl');
@@ -388,7 +413,7 @@ function formPage(pageId) {
 PAGES.appearance = () => formPage('appearance');
 PAGES.behaviour = () => formPage('behaviour');
 PAGES.devices = () => formPage('devices');
-for (const id of ['favourites', 'stickypot', 'parametergroups', 'selectionsets']) PAGES[id] = () => formPage(id);
+for (const id of ['modes', 'favourites', 'stickypot', 'parametergroups', 'selectionsets']) PAGES[id] = () => formPage(id);
 
 function render() {
   const sh = state.shell;
@@ -405,6 +430,7 @@ function render() {
     head.appendChild(el('h2', '', label));
     main.appendChild(head);
     page = PAGES[sh.page] ? PAGES[sh.page]() : null;
+    if (page && page.head) head.appendChild(page.head);
     if (page) main.appendChild(page.root);
   }
   if (page) page.update(state.data);

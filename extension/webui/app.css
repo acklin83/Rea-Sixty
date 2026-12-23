@@ -166,3 +166,16 @@ table.tbl{border-collapse:collapse;margin:8px 0}
 .mi{display:block;width:100%;padding:4px 8px;border-radius:6px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .mi:hover{background:var(--hov)}
 .mi.on{color:var(--acc-ink);font-weight:600}
+/* A pane's tabs, in the page's heading */
+.seg.tabs button.off{color:var(--faint);cursor:default}
+.bul{padding-left:14px;position:relative}
+.bul::before{content:"";position:absolute;left:3px;top:.5em;width:4px;height:4px;border-radius:50%;background:var(--dim)}
+/* Nothing runs out of its card: a table in a column card takes the card's width
+   and its lists give way, and a row of choices goes on to a second line. */
+.card{min-width:0}
+.seg{flex-wrap:wrap;row-gap:3px}
+.card:not(.wide) table.tbl{width:100%}
+.card:not(.wide) .tbl td{white-space:normal;padding-right:8px}
+.card:not(.wide) .tbl td:first-child{white-space:nowrap}
+.card:not(.wide) .tbl td:last-child,.card:not(.wide) .tbl th:last-child{padding-right:0}
+.card:not(.wide) .tbl .sel{width:100%;max-width:none}

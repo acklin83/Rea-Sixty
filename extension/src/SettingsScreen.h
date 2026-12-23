@@ -30,6 +30,11 @@ std::vector<std::string> settingsSearchTokens(const char* query);
 bool settingsSearchMatches(const std::vector<std::string>& tokens,
                            const std::string& hay);
 
+// Every key that fires the named builtin, as the Modes pane names them
+// ("Layer 1 SOFT KEY 3 + Shift (long press); …"); "" = bound nowhere. One text
+// for the ImGui pane and the web settings window's.
+std::string settingsBoundKeysText(const char* builtinName);
+
 // Best-effort scroll-to: the rail search names the section heading a clicked
 // result lives under; the owning pane scrolls to that heading once, then the
 // request clears itself.

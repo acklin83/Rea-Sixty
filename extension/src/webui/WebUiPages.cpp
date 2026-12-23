@@ -74,6 +74,7 @@ const PageModel* const kModels[] = {
     &kDevicesModel,
     &kAppearanceModel,
     &kBehaviourModel,
+    &kModesModel,
     &kFavouritesModel,
     &kSelectionSetsModel,
     &kStickyPotModel,

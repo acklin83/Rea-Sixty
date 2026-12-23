@@ -26025,6 +26025,43 @@ static void drawHueTab_(ImGui_Context* ctx)
     }
 }
 
+// Every key that fires `builtinName`, as the Modes pane names them:
+// "Layer 1 SOFT KEY 3 + Shift (long press); Layer 2 …". "" = bound nowhere.
+// One text for the ImGui pane and the web window's (src/webui/Model_Modes.cpp).
+// ⇨ EVERY key, not the first one found — the same lesson the dynamic-bank pager
+// line learned (Frank 2026-08-26). Put a Nav toggle on two keys and this used to
+// name one of them, which reads as "the other one does not do this".
+// Silk-screen labels ("SOFT KEY 3"), not the internal binding ids, and the layer
+// spelled out rather than "L1".
+std::string settingsBoundKeysText(const char* builtinName)
+{
+    auto modShort = [](uf8::bindings::Modifier m) -> const char* {
+        switch (m) {
+            case uf8::bindings::Modifier::Plain: return "";
+            case uf8::bindings::Modifier::Shift: return " + Shift";
+            case uf8::bindings::Modifier::Cmd:   return " + Cmd";
+            case uf8::bindings::Modifier::Ctrl:  return " + Ctrl";
+        }
+        return "";
+    };
+    const auto hits = uf8::bindings::findAllBoundTo(builtinName);
+    std::string where;
+    for (const auto& h : hits) {
+        // A soft-key hit has no ButtonId — it reports its bank coordinates.
+        const char* name = (h.id == uf8::bindings::ButtonId::None)
+                         ? h.where.c_str()
+                         : hwFaceLabel(h.id);
+        if (!name || !*name) continue;
+        char one[192];
+        snprintf(one, sizeof(one), "Layer %d %s%s%s",
+                      h.layer + 1, name, modShort(h.mod),
+                      h.longPress ? " (long press)" : "");
+        if (!where.empty()) where += "; ";
+        where += one;
+    }
+    return where;
+}
+
 void SettingsScreen::drawModes(ImGui_Context* ctx)
 {
     ImGui_Text(ctx, "Modes");
@@ -26415,39 +26452,11 @@ void SettingsScreen::drawModes(ImGui_Context* ctx)
         "of these to a hardware button in Settings → Bindings:");
     ImGui_Spacing(ctx);
 
-    auto modShort = [](uf8::bindings::Modifier m) -> const char* {
-        switch (m) {
-            case uf8::bindings::Modifier::Plain: return "";
-            case uf8::bindings::Modifier::Shift: return " + Shift";
-            case uf8::bindings::Modifier::Cmd:   return " + Cmd";
-            case uf8::bindings::Modifier::Ctrl:  return " + Ctrl";
-        }
-        return "";
-    };
     auto navMirror = [&](const char* builtinName,
                          const char* friendly)
     {
-        // ⇨ EVERY key that fires it, not the first one found — the same lesson the
-        // dynamic-bank pager line learned (Frank 2026-08-26). Put a Nav toggle on
-        // two keys and this used to name one of them, which reads as "the other
-        // one does not do this".
-        // Silk-screen labels ("SOFT KEY 3"), not the internal binding ids, and the
-        // layer spelled out rather than "L1".
-        const auto hits = uf8::bindings::findAllBoundTo(builtinName);
-        std::string where;
-        for (const auto& h : hits) {
-            // A soft-key hit has no ButtonId — it reports its bank coordinates.
-            const char* name = (h.id == uf8::bindings::ButtonId::None)
-                             ? h.where.c_str()
-                             : hwFaceLabel(h.id);
-            if (!name || !*name) continue;
-            char one[192];
-            snprintf(one, sizeof(one), "Layer %d %s%s%s",
-                          h.layer + 1, name, modShort(h.mod),
-                          h.longPress ? " (long press)" : "");
-            if (!where.empty()) where += "; ";
-            where += one;
-        }
+        // Every key that fires it: settingsBoundKeysText, the web window's too.
+        const std::string where = settingsBoundKeysText(builtinName);
         char line[512];
         snprintf(line, sizeof(line), "%s — %s", friendly,
                       where.empty() ? "(unbound)" : where.c_str());
