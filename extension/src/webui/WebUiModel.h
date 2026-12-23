@@ -76,6 +76,7 @@ extern const PageModel kBehaviourModel;
 extern const PageModel kDevicesModel;
 extern const PageModel kBindingsModel;
 extern const PageModel kExchangeModel;
+extern const PageModel kFxLearnModel;
 extern const PageModel kManualModel;
 extern const PageModel kModesModel;
 extern const PageModel kFavouritesModel;

@@ -129,6 +129,7 @@ const PageModel* const kModels[] = {
 // developer: ExtState rea_sixty / web_wip = 1.
 const PageModel* const kWipModels[] = {
     &kBindingsModel,
+    &kFxLearnModel,
 };
 
 bool wipShown()

@@ -622,7 +622,7 @@ function formPage(pageId) {
 PAGES.appearance = () => formPage('appearance');
 PAGES.behaviour = () => formPage('behaviour');
 PAGES.devices = () => formPage('devices');
-for (const id of ['bindings', 'modes', 'favourites', 'stickypot', 'parametergroups', 'selectionsets', 'exchange']) PAGES[id] = () => formPage(id);
+for (const id of ['bindings', 'fxlearn', 'modes', 'favourites', 'stickypot', 'parametergroups', 'selectionsets', 'exchange']) PAGES[id] = () => formPage(id);
 
 function render() {
   const sh = state.shell;
