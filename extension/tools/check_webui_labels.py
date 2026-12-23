@@ -23,27 +23,8 @@ ROOT = Path(__file__).resolve().parent.parent
 # The files of the Bindings pane's web page.
 BINDINGS_PAGE = ["webui/app.js", "webui/devices.js", "src/webui/Model_Bindings.cpp",
                  "src/webui/Model_Bindings_Editor.cpp", "src/webui/Model_Bindings_Layers.cpp"]
-FXLEARN_PAGE = ["webui/app.js", "webui/fxlearn.js", "src/webui/Model_FxLearn.cpp", "src/webui/Model_FxLearn_Dialogs.cpp"]
-# ⇨ NOT MOVED YET: what drawFxLearnEditor_ draws around the surface views (the
-# UC1's "Layer:" row with its "Unbind all?" dialog, the off-face list, EXT
-# FUNCS). They come with the surface views (src/webui/Model_FxLearn_Surface.cpp);
-# whoever moves them takes their texts out of this set, and the check holds
-# them from then on.
-FXLEARN_SURFACE_LATER = {
-    "Layer:", "Normal", "Ctrl+Opt", "Copy from Normal",
-    "(hold Option on the keyboard)", "(hold Control on the keyboard)", "(hold Control+Option on the keyboard)",
-    "Unbind all", "Unbind all?", "Empty this UC1 layer of the plug-in.", "Empty the UC1", "layer of this plug-in?",
-    "This empties the Option, Control and Ctrl+Opt layers too.",
-    "Also mapped — off-face (no UC1 knob)",
-    "SSL Link slots with no control on the face (Fader, Pan, QA, Comp Mix, SAT…). Real bindings — Clear a stray one here.",
-    "(slot)", "(bound)", "Clear",
-    "UC1 EXT FUNCS — hidden BACK-menu (CS mode)",
-    "Name + param per slot; empty slots are skipped on the surface. Carousel shows up to 11 chars of the name.",
-    "Move a parameter on the plug-in to bind it here (click to cancel)",
-    "Click, then move a parameter on the plug-in to bind it here",
-    "(none)", "→UF1", "Put this parameter on the next free UF1 V-Pot (creates the UF1 layer if needed)",
-    "Insert a matching FX (or build the param snapshot) to assign params.",
-}
+FXLEARN_PAGE = ["webui/app.js", "webui/fxlearn.js", "webui/devices.js", "src/webui/Model_FxLearn.cpp", "src/webui/Model_FxLearn_Dialogs.cpp",
+                "src/webui/Model_FxLearn_Surface.cpp"]
 
 # pane: (source file, function, files of the web page, literals that are not text)
 PANES = {
@@ -240,11 +221,65 @@ PANES = {
         "src/SettingsScreen.cpp", "void drawFxLearnEditor_(ImGui_Context* ctx)\n",
         FXLEARN_PAGE,
         # Ids of the old pane's boxes and of what is dragged, and a number format.
-        {"%+.2f", "ucl", "FXL_UCCELL", "fxl_slots", "fxl_params", "fxl_param_rows", "FXL_PARAM"} | FXLEARN_SURFACE_LATER,
+        {"%+.2f", "ucl", "FXL_UCCELL", "fxl_slots", "fxl_params", "fxl_param_rows", "FXL_PARAM"},
     ),
     "fxlearn_undo": (
         "src/SettingsScreen.cpp", "void drawFxLearnUndoButtons_",
         FXLEARN_PAGE,
+        set(),
+    ),
+    # FX Learn's surface views: the functions that draw a control with its menu,
+    # the rows around a device and the dialogs the menus open. The faces
+    # themselves (drawUc1Face_, drawUf8Face_) are not held to the page: there
+    # the page shows the drawings after the hardware photos (webui/devices.js),
+    # with the hardware's own legends.
+    "fxlearn_uc1_schematic": (
+        "src/SettingsScreen.cpp", "void drawFxLearnSchematic_", FXLEARN_PAGE,
+        set(),
+    ),
+    "fxlearn_uc1_control": (
+        "src/SettingsScreen.cpp", "void drawUc1Control_", FXLEARN_PAGE,
+        # Ids of the old view's controls, popups and of what is dragged.
+        {"fxl_ctx_", "FXL_UCCELL", "FXL_PARAM", "FXL_PSORD", "control", "uc1k_"},
+    ),
+    "fxlearn_uf8_schematic": (
+        "src/SettingsScreen.cpp", "void drawFxLearnUf8Schematic_", FXLEARN_PAGE,
+        # "Fader Bank %d" is cut at its number: the page writes "Fader Bank " and the number.
+        {"u8f", "FXL_U8CELL"},
+    ),
+    "fxlearn_uf8_control": (
+        "src/SettingsScreen.cpp", "void drawUf8Control_", FXLEARN_PAGE,
+        {"u8b", "FXL_U8CELL", "FXL_PARAM", "fxl_uf8_tsk_ctx_", "fxl_uf8_tskpal_", "fxl_uf8_ctx_", "fxl_uf8_pal_", "uf8sc", "uf8v_", "V-Pot"},
+    ),
+    "fxlearn_uf8_bars": (
+        "src/SettingsScreen.cpp", "void drawFxLearnUf8StripBars_", FXLEARN_PAGE,
+        {"fxl_uf8_stripbar_pal_", "fxl_uf8_stripbar_ctx_", "fxl_uf8_stripbar_fillpal_"},
+    ),
+    "fxlearn_uf1_schematic": (
+        "src/SettingsScreen.cpp", "void drawFxLearnUf1Schematic_", FXLEARN_PAGE,
+        # "Soft-keys" and "V-Pots" head the old view's two rows of cells. The
+        # page shows the UF1 itself: the cells are its four soft-keys and four
+        # V-Pots, which need no heading.
+        {"u1p", "FXL_U1CELL", "Soft-keys", "V-Pots"},
+    ),
+    "fxlearn_uf1_cell": (
+        "src/SettingsScreen.cpp", "void drawFxLearnUf1Cell_", FXLEARN_PAGE,
+        {"FXL_U1CELL", "FXL_PARAM", "uf1ctx_", "uf1ledpal_", "uf1steppal_", "uf1pc", "uf1_"},
+    ),
+    "fxlearn_steps": (
+        "src/SettingsScreen.cpp", "void drawPushStepEditor_", FXLEARN_PAGE,
+        set(),
+    ),
+    "fxlearn_feel": (
+        "src/SettingsScreen.cpp", "void drawFeelPresetMenu_(", FXLEARN_PAGE,
+        set(),
+    ),
+    "fxlearn_feel_name": (
+        "src/SettingsScreen.cpp", "void drawFeelNamePrompt_", FXLEARN_PAGE,
+        set(),
+    ),
+    "fxlearn_curve": (
+        "src/SettingsScreen.cpp", "void drawFxLearnCurveEditorPopup_", FXLEARN_PAGE,
         set(),
     ),
 }

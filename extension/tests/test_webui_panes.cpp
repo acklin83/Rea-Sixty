@@ -22,6 +22,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <functional>
+#include <map>
 #include <set>
 #include <string>
 #include <vector>
@@ -51,6 +52,14 @@ struct Item {
         bool        from = false;
     };
     std::vector<Drag> drags;
+    // The FX Learn surface views (webui/fxlearn.js): a learn drawing's controls
+    // with their state (3 = it listens, 1 = bound) and whether a parameter can
+    // be dropped on them; a step list's lines with whether each can be removed;
+    // a curve's points.
+    std::map<std::string, int> tileState;
+    std::set<std::string>      takesParam;
+    std::vector<bool>          rowRemovable;
+    int                        points = 0;
 };
 
 std::string str(const wdl_json_element* o, const char* k)
@@ -103,7 +112,15 @@ std::vector<Item> controls(const Shell& sh, bool* ok, std::vector<std::string>* 
                 it.slots.push_back(slot);
                 if (str(tiles->enum_item(j), "locked") == "true") it.lockedSlots.insert(slot);
                 if (str(tiles->enum_item(j), "sel") == "true") it.selSlot = slot;
+                it.tileState[slot] = static_cast<int>(num(tiles->enum_item(j), "st"));
+                if (str(tiles->enum_item(j), "pd") == "true") it.takesParam.insert(slot);
             }
+        if (it.k == "fxlsteps")
+            if (const wdl_json_element* rows = e->get_item_by_name("rows"))
+                for (int j = 0; rows->enum_item(j); ++j) it.rowRemovable.push_back(str(rows->enum_item(j), "x") == "true");
+        if (it.k == "fxlcurve")
+            if (const wdl_json_element* pts = e->get_item_by_name("pts"))
+                for (int j = 0; pts->enum_item(j); ++j) ++it.points;
         it.maxLen = static_cast<int>(num(e, "max"));
         if (const wdl_json_element* cells = e->get_item_by_name("cells"))
             for (int j = 0; cells->enum_item(j); ++j) it.cellOn.push_back(str(cells->enum_item(j), "on") == "true");
@@ -181,10 +198,17 @@ bool about(double a, double b) { return std::fabs(a - b) < 1e-6; }
 // the things a step can do). What comes out is gone through at once, while it
 // is still there. `skip`: a control left alone (the tabs, which the caller
 // turns). Hands back how many controls it went through.
-int walkShown(Shell& sh, const std::string& pane, const std::string& skip)
+// `seen`: controls gone through before, left alone now (only what an opening
+// brought out is gone through).
+int walkShown(Shell& sh, const std::string& pane, const std::string& skip, const std::set<std::string>* seen = nullptr)
 {
     bool ok = false;
     std::set<std::string> known, twice;
+    if (seen) known = *seen;
+    // The menus of a learn drawing's controls that were gone through, by what is
+    // in them (the ids without the control's name): a menu like one before is
+    // opened and shut, not gone through again.
+    std::set<std::string> menusDone;
     int count = 0;
     std::function<void(const std::string&)> visit;
     // The controls of `list` not met before, each gone through now.
@@ -238,7 +262,7 @@ int walkShown(Shell& sh, const std::string& pane, const std::string& skip)
                     visit(entry);
                 }
             }
-        } else if (it.k == "radio" || it.k == "combo" || it.k == "palette") {
+        } else if (it.k == "radio" || it.k == "combo" || it.k == "palette" || it.k == "fxlseg") {
             for (size_t i = 0; i < it.optionOff.size(); ++i) {
                 if (it.optionOff[i]) continue;
                 list = set(sh, pane, id, "set", static_cast<double>(i), false);
@@ -368,8 +392,120 @@ int walkShown(Shell& sh, const std::string& pane, const std::string& skip)
             // The parameter list: a click on a row is taken, whatever it does
             // (it binds only while a control listens).
             for (size_t i = 0; i < it.slots.size() && i < 4; ++i) list = setText(sh, pane, id, it.slots[i].c_str());
-        } else if (it.k == "dialog" || it.k == "fxlrow") {
-            // Nothing to press: a dialog's frame, a table row's mark.
+        } else if (it.k == "dialog" || it.k == "fxlrow" || it.k == "note") {
+            // Nothing to press: a dialog's frame, a table row's mark, a line that explains.
+        } else if (it.k == "fxlsurface") {
+            // A device's drawing in learn mode. A click on a control that takes
+            // a parameter arms it, a second one disarms it.
+            auto stateOf = [&](const std::vector<Item>& now, const std::string& slot) {
+                const Item* q = find(now, id);
+                const auto  at = q ? q->tileState.find(slot) : std::map<std::string, int>::const_iterator();
+                return (q && at != q->tileState.end()) ? at->second : -1;
+            };
+            // A parameter of the list, if it has any.
+            std::string param;
+            for (const Item& m : list)
+                if (m.k == "fxlparams" && !m.slots.empty()) param = m.slots.front();
+            for (const std::string& slot : it.slots) {
+                if (it.takesParam.count(slot)) {
+                    list = setText(sh, pane, id, slot.c_str());
+                    if (stateOf(list, slot) != 3) fail(pane, id, ("clicked " + slot + ", the state does not say it listens").c_str());
+                    list = setText(sh, pane, id, slot.c_str());
+                    if (stateOf(list, slot) == 3) fail(pane, id, ("clicked " + slot + " again, it still listens").c_str());
+                    // A parameter of the list dropped on it binds it (the UF8's two
+                    // bank keys take the drop and keep nothing).
+                    if (!param.empty()) {
+                        list = setText(sh, pane, id, ("param:" + param + ":" + slot).c_str());
+                        if (slot.rfind("bank_", 0) != 0 && stateOf(list, slot) != 1)
+                            fail(pane, id, ("dropped a parameter on " + slot + ", the state does not say it is bound").c_str());
+                    }
+                } else {
+                    // A soft-key shows its bank, a colour bar opens its colours.
+                    list = setText(sh, pane, id, slot.c_str());
+                }
+                learn(list);
+                // Its menu: a right click opens it, and everything in it is gone
+                // through, the menu opened anew for each (a pick closes it).
+                std::set<std::string> tried;
+                for (bool first = true;; first = false) {
+                    list = setText(sh, pane, id, ("ctx:" + slot).c_str());
+                    if (first) {
+                        std::string shape;
+                        for (const Item& m : list) {
+                            const size_t at = m.id.find(":" + slot + ":");
+                            if (at != std::string::npos) shape += m.k + m.id.substr(at + slot.size() + 1) + "|";
+                        }
+                        if (!shape.empty() && !menusDone.insert(shape).second) break;
+                    }
+                    std::string entry;
+                    for (const Item& m : list)
+                        if (!known.count(m.id) && !tried.count(m.id)) { entry = m.id; break; }
+                    if (entry.empty()) break;
+                    tried.insert(entry);
+                    known.insert(entry);
+                    visit(entry);
+                }
+                for (const Item& m : controls(sh, &ok))
+                    if (m.k == "ctx" && m.on) set(sh, pane, m.id, "set", 0, true);
+            }
+            // A control that can be picked up, dropped on each other one of its
+            // family: the two swap, so the target is bound afterwards.
+            list = controls(sh, &ok);
+            const Item* now = find(list, id);
+            const std::vector<Item::Drag> drags = now ? now->drags : it.drags;
+            int dropped = 0;
+            for (const Item::Drag& a : drags) {
+                if (!a.from || dropped >= 6) continue;
+                for (const Item::Drag& b : drags) {
+                    if (b.slot == a.slot || b.fam != a.fam || dropped >= 6) continue;
+                    setText(sh, pane, id, ("grab:" + a.slot).c_str());
+                    list = setText(sh, pane, id, ("drop:" + b.slot + ":").c_str());
+                    if (stateOf(list, b.slot) != 1) fail(pane, id, ("dropped " + a.slot + " on " + b.slot + ", the state does not say it is bound").c_str());
+                    setText(sh, pane, id, ("grab:" + b.slot).c_str());
+                    list = setText(sh, pane, id, ("drop:" + a.slot + ":m").c_str());   // and copied back
+                    if (stateOf(list, a.slot) != 1) fail(pane, id, ("copied " + b.slot + " onto " + a.slot + ", the state does not say it is bound").c_str());
+                    ++dropped;
+                    break;
+                }
+            }
+            // A rest on a switch without a drag under way opens nothing.
+            list = setText(sh, pane, id, "dwell:layer:2");
+        } else if (it.k == "fxlsteps") {
+            // A step list: a tick out and in again, the first line dropped on the
+            // second, and a line that can go taken away.
+            const size_t n = it.rowRemovable.size();
+            for (size_t i = 0; i < n; ++i) {
+                setText(sh, pane, id, ("t:" + std::to_string(i) + ":0").c_str());
+                list = setText(sh, pane, id, ("t:" + std::to_string(i) + ":1").c_str());
+            }
+            if (n >= 2) list = setText(sh, pane, id, "m:0:1");
+            for (size_t i = 0; i < n; ++i) {
+                const std::vector<Item> before = controls(sh, &ok);
+                const Item* q = find(before, id);
+                if (!q || i >= q->rowRemovable.size() || !q->rowRemovable[i]) continue;
+                list = setText(sh, pane, id, ("x:" + std::to_string(i)).c_str());
+                const Item* after = find(list, id);
+                if (after && after->rowRemovable.size() != q->rowRemovable.size() - 1) fail(pane, id, "removed a step, the list is as long as before");
+                break;
+            }
+        } else if (it.k == "fxlcurve") {
+            // The curve's canvas: a point set, moved and taken away again.
+            list = setText(sh, pane, id, "a:0.3:0.4");
+            const Item* q = find(list, id);
+            if (q && q->points != it.points + 1) fail(pane, id, "set a point, the curve has as many as before");
+            list = setText(sh, pane, id, "m:0:0.6:0.5");
+            list = setText(sh, pane, id, "r:0");
+            q = find(list, id);
+            if (q && q->points != it.points) fail(pane, id, "took the point away, the curve does not have as many as before");
+        } else if (it.k == "fxlswatches") {
+            // A key's colours: any of them can be picked.
+            if (!it.optionOff.empty()) list = set(sh, pane, id, "act", 0, false);
+        } else if (it.k == "fxlkeys") {
+            // The page's keys: a field takes and gives back the keyboard, Enter, ESC.
+            setText(sh, pane, id, "busy:1");
+            setText(sh, pane, id, "busy:0");
+            setText(sh, pane, id, "enter");
+            list = setText(sh, pane, id, "esc");
         } else {
             fail(pane, id, "a kind of control this test does not know");
         }
@@ -547,7 +683,69 @@ void fxLearnPane()
         walkShown(sh, pane, "");
     }
     SetExtState("rea_sixty", "debug_fxl_dialog", "none", false);
-    std::printf("fxlearn: the welcome view, four starts and %d dialogs checked\n", static_cast<int>(sizeof(kDialogs) / sizeof(kDialogs[0])));
+
+    // The surface views: each device, and each menu and dialog on its controls,
+    // opened once the way a click opens it and gone through.
+    struct Open {
+        const char* start;    // ExtState rea_sixty / fxl_demo
+        const char* open;     // ExtState rea_sixty / debug_fxl_surface
+        const char* kind;     // what is open then: a "ctx" menu or a "dialog"
+        const char* inside;   // the end of the id of a control that is in it
+    };
+    static const Open kOpens[] = {
+        {"editor", "none", "", "layer"},
+        {"uf8", "none", "", "fbank"},
+        {"uf1", "none", "", "page"},
+        {"editor", "menu:cs_26", "ctx", ":cs_26:advanced"},       {"editor", "menu:cs_33", "ctx", ":cs_33:steps"},
+        {"editor", "curve:cs_26", "dialog", "curve:canvas"},      {"editor", "feelname:cs_26", "ctx", "feelnametext"},
+        {"editor", "unbind", "dialog", "unbind_ok"},              {"editor", "listen:cs_9", "", "surf"},
+        {"uf8", "menu:tsk_1", "ctx", ":tsk_1:clearvpot"},         {"uf8", "menu:vpot_3", "ctx", ":vpot_3:steps"},
+        {"uf8", "menu:cut_2", "ctx", ":cut_2:colour"},            {"uf8", "menu:fader_1", "ctx", ":fader_1:label"},
+        {"uf8", "bar:bar_1", "ctx", "bar_1:pick"},                {"uf8", "menu:bar_2", "ctx", ":bar_2:fillall"},
+        {"uf8", "fillall", "ctx", "fillallpick"},                 {"uf8", "unbind", "dialog", "unbind_ok"},
+        {"uf1", "menu:sk_2", "ctx", ":sk_2:action"},              {"uf1", "menu:vp_1", "ctx", ":vp_1:travel"},
+        {"uf1", "curve:vp_1", "dialog", "curve:canvas"},          {"uf1", "unbind", "dialog", "unbind_ok"},
+    };
+    auto endsWith = [](const std::string& text, const std::string& end) {
+        return text.size() >= end.size() && text.compare(text.size() - end.size(), end.size(), end) == 0;
+    };
+    for (const Open& o : kOpens) {
+        SetExtState("rea_sixty", "fxl_demo", o.start, false);
+        SetExtState("rea_sixty", "debug_fxl_surface", "none", false);
+        Shell sh;
+        sh.page = pane;
+        bool ok = false;
+        // What is there before the opening has been gone through (the pane's
+        // own walk, the starts above): only what it brings out is, here.
+        std::set<std::string> before;
+        for (const Item& it : controls(sh, &ok)) before.insert(it.id);
+        SetExtState("rea_sixty", "debug_fxl_surface", o.open, false);
+        const std::vector<Item> now = controls(sh, &ok);
+        const std::string       what = std::string(o.start) + " " + o.open;
+        bool inside = false;
+        int  open = 0;
+        for (const Item& it : now) {
+            inside = inside || endsWith(it.id, o.inside);
+            if (it.k == o.kind && it.on) ++open;
+        }
+        if (!inside) fail(pane, what, (std::string("opened, no control ends in ") + o.inside).c_str());
+        if (*o.kind && open != 1) fail(pane, what, "not exactly one of its kind is open");
+        if (std::string(o.open).rfind("listen:", 0) == 0 && uf8::webui::buildState(sh, "mac").find("Listening for:") == std::string::npos)
+            fail(pane, what, "a control was clicked, the list's state line does not say it listens");
+        if (*o.kind && walkShown(sh, pane, "", &before) == 0) fail(pane, what, "the opening brought nothing out to go through");
+    }
+    // Each device's view once in full: every control of the drawing, the rows
+    // around it, and one menu of each make.
+    for (const char* start : {"uf8", "uf1"}) {
+        SetExtState("rea_sixty", "fxl_demo", start, false);
+        SetExtState("rea_sixty", "debug_fxl_surface", "none", false);
+        Shell sh;
+        sh.page = pane;
+        if (walkShown(sh, pane, "") == 0) fail(pane, start, "a start of the pane without a control");
+    }
+    SetExtState("rea_sixty", "debug_fxl_surface", "none", false);
+    std::printf("fxlearn: the welcome view, four starts, %d dialogs and %d openings of the surface views checked\n",
+                static_cast<int>(sizeof(kDialogs) / sizeof(kDialogs[0])), static_cast<int>(sizeof(kOpens) / sizeof(kOpens[0])));
 }
 
 } // namespace

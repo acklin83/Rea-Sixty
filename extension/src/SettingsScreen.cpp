@@ -18017,6 +18017,13 @@ int         fxlUc1State_(const FxlUc1Ctl& c);
 std::string fxlUc1Tip_(const FxlUc1Ctl& c, const EditingFx& fx);
 void        fxlUc1Click_(const Uc1Control& ctrl, const FxlUc1Ctl& c);
 inline int  fxlUc1Class_(const Uc1Control& ctrl) { return (ctrl.kind == Uc1Control::Knob) ? 0 : 1; }
+// A bound control drags onto another of its kind; one that listens does not.
+inline bool fxlUc1Draggable_(const FxlUc1Ctl& c) { return c.exists && c.isMapped && !c.isListen; }
+// A bound knob with a travel of its own shows it: marks at Min and Max, and one for a curve.
+inline bool fxlUc1ShowsTravel_(const Uc1Control& ctrl, const FxlUc1Ctl& c)
+{
+    return c.isMapped && ctrl.kind == Uc1Control::Knob && c.knobCustom;
+}
 void        fxlUc1DropParam_(const Uc1Control& ctrl, const uf8::PluginMap& topo, int p);
 void        fxlUc1DropControl_(int linkFrom, int layerFrom, int classFrom, const Uc1Control& to, bool copy);
 bool        fxlUc1HasMenu_(const FxlUc1Ctl& c);
@@ -18130,7 +18137,6 @@ void drawUc1Control_(ImGui_Context* ctx, ImGui_DrawList* dl,
     const float  slotRangeMin   = c.rangeMin;
     const float  slotRangeMax   = c.rangeMax;
     const bool   slotHasCurve   = c.hasCurve;
-    const bool   slotKnobCustom = c.knobCustom;  // any non-default knob-travel field
     if (isMapped) {
         if (slotInverted) {
             pushSchematicLabelFont_(ctx, scale);
@@ -18148,7 +18154,7 @@ void drawUc1Control_(ImGui_Context* ctx, ImGui_DrawList* dl,
     // configured Min=0.3 / Max=0.7 shows the active arc in the middle
     // of the ring. Curve presence is hinted by a small dot in the centre
     // (the full curve editor lives in the right-click "Advanced…" popup).
-    if (isMapped && ctrl.kind == Uc1Control::Knob && slotKnobCustom) {
+    if (fxlUc1ShowsTravel_(ctrl, c)) {
         const double cxR = ox + kcx;
         const double cyR = oy + kcy;
         const double rOuter = kr + 6.0 * scale;
@@ -18205,7 +18211,7 @@ void drawUc1Control_(ImGui_Context* ctx, ImGui_DrawList* dl,
     // through the layer buttons, another one (#22, 2026-12-14). Knob = 0,
     // button = 1 in the payload, so the drop can refuse the other kind.
     const int uc1Class = fxlUc1Class_(ctrl);
-    if (exists && isMapped && !isListen) {
+    if (fxlUc1Draggable_(c)) {
         char pl[40];
         snprintf(pl, sizeof(pl), "%d %d %d", ctrl.linkIdx, g_fxLearnEditLayer, uc1Class);
         softKeyDragSource_(ctx, "FXL_UCCELL", pl,
@@ -20550,6 +20556,12 @@ bool        fxlUf8SoftKeyActive_(int strip);
 std::string fxlUf8SoftKeyMenuTitle_(int strip);
 bool        fxlUf8CanFillSeq_(int strip, int mapped, const EditingFx& fx);
 void        fxlUf8Click_(const Uf8Control& ctrl, const FxlUf8Ctl& c);
+// A bound V-Pot drags onto another V-Pot, also in another bank; one that listens does not.
+inline bool fxlUf8Draggable_(const Uf8Control& ctrl, const FxlUf8Ctl& c)
+{
+    return ctrl.kind == Uf8Control::VPot && c.isMapped && !c.isListen;
+}
+bool        fxlUf8ShowsInverted_(const Uf8Control& ctrl, const FxlUf8Ctl& c);
 std::string fxlUf8Tip_(const Uf8Control& ctrl, const FxlUf8Ctl& c, const EditingFx& fx);
 void        fxlUf8DropParam_(const Uf8Control& ctrl, const FxlUf8Ctl& c, int p);
 void        fxlUf8DropVpot_(int fbFrom, int bankFrom, int stripFrom, const Uf8Control& to, const FxlUf8Ctl& c, bool copy);
@@ -20824,16 +20836,12 @@ void drawUf8Control_(ImGui_Context* ctx, ImGui_DrawList* dl,
     // is unreadable). Param name surfaces in the hover tooltip below.
     // Inverted "i" stays as a small corner glyph since it conveys a
     // distinct binary state the ring can't.
-    if (isMapped &&
-        (ctrl.kind == Uf8Control::Fader || ctrl.kind == Uf8Control::VPot))
-    {
-        if (uf8Inverted_(ctrl.kind, ctrl.strip, bank)) {
-            pushSchematicLabelFont_(ctx, scale);
-            ImGui_DrawList_AddText(dl,
-                ox + bx + bw - 6, oy + by - 4,
-                0xFFC04CFF, "i");
-            ImGui_PopFont(ctx);
-        }
+    if (fxlUf8ShowsInverted_(ctrl, c)) {
+        pushSchematicLabelFont_(ctx, scale);
+        ImGui_DrawList_AddText(dl,
+            ox + bx + bw - 6, oy + by - 4,
+            0xFFC04CFF, "i");
+        ImGui_PopFont(ctx);
     }
 
     // Hit area — accepts click + drag-drop + popup.
@@ -20845,7 +20853,7 @@ void drawUf8Control_(ImGui_Context* ctx, ImGui_DrawList* dl,
     // Arms on release, like the UC1 pad (see there).
     const bool padClicked = ImGui_InvisibleButton(ctx, btnId, bw, bh, &ibFlags);
     // A bound V-Pot drags onto another V-Pot, also in another bank (#22).
-    if (ctrl.kind == Uf8Control::VPot && isMapped && !isListen) {
+    if (fxlUf8Draggable_(ctrl, c)) {
         char pl[40];
         snprintf(pl, sizeof(pl), "%d %d %d", g_uf8EditingFaderBank, bank, ctrl.strip);
         softKeyDragSource_(ctx, "FXL_U8CELL", pl, fxlUf8DragName_(ctrl.strip));
@@ -21507,6 +21515,8 @@ FxlUf1Cell  fxlUf1Cell_(const EditingFx& fx, bool softKeys, int idx);
 const char* fxlUf1ListeningText_();
 std::string fxlUf1CellTip_(const FxlUf1Cell& c, bool softKeys, int idx);
 void        fxlUf1Arm_(bool softKeys, int pos);
+// A bound cell drags onto another of its kind; one that listens does not.
+inline bool fxlUf1Draggable_(const FxlUf1Cell& c) { return c.isMapped && !c.isListen; }
 void        fxlUf1Click_(const FxlUf1Cell& c, bool softKeys);
 void        fxlUf1DropParam_(const FxlUf1Cell& c, bool softKeys, int p);
 void        fxlUf1DropCell_(bool fromSoftKeys, int from, bool softKeys, int pos, bool copy);
@@ -21598,7 +21608,7 @@ void drawFxLearnUf1Cell_(ImGui_Context* ctx, const EditingFx& fx,
     // listen states — all three are mutually exclusive.
     if (ImGui_Button(ctx, id, &bw, &bh)) fxlUf1Click_(c, softKeys);
     // A bound cell drags onto another of its kind (#22, 2026-12-14).
-    if (isMapped && !isListen) {
+    if (fxlUf1Draggable_(c)) {
         char pl[32];
         snprintf(pl, sizeof(pl), "%d %d", softKeys ? 1 : 0, pos);
         softKeyDragSource_(ctx, "FXL_U1CELL", pl, shown);
@@ -24179,6 +24189,14 @@ bool fxlUf8CanFillSeq_(int strip, int mapped, const EditingFx& fx)
         }
     }
     return hasDigits;
+}
+// The letter "i": a bound fader or V-Pot that is inverted. It conveys a distinct
+// binary state the outline can't.
+bool fxlUf8ShowsInverted_(const Uf8Control& ctrl, const FxlUf8Ctl& c)
+{
+    return c.isMapped
+        && (ctrl.kind == Uf8Control::Fader || ctrl.kind == Uf8Control::VPot)
+        && uf8Inverted_(ctrl.kind, ctrl.strip, c.bank);
 }
 // A click arms the control (V-Pot, fader, Solo, Cut, Sel, and the two bank
 // keys), a second one disarms it.
@@ -29330,11 +29348,11 @@ Surface surface()
                 s.tip        = fxlUc1Tip_(c, g_fx);
                 s.takesParam = true;
                 s.family     = fxlUc1Class_(ctrl);
-                s.dragFrom   = c.isMapped && !c.isListen;
+                s.dragFrom   = fxlUc1Draggable_(c);
                 dragTexts(s, c.slot->name ? c.slot->name : "control");
             }
             s.inverted = c.isMapped && c.inverted;
-            if (c.isMapped && ctrl.kind == Uc1Control::Knob && c.knobCustom) {
+            if (fxlUc1ShowsTravel_(ctrl, c)) {
                 s.travel    = true;
                 s.travelMin = c.rangeMin;
                 s.travelMax = c.rangeMax;
@@ -29363,11 +29381,10 @@ Surface surface()
                        : kPrefix[ctrl.kind] + std::to_string(ctrl.strip + 1);
                 s.tip        = fxlUf8Tip_(ctrl, c, g_fx);
                 s.takesParam = true;
-                s.inverted   = c.isMapped && (ctrl.kind == Uf8Control::Fader || ctrl.kind == Uf8Control::VPot)
-                            && uf8Inverted_(ctrl.kind, ctrl.strip, c.bank);
+                s.inverted   = fxlUf8ShowsInverted_(ctrl, c);
                 if (ctrl.kind == Uf8Control::VPot) {
                     s.family   = 0;
-                    s.dragFrom = c.isMapped && !c.isListen;
+                    s.dragFrom = fxlUf8Draggable_(ctrl, c);
                     dragTexts(s, fxlUf8DragName_(ctrl.strip));
                 }
             }
@@ -29394,7 +29411,7 @@ Surface surface()
                 s.tint  = c.tintText ? static_cast<int>(c.ledRgb & 0xFFFFFFu) : -1;
                 s.takesParam = true;
                 s.family     = softKeys ? 0 : 1;
-                s.dragFrom   = c.isMapped && !c.isListen;
+                s.dragFrom   = fxlUf1Draggable_(c);
                 dragTexts(s, c.shown);
                 out.controls.push_back(std::move(s));
             }
@@ -29448,14 +29465,14 @@ void surfaceGrab(const std::string& slot)
         const PluginMap* topo = canonicalTopology_(editing->domain);
         if (!topo) return;
         const FxlUc1Ctl c = fxlUc1Ctl_(*r.uc1, *topo);
-        if (c.exists && c.isMapped && !c.isListen) g_grab = {0, r.uc1->linkIdx, g_fxLearnEditLayer, fxlUc1Class_(*r.uc1)};
+        if (fxlUc1Draggable_(c)) g_grab = {0, r.uc1->linkIdx, g_fxLearnEditLayer, fxlUc1Class_(*r.uc1)};
     } else if (r.dev == 1 && r.uf8 && r.uf8->kind == Uf8Control::VPot) {
         uf8Follow();
         const FxlUf8Ctl c = fxlUf8Ctl_(*r.uf8);
-        if (c.isMapped && !c.isListen) g_grab = {1, g_uf8EditingFaderBank, c.bank, r.strip};
+        if (fxlUf8Draggable_(*r.uf8, c)) g_grab = {1, g_uf8EditingFaderBank, c.bank, r.strip};
     } else if (r.dev == 2) {
         const FxlUf1Cell c = fxlUf1Cell_(g_fx, r.softKeys, r.idx);
-        if (c.isMapped && !c.isListen) g_grab = {2, r.softKeys ? 1 : 0, c.pos, 0};
+        if (fxlUf1Draggable_(c)) g_grab = {2, r.softKeys ? 1 : 0, c.pos, 0};
     }
 }
 

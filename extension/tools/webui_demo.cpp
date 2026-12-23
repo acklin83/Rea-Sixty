@@ -8,7 +8,9 @@
 //
 // key=value: an ExtState of section rea_sixty set before the first state, to
 // open a pane where it is to be looked at (modes_subtab=3 = Modes on NAV).
-// theme=light shows the page in the light theme.
+// theme=light shows the page in the light theme. A key that starts with debug_
+// (debug_fxl_surface=menu:cs_26) asks a pane to open something once; it is set
+// again when the page connects, because a page that connects shuts what is open.
 //
 // Prints the address, then every message the page sends. Ends after `seconds`.
 #include "webui/LocalPageServer.h"
@@ -33,6 +35,8 @@
 #include <cstdlib>
 #include <string>
 #include <thread>
+#include <utility>
+#include <vector>
 
 void reasixty_setTheme(int t);   // 1 dark, 2 light (the stand-in's)
 
@@ -60,6 +64,8 @@ int main(int argc, char** argv)
     const std::string platform = argc > 2 ? argv[2] : "mac";
     uf8::webui::Shell shell;
     if (argc > 3) shell.page = argv[3];
+    // The keys that ask a pane to open something, set again when the page connects.
+    std::vector<std::pair<std::string, std::string>> openOnHello;
     for (int i = 4; i < argc; ++i) {
         const std::string kv = argv[i];
         const size_t eq = kv.find('=');
@@ -67,6 +73,7 @@ int main(int argc, char** argv)
         // theme=light is not an ExtState: it is the extension's theme setting.
         if (kv.substr(0, eq) == "theme") reasixty_setTheme(kv.substr(eq + 1) == "light" ? 2 : 1);
         else if (SetExtState) SetExtState("rea_sixty", kv.substr(0, eq).c_str(), kv.substr(eq + 1).c_str(), false);
+        if (kv.compare(0, 6, "debug_") == 0) openOnHello.emplace_back(kv.substr(0, eq), kv.substr(eq + 1));
     }
 
     uf8::webui::LocalPageServer srv;
@@ -81,6 +88,8 @@ int main(int argc, char** argv)
             std::printf("page: %s\n", m.c_str());
             std::fflush(stdout);
             uf8::webui::handleMessage(m, shell);
+            if (SetExtState && m.find("\"hello\"") != std::string::npos)
+                for (const auto& kv : openOnHello) SetExtState("rea_sixty", kv.first.c_str(), kv.second.c_str(), false);
         }
         srv.publish(uf8::webui::buildState(shell, platform.c_str()));
         std::this_thread::sleep_for(std::chrono::milliseconds(30));
