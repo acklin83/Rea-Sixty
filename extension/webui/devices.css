@@ -1,7 +1,8 @@
-/* The three surfaces as drawings (Bindings pane), built by devices.js.
-   Every control sits at the coordinate measured from the device's photo
-   (UF8 1600 x 962, UF1 1100 x 1421, UC1 central panel 640 x 292) and scales
-   with the drawing's width through --u (one photo pixel).
+/* The three surfaces as drawings (Bindings pane, and FX Learn in learn mode),
+   built by devices.js. Every control sits at the coordinate measured from the
+   device's photo (UF8 1600 x 962, UF1 1100 x 1421, UC1 1300 x 1155 with its
+   central panel 640 x 292) and scales with the drawing's width through --u
+   (one photo pixel).
    Rules: LED colour only on keys. V-Pots, encoders, faders and the jog wheel
    have no LED: bound is bright, empty is pale, never a coloured ring.
    Everything is scoped under .sfc, the class of a drawing's root and of its
@@ -126,3 +127,57 @@
 /* What the drop will do, at the pointer ("Move binding" / "Copy binding") */
 .sfc-drag{position:fixed;z-index:80;pointer-events:none;padding:3px 8px;border-radius:5px;white-space:nowrap;
   background:var(--menu);border:1px solid var(--bt-bd);color:var(--fg);font-size:11.5px;box-shadow:0 4px 14px rgba(0,0,0,.4)}
+
+/* ── Learn mode (FX Learn): the same drawings, the learnable controls take the clicks ── */
+.sfc .dv.uc1d{--mw:640;max-width:880px;margin:0 auto}
+/* The UC1's lighter middle panel, a meter's lamp, the VU meter */
+.sfc .dv .rc.lt{background:linear-gradient(180deg,var(--bt2),var(--c2));border-radius:0}
+.sfc .dv .md{position:absolute;transform:translate(-50%,-50%);width:max(3px,calc(7*var(--u)));height:max(3px,calc(7*var(--u)));
+  border-radius:50%;background:var(--bt-bd)}
+.sfc .dv .pd.vud .vuu{display:grid;gap:calc(8*var(--u));font-size:max(min(7px,calc(7*var(--m))),calc(13*var(--u)))}
+.sfc .dv .pd.vud .vuu span{letter-spacing:.25em}
+.sfc .dv .pd.vud .vuu b{font-weight:400;font-size:max(min(6.5px,calc(6.5*var(--m))),calc(11*var(--u)))}
+/* A knob's cap as on the hardware: grey, red (HF), green (HMF), blue (LMF, Bus Comp), black (LF, gate) */
+.sfc .dv .vp.cg{background:linear-gradient(180deg,#9a9ea7,#62666e)}
+.sfc .dv .vp.cr{background:linear-gradient(180deg,#e2575b,#b52e33)}
+.sfc .dv .vp.cn{background:linear-gradient(180deg,#57b866,#2f8440)}
+.sfc .dv .vp.cb{background:linear-gradient(180deg,#5a8fe0,#2f5fb0)}
+.sfc .dv .vp.ck{background:linear-gradient(180deg,#3a3c42,#17181b)}
+.sfc .dv .vp.cg::after,.sfc .dv .vp.cr::after,.sfc .dv .vp.cn::after,.sfc .dv .vp.cb::after,.sfc .dv .vp.ck::after{background:#fff}
+/* The part of the UC1 the map is not (Channel Strip / Bus Compressor) is dimmed */
+.sfc.learn[data-part=cs] [data-dom=bc],.sfc.learn[data-part=bc] [data-dom=cs]{opacity:.3}
+/* States. Bound is bright; unbound is pale (.e, .un as in the Bindings pane);
+   inherited is dashed; the one that listens is marked and pulses. No ring in a colour. */
+.sfc.learn .dv .vp.inh{opacity:.62;border-style:dashed}
+.sfc.learn .kb.inh{border-style:dashed;color:var(--dim)}
+.sfc.learn .dv .vp.lis,.sfc.learn .kb.lis{--s-cur:0 0 0 2px var(--acc);box-shadow:0 0 0 2px var(--acc);animation:sfc-lis 1.05s ease-in-out infinite}
+@keyframes sfc-lis{50%{box-shadow:0 0 0 2px transparent}}
+.sfc.learn .dv .vp.fx{pointer-events:none}
+/* Faders take part: the cap is the control */
+.sfc.learn .dv .pf{cursor:pointer}
+.sfc.learn .dv .pf.un>i{opacity:.5}
+.sfc.learn .dv .pf.lis>i{box-shadow:0 0 0 2px var(--acc);animation:sfc-lis 1.05s ease-in-out infinite}
+.sfc.learn .dv .pf.fx{opacity:.4;pointer-events:none}
+/* Marks: "i" = inverted; two ticks = the knob's own travel from Min to Max; a dot under the
+   knob, in the gap of its travel = a curve. In the drawing's ink, beside the knob, never on it. */
+.sfc .dv .lm{position:absolute;right:calc(-9*var(--u));top:calc(-12*var(--u));font-style:normal;font-weight:700;line-height:1;pointer-events:none;
+  font-size:max(min(8.5px,calc(8.5*var(--m))),calc(17*var(--u)));color:var(--acc-ink)}
+.sfc .dv .kb .lm{right:1px;top:0}
+.sfc .dv .vp .tk{position:absolute;left:50%;top:50%;width:max(1.5px,calc(3*var(--u)));height:calc(var(--d)/2 + 9*var(--u));margin-left:calc(-1.5*var(--u));
+  margin-top:calc(-1*(var(--d)/2 + 9*var(--u)));transform-origin:50% 100%;pointer-events:none;
+  background:linear-gradient(180deg,var(--fg) 0,var(--fg) calc(8*var(--u)),transparent calc(8*var(--u)))}
+.sfc .dv .vp .cd{position:absolute;left:50%;top:calc(100% + 4*var(--u));width:max(3px,calc(8*var(--u)));height:max(3px,calc(8*var(--u)));transform:translateX(-50%);
+  border-radius:50%;background:var(--fg);pointer-events:none}
+/* UF8: the soft-key's label over the strip's colour bar */
+.sfc.learn .dv .pd.sc{grid-template-rows:1fr auto;padding:0 0 calc(8*var(--u))}
+.sfc.learn .dv .pd.sc .cb{display:block;width:88%;height:calc(34*var(--u));border-radius:calc(4*var(--u));background:rgba(64,64,64,.5);cursor:pointer}
+.sfc.learn .dv .pd.sc .cb:hover{filter:brightness(1.25)}
+/* UF1: the soft-keys' texts along the top of the large display, the V-Pots' along the bottom */
+.sfc.learn .dv .pd.big .r4{color:var(--fg);gap:calc(6*var(--u));padding:0 calc(8*var(--u))}
+.sfc.learn .dv .pd.big .r4.pots{align-self:end;border-top:1px solid var(--bd);padding-top:calc(12*var(--u))}
+.sfc.learn .dv .pd.big .r4 span.un{color:var(--faint);font-weight:400}
+.sfc.learn .dv .pd.big .r4 span.inh{color:var(--dim);font-weight:400;font-style:italic}
+.sfc.learn .dv .pd.big .r4 span.lis{background:var(--acc);color:var(--acc-fg);border-radius:3px;padding:0 3px}
+/* The control a drop would land on (a parameter of the list, another control) */
+.sfc.learn .vp.drop,.sfc.learn .pf.drop>i{outline:2px dashed var(--acc-ink);outline-offset:2px}
+.sfc.learn.dragging .vp,.sfc.learn.dragging .pf{cursor:grabbing}

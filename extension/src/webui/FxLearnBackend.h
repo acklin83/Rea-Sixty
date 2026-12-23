@@ -11,11 +11,9 @@
 // against stand-ins in tools/webui_demo and in the pane test
 // (tools/webui_demo_stubs_fxlearn.cpp).
 //
-// ⇨ NOT HERE: the surface views (the UC1 / UF8 / UF1 drawings with their
-// "Layer:" row, pages, EXT FUNCS), the menus on their controls and dragging a
-// parameter onto a control. They come with a later step; the model leaves
-// fxLearnSurface() for them (Model_FxLearn.h), and the parameter list already
-// says what a row's drag would carry (ParamRow::dragText).
+// The surface views (the UC1 / UF8 / UF1 drawings with their "Layer:" row,
+// pages, EXT FUNCS, the menus on their controls, dragging a parameter onto a
+// control) are in FxLearnBackend_Surface.h.
 //
 // Main thread only.
 //

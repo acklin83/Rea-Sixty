@@ -32,3 +32,40 @@
 .fl.fxl-mark{flex-wrap:nowrap}
 tr.fxl-clash td{background:rgba(204,68,68,.28)}
 .modal .tbl .pop.fld>.sel{min-width:150px}
+
+/* ── The surface views ────────────────────────────────────────────────────── */
+/* A parameter being dragged from the list */
+body.fxl-dragging,body.fxl-dragging *{cursor:grabbing!important}
+/* The ten colours of a key, five to a row */
+.fxl-sw{display:grid;grid-template-columns:repeat(5,26px);gap:5px;padding:4px 8px}
+.fxl-sw .sw.on{outline:2px solid var(--fg);outline-offset:1px}
+/* EXT FUNCS: two slots to a row, each Learn, name, parameter */
+.tbl td .fl.row>.pop.fld{flex:1 1 150px}
+
+/* The menus on the controls hold more than entries: texts, fields, sliders, lists */
+.menu.ctx .clist .fl.tx{padding:3px 8px 0}
+.menu.ctx .clist .fl.tx .txt{white-space:nowrap}
+.menu.ctx .clist .fl.row,.menu.ctx .clist .fl:has(>.inp),.menu.ctx .clist .fl:has(>.sel),.menu.ctx .clist .fl:has(>.pop){display:flex;align-items:center;gap:6px;padding:2px 8px}
+.menu.ctx .clist .fl:has(>.bt):not(.row),.menu.ctx .clist .fl:has(>.t):not(.row){padding:2px 8px}
+.menu.ctx .clist .fl.sl{display:grid;grid-template-columns:auto minmax(96px,1fr);padding:2px 8px}
+.menu.ctx .clist .fl.sl .lbl:empty{display:none}
+.menu.ctx .clist .fl.sl:has(.lbl:empty){grid-template-columns:minmax(96px,1fr)}
+.menu.ctx .clist .inp{height:24px}
+.menu.ctx .clist .fl .note{white-space:nowrap}
+/* A menu inside a menu stays open while a field in it has the keyboard */
+.mi.sub:focus-within>.menu{display:block}
+.mi.sub>.menu .fl.fxl-blk,.mi.sub>.menu .fl{white-space:normal}
+/* A push / step cycle's list */
+.fxl-steps{padding:2px 8px}
+.fxl-step{display:flex;align-items:center;gap:6px;border-radius:5px}
+.fxl-step .grip{width:20px;height:20px;border-radius:5px;cursor:grab;color:var(--dim);border:1px solid var(--bt-bd);background:linear-gradient(180deg,var(--bt1),var(--bt2))}
+.fxl-step .t{flex:1 1 auto;min-height:22px;padding:1px 0;white-space:nowrap}
+.fxl-step.drop{outline:1px dashed var(--acc-ink)}
+/* The curve editor: the knob's travel on its canvas */
+.fxl-curve{display:block;width:340px;max-width:100%;height:auto;aspect-ratio:340/180;margin:4px 0;cursor:crosshair}
+.fxl-curve .bg{fill:#1a1a1a}
+.fxl-curve .ref{stroke:rgba(255,255,255,.27);stroke-width:1}
+.fxl-curve .cv{fill:none;stroke:var(--acc);stroke-width:2}
+.fxl-curve .pt{fill:var(--acc);stroke:#202020;stroke-width:1;cursor:grab}
+.fxl-curve .end{fill:#6c717b}
+.modal .card:has(.fxl-curve){width:min(420px,calc(100vw - 40px))}

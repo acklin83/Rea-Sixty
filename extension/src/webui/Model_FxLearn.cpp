@@ -1,12 +1,11 @@
 // The FX Learn pane of the web settings window.
 //
-// ⇨ IN PROGRESS (BAUPLAN stage 4). Here: the welcome view, the rows above the
-// surface (the banners, the header row, the mode row, favourite, mockup, undo,
-// snapshot, the insert button or the instance list), the parameter list, the GR
-// calibration and the dialogs (Model_FxLearn_Dialogs.cpp). Not here yet: the
-// surface views with their menus, and dragging a parameter onto a control
-// (fxLearnSurface, Model_FxLearn.h). Until they are, the pane is only listed
-// for a developer (WebUiPages.cpp, ExtState web_wip).
+// ⇨ IN PROGRESS (BAUPLAN stage 4), only listed for a developer (WebUiPages.cpp,
+// ExtState web_wip). Here: the welcome view, the rows above the surface (the
+// banners, the header row, the mode row, favourite, mockup, undo, snapshot, the
+// insert button or the instance list), the parameter list and the GR
+// calibration. The dialogs are in Model_FxLearn_Dialogs.cpp, the surface views
+// with their menus in Model_FxLearn_Surface.cpp.
 //
 // Control for control what SettingsScreen::drawFxLearn and drawFxLearnEditor_
 // show, with their conditions, through webui/FxLearnBackend.h.
@@ -471,15 +470,21 @@ void describe(Form& f)
     if (v.noTopology) {
         f.note("No canonical slot topology available for this domain.");
     } else {
+        // The settings window's own state of the surface views.
+        static FxlSurfaceUi surfaceUi;
+        fxLearnSurfaceWide(f, v.mockup, k, surfaceUi);
+        if (f.done()) return;
         // The surface with the GR calibration under it, and the parameter list
         // beside them.
         f.section("", nullptr, false, /*weight*/ 5);
-        fxLearnSurface(f, v);
+        fxLearnSurfaceColumn(f, v.mockup, k, surfaceUi);
         if (f.done()) return;
         grCal(f, k);
         if (f.done()) return;
         f.section("", nullptr, false, /*weight*/ 3);
         paramList(f, k);
+        if (f.done()) return;
+        fxLearnSurfaceFloating(f, v.mockup, k, surfaceUi);
         if (f.done()) return;
     }
 

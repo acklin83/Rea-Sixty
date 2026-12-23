@@ -23,27 +23,8 @@ ROOT = Path(__file__).resolve().parent.parent
 # The files of the Bindings pane's web page.
 BINDINGS_PAGE = ["webui/app.js", "webui/devices.js", "src/webui/Model_Bindings.cpp",
                  "src/webui/Model_Bindings_Editor.cpp", "src/webui/Model_Bindings_Layers.cpp"]
-FXLEARN_PAGE = ["webui/app.js", "webui/fxlearn.js", "src/webui/Model_FxLearn.cpp", "src/webui/Model_FxLearn_Dialogs.cpp"]
-# ⇨ NOT MOVED YET: what drawFxLearnEditor_ draws around the surface views (the
-# UC1's "Layer:" row with its "Unbind all?" dialog, the off-face list, EXT
-# FUNCS). They come with the surface views (src/webui/Model_FxLearn_Surface.cpp);
-# whoever moves them takes their texts out of this set, and the check holds
-# them from then on.
-FXLEARN_SURFACE_LATER = {
-    "Layer:", "Normal", "Ctrl+Opt", "Copy from Normal",
-    "(hold Option on the keyboard)", "(hold Control on the keyboard)", "(hold Control+Option on the keyboard)",
-    "Unbind all", "Unbind all?", "Empty this UC1 layer of the plug-in.", "Empty the UC1", "layer of this plug-in?",
-    "This empties the Option, Control and Ctrl+Opt layers too.",
-    "Also mapped — off-face (no UC1 knob)",
-    "SSL Link slots with no control on the face (Fader, Pan, QA, Comp Mix, SAT…). Real bindings — Clear a stray one here.",
-    "(slot)", "(bound)", "Clear",
-    "UC1 EXT FUNCS — hidden BACK-menu (CS mode)",
-    "Name + param per slot; empty slots are skipped on the surface. Carousel shows up to 11 chars of the name.",
-    "Move a parameter on the plug-in to bind it here (click to cancel)",
-    "Click, then move a parameter on the plug-in to bind it here",
-    "(none)", "→UF1", "Put this parameter on the next free UF1 V-Pot (creates the UF1 layer if needed)",
-    "Insert a matching FX (or build the param snapshot) to assign params.",
-}
+FXLEARN_PAGE = ["webui/app.js", "webui/fxlearn.js", "webui/devices.js", "src/webui/Model_FxLearn.cpp", "src/webui/Model_FxLearn_Dialogs.cpp",
+                "src/webui/Model_FxLearn_Surface.cpp"]
 # The web page's files for the Bindings pane's soft-keys: their own model, the
 # key editor's (a slot, a swatch with Off / Dim / Bright) and the page's scripts.
 SOFTKEYS = ["webui/app.js", "webui/softkeys.js", "src/webui/Model_Bindings_SoftKeys.cpp",
@@ -244,7 +225,7 @@ PANES = {
         "src/SettingsScreen.cpp", "void drawFxLearnEditor_(ImGui_Context* ctx)\n",
         FXLEARN_PAGE,
         # Ids of the old pane's boxes and of what is dragged, and a number format.
-        {"%+.2f", "ucl", "FXL_UCCELL", "fxl_slots", "fxl_params", "fxl_param_rows", "FXL_PARAM"} | FXLEARN_SURFACE_LATER,
+        {"%+.2f", "ucl", "FXL_UCCELL", "fxl_slots", "fxl_params", "fxl_param_rows", "FXL_PARAM"},
     ),
     "fxlearn_undo": (
         "src/SettingsScreen.cpp", "void drawFxLearnUndoButtons_",
@@ -313,6 +294,60 @@ PANES = {
     "bindings_track_colours": (
         "src/SettingsScreen.cpp", "void drawTrackColourPalette_",
         SOFTKEYS, set(),
+    ),
+    # FX Learn's surface views: the functions that draw a control with its menu,
+    # the rows around a device and the dialogs the menus open. The faces
+    # themselves (drawUc1Face_, drawUf8Face_) are not held to the page: there
+    # the page shows the drawings after the hardware photos (webui/devices.js),
+    # with the hardware's own legends.
+    "fxlearn_uc1_schematic": (
+        "src/SettingsScreen.cpp", "void drawFxLearnSchematic_", FXLEARN_PAGE,
+        set(),
+    ),
+    "fxlearn_uc1_control": (
+        "src/SettingsScreen.cpp", "void drawUc1Control_", FXLEARN_PAGE,
+        # Ids of the old view's controls, popups and of what is dragged.
+        {"fxl_ctx_", "FXL_UCCELL", "FXL_PARAM", "FXL_PSORD", "control", "uc1k_"},
+    ),
+    "fxlearn_uf8_schematic": (
+        "src/SettingsScreen.cpp", "void drawFxLearnUf8Schematic_", FXLEARN_PAGE,
+        # "Fader Bank %d" is cut at its number: the page writes "Fader Bank " and the number.
+        {"u8f", "FXL_U8CELL"},
+    ),
+    "fxlearn_uf8_control": (
+        "src/SettingsScreen.cpp", "void drawUf8Control_", FXLEARN_PAGE,
+        {"u8b", "FXL_U8CELL", "FXL_PARAM", "fxl_uf8_tsk_ctx_", "fxl_uf8_tskpal_", "fxl_uf8_ctx_", "fxl_uf8_pal_", "uf8sc", "uf8v_", "V-Pot"},
+    ),
+    "fxlearn_uf8_bars": (
+        "src/SettingsScreen.cpp", "void drawFxLearnUf8StripBars_", FXLEARN_PAGE,
+        {"fxl_uf8_stripbar_pal_", "fxl_uf8_stripbar_ctx_", "fxl_uf8_stripbar_fillpal_"},
+    ),
+    "fxlearn_uf1_schematic": (
+        "src/SettingsScreen.cpp", "void drawFxLearnUf1Schematic_", FXLEARN_PAGE,
+        # "Soft-keys" and "V-Pots" head the old view's two rows of cells. The
+        # page shows the UF1 itself: the cells are its four soft-keys and four
+        # V-Pots, which need no heading.
+        {"u1p", "FXL_U1CELL", "Soft-keys", "V-Pots"},
+    ),
+    "fxlearn_uf1_cell": (
+        "src/SettingsScreen.cpp", "void drawFxLearnUf1Cell_", FXLEARN_PAGE,
+        {"FXL_U1CELL", "FXL_PARAM", "uf1ctx_", "uf1ledpal_", "uf1steppal_", "uf1pc", "uf1_"},
+    ),
+    "fxlearn_steps": (
+        "src/SettingsScreen.cpp", "void drawPushStepEditor_", FXLEARN_PAGE,
+        set(),
+    ),
+    "fxlearn_feel": (
+        "src/SettingsScreen.cpp", "void drawFeelPresetMenu_(", FXLEARN_PAGE,
+        set(),
+    ),
+    "fxlearn_feel_name": (
+        "src/SettingsScreen.cpp", "void drawFeelNamePrompt_", FXLEARN_PAGE,
+        set(),
+    ),
+    "fxlearn_curve": (
+        "src/SettingsScreen.cpp", "void drawFxLearnCurveEditorPopup_", FXLEARN_PAGE,
+        set(),
     ),
 }
 
@@ -392,8 +427,45 @@ def readable(text: str) -> str:
     return " ".join(text.split())
 
 
-def main() -> int:
+def learn_slots() -> int:
+    """FX Learn's UC1: the controls of the extension's table, of the page's
+    drawing and of the demo's stand-ins must be the same, knob for knob.
+
+    A control is named cs_<link index> or bc_<link index> in all three
+    (src/webui/FxLearnBackend_Surface.h). One that the drawing lacks could never
+    be learned in the web window; one that only the drawing has takes no click.
+    """
+    src = (ROOT / "src/SettingsScreen.cpp").read_text(encoding="utf-8", errors="replace")
+    start = src.index("constexpr Uc1Control kUc1Controls[] = {")
+    table = re.sub(r"//[^\n]*", "", src[start:src.index("\n};", start)])
+    ext = {}
+    for kind, link, dom in re.findall(r"\{\s*Uc1Control::(\w+),\s*(\d+),\s*uf8::Domain::(\w+)", table):
+        ext[("bc_" if dom == "BusComp" else "cs_") + link] = kind == "Knob"
+    js = (ROOT / "webui/devices.js").read_text(encoding="utf-8")
+    full = js[js.index("function uc1Full("):js.index("const DEV = {")]
+    page = {}
+    for call, slot in re.findall(r"\b(kn|ky)\(\d+, \d+, '((?:cs|bc)_\d+)'", full):
+        page[slot] = call == "kn"
+    stubs = (ROOT / "tools/webui_demo_stubs_fxlearn.cpp").read_text(encoding="utf-8")
+    demo = {slot: knob == "true" for slot, knob in re.findall(r'\{"((?:cs|bc)_\d+)", "[^"]*", (true|false)\}', stubs)}
     bad = 0
+    for name, other in (("the page's drawing (webui/devices.js, uc1Full)", page), ("the demo's stand-ins (kCsFace, kBcFace)", demo)):
+        for slot in sorted(set(ext) | set(other)):
+            if slot not in other:
+                print(f"  learn slots: {slot} is in kUc1Controls, not in {name}")
+            elif slot not in ext:
+                print(f"  learn slots: {slot} is in {name}, not in kUc1Controls")
+            elif ext[slot] != other[slot]:
+                print(f"  learn slots: {slot} is a {'knob' if ext[slot] else 'key'} in kUc1Controls, not in {name}")
+            else:
+                continue
+            bad += 1
+    print(f"check_webui_labels: learn slots: {len(ext)} UC1 controls compared")
+    return bad
+
+
+def main() -> int:
+    bad = learn_slots()
     for pane, (src_file, signature, page_files, skip) in PANES.items():
         src = (ROOT / src_file).read_text(encoding="utf-8", errors="replace")
         body = without_dev_probes(function_body(src, signature))
