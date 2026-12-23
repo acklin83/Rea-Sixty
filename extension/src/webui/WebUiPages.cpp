@@ -66,6 +66,7 @@ namespace {
 
 const PageModel* const kModels[] = {
     &kAppearanceModel,
+    &kBehaviourModel,
     &kAboutModel,
 };
 

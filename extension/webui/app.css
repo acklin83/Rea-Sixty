@@ -106,3 +106,4 @@ main{min-width:0;overflow-y:auto;padding-bottom:16px}
 .sw{-webkit-appearance:none;appearance:none;width:40px;height:20px;padding:0;border:1px solid var(--bt-bd);border-radius:5px;background:none;cursor:pointer}
 .sw::-webkit-color-swatch-wrapper{padding:0}
 .sw::-webkit-color-swatch{border:0;border-radius:4px}
+.unit{color:var(--dim);margin-left:-4px}

@@ -33,6 +33,11 @@ PANES = {
         # "Vanilla": the web window has Dark and Light only (Frank 23.12.2026).
         {"rea_sixty", "settings_reopen_last_tab", "Vanilla"},
     ),
+    "behaviour": (
+        "src/SettingsScreen_General.cpp", "void SettingsScreen::drawBehaviour",
+        ["webui/app.js", "src/webui/Model_Behaviour.cpp"],
+        set(),
+    ),
 }
 
 LITERAL = re.compile(r'"((?:[^"\\\n]|\\.)*)"')

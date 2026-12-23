@@ -502,6 +502,7 @@ add_library(reaper_uf8 MODULE
     src/webui/WebUiPages.cpp
     src/webui/Model_About.cpp
     src/webui/Model_Appearance.cpp
+    src/webui/Model_Behaviour.cpp
     src/webui/WebUiWindow_win.cpp
     src/webui/WebUiWindow_linux.cpp
 )
@@ -1386,7 +1387,7 @@ add_test(NAME webui_server COMMAND test_webui_server)
 # embedded page from the real server, to look at in a browser. Built on request.
 add_executable(webui_demo EXCLUDE_FROM_ALL tools/webui_demo.cpp tools/webui_demo_stubs.cpp
     src/webui/LocalPageServer.cpp src/webui/WebUiPages.cpp
-    src/webui/Model_About.cpp src/webui/Model_Appearance.cpp
+    src/webui/Model_About.cpp src/webui/Model_Appearance.cpp src/webui/Model_Behaviour.cpp
     orc/WebSocket.cpp src/LogPath.cpp
     src/Sha256.cpp "${WDL_DIR}/WDL/sha.cpp")
 target_include_directories(webui_demo PRIVATE src orc "${WDL_DIR}" "${REAPER_SDK_DIR}/sdk"

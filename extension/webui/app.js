@@ -234,8 +234,9 @@ function formPage(pageId) {
       let dec = 0;
       n.onchange = () => { const v = parseFloat(n.value.replace(',', '.')); if (!isNaN(v)) set(it.id, v); };
       n.onkeydown = e => { if (e.key === 'Enter') n.blur(); };
-      line.append(n, lab);
-      update = d => { dec = d.dec; lab.textContent = d.label; if (document.activeElement !== n) n.value = d.v.toFixed(dec); };
+      const unit = el('span', 'unit');
+      line.append(n, unit, lab);
+      update = d => { dec = d.dec; lab.textContent = d.label; unit.textContent = d.unit || ''; unit.style.display = d.unit ? '' : 'none'; if (document.activeElement !== n) n.value = d.v.toFixed(dec); };
     } else if (it.k === 'radio') {
       const lab = el('span', 'lbl'), seg = el('span', 'seg'); line.append(lab, seg);
       let opts = '';
@@ -295,6 +296,7 @@ function formPage(pageId) {
   };
 }
 PAGES.appearance = () => formPage('appearance');
+PAGES.behaviour = () => formPage('behaviour');
 
 function render() {
   const sh = state.shell;

@@ -79,9 +79,12 @@ class Form {
     }
     // A number typed in. `decimals` as the slider's.
     void number(const char* id, const char* label, double v, int decimals, const std::function<void(double)>& set,
-                const char* tip = nullptr, int indent = 0)
+                const char* tip = nullptr, const char* unit = nullptr, int indent = 0)
     {
-        if (out_) { head("number", id, label, tip, indent).kv("v", v).kv("dec", decimals).endObj(); return; }
+        if (out_) {
+            head("number", id, label, tip, indent).kv("v", v).kv("dec", decimals).kv("unit", unit ? unit : "").endObj();
+            return;
+        }
         if (mine(id)) set(msg_->num);
     }
     // One of a few, side by side. `label` may be "".
@@ -101,11 +104,12 @@ class Form {
         bool        off = false;   // listed, but not to choose
     };
     // One of a list, folded up.
+    // `same`: on the line of the control before it.
     void combo(const char* id, const char* label, int v, const std::vector<Option>& options,
-               const std::function<void(int)>& set, const char* tip = nullptr, int indent = 0)
+               const std::function<void(int)>& set, const char* tip = nullptr, int indent = 0, bool same = false)
     {
         if (out_) {
-            head("combo", id, label, tip, indent).kv("v", v).key("options").arr();
+            head("combo", id, label, tip, indent).kv("same", same).kv("v", v).key("options").arr();
             for (const Option& o : options) out_->obj().kv("t", o.text).kv("off", o.off).endObj();
             out_->endArr().endObj();
             return;

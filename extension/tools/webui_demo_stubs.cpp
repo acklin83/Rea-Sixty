@@ -6,6 +6,7 @@
 #include "reaper_plugin.h"
 #include "reaper_plugin_functions.h"
 
+#include <cstdio>
 #include <cstring>
 #include <map>
 #include <string>
@@ -106,4 +107,72 @@ void settingsSearchForWeb(const char* query, void (*hit)(const char*, const char
     hit("Theme", "Appearance", "Appearance \xE2\x80\xBA Theme", "appearance", user);
     hit("Sleep", "Devices", "Devices \xE2\x80\xBA Sleep", "devices", user);
 }
+} // namespace uf8
+
+// ── Behaviour ──
+bool reasixty_settingsShowsDevice(int) { return true; }
+bool reasixty_rmeAvailable() { return false; }
+DEMO_BOOL(tcpFollowsSelection, setTcpFollowsSelection, true)
+DEMO_INT(visibilityFollow, setVisibilityFollow, 0)
+DEMO_BOOL(pinnedSurvivesBanking, setPinnedSurvivesBanking, false)
+DEMO_BOOL(vcaSpillShowHidden, setVcaSpillShowHidden, false)
+DEMO_BOOL(touchSelectsChannel, setTouchSelectsChannel, false)
+DEMO_BOOL(trackSelFollowsParam, setTrackSelFollowsParam, false)
+DEMO_BOOL(selModeResetOnStart, setSelModeResetOnStart, true)
+DEMO_BOOL(uc1ShowMasterAsTrack0, setUc1ShowMasterAsTrack0, false)
+DEMO_BOOL(masterPinShift, setMasterPinShift, false)
+DEMO_BOOL(hideOfflineFx, setHideOfflineFx, false)
+DEMO_BOOL(wrapPluginCycle, setWrapPluginCycle, true)
+DEMO_BOOL(stripFollowsFocusedFx, setStripFollowsFocusedFx, false)
+DEMO_BOOL(pluginGuiFollowsInstance, setPluginGuiFollowsInstance, false)
+DEMO_BOOL(uf1StripKeyWithGui, setUf1StripKeyWithGui, false)
+DEMO_BOOL(uf1StripFollowsUf8, setUf1StripFollowsUf8, true)
+DEMO_BOOL(cycleEngagesUf8, setCycleEngagesUf8, false)
+DEMO_BOOL(pluginGuiPinPos, setPluginGuiPinPos, false)
+DEMO_BOOL(pluginGuiPinCenter, setPluginGuiPinCenter, false)
+static int g_pinX = -1, g_pinY = -1;
+void reasixty_getPluginGuiPin(int* x, int* y) { *x = g_pinX; *y = g_pinY; }
+bool reasixty_capturePluginGuiPin() { g_pinX = 120; g_pinY = 80; g_pluginGuiPinCenter = false; return true; }
+DEMO_BOOL(fxChainPinPos, setFxChainPinPos, false)
+DEMO_BOOL(fxChainPinCenter, setFxChainPinCenter, false)
+static int g_chainX = -1, g_chainY = -1;
+void reasixty_getFxChainPin(int* x, int* y) { *x = g_chainX; *y = g_chainY; }
+bool reasixty_captureFxChainPin() { g_chainX = 300; g_chainY = 200; g_fxChainPinCenter = false; return true; }
+DEMO_BOOL(paramSwitchesSoftKeyBank, setParamSwitchesSoftKeyBank, false)
+static bool g_sbOn = false;
+static int  g_sbL = 1, g_sbQ = 0, g_sbS = 0;
+bool reasixty_startupBank(int* l, int* q, int* s) { *l = g_sbL; *q = g_sbQ; *s = g_sbS; return g_sbOn; }
+void reasixty_setStartupBank(bool on, int l, int q, int s) { g_sbOn = on; if (on) { g_sbL = l; g_sbQ = q; g_sbS = s; } }
+int reasixty_activeQuickFor(int) { return 2; }
+int reasixty_activeSubBankFor(int) { return 0; }
+static bool g_svOn = false;
+static int  g_sv = 0;
+bool reasixty_uf1StartupView(int* v) { *v = g_sv; return g_svOn; }
+void reasixty_setUf1StartupView(bool on, int v) { g_svOn = on; g_sv = v; }
+int reasixty_uf1StartupViewNow() { return 1; }
+static bool g_ubOn = false;
+static int  g_ub = 0;
+bool reasixty_uf1StartupBank(int* b) { *b = g_ub; return g_ubOn; }
+void reasixty_setUf1StartupBank(bool on, int b) { g_ubOn = on; g_ub = b; }
+int reasixty_uf1SoftBank() { return 0; }
+void reasixty_uf1BankDisplayName(int bank, int, char* out, int outSz) { snprintf(out, static_cast<size_t>(outSz), "SOFT %d", bank + 1); }
+DEMO_BOOL(uf1BankNameFlash, setUf1BankNameFlash, true)
+DEMO_BOOL(laneSkipComp, setLaneSkipComp, true)
+DEMO_BOOL(laneBringsBank, setLaneBringsBank, true)
+DEMO_BOOL(laneScrubPaint, setLaneScrubPaint, false)
+DEMO_BOOL(lanePlayStroke, setLanePlayStroke, false)
+DEMO_BOOL(laneSnapPaint, setLaneSnapPaint, false)
+DEMO_DOUBLE(lanePlayAround, setLanePlayAround, 2.0)
+DEMO_DOUBLE(laneLeadInMs, setLaneLeadInMs, 0.0)
+DEMO_BOOL(altDragSnapBack, setAltDragSnapBack, true)
+DEMO_BOOL(keyboardShiftModifier, setKeyboardShiftModifier, true)
+DEMO_BOOL(keyboardCmdModifier, setKeyboardCmdModifier, true)
+DEMO_BOOL(keyboardCtrlModifier, setKeyboardCtrlModifier, true)
+namespace uf8 {
+static bool g_pressPick = true;
+bool reasixty_bindingsPressPick() { return g_pressPick; }
+void reasixty_setBindingsPressPick(bool on) { g_pressPick = on; }
+namespace bindings {
+int getQuickLayer() { return 0; }
+} // namespace bindings
 } // namespace uf8
