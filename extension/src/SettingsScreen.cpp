@@ -3563,6 +3563,32 @@ struct ActionFieldsRef {
 // fallback for hand-tweaks or combos the window would otherwise swallow.
 static std::string g_kbCapturePrefix;
 
+// The keys capturedKeyName_ reads straight from the OS, or nullptr. No ImGui
+// context in it, so the web settings window's capture asks it too.
+static const char* osCapturedKeyName_()
+{
+#if defined(__APPLE__)
+    struct OsKey { int kc; const char* name; };  // Carbon virtual key codes
+    static const OsKey osk[] = {
+        {49, "space"}, {53, "escape"}, {36, "enter"}, {48, "tab"},
+        {51, "backspace"}, {117, "delete"},
+    };
+    for (const auto& k : osk)
+        if (CGEventSourceKeyState(kCGEventSourceStateCombinedSessionState,
+                                  static_cast<CGKeyCode>(k.kc)))
+            return k.name;
+#elif defined(_WIN32)
+    struct OsKey { int vk; const char* name; };
+    static const OsKey osk[] = {
+        {VK_SPACE, "space"}, {VK_ESCAPE, "escape"}, {VK_RETURN, "enter"},
+        {VK_TAB, "tab"}, {VK_BACK, "backspace"}, {VK_DELETE, "delete"},
+    };
+    for (const auto& k : osk)
+        if (GetAsyncKeyState(k.vk) & 0x8000) return k.name;
+#endif
+    return nullptr;
+}
+
 // Neutral name of the first non-modifier ImGui key pressed this frame, else
 // nullptr. Repeats are ignored so a held key captures once.
 static const char* capturedKeyName_(ImGui_Context* ctx)
@@ -3598,26 +3624,7 @@ static const char* capturedKeyName_(ImGui_Context* ctx)
     // (active text field, nav, popup-close) so IsKeyPressed never reports them
     // while capturing — read these straight from the OS instead. (Capture
     // clears the armed flag on the first hit, so a held key fires once.)
-#if defined(__APPLE__)
-    struct OsKey { int kc; const char* name; };  // Carbon virtual key codes
-    static const OsKey osk[] = {
-        {49, "space"}, {53, "escape"}, {36, "enter"}, {48, "tab"},
-        {51, "backspace"}, {117, "delete"},
-    };
-    for (const auto& k : osk)
-        if (CGEventSourceKeyState(kCGEventSourceStateCombinedSessionState,
-                                  static_cast<CGKeyCode>(k.kc)))
-            return k.name;
-#elif defined(_WIN32)
-    struct OsKey { int vk; const char* name; };
-    static const OsKey osk[] = {
-        {VK_SPACE, "space"}, {VK_ESCAPE, "escape"}, {VK_RETURN, "enter"},
-        {VK_TAB, "tab"}, {VK_BACK, "backspace"}, {VK_DELETE, "delete"},
-    };
-    for (const auto& k : osk)
-        if (GetAsyncKeyState(k.vk) & 0x8000) return k.name;
-#endif
-    return nullptr;
+    return osCapturedKeyName_();
 }
 
 // Read the currently-held modifiers straight from the OS — ImGui's mac modifier
@@ -3650,6 +3657,38 @@ static void captureHeldMods_(ImGui_Context* ctx, bool& ctrl, bool& alt,
 #endif
 }
 
+// A captured key with the modifiers held, as the macro stores it:
+// "ctrl + alt + shift + cmd + <key>".
+static std::string composeChord_(const char* nm, bool ctrl, bool alt, bool shift, bool cmd)
+{
+    std::string chord;
+    auto addt = [&](const char* t) {
+        if (!chord.empty()) chord += " + ";
+        chord += t;
+    };
+    if (ctrl)  addt("ctrl");
+    if (alt)   addt("alt");
+    if (shift) addt("shift");
+    if (cmd)   addt("cmd");
+    addt(nm);
+    return chord;
+}
+
+// The rows the keyboard macro editor shows for a stored macro: its entries, and
+// one empty row when there is none.
+static std::vector<keymacro::MacroEntry> macroRows_(const std::string& action)
+{
+    std::vector<keymacro::MacroEntry> entries = keymacro::parseMacro(action);
+    if (entries.empty()) entries.push_back(keymacro::MacroEntry{});   // show one row
+    return entries;
+}
+
+// The ranges of the editor's number fields (webui/BindingsBackend.h names them
+// for the web window).
+static int clampWaitMs_(int ms) { return std::clamp(ms, 0, bindweb::kWaitMsMax); }
+static int clampMidiChannel_(int ch) { return std::clamp(ch, bindweb::kMidiChannelMin, bindweb::kMidiChannelMax); }
+static int clampMidiData_(int v) { return std::clamp(v, 0, bindweb::kMidiDataMax); }
+
 // Render the Keyboard-macro editor for one binding action: a Delay (ms) |
 // Keyboard Command table, one row per chord, each row a delay spinner + the
 // captured combo + a live Capture button + a remove (×). "+ Add key" appends a
@@ -3661,8 +3700,7 @@ static bool drawKeyboardChordField(ImGui_Context* ctx, const char* prefix,
 {
     bool dirty = false;
     char idbuf[96];
-    std::vector<keymacro::MacroEntry> entries = keymacro::parseMacro(action);
-    if (entries.empty()) entries.push_back(keymacro::MacroEntry{});   // show one row
+    std::vector<keymacro::MacroEntry> entries = macroRows_(action);
 
     ImGui_TextDisabled(ctx, "Delay (ms) before each key, then the combo:");
     int removeIdx = -1;
@@ -3676,9 +3714,7 @@ static bool drawKeyboardChordField(ImGui_Context* ctx, const char* prefix,
         ImGui_PushItemWidth(ctx, 80);
         int d = e.delayMs;
         if (ImGui_InputInt(ctx, idbuf, &d, nullptr, nullptr, nullptr)) {
-            if (d < 0) d = 0;
-            if (d > 600000) d = 600000;
-            e.delayMs = d;
+            e.delayMs = clampWaitMs_(d);
             dirty = true;
         }
         ImGui_PopItemWidth(ctx);
@@ -3721,17 +3757,7 @@ static bool drawKeyboardChordField(ImGui_Context* ctx, const char* prefix,
             if (const char* nm = capturedKeyName_(ctx)) {
                 bool ctrl, alt, shift, cmd;
                 captureHeldMods_(ctx, ctrl, alt, shift, cmd);
-                std::string chord;
-                auto addt = [&](const char* t) {
-                    if (!chord.empty()) chord += " + ";
-                    chord += t;
-                };
-                if (ctrl)  addt("ctrl");
-                if (alt)   addt("alt");
-                if (shift) addt("shift");
-                if (cmd)   addt("cmd");
-                addt(nm);
-                e.chord = chord;
+                e.chord = composeChord_(nm, ctrl, alt, shift, cmd);
                 dirty   = true;
                 g_kbCapturePrefix.clear();
             }
@@ -3886,13 +3912,20 @@ static const char* const kPressModeLabels_[2] = {
     "Press (on while held)"
 };
 
+// Whether the key offers the choice at all (Bindings.h: offersPressChoice).
+static bool bindingOffersPressChoice_(const uf8::bindings::Binding& bd)
+{
+    return uf8::bindings::offersPressChoice(
+        bd, [](const std::string& a, int sec) { return reasixty_actionIsToggle(a, sec); });
+}
+
 // Draws the choice when the key offers one; draws nothing otherwise. True when
 // the user changed it.
 static bool pressModeCombo_(ImGui_Context* ctx, const char* id,
                             uf8::bindings::Binding& bd)
 {
     using namespace uf8::bindings;
-    if (!offersPressChoice(bd, [](const std::string& a, int sec) { return reasixty_actionIsToggle(a, sec); }))
+    if (!bindingOffersPressChoice_(bd))
         return false;
     const int cur = static_cast<int>(pressModeOf(bd));
     bool changed = false;
@@ -3935,6 +3968,455 @@ static bool uf1ControlShowsLabel_(uf8::bindings::ButtonId id)
     return uf8::bindings::uf1ControlShowsLabel(id);
 }
 
+// ---- the action picker's rules, for both settings windows -------------------
+// What drawActionPicker decides and does, as functions. The ImGui picker below
+// calls them from its widgets; the web settings window calls the same ones from
+// its messages (the section "for the web settings window" further down).
+
+// A step's fields as the picker takes them.
+static ActionFieldsRef stepFields_(uf8::bindings::ActionStep& st, bool withLabel)
+{
+    return ActionFieldsRef{
+        &st.type, &st.action, &st.param, withLabel ? &st.label : nullptr,
+        &st.midiDevice, &st.midiChannel, &st.midiMsgType,
+        &st.midiData1, &st.midiData2,
+        &st.fireOnInactive, &st.section,
+        &st.stepValue, &st.wrap, &st.textParam,
+    };
+}
+
+// One of the five type radios.
+static void setActionType_(const ActionFieldsRef& f, uf8::bindings::ActionType t)
+{
+    using namespace uf8::bindings;
+    // Switching action type — clear payload that doesn't transfer
+    // across types. A REAPER action ID is meaningless as a Native
+    // builtin name (and vice versa), and the integer param's
+    // semantics differ per type. Frank 2026-05-14: dropping the
+    // old value avoids the "preview blank but stale ID under it"
+    // state that left a hidden action sitting in the binding
+    // after a type swap. MIDI fields stay (they're MIDI-only
+    // anyway and won't fire unless type == Midi).
+    if (*f.type != t) {
+        f.action->clear();
+        *f.param = 0;
+        if (f.section) *f.section = kActionSectionMain;
+    }
+    *f.type = t;
+}
+
+// REAPER's action list sections, as the "Section" list offers them.
+struct ActionSectionItem_ { int id; const char* name; };
+static const ActionSectionItem_ kActionSections_[] = {
+    { uf8::bindings::kActionSectionMain,          "Main" },
+    { uf8::bindings::kActionSectionMidiEditor,    "MIDI Editor" },
+    { uf8::bindings::kActionSectionMidiEventList, "MIDI Event List" },
+    { uf8::bindings::kActionSectionCrossfade,     "Crossfade Editor" },
+};
+
+// Another section: the number means another action there, so it goes.
+static void setActionSection_(const ActionFieldsRef& f, int sectionId)
+{
+    *f.section = sectionId;
+    f.action->clear();
+}
+
+// Where "Browse Action..." puts what REAPER's action list returns: a control's
+// binding (short, long or double press), a UF8 soft-key slot (uqLayer >= 0) or
+// a UF1 bank slot (uf1Bank >= 0).
+struct ActionPickDest_ {
+    int      layer = -1;
+    ButtonId id = ButtonId::None;
+    bool     isLongPress = false;
+    int      modIdx = 0, stepIdx = 0;
+    int      uqLayer = -1, uqQuick = -1, uqSubBank = -1, uqSlot = -1;
+    int      uf1Bank = -1, uf1Slot = -1;
+    bool     isDoublePress = false;
+};
+
+// REAPER's action list is open for exactly this step.
+static bool actionPickerOpenFor_(const ActionPickDest_& d)
+{
+    return (d.uqLayer >= 0)
+                ? reasixty_actionPickerActiveForUserQuick(
+                    d.uqLayer, d.uqQuick, d.uqSubBank, d.uqSlot, d.modIdx, d.stepIdx)
+         : (d.uf1Bank >= 0)
+                ? reasixty_actionPickerActiveForUf1Bank(
+                    d.uf1Bank, d.uf1Slot, d.modIdx, d.stepIdx)
+         : d.isDoublePress
+                ? reasixty_actionPickerActiveForDouble(
+                    d.layer, d.id, d.modIdx, d.stepIdx)
+                : reasixty_actionPickerActiveFor(
+                    d.layer, d.id, d.isLongPress, d.modIdx, d.stepIdx);
+}
+
+// The button: "Browse Action..." opens REAPER's action list for the step,
+// "Cancel Action Pick" (it is open for this step) closes it.
+static void toggleActionPicker_(const ActionPickDest_& d, int curSection)
+{
+    const bool pickerOpen = actionPickerOpenFor_(d);
+    if (!pickerOpen) reasixty_actionPickerSetSection(curSection);
+    if (pickerOpen) {
+        reasixty_actionPickerCancel();
+    } else if (d.uqLayer >= 0) {
+        reasixty_actionPickerStartUserQuick(
+            d.uqLayer, d.uqQuick, d.uqSubBank, d.uqSlot, d.modIdx, d.stepIdx);
+    } else if (d.uf1Bank >= 0) {
+        reasixty_actionPickerStartUf1Bank(
+            d.uf1Bank, d.uf1Slot, d.modIdx, d.stepIdx);
+    } else if (d.isDoublePress) {
+        reasixty_actionPickerStartDouble(d.layer, d.id, d.modIdx, d.stepIdx);
+    } else {
+        reasixty_actionPickerStart(d.layer, d.id,
+                                   d.isLongPress,
+                                   d.modIdx, d.stepIdx);
+    }
+}
+
+// Whether the "Built-in" list offers this action for control `id` at all,
+// whatever is searched.
+static bool builtinOfferedFor_(const std::string& n, ButtonId id)
+{
+    const char* cat = uf8::bindings::builtinCategory(n);
+    if (!cat || !*cat) return false;
+    // ⇨ THE RME ACTIONS ARE ORC'S TO BIND (25.09.2026): the side-car's
+    // banks and its transport keys come from orc.json and are edited
+    // in ORC. They stay registered, so what is bound keeps working;
+    // they are just not offered here any more.
+    if (std::strcmp(cat, "RME") == 0) return false;
+    // Device scoping: a UF1-only action never appears in the UF8/UC1
+    // picker, and vice versa (Frank 2026-07-31). `id` is the control
+    // being edited → its surface decides which builtins are offered.
+    return uf8::bindings::builtinShownForId(n, id);
+}
+
+// What the "Built-in" list holds: the categories in their order, each with its
+// actions sorted by display name, cut down to control `id` and to the search.
+// Empty categories are left out. *filtering = something is searched (every
+// category shown is then forced open).
+struct BuiltinCat_ {
+    const char*              name = "";
+    std::vector<std::string> names;
+    bool                     openByDefault = false;   // one of the first three
+    bool                     holdsCurrent  = false;   // `current` is one of this category's
+};
+static std::vector<BuiltinCat_> builtinCatalogueFor_(const char* search, ButtonId id,
+                                                     const std::string& current,
+                                                     bool* filteringOut)
+{
+    using namespace uf8::bindings;
+    const bool filtering = search && *search;
+    if (filteringOut) *filteringOut = filtering;
+
+    // Additive search: every whitespace-separated token must appear (in
+    // any order) in the display name or key. So "favo focu" finds
+    // "Switch to Favourite N (Focused Domain)". Shared helper so all
+    // Settings search fields behave identically (Frank 2026-06-26).
+    const auto filterTokens = searchTokensLower_(search ? search : "");
+    // The DESCRIPTION is searched too, so "faders" finds the routing
+    // actions that take the faders over even though not one of their
+    // names says so (forum 2026-08-25).
+    auto matches = [&](const std::string& key) -> bool {
+        if (!filtering) return true;
+        return searchAllTokensCI_(filterTokens,
+            builtinDisplayName(key) + ' ' + key + ' '
+            + uf8::bindings::builtinDescription(key));
+    };
+
+    // ---- Category buckets -------------------------------------
+    // Buckets are tuned 2026-05-15 to put the most-used cycle and
+    // mode actions at the top; the long tail (Bank / Page,
+    // Automation, Zoom, …) lives further down. Internals starting
+    // with "__" are hidden. New builtins must be added here
+    // explicitly or they will not show in the picker.
+    // Category grouping now lives in one place — uf8::bindings — so
+    // the picker and the Stream Deck bridge can never drift. See
+    // Bindings.cpp builtinCategory() / builtinCategoryOrder().
+    auto categoryFor = [](const std::string& n) -> const char* {
+        return uf8::bindings::builtinCategory(n);
+    };
+    const auto& kCatsVec = uf8::bindings::builtinCategoryOrder();
+
+    std::unordered_map<std::string, std::vector<std::string>> bucket;
+    for (auto& n : builtinNames()) {
+        if (!builtinOfferedFor_(n, id)) continue;
+        if (!matches(n)) continue;
+        bucket[categoryFor(n)].emplace_back(n);
+    }
+    // ⇨ SORTED BY WHAT THE USER READS, NOT BY THE INTERNAL NAME.
+    // The bucket used to sort on the action id, which is why the
+    // Soft-Key Bank group read 8, 9, 1, 2, 3, 4, 5, 6, 7: the ids run
+    // softkey_bank_1..9 by COORDINATE and Layer 1's Q1/Q2 are Sets 8
+    // and 9 (Frank 2026-09-04). The display name is the only order a
+    // reader can predict.
+    for (auto& v : bucket)
+        std::sort(v.second.begin(), v.second.end(),
+                  [](const std::string& a, const std::string& b) {
+                      const std::string da = builtinDisplayName(a);
+                      const std::string db = builtinDisplayName(b);
+                      if (da != db) return da < db;
+                      return a < b;
+                  });
+
+    // Default-open: when not filtering, the top three categories
+    // (Cycle Actions / V-Pot Sel-Modes / Encoder Modes) open so
+    // the user lands on the common stuff. Filtering force-opens
+    // every category with matches so hits are visible without
+    // an extra click.
+    // Category that holds the currently-bound action — force it
+    // open on the frame the popup appears so the active entry is
+    // actually rendered (and SetScrollHereY can centre it). Without
+    // this, a binding whose action lives outside the three default-
+    // open categories opened to a collapsed tree with nothing
+    // selected/visible (Frank 2026-06-23).
+    const char* activeCat = !current.empty() ? categoryFor(current) : "";
+
+    std::vector<BuiltinCat_> out;
+    for (size_t ci = 0; ci < kCatsVec.size(); ++ci) {
+        const char* cat = kCatsVec[ci];
+        auto it = bucket.find(cat);
+        if (it == bucket.end() || it->second.empty()) continue;
+        BuiltinCat_ c;
+        c.name          = cat;
+        c.names         = std::move(it->second);
+        c.openByDefault = ci < 3;
+        c.holdsCurrent  = activeCat && *activeCat && std::strcmp(cat, activeCat) == 0;
+        out.push_back(std::move(c));
+    }
+    return out;
+}
+
+// Which parameter field a built-in gets under the "Built-in" list.
+enum class ParamKind_ {
+    None,        // it reads no param
+    PanelSide,   // "Channel": the UF1 panel half
+    Modifier,    // no field: a modifier's Press / Toggle is the key's Behavior
+    FxParam,     // "Target slot", "Step", "Wrap at min/max"
+    Flip,        // "Flip onto V-Pots (default: Faders)"
+    SslFunction, // "SSL function"
+    Plain,       // "Param"
+};
+struct BuiltinParamField_ {
+    ParamKind_ kind = ParamKind_::None;
+    int sslBankIdx       = -1;   // -1 = no bank-tied combo / auto-fill
+    int sslBankComboOnly = -1;   // show combo only, no label fill
+    int sslComboBank     = -1;   // the bank whose labels the combo lists
+};
+static BuiltinParamField_ builtinParamField_(const std::string& action)
+{
+    BuiltinParamField_ pf;
+    if (!uf8::bindings::builtinUsesParam(action)) return pf;
+    // Modifier builtins use param as a Momentary/Toggle mode
+    // selector — show a friendlier combo instead of the raw int.
+    const bool isMod = (action == "mod_shift"
+                     || action == "mod_cmd"
+                     || action == "mod_ctrl");
+    // These use param as the UF1 PANEL HALF they address. A raw 0/1 says
+    // nothing about which track that is, and picking the wrong one is
+    // invisible until the Extender is on, so the two choices are named.
+    const bool isUf1PanelSide =
+        (action == "focus_set_toggle_uf1_channel"
+      || action == "uf1_above_vpot_push");
+    // Send/receive routing builtins use param as a Flip flag
+    // (0 = Faders default, 1 = V-Pots).
+    const bool isRouting =
+        action.rfind("send_all_", 0) == 0
+     || action.rfind("recv_all_", 0) == 0
+     || action == "send_this"
+     || action == "recv_this";
+    // SSL Soft-Key builtins use param as the slot index 0..7.
+    // Show a combo listing the actual function names from the
+    // SSL plug-in's bank (e.g. "BYPASS / IN TRIM / PHASE …").
+    // ssl_softkey follows the current PAGE bank (we use V-POT
+    // labels as the picker hint since they're the most useful
+    // generic set); ssl_bank_* address a specific bank.
+    // ssl_softkey is bank-aware — its slot's meaning changes
+    // with the live PAGE bank, so auto-filling a single label
+    // from one bank would be wrong on every other bank
+    // (incident 2026-05-02: sp.label "BYPASS" persisting onto
+    // Bank 1's slot 0 = WIDTH). Limit the slot picker + label
+    // auto-fill to the explicit-bank ssl_bank_* actions.
+    if (action == "ssl_softkey") {
+        pf.sslBankComboOnly = 0;     // V-POT labels as a hint for the combo
+    } else if (action == "ssl_bank_vpot") {
+        pf.sslBankIdx = 0;
+    } else if (action.rfind("ssl_bank_", 0) == 0
+            && action.size() == 10) {
+        const char d = action[9];
+        if (d >= '1' && d <= '5') pf.sslBankIdx = d - '0';
+    }
+    pf.sslComboBank = (pf.sslBankIdx >= 0) ? pf.sslBankIdx : pf.sslBankComboOnly;
+    const bool isFxParamStep =
+        (action == "fx_param_inc" || action == "fx_param_dec");
+    // The order the picker tests them in.
+    pf.kind = isUf1PanelSide ? ParamKind_::PanelSide
+            : isMod          ? ParamKind_::Modifier
+            : isFxParamStep  ? ParamKind_::FxParam
+            : isRouting      ? ParamKind_::Flip
+            : (pf.sslBankIdx >= 0 || pf.sslBankComboOnly >= 0) ? ParamKind_::SslFunction
+            : ParamKind_::Plain;
+    return pf;
+}
+
+// "Channel": the two halves of the UF1 panel.
+static const char* const kUf1PanelSideLabels_[2] = {
+    "Fader side (the channel the UF1 shows)",
+    "Display side (the focused channel)"
+};
+
+// "Target slot" of fx_param_inc / fx_param_dec.
+// Build a stable linkIdx → name table from the built-in
+// maps. First-hit wins; linkIds present in multiple maps
+// (most are) take their name from the first kMaps entry
+// that defines them. Cached statically so we don't
+// rebuild it on every popup tick.
+struct FxParamLink_ { int linkIdx; const char* name; };
+static const std::vector<FxParamLink_>& fxParamLinkTable_()
+{
+    static std::vector<FxParamLink_> s_linkTbl;
+    if (s_linkTbl.empty()) {
+        auto all = uf8::allPluginMaps();
+        std::unordered_map<int, const char*> seen;
+        for (const auto& m : all) {
+            for (const auto& slot : m.slots) {
+                if (seen.find(slot.linkIdx) != seen.end())
+                    continue;
+                seen[slot.linkIdx] =
+                    (slot.name && *slot.name) ? slot.name
+                                              : "(slot)";
+            }
+        }
+        s_linkTbl.reserve(seen.size());
+        for (auto& kv : seen)
+            s_linkTbl.push_back({kv.first, kv.second});
+        std::sort(s_linkTbl.begin(), s_linkTbl.end(),
+                  [](auto& a, auto& b) {
+                      return a.linkIdx < b.linkIdx;
+                  });
+    }
+    return s_linkTbl;
+}
+static const char* fxParamSlotName_(int linkIdx)
+{
+    for (const auto& e : fxParamLinkTable_())
+        if (e.linkIdx == linkIdx) return e.name;
+    return "(custom)";
+}
+// The "Step" the slider shows: a step never set reads as 0.05.
+static double fxParamStepShown_(float stored)
+{
+    double step = static_cast<double>(stored);
+    if (step <= 0.0) step = 0.05;
+    return step;
+}
+
+// "SSL function": a position of the bank, by the plug-in's own name for it.
+static const char* sslSlotLabel_(const char* const* labels, int i)
+{
+    return (labels && labels[i] && *labels[i])
+        ? labels[i] : "(empty)";
+}
+// While the picker shows an explicit-bank SSL action whose step has no label,
+// the label becomes the function's name. True when it wrote one.
+static bool sslBankAutoLabel_(const ActionFieldsRef& f, int sslBankIdx,
+                              const char* const* labels)
+{
+    if (sslBankIdx >= 0 && f.label && f.label->empty()
+        && labels) {
+        const int curSlot = std::clamp(*f.param, 0, 7);
+        if (labels[curSlot] && *labels[curSlot]) {
+            *f.label = labels[curSlot];
+            return true;
+        }
+    }
+    return false;
+}
+// A pick in "SSL function".
+static void setSslSlot_(const ActionFieldsRef& f, int slot, int sslBankIdx,
+                        const char* const* labels)
+{
+    *f.param = slot;
+    // Auto-fill the slot's display label only for
+    // explicit-bank SSL actions. ssl_softkey is
+    // bank-aware so freezing one slot's name into
+    // sp.label would mis-display on every other bank.
+    if (sslBankIdx >= 0 && f.label && labels) {
+        const char* prevName =
+            labels[std::clamp(slot, 0, 7)];
+        // Detect "previously auto-filled with an SSL
+        // name" by comparing against any of this
+        // bank's labels. User-typed labels survive.
+        bool wasAutoFilled = f.label->empty();
+        for (int j = 0; !wasAutoFilled && j < 8; ++j) {
+            if (labels[j] && *labels[j]
+                && *f.label == labels[j]) {
+                wasAutoFilled = true;
+            }
+        }
+        if (wasAutoFilled && prevName && *prevName) {
+            *f.label = prevName;
+        }
+    }
+}
+
+// REAPER's MIDI outputs that have a name, with their number.
+struct MidiOutput_ { int index; std::string name; };
+static std::vector<MidiOutput_> midiOutputs_()
+{
+    std::vector<MidiOutput_> out;
+    const int nOut = GetNumMIDIOutputs();
+    for (int i = 0; i < nOut; ++i) {
+        char nm[256] = {0};
+        if (!GetMIDIOutputName(i, nm, sizeof(nm))) continue;
+        if (!*nm) continue;
+        out.push_back({i, nm});
+    }
+    return out;
+}
+
+// "Message". Order IS MidiMsgType.
+static const char* const kMidiMsgNames_[] = {
+    "Note On", "Note Off", "Control Change", "Program Change"
+};
+constexpr int kMidiMsgCount_ =
+    sizeof(kMidiMsgNames_) / sizeof(kMidiMsgNames_[0]);
+
+// What the picker's closed lists read, and the lines that are not a stored value.
+static std::string builtinPreview_(const std::string& action)
+{
+    return action.empty()
+        ? std::string("<pick one>")
+        : uf8::bindings::builtinDisplayName(action);
+}
+static std::string fxParamSlotText_(int linkIdx, const char* name)
+{
+    char text[96];
+    snprintf(text, sizeof(text), "%d  %s", linkIdx, name);
+    return text;
+}
+static std::string fxParamSlotPreview_(int param)
+{
+    if (param < 0) return "(unset)";
+    return fxParamSlotText_(param, fxParamSlotName_(param));
+}
+static const char* const kObsSceneByNumber_ = "(by number)";
+static std::string obsScenePreview_(const std::string& textParam)
+{
+    return textParam.empty() ? std::string(kObsSceneByNumber_) : textParam;
+}
+static const char* const kMidiAllOutputs_ = "(all enabled outputs)";
+static std::string midiDevicePreview_(const std::string& device)
+{
+    return device.empty()
+        ? std::string(kMidiAllOutputs_)
+        : device;
+}
+// A stored output that REAPER does not list right now.
+static std::string midiOfflineLabel_(const std::string& device)
+{
+    return device + " (offline)";
+}
+
 bool drawActionPicker(ImGui_Context* ctx, const char* prefix,
                       ActionFieldsRef f, int layer,
                       uf8::bindings::ButtonId id, bool isLongPress,
@@ -3961,27 +4443,12 @@ bool drawActionPicker(ImGui_Context* ctx, const char* prefix,
     using namespace uf8::bindings;
     bool dirty = false;
     char idbuf[80];
-    const bool isUserQuick = (uqLayer >= 0);
-    const bool isUf1Bank   = (uf1Bank >= 0);
 
     auto sectionRadio = [&](const char* tag, const char* label, ActionType t) {
         const bool on = (*f.type == t);
         snprintf(idbuf, sizeof(idbuf), "%s##%s_%s", label, prefix, tag);
         if (ImGui_RadioButton(ctx, idbuf, on)) {
-            // Switching action type — clear payload that doesn't transfer
-            // across types. A REAPER action ID is meaningless as a Native
-            // builtin name (and vice versa), and the integer param's
-            // semantics differ per type. Frank 2026-05-14: dropping the
-            // old value avoids the "preview blank but stale ID under it"
-            // state that left a hidden action sitting in the binding
-            // after a type swap. MIDI fields stay (they're MIDI-only
-            // anyway and won't fire unless type == Midi).
-            if (*f.type != t) {
-                f.action->clear();
-                *f.param = 0;
-                if (f.section) *f.section = kActionSectionMain;
-            }
-            *f.type = t;
+            setActionType_(f, t);
             dirty = true;
         }
     };
@@ -4029,13 +4496,7 @@ bool drawActionPicker(ImGui_Context* ctx, const char* prefix,
         // kept, it would silently become whatever that number is over there.
         const int curSection = f.section ? *f.section : kActionSectionMain;
         if (f.section) {
-            struct SectionItem { int id; const char* name; };
-            static const SectionItem kSections[] = {
-                { kActionSectionMain,          "Main" },
-                { kActionSectionMidiEditor,    "MIDI Editor" },
-                { kActionSectionMidiEventList, "MIDI Event List" },
-                { kActionSectionCrossfade,     "Crossfade Editor" },
-            };
+            const auto& kSections = kActionSections_;
             const char* preview = kSections[0].name;
             for (const auto& it : kSections) if (it.id == curSection) preview = it.name;
             snprintf(idbuf, sizeof(idbuf), "Section##%s_actsec", prefix);
@@ -4045,8 +4506,7 @@ bool drawActionPicker(ImGui_Context* ctx, const char* prefix,
                     bool sel = (it.id == curSection);
                     if (ImGui_Selectable(ctx, it.name, &sel, nullptr, nullptr, nullptr)
                         && it.id != curSection) {
-                        *f.section = it.id;
-                        f.action->clear();
+                        setActionSection_(f, it.id);
                         dirty = true;
                     }
                 }
@@ -4075,39 +4535,16 @@ bool drawActionPicker(ImGui_Context* ctx, const char* prefix,
         // close it without picking. Polling is owned by main.cpp's
         // onTimer hook so the result lands even if the user navigates
         // away from this editor before the picker closes.
-        const bool pickerOpen =
-              isUserQuick
-                ? reasixty_actionPickerActiveForUserQuick(
-                    uqLayer, uqQuick, uqSubBank, uqSlot, modIdx, stepIdx)
-            : isUf1Bank
-                ? reasixty_actionPickerActiveForUf1Bank(
-                    uf1Bank, uf1Slot, modIdx, stepIdx)
-            : isDoublePress
-                ? reasixty_actionPickerActiveForDouble(
-                    layer, id, modIdx, stepIdx)
-                : reasixty_actionPickerActiveFor(
-                    layer, id, isLongPress, modIdx, stepIdx);
+        const ActionPickDest_ pickDest{layer, id, isLongPress, modIdx, stepIdx,
+                                       uqLayer, uqQuick, uqSubBank, uqSlot,
+                                       uf1Bank, uf1Slot, isDoublePress};
+        const bool pickerOpen = actionPickerOpenFor_(pickDest);
         snprintf(idbuf, sizeof(idbuf), "%s##%s_browse",
                       pickerOpen ? "Cancel Action Pick" : "Browse Action...",
                       prefix);
         if (ImGui_Button(ctx, idbuf,
                          /*size_w*/ nullptr, /*size_h*/ nullptr)) {
-            if (!pickerOpen) reasixty_actionPickerSetSection(curSection);
-            if (pickerOpen) {
-                reasixty_actionPickerCancel();
-            } else if (isUserQuick) {
-                reasixty_actionPickerStartUserQuick(
-                    uqLayer, uqQuick, uqSubBank, uqSlot, modIdx, stepIdx);
-            } else if (isUf1Bank) {
-                reasixty_actionPickerStartUf1Bank(
-                    uf1Bank, uf1Slot, modIdx, stepIdx);
-            } else if (isDoublePress) {
-                reasixty_actionPickerStartDouble(layer, id, modIdx, stepIdx);
-            } else {
-                reasixty_actionPickerStart(layer, id,
-                                           isLongPress,
-                                           modIdx, stepIdx);
-            }
+            toggleActionPicker_(pickDest, curSection);
         }
         sameLine(ctx);
         snprintf(idbuf, sizeof(idbuf), "Load ReaScript...##%s_load",
@@ -4169,9 +4606,7 @@ bool drawActionPicker(ImGui_Context* ctx, const char* prefix,
     sectionRadio("rd_native", "Native Action (Built-in)", ActionType::Builtin);
     if (*f.type == ActionType::Builtin) {
         ImGui_Indent(ctx, nullptr);
-        const std::string preview = f.action->empty()
-            ? std::string("<pick one>")
-            : builtinDisplayName(*f.action);
+        const std::string preview = builtinPreview_(*f.action);
         snprintf(idbuf, sizeof(idbuf), "Built-in##%s_native", prefix);
         double w = 280;
         ImGui_PushItemWidth(ctx, w);
@@ -4230,110 +4665,27 @@ bool drawActionPicker(ImGui_Context* ctx, const char* prefix,
                                     /*callback*/ nullptr);
             ImGui_PopItemWidth(ctx);
 
-            std::string filter(searchBuf);
-            std::transform(filter.begin(), filter.end(), filter.begin(),
-                           [](unsigned char c) {
-                               return std::tolower(c);
-                           });
-            const bool filtering = !filter.empty();
-
-            // Additive search: every whitespace-separated token must appear (in
-            // any order) in the display name or key. So "favo focu" finds
-            // "Switch to Favourite N (Focused Domain)". Shared helper so all
-            // Settings search fields behave identically (Frank 2026-06-26).
-            const auto filterTokens = searchTokensLower_(searchBuf);
-            // The DESCRIPTION is searched too, so "faders" finds the routing
-            // actions that take the faders over even though not one of their
-            // names says so (forum 2026-08-25).
-            auto matches = [&](const std::string& key) -> bool {
-                if (!filtering) return true;
-                return searchAllTokensCI_(filterTokens,
-                    builtinDisplayName(key) + ' ' + key + ' '
-                    + uf8::bindings::builtinDescription(key));
-            };
-
-            // ---- Category buckets -------------------------------------
-            // Buckets are tuned 2026-05-15 to put the most-used cycle and
-            // mode actions at the top; the long tail (Bank / Page,
-            // Automation, Zoom, …) lives further down. Internals starting
-            // with "__" are hidden. New builtins must be added here
-            // explicitly or they will not show in the picker.
-            // Category grouping now lives in one place — uf8::bindings — so
-            // the picker and the Stream Deck bridge can never drift. See
-            // Bindings.cpp builtinCategory() / builtinCategoryOrder().
-            auto categoryFor = [](const std::string& n) -> const char* {
-                return uf8::bindings::builtinCategory(n);
-            };
-            const auto& kCatsVec = uf8::bindings::builtinCategoryOrder();
-            const char* const* kCats = kCatsVec.data();
-
-            std::unordered_map<std::string, std::vector<std::string>> bucket;
-            for (auto& n : builtinNames()) {
-                const char* cat = categoryFor(n);
-                if (!cat || !*cat) continue;
-                // ⇨ THE RME ACTIONS ARE ORC'S TO BIND (25.09.2026): the side-car's
-                // banks and its transport keys come from orc.json and are edited
-                // in ORC. They stay registered, so what is bound keeps working;
-                // they are just not offered here any more.
-                if (std::strcmp(cat, "RME") == 0) continue;
-                if (!matches(n)) continue;
-                // Device scoping: a UF1-only action never appears in the UF8/UC1
-                // picker, and vice versa (Frank 2026-07-31). `id` is the control
-                // being edited → its surface decides which builtins are offered.
-                if (!uf8::bindings::builtinShownForId(n, id)) continue;
-                bucket[cat].emplace_back(n);
-            }
-            // ⇨ SORTED BY WHAT THE USER READS, NOT BY THE INTERNAL NAME.
-            // The bucket used to sort on the action id, which is why the
-            // Soft-Key Bank group read 8, 9, 1, 2, 3, 4, 5, 6, 7: the ids run
-            // softkey_bank_1..9 by COORDINATE and Layer 1's Q1/Q2 are Sets 8
-            // and 9 (Frank 2026-09-04). The display name is the only order a
-            // reader can predict.
-            for (auto& v : bucket)
-                std::sort(v.second.begin(), v.second.end(),
-                          [](const std::string& a, const std::string& b) {
-                              const std::string da = builtinDisplayName(a);
-                              const std::string db = builtinDisplayName(b);
-                              if (da != db) return da < db;
-                              return a < b;
-                          });
-
-            // Default-open: when not filtering, the top three categories
-            // (Cycle Actions / V-Pot Sel-Modes / Encoder Modes) open so
-            // the user lands on the common stuff. Filtering force-opens
-            // every category with matches so hits are visible without
-            // an extra click.
-            // Category that holds the currently-bound action — force it
-            // open on the frame the popup appears so the active entry is
-            // actually rendered (and SetScrollHereY can centre it). Without
-            // this, a binding whose action lives outside the three default-
-            // open categories opened to a collapsed tree with nothing
-            // selected/visible (Frank 2026-06-23).
-            const char* activeCat =
-                (f.action && !f.action->empty()) ? categoryFor(*f.action) : "";
-
-            for (auto* cat : kCatsVec) {
-                auto it = bucket.find(cat);
-                if (it == bucket.end() || it->second.empty()) continue;
+            // What the list holds, and which categories are open: builtinCatalogueFor_.
+            bool filtering = false;
+            const std::vector<BuiltinCat_> cats = builtinCatalogueFor_(
+                searchBuf, id, f.action ? *f.action : std::string(), &filtering);
+            for (const BuiltinCat_& c : cats) {
+                const char* cat = c.name;
 
                 if (filtering) {
                     int cond = ImGui_Cond_Always;
                     ImGui_SetNextItemOpen(ctx, true, &cond);
-                } else if (popupJustOpened && activeCat && *activeCat
-                           && std::strcmp(cat, activeCat) == 0) {
+                } else if (popupJustOpened && c.holdsCurrent) {
                     int cond = ImGui_Cond_Always;
                     ImGui_SetNextItemOpen(ctx, true, &cond);
                 }
 
                 int treeFlags = ImGui_TreeNodeFlags_SpanAvailWidth;
-                const bool topThree = (cat == kCats[0]
-                                    || cat == kCats[1]
-                                    || cat == kCats[2]);
-                if (topThree && !filtering) {
+                if (c.openByDefault && !filtering) {
                     treeFlags |= ImGui_TreeNodeFlags_DefaultOpen;
                 }
                 if (ImGui_TreeNode(ctx, cat, &treeFlags)) {
-                    for (auto& n : it->second) {
+                    for (auto& n : c.names) {
                         std::string lbl = builtinDisplayName(n);
                         bool sel = (n == *f.action);
                         if (ImGui_Selectable(ctx, lbl.c_str(), &sel,
@@ -4364,59 +4716,20 @@ bool drawActionPicker(ImGui_Context* ctx, const char* prefix,
             ImGui_EndCombo(ctx);
         }
         ImGui_PopItemWidth(ctx);
-        if (builtinUsesParam(*f.action)) {
-            // Modifier builtins use param as a Momentary/Toggle mode
-            // selector — show a friendlier combo instead of the raw int.
-            const bool isMod = (*f.action == "mod_shift"
-                             || *f.action == "mod_cmd"
-                             || *f.action == "mod_ctrl");
-            // These use param as the UF1 PANEL HALF they address. A raw 0/1 says
-            // nothing about which track that is, and picking the wrong one is
-            // invisible until the Extender is on, so the two choices are named.
-            const bool isUf1PanelSide =
-                (*f.action == "focus_set_toggle_uf1_channel"
-              || *f.action == "uf1_above_vpot_push");
-            // Send/receive routing builtins use param as a Flip flag
-            // (0 = Faders default, 1 = V-Pots).
-            const bool isRouting =
-                f.action->rfind("send_all_", 0) == 0
-             || f.action->rfind("recv_all_", 0) == 0
-             || *f.action == "send_this"
-             || *f.action == "recv_this";
-            // SSL Soft-Key builtins use param as the slot index 0..7.
-            // Show a combo listing the actual function names from the
-            // SSL plug-in's bank (e.g. "BYPASS / IN TRIM / PHASE …").
-            // ssl_softkey follows the current PAGE bank (we use V-POT
-            // labels as the picker hint since they're the most useful
-            // generic set); ssl_bank_* address a specific bank.
-            // ssl_softkey is bank-aware — its slot's meaning changes
-            // with the live PAGE bank, so auto-filling a single label
-            // from one bank would be wrong on every other bank
-            // (incident 2026-05-02: sp.label "BYPASS" persisting onto
-            // Bank 1's slot 0 = WIDTH). Limit the slot picker + label
-            // auto-fill to the explicit-bank ssl_bank_* actions.
-            int sslBankIdx = -1;          // -1 = no bank-tied combo / auto-fill
-            int sslBankComboOnly = -1;    // show combo only, no label fill
-            if (*f.action == "ssl_softkey") {
-                sslBankComboOnly = 0;     // V-POT labels as a hint for the combo
-            } else if (*f.action == "ssl_bank_vpot") {
-                sslBankIdx = 0;
-            } else if (f.action->rfind("ssl_bank_", 0) == 0
-                    && f.action->size() == 10) {
-                const char d = (*f.action)[9];
-                if (d >= '1' && d <= '5') sslBankIdx = d - '0';
-            }
-            const bool isFxParamStep =
-                (*f.action == "fx_param_inc" || *f.action == "fx_param_dec");
+        if (const BuiltinParamField_ pf = builtinParamField_(*f.action);
+            pf.kind != ParamKind_::None) {
+            const bool isMod            = pf.kind == ParamKind_::Modifier;
+            const bool isUf1PanelSide   = pf.kind == ParamKind_::PanelSide;
+            const bool isRouting        = pf.kind == ParamKind_::Flip;
+            const bool isFxParamStep    = pf.kind == ParamKind_::FxParam;
+            const int  sslBankIdx       = pf.sslBankIdx;
+            const int  sslBankComboOnly = pf.sslBankComboOnly;
             if (isUf1PanelSide) {
                 // Left half = fader, meter, small LCD, Solo, Cut, Sel and the one
                 // SOFT key above the channel. Right half = the 4 V-Pots and the 4
                 // display soft-keys. Different tracks only while the Extender is
                 // on, which is why a wrong pick here hides until then.
-                static const char* kSideLabels[2] = {
-                    "Fader side (the channel the UF1 shows)",
-                    "Display side (the focused channel)"
-                };
+                const char* const* kSideLabels = kUf1PanelSideLabels_;
                 snprintf(idbuf, sizeof(idbuf), "Channel##%s_uf1panelside",
                          prefix);
                 int m = (*f.param == 1) ? 1 : 0;
@@ -4449,57 +4762,22 @@ bool drawActionPicker(ImGui_Context* ctx, const char* prefix,
                 // aware ActionFieldsRef fields; if a caller passed them
                 // null the widgets degrade gracefully.
 
-                // Build a stable linkIdx → name table from the built-in
-                // maps. First-hit wins; linkIds present in multiple maps
-                // (most are) take their name from the first kMaps entry
-                // that defines them. Cached statically so we don't
-                // rebuild it on every popup tick.
-                struct LinkIdxName { int linkIdx; const char* name; };
-                static std::vector<LinkIdxName> s_linkTbl;
-                if (s_linkTbl.empty()) {
-                    auto all = uf8::allPluginMaps();
-                    std::unordered_map<int, const char*> seen;
-                    for (const auto& m : all) {
-                        for (const auto& slot : m.slots) {
-                            if (seen.find(slot.linkIdx) != seen.end())
-                                continue;
-                            seen[slot.linkIdx] =
-                                (slot.name && *slot.name) ? slot.name
-                                                          : "(slot)";
-                        }
-                    }
-                    s_linkTbl.reserve(seen.size());
-                    for (auto& kv : seen)
-                        s_linkTbl.push_back({kv.first, kv.second});
-                    std::sort(s_linkTbl.begin(), s_linkTbl.end(),
-                              [](auto& a, auto& b) {
-                                  return a.linkIdx < b.linkIdx;
-                              });
-                }
-                auto slotName = [&](int linkIdx) -> const char* {
-                    for (const auto& e : s_linkTbl)
-                        if (e.linkIdx == linkIdx) return e.name;
-                    return "(custom)";
-                };
+                const std::vector<FxParamLink_>& s_linkTbl = fxParamLinkTable_();
 
                 snprintf(idbuf, sizeof(idbuf),
                               "Target slot##%s_fxpslot", prefix);
                 double slotW = 240;
                 ImGui_PushItemWidth(ctx, slotW);
                 char preview[96];
-                if (*f.param < 0) {
-                    snprintf(preview, sizeof(preview), "(unset)");
-                } else {
-                    snprintf(preview, sizeof(preview),
-                                  "%d  %s", *f.param, slotName(*f.param));
-                }
+                snprintf(preview, sizeof(preview), "%s",
+                         fxParamSlotPreview_(*f.param).c_str());
                 int comboFlags = ImGui_ComboFlags_HeightLargest;
                 if (ImGui_BeginCombo(ctx, idbuf, preview, &comboFlags)) {
                     for (const auto& e : s_linkTbl) {
                         char row[96];
                         snprintf(row, sizeof(row),
-                                      "%d  %s##fxp_%d",
-                                      e.linkIdx, e.name, e.linkIdx);
+                                      "%s##fxp_%d",
+                                      fxParamSlotText_(e.linkIdx, e.name).c_str(), e.linkIdx);
                         bool sel = (*f.param == e.linkIdx);
                         int selFlags = 0;
                         if (ImGui_Selectable(ctx, row, &sel, &selFlags,
@@ -4518,15 +4796,14 @@ bool drawActionPicker(ImGui_Context* ctx, const char* prefix,
                 // generic Param int input (rare case — most call sites
                 // wire the new fields after this patch).
                 if (f.stepValue) {
-                    double step = static_cast<double>(*f.stepValue);
-                    if (step <= 0.0) step = 0.05;
+                    double step = fxParamStepShown_(*f.stepValue);
                     snprintf(idbuf, sizeof(idbuf),
                                   "Step##%s_fxpstep", prefix);
                     double sw = 160;
                     ImGui_PushItemWidth(ctx, sw);
                     int sliderFlags = 0;
                     if (ImGui_SliderDouble(ctx, idbuf, &step,
-                                            0.001, 0.5, "%.3f",
+                                            bindweb::kParamStepMin, bindweb::kParamStepMax, "%.3f",
                                             &sliderFlags)) {
                         *f.stepValue = static_cast<float>(step);
                         dirty = true;
@@ -4552,8 +4829,7 @@ bool drawActionPicker(ImGui_Context* ctx, const char* prefix,
                     dirty = true;
                 }
             } else if (sslBankIdx >= 0 || sslBankComboOnly >= 0) {
-                const int comboBank = (sslBankIdx >= 0)
-                                         ? sslBankIdx : sslBankComboOnly;
+                const int comboBank = pf.sslComboBank;
                 // Build a combo from the bank's labels. Empty slots
                 // (some banks have gaps in the SSL plug-in spec) show
                 // as "(empty)" so the user sees the slot exists but
@@ -4565,21 +4841,13 @@ bool drawActionPicker(ImGui_Context* ctx, const char* prefix,
                 // actions where the slot's meaning is stable. ssl_softkey
                 // intentionally skipped — its label has to track the live
                 // PAGE bank at render time, not be frozen here.
-                if (sslBankIdx >= 0 && f.label && f.label->empty()
-                    && labels) {
-                    const int curSlot = std::clamp(*f.param, 0, 7);
-                    if (labels[curSlot] && *labels[curSlot]) {
-                        *f.label = labels[curSlot];
-                        dirty = true;
-                    }
-                }
+                if (sslBankAutoLabel_(f, sslBankIdx, labels)) dirty = true;
                 // BeginCombo + Selectable — ImGui_Combo with \0-items
                 // renders invisible in ReaImGui v0.10 (see GR meter
                 // source). Iterate the 8 SSL slot labels directly; no
                 // \0-buffer needed.
                 auto slotLabel = [&](int i) -> const char* {
-                    return (labels && labels[i] && *labels[i])
-                        ? labels[i] : "(empty)";
+                    return sslSlotLabel_(labels, i);
                 };
                 snprintf(idbuf, sizeof(idbuf),
                               "SSL function##%s_sslslot", prefix);
@@ -4602,29 +4870,8 @@ bool drawActionPicker(ImGui_Context* ctx, const char* prefix,
                             continue;
                         }
                         slot = i;
-                        *f.param = slot;
+                        setSslSlot_(f, slot, sslBankIdx, labels);
                         dirty = true;
-                        // Auto-fill the slot's display label only for
-                        // explicit-bank SSL actions. ssl_softkey is
-                        // bank-aware so freezing one slot's name into
-                        // sp.label would mis-display on every other bank.
-                        if (sslBankIdx >= 0 && f.label && labels) {
-                            const char* prevName =
-                                labels[std::clamp(slot, 0, 7)];
-                            // Detect "previously auto-filled with an SSL
-                            // name" by comparing against any of this
-                            // bank's labels. User-typed labels survive.
-                            bool wasAutoFilled = f.label->empty();
-                            for (int j = 0; !wasAutoFilled && j < 8; ++j) {
-                                if (labels[j] && *labels[j]
-                                    && *f.label == labels[j]) {
-                                    wasAutoFilled = true;
-                                }
-                            }
-                            if (wasAutoFilled && prevName && *prevName) {
-                                *f.label = prevName;
-                            }
-                        }
                     }
                     ImGui_EndCombo(ctx);
                 }
@@ -4651,13 +4898,12 @@ bool drawActionPicker(ImGui_Context* ctx, const char* prefix,
             if (*f.action == "obs_scene_recall") {
                 const std::vector<std::string> sc = reasixty::obs::manager().scenes();
                 snprintf(idbuf, sizeof(idbuf), "Scene##%s_obspick", prefix);
-                const std::string preview =
-                    f.textParam->empty() ? std::string("(by number)") : *f.textParam;
+                const std::string preview = obsScenePreview_(*f.textParam);
                 double cw = 220;
                 ImGui_PushItemWidth(ctx, cw);
                 if (ImGui_BeginCombo(ctx, idbuf, preview.c_str(), nullptr)) {
                     bool none = f.textParam->empty();
-                    if (ImGui_Selectable(ctx, "(by number)", &none,
+                    if (ImGui_Selectable(ctx, kObsSceneByNumber_, &none,
                                          nullptr, nullptr, nullptr)) {
                         f.textParam->clear();
                         dirty = true;
@@ -4703,9 +4949,7 @@ bool drawActionPicker(ImGui_Context* ctx, const char* prefix,
         // device unplugged) surface as an "(offline)" entry so the
         // binding isn't silently lost when the user re-opens the
         // editor without that hardware connected.
-        const std::string preview = f.midiDevice->empty()
-            ? std::string("(all enabled outputs)")
-            : *f.midiDevice;
+        const std::string preview = midiDevicePreview_(*f.midiDevice);
         snprintf(idbuf, sizeof(idbuf), "Device##%s_dev", prefix);
         double w = 280;
         ImGui_PushItemWidth(ctx, w);
@@ -4713,18 +4957,16 @@ bool drawActionPicker(ImGui_Context* ctx, const char* prefix,
             bool selAny = f.midiDevice->empty();
             char anyId[64];
             snprintf(anyId, sizeof(anyId),
-                          "(all enabled outputs)##%s_devany", prefix);
+                          "%s##%s_devany", kMidiAllOutputs_, prefix);
             if (ImGui_Selectable(ctx, anyId, &selAny, nullptr,
                                  nullptr, nullptr)) {
                 f.midiDevice->clear();
                 dirty = true;
             }
-            const int nOut = GetNumMIDIOutputs();
             bool sawCurrent = f.midiDevice->empty();
-            for (int i = 0; i < nOut; ++i) {
-                char nm[256] = {0};
-                if (!GetMIDIOutputName(i, nm, sizeof(nm))) continue;
-                if (!*nm) continue;
+            for (const MidiOutput_& out : midiOutputs_()) {
+                const char* nm = out.name.c_str();
+                const int   i  = out.index;
                 bool sel = (*f.midiDevice == nm);
                 if (sel) sawCurrent = true;
                 char rowId[320];
@@ -4740,8 +4982,8 @@ bool drawActionPicker(ImGui_Context* ctx, const char* prefix,
                 bool sel = true;
                 char rowId[320];
                 snprintf(rowId, sizeof(rowId),
-                              "%s (offline)##%s_devstale",
-                              f.midiDevice->c_str(), prefix);
+                              "%s##%s_devstale",
+                              midiOfflineLabel_(*f.midiDevice).c_str(), prefix);
                 // Selecting an offline entry is a no-op — it just
                 // confirms the stored name. Kept selectable so the
                 // user can see it's still set.
@@ -4758,9 +5000,7 @@ bool drawActionPicker(ImGui_Context* ctx, const char* prefix,
         ImGui_PushItemWidth(ctx, cw);
         int ch = *f.midiChannel;
         if (ImGui_InputInt(ctx, idbuf, &ch, nullptr, nullptr, nullptr)) {
-            if (ch < 1)  ch = 1;
-            if (ch > 16) ch = 16;
-            *f.midiChannel = ch;
+            *f.midiChannel = clampMidiChannel_(ch);
             dirty = true;
         }
         ImGui_PopItemWidth(ctx);
@@ -4772,11 +5012,8 @@ bool drawActionPicker(ImGui_Context* ctx, const char* prefix,
         // its NoteOn default — every "send CC" binding actually sent
         // Note On. The explicit popup form is the same one we use for
         // the Native-action picker and definitely works.
-        static const char* kMidiMsgNames[] = {
-            "Note On", "Note Off", "Control Change", "Program Change"
-        };
-        constexpr int kMidiMsgCount =
-            sizeof(kMidiMsgNames) / sizeof(kMidiMsgNames[0]);
+        const char* const* kMidiMsgNames = kMidiMsgNames_;
+        constexpr int kMidiMsgCount = kMidiMsgCount_;
         snprintf(idbuf, sizeof(idbuf), "Message##%s_msg", prefix);
         const int curMsg = std::clamp(*f.midiMsgType, 0, kMidiMsgCount - 1);
         double mw = 200;
@@ -4801,9 +5038,7 @@ bool drawActionPicker(ImGui_Context* ctx, const char* prefix,
         ImGui_PushItemWidth(ctx, dw);
         int d1 = *f.midiData1;
         if (ImGui_InputInt(ctx, idbuf, &d1, nullptr, nullptr, nullptr)) {
-            if (d1 < 0)   d1 = 0;
-            if (d1 > 127) d1 = 127;
-            *f.midiData1 = d1;
+            *f.midiData1 = clampMidiData_(d1);
             dirty = true;
         }
         ImGui_PopItemWidth(ctx);
@@ -4812,9 +5047,7 @@ bool drawActionPicker(ImGui_Context* ctx, const char* prefix,
         ImGui_PushItemWidth(ctx, dw);
         int d2 = *f.midiData2;
         if (ImGui_InputInt(ctx, idbuf, &d2, nullptr, nullptr, nullptr)) {
-            if (d2 < 0)   d2 = 0;
-            if (d2 > 127) d2 = 127;
-            *f.midiData2 = d2;
+            *f.midiData2 = clampMidiData_(d2);
             dirty = true;
         }
         ImGui_PopItemWidth(ctx);
@@ -4840,18 +5073,71 @@ bool drawStepPicker_(ImGui_Context* ctx, const char* prefix,
                      int uf1Bank = -1, int uf1Slot = -1,
                      bool withLabel = true)
 {
-    ActionFieldsRef ref{
-        &st.type, &st.action, &st.param, withLabel ? &st.label : nullptr,
-        &st.midiDevice, &st.midiChannel, &st.midiMsgType,
-        &st.midiData1, &st.midiData2,
-        &st.fireOnInactive, &st.section,
-        &st.stepValue, &st.wrap, &st.textParam,
-    };
+    ActionFieldsRef ref = stepFields_(st, withLabel);
     return drawActionPicker(ctx, prefix, ref, layer, id, isLongPress,
                             modIdx, stepIdx,
                             uqLayer, uqQuick, uqSubBank, uqSlot,
                             uf1Bank, uf1Slot,
                             isDoublePress);
+}
+
+// ---- the slot picker's rules, for both settings windows ----------------------
+// "Remove" on a step of a chain.
+static void removeStep_(uf8::bindings::ActionSlot& s, int removeIdx)
+{
+    using namespace uf8::bindings;
+    if (removeIdx == 0) {
+        // Promote step 1 into the slot's inline step; if there was
+        // only step 0, fall back to a default Noop step.
+        if (!s.extraSteps.empty()) {
+            static_cast<ActionStep&>(s) = std::move(s.extraSteps.front());
+            s.extraSteps.erase(s.extraSteps.begin());
+        } else {
+            static_cast<ActionStep&>(s) = ActionStep{};
+        }
+    } else {
+        s.extraSteps.erase(s.extraSteps.begin() + (removeIdx - 1));
+    }
+}
+
+// Whether a slot of `steps` steps has the "LED override" block.
+// Stream C1 (Frank 2026-06-22): the plain, single-step, short-press
+// slot's LED is the common case and is fully covered by the binding-
+// level Active/Inactive appearance at the bottom of the editor — the
+// per-slot override there was redundant + confusing. Show it ONLY for
+// multi-step push-cycles (steps>1), modifier slots (Shift/Cmd/Ctrl),
+// and long-press slots, which genuinely need a distinct per-slot LED.
+static bool slotOffersLedOverride_(int steps, int modIdx, bool isLongPress, bool withLedOverride)
+{
+    const bool plainSingleShort = (steps == 1 && modIdx == 0 && !isLongPress);
+    return withLedOverride && !plainSingleShort;
+}
+
+// "Repeat while held" on a long-press slot: nothing to repeat, an action that
+// would flip back and forth, or the tick.
+constexpr int kRepeatEmpty_ = 0, kRepeatStateful_ = 1, kRepeatOffered_ = 2;
+static const char* const kRepeatNotices_[2] = {
+    "Repeat while held: assign an action first.",
+    "Repeat while held: not for an action that toggles.",
+};
+static int repeatState_(const uf8::bindings::ActionSlot& s)
+{
+    using namespace uf8::bindings;
+    // Zustand: bei einem Builtin sagt es der Deskriptor, bei einer
+    // REAPER-Aktion ihr eigener Toggle-Zustand (-1 = kein Umschalter).
+    bool stateful = (s.type == ActionType::Builtin && builtinHasState(s.action));
+    if (!stateful && s.type == ActionType::Reaper && !s.action.empty())
+        stateful = reasixty_actionIsToggle(s.action, s.section);
+    const bool empty = s.type == ActionType::Noop || s.action.empty();
+    return empty ? kRepeatEmpty_ : stateful ? kRepeatStateful_ : kRepeatOffered_;
+}
+// A slot that may not repeat does not: the editor takes the tick away while it
+// shows the slot. True when it did.
+static bool settleRepeat_(uf8::bindings::ActionSlot& s)
+{
+    if (!s.repeat || repeatState_(s) == kRepeatOffered_) return false;
+    s.repeat = false;
+    return true;
 }
 
 // Helper: render an ActionSlot as an ordered chain of steps. Each step
@@ -4900,9 +5186,7 @@ bool drawSlotPicker(ImGui_Context* ctx, const char* prefix,
             ImGui_PushItemWidth(ctx, ww);
             int w = st.wait_ms;
             if (ImGui_InputInt(ctx, idbuf, &w, nullptr, nullptr, nullptr)) {
-                if (w < 0) w = 0;
-                if (w > 600000) w = 600000;
-                st.wait_ms = w;
+                st.wait_ms = clampWaitMs_(w);
                 dirty = true;
             }
             ImGui_PopItemWidth(ctx);
@@ -4910,18 +5194,7 @@ bool drawSlotPicker(ImGui_Context* ctx, const char* prefix,
         ImGui_Spacing(ctx);
     }
     if (removeIdx >= 0) {
-        if (removeIdx == 0) {
-            // Promote step 1 into the slot's inline step; if there was
-            // only step 0, fall back to a default Noop step.
-            if (!s.extraSteps.empty()) {
-                static_cast<ActionStep&>(s) = std::move(s.extraSteps.front());
-                s.extraSteps.erase(s.extraSteps.begin());
-            } else {
-                static_cast<ActionStep&>(s) = ActionStep{};
-            }
-        } else {
-            s.extraSteps.erase(s.extraSteps.begin() + (removeIdx - 1));
-        }
+        removeStep_(s, removeIdx);
         dirty = true;
     }
     snprintf(idbuf, sizeof(idbuf), "+ Add step##%s_add", prefix);
@@ -4934,16 +5207,10 @@ bool drawSlotPicker(ImGui_Context* ctx, const char* prefix,
     // are independently opt-in; checkbox toggles the override and the
     // colour swatch / brightness radios mutate the slot's LedOverride.
     //
-    // Stream C1 (Frank 2026-06-22): the plain, single-step, short-press
-    // slot's LED is the common case and is fully covered by the binding-
-    // level Active/Inactive appearance at the bottom of the editor — the
-    // per-slot override there was redundant + confusing. Show it ONLY for
-    // multi-step push-cycles (steps>1), modifier slots (Shift/Cmd/Ctrl),
-    // and long-press slots, which genuinely need a distinct per-slot LED.
-    const bool plainSingleShort = (n == 1 && modIdx == 0 && !isLongPress);
+    // Where it is offered: slotOffersLedOverride_.
     char ledHdr[80];
     snprintf(ledHdr, sizeof(ledHdr), "LED override##%s_ledhdr", prefix);
-    if (withLedOverride && !plainSingleShort
+    if (slotOffersLedOverride_(n, modIdx, isLongPress, withLedOverride)
         && ImGui_CollapsingHeader(ctx, ledHdr, nullptr, nullptr)) {
         ImGui_Indent(ctx, nullptr);
         auto drawOverrideRow = [&](const char* rowLabel,
@@ -5055,18 +5322,11 @@ bool drawSlotPicker(ImGui_Context* ctx, const char* prefix,
     // Wiederholen hin und her, das ergibt nie das, was jemand wollte. Gesperrt
     // statt kommentiert, entschieden von Frank.
     if (isLongPress) {
-        // Zustand: bei einem Builtin sagt es der Deskriptor, bei einer
-        // REAPER-Aktion ihr eigener Toggle-Zustand (-1 = kein Umschalter).
-        bool stateful = (s.type == ActionType::Builtin && builtinHasState(s.action));
-        if (!stateful && s.type == ActionType::Reaper && !s.action.empty())
-            stateful = reasixty_actionIsToggle(s.action, s.section);
-        const bool empty = s.type == ActionType::Noop || s.action.empty();
+        const int repState = repeatState_(s);
         ImGui_Spacing(ctx);
-        if (empty || stateful) {
-            ImGui_TextDisabled(ctx, empty
-                ? "Repeat while held: assign an action first."
-                : "Repeat while held: not for an action that toggles.");
-            if (s.repeat) { s.repeat = false; dirty = true; }
+        if (repState != kRepeatOffered_) {
+            ImGui_TextDisabled(ctx, kRepeatNotices_[repState]);
+            if (settleRepeat_(s)) dirty = true;
         } else {
             bool rep = s.repeat;
             snprintf(idbuf, sizeof(idbuf), "Repeat while held##%s_rep", prefix);
@@ -5094,24 +5354,346 @@ bool drawSlotPicker(ImGui_Context* ctx, const char* prefix,
 // modifier collapsibles). Right: LONG PRESS (same shape, only for
 // Momentary). Auto-saves on every change.
 
+// ---- the binding editor's rules, for both settings windows -------------------
+// What drawBindingEditor and drawBindings decide, as functions: the ImGui pane
+// calls them where it draws, the web settings window where it builds its state
+// and takes its messages.
+
+// UC1 has no user-facing layer concept — hide the "Layer N" breadcrumb
+// and the LED block for its controls (Frank 2026-07-02).
+static bool idIsUc1_(ButtonId id)
+{
+    return id == ButtonId::Uc1Encoder1 || id == ButtonId::Uc1Encoder2
+        || id == ButtonId::Uc1Encoder2Push || id == ButtonId::Uc1Magnifier
+        || id == ButtonId::Uc1Btn360;
+}
+// UF1 shares the Layer map but has NO UF8 "Quick" concept — skip the
+// Layer/Quick breadcrumb (same as UC1) so the UF1 page reads as UF1,
+// not UF8 (Frank 2026-07-30). One contiguous ButtonId block.
+// UF1 ButtonIds are one contiguous block at the tail of the enum
+// (Bindings.h: Uf1VpotAbovePush … Uf1Rec) — range-test covers them all.
+static bool idIsUf1_(ButtonId id)
+{
+    return id >= ButtonId::Uf1VpotAbovePush && id <= ButtonId::Uf1Jog;
+}
+// UF1 encoders + V-Pot pushes have NO physical button LED (they are rotary
+// controls), so hide the LED block for them like the UC1 encoders (Frank
+// 2026-07-31: "LED optionen wo sie keinen Sinn machen, z.B. auf Encoder").
+// These 6 ids sit contiguously at the head of the UF1 block.
+static bool idIsUf1NoLed_(ButtonId id)
+{
+    return (id >= ButtonId::Uf1VpotAbovePush && id <= ButtonId::Uf1ChannelPush)
+        || id == ButtonId::Uf1Jog            // jog is rotary — no physical LED
+        || uf8::bindings::isUf1JogTurnId(id) // …and so are its user modes' turns
+        || id == ButtonId::Uf1ChannelEncoder;  // …and so is the CHANNEL rotation
+}
+// The encoder rotate gesture (no press/hold concept on a rotation).
+static bool idIsRotation_(ButtonId id)
+{
+    return id == ButtonId::ChannelEncoder
+        || id == ButtonId::Uc1Encoder1
+        || id == ButtonId::Uc1Encoder2
+        || id == ButtonId::Uf1ChannelEncoder
+        || uf8::bindings::isUf1JogTurnId(id);
+}
+// ⇨ THE UF8 PUSH HAS NO LONG PRESS: holding it picks the encoder mode, and
+// letting go unturned is a change of mind (Frank 02.10.2026). Every mode's
+// own PUSH too.
+static bool idIsUf8Push_(ButtonId id)
+{
+    ButtonId pushBase = ButtonId::None;
+    return id == ButtonId::ChannelPush
+        || (uf8::bindings::splitPerEncModeUf8Id(id, &pushBase, nullptr)
+            && pushBase == ButtonId::ChannelPush);
+}
+static bool idIsSel_(ButtonId id)
+{
+    return id == ButtonId::Uf8Select || id == ButtonId::Uf1Sel;
+}
+// True when the binding's plain short slot maps a button to a
+// Modifier role. Combining a modifier with itself is undefined, so
+// we hide the modifier rows + long press for these bindings.
+static bool plainIsModifier_(const uf8::bindings::Binding& bd)
+{
+    using namespace uf8::bindings;
+    auto& shortPlain = bd.shortPress[static_cast<int>(Modifier::Plain)];
+    return shortPlain.type == ActionType::Builtin
+        && (shortPlain.action == "mod_shift"
+         || shortPlain.action == "mod_cmd"
+         || shortPlain.action == "mod_ctrl");
+}
+
+// Whether the key has a LONG PRESS column, and if not, which line stands in it.
+// Long-press: hidden only when this button IS itself a modifier (the
+// modifier slots make no sense for a modifier binding) OR when it's the
+// encoder rotate gesture (no press/hold concept on a rotation). All
+// three behaviours (Momentary / Toggle / Hold) support long-press —
+// Momentary picks short OR long on release; Toggle / Hold fire primary
+// on press then long additively on hold-and-release past threshold.
+constexpr int kLongPressOk_ = 0, kLongPressRotation_ = 1, kLongPressUf8Push_ = 2, kLongPressModifier_ = 3;
+static const char* const kLongPressNotices_[4] = {
+    "",
+    "Long-press doesn't apply to encoder rotation.",
+    "Holding the push picks the encoder mode.",
+    "Long-press disabled — this button IS a modifier.",
+};
+static int longPressNotice_(const uf8::bindings::Binding& bd, ButtonId id)
+{
+    if (idIsRotation_(id))    return kLongPressRotation_;
+    if (idIsUf8Push_(id))     return kLongPressUf8Push_;
+    if (plainIsModifier_(bd)) return kLongPressModifier_;
+    return kLongPressOk_;
+}
+
+// Whether the editor has the LED block for this control.
+// LED appearance is UF8-only — the UC1's encoders / 360 / MAGNIFY
+// don't expose user-settable RGB, so hide the whole LED block on the
+// UC1 bindings page. Also hide it for the UF8
+// Channel Encoder ROTATE + PUSH (idNoLed) and the UF1 rotary controls
+// (encoders + V-Pot pushes, idIsUf1NoLed_) — none expose a button LED.
+// SEL (idIsSel_) is also hidden: its LED follows the REAPER track colour
+// natively (SEL-follows-track-colour), not the binding, so an LED editor
+// there would be a dead control (Frank 2026-08-03).
+static bool editorShowsLedBlock_(ButtonId id)
+{
+    // Controls with no addressable button LED → hide the LED-appearance block.
+    // The rotate-gesture encoders (isEncoder) PLUS the channel-encoder PUSH —
+    // a real button (so it KEEPS long-press, hence not in isEncoder) but with
+    // no LED of its own (Frank 2026-07-31: "dreh weg, bei push nicht"). UC1
+    // controls are covered separately by idIsUc1.
+    const bool idNoLed = idIsRotation_(id) || id == ButtonId::ChannelPush;
+    return !idIsUc1_(id) && !idNoLed && !idIsUf1NoLed_(id) && !idIsSel_(id);
+}
+
+// The editor's first line. `face` is the control's name in it: the ImGui editor
+// passes hwFaceLabel(id).
+static std::string bindingEditorHeader_(int layer, ButtonId id, const char* face)
+{
+    char header[200];
+    // Header reads left-to-right with broadest context first
+    // ("Editing: Layer 2, Quick 1, FLIP") — Frank 2026-05-13.
+    // Layer / Quick buttons are self-identifying, so their header
+    // skips the redundant "1" face label entirely.
+    const bool idIsLayer =
+        id == ButtonId::Layer1 || id == ButtonId::Layer2
+     || id == ButtonId::Layer3;
+    const bool idIsQuick =
+        id == ButtonId::Quick1 || id == ButtonId::Quick2
+     || id == ButtonId::Quick3;
+    const int  quickNum =
+        (id == ButtonId::Quick1) ? 1
+      : (id == ButtonId::Quick2) ? 2
+      : (id == ButtonId::Quick3) ? 3 : 0;
+
+    if (idIsUc1_(id) || idIsUf1_(id)) {
+        // No layer/Quick breadcrumb for UC1 / UF1 — just the control face.
+        snprintf(header, sizeof(header), "Editing: %s", face);
+    } else if (idIsLayer) {
+        snprintf(header, sizeof(header),
+                      "Editing: Layer %d", layer + 1);
+    } else if (idIsQuick) {
+        snprintf(header, sizeof(header),
+                      "Editing: Layer %d, Quick %d", layer + 1, quickNum);
+    } else {
+        // Generic button: layer + (engaged Quick) breadcrumb, then face.
+        const int liveQ = reasixty_activeQuickFor(layer);
+        if (liveQ >= 0) {
+            snprintf(header, sizeof(header),
+                          "Editing: Layer %d, Quick %d, %s",
+                          layer + 1, liveQ + 1, face);
+        } else {
+            snprintf(header, sizeof(header),
+                          "Editing: Layer %d, %s",
+                          layer + 1, face);
+        }
+    }
+    return header;
+}
+
+// The "Label" field of a UF1 key that prints its name: what was typed.
+static void applyKeyLabel_(int layer, ButtonId id, uf8::bindings::Binding& bd, const char* text)
+{
+    using namespace uf8::bindings;
+    bd.label = text;
+    // Typing claims the name; emptying the field hands it back to the
+    // action, and refills it right away so the field always shows what
+    // the surface will show.
+    bd.labelIsUserSet = !bd.label.empty();
+    if (!bd.labelIsUserSet) {
+        bd.label = autoLabelForAction_(
+            bd.shortPress[static_cast<int>(Modifier::Plain)]);
+    }
+    uf8::bindings::setBinding(layer, id, bd);
+    uf8::bindings::save();
+}
+
+// "Enable long-press (held > 0.5 s)".
+static void setLongPressEnabled_(uf8::bindings::Binding& bd, bool en)
+{
+    using namespace uf8::bindings;
+    ActionSlot* slots = bd.longPress;
+    bd.hasLongPress = en;
+    if (en && slots[0].type == ActionType::Noop) {
+        slots[0].type = ActionType::Builtin;
+    }
+    // Auto-coerce to Momentary so short and long are
+    // mutually exclusive (defer-and-choose). Otherwise
+    // a Toggle / Hold binding fires the short action on
+    // press-edge AND the long action on release-after-
+    // threshold — almost never what the user wants
+    // when they attach a long-press (Frank 2026-05-14:
+    // folder_mode on PAN long-press also flipped pan
+    // mode). Override by re-picking Toggle / Hold in
+    // the Behavior combo above.
+    if (en && bd.behavior != Behavior::Momentary) {
+        bd.behavior = Behavior::Momentary;
+    }
+}
+// "Enable double-press" (SEL).
+static void setDoublePressEnabled_(uf8::bindings::Binding& bd, bool en)
+{
+    using namespace uf8::bindings;
+    bd.hasDoublePress = en;
+    if (en && bd.doublePress[0].type == ActionType::Noop)
+        bd.doublePress[0].type = ActionType::Builtin;
+}
+
+// The four slots of a column, by modifier.
+static const char* const kModifierSlotNames_[] = { "(no modifier)", "+ Shift / Fine",
+                                                   "+ Cmd",  "+ Ctrl" };
+static const char* const kModifierRowsHiddenNote_ =
+    "(Modifier rows hidden — this button IS a modifier.)";
+// The folded line of a modifier's slot: its name and what it fires.
+static std::string modifierSlotSummary_(int m, const uf8::bindings::ActionSlot& slot)
+{
+    using namespace uf8::bindings;
+    if (slot.type != ActionType::Noop && !slot.action.empty()) {
+        // Resolve to the user-facing label so builtins
+        // appear under their friendly name (e.g.
+        // "Nav Mode: Regions only (no drill)" instead
+        // of "marker_overlay_regions_only_toggle"
+        // Frank 2026-05-19). Non-builtins fall through
+        // to the raw action string (REAPER actions
+        // already use their `_` id, MIDI commands
+        // ditto).
+        const std::string disp =
+            (slot.type == ActionType::Builtin)
+            ? builtinDisplayName(slot.action)
+            : slot.action;
+        return std::string(kModifierSlotNames_[m]) + "   \xE2\x86\x92  " + disp;
+    }
+    return std::string(kModifierSlotNames_[m]) + "   (empty)";
+}
+
+// SEL's left column.
+static const char* const kSelNotes_[3] = {
+    "Selects the track (built-in).",
+    "Shift + SEL extends the selection.",
+    "In REC / REC + MON it arms the track.",
+};
+static const char* const kDoublePressNote_ = "2nd tap < 0.4 s, on top of the select";
+
+// What the editor's widgets changed, into the store.
+static void commitBindingEdit_(int layer, ButtonId id, uf8::bindings::Binding& bd,
+                               const std::string& labelActionBefore)
+{
+    // UF1 only, because the UF1 is the only surface where this editor
+    // offers a Label at all. The UF8's top-soft-key LCD has its own
+    // per-slot label with its own fallback, and pushing a full REAPER
+    // action name into an 8-character cell would be a downgrade there.
+    if (idIsUf1_(id)) refreshAutoLabel_(bd, labelActionBefore);
+    uf8::bindings::setBinding(layer, id, bd);
+}
+
+// The encoder-mode ring under an encoder's push, and whose it is.
+constexpr int kRingNone_ = 0, kRingUf1_ = 1, kRingUf8_ = 2;
+static int encoderRingOf_(ButtonId id)
+{
+    if (id == ButtonId::Uf1ChannelPush) return kRingUf1_;
+    if (ButtonId pb; id == ButtonId::ChannelPush
+        || (uf8::bindings::splitPerEncModeUf8Id(id, &pb, nullptr)
+            && pb == ButtonId::ChannelPush))
+        return kRingUf8_;
+    return kRingNone_;
+}
+struct EncoderRing_ {
+    int  (*seqAt)(int);
+    bool (*visible)(int);
+    void (*setVisible)(int, bool);
+    void (*moveSeq)(int, int);
+    const char* title;
+    const char* tip;
+};
+static EncoderRing_ encoderRing_(bool uf8)
+{
+    EncoderRing_ r;
+    r.seqAt      = uf8 ? reasixty_uf8EncoderSeqAt : reasixty_uf1EncoderSeqAt;
+    r.visible    = uf8 ? reasixty_uf8EncoderModeVisible
+                       : reasixty_uf1EncoderModeVisible;
+    r.setVisible = uf8 ? reasixty_setUf8EncoderModeVisible
+                       : reasixty_setUf1EncoderModeVisible;
+    r.moveSeq    = uf8 ? reasixty_uf8EncoderMoveSeq : reasixty_uf1EncoderMoveSeq;
+    r.title = uf8 ? "Channel encoder modes (UF8)" : "Channel encoder modes";
+    r.tip   = uf8 ? "Order + visibility of the modes the channel encoder cycles "
+                    "(hold ENC PUSH + turn)."
+                  : "Order + visibility of the modes the channel encoder cycles "
+                    "(hold MODE + turn).";
+    return r;
+}
+
+// The control the editor under the device is on: the pane's selection, cut down
+// to the open device tab (0 UF8, 1 UC1, 2 UF1). The selection persists across
+// the tabs, but each tab only edits its own device's controls.
+static ButtonId editSelectionFor_(ButtonId selected, int deviceTab, int editLayer)
+{
+    const bool selIsUc1 = idIsUc1_(selected);
+    const bool selIsUf1 = idIsUf1_(selected);
+    // A MIDI CC layer has its own editor above; the key editor stays away.
+    const bool ccEditUf8 = deviceTab == 0
+        && uf8::bindings::layerKind(editLayer) == uf8::bindings::LayerKind::MidiCc;
+    return
+        (deviceTab == 2) ? (selIsUf1 ? selected : ButtonId::None) : // UF1 tab: UF1 only
+        (deviceTab == 1) ? (selIsUc1 ? selected : ButtonId::None) : // UC1 tab: UC1 only
+        (ccEditUf8 || selIsUc1 || selIsUf1) ? ButtonId::None : selected; // UF8 tab: neither
+}
+
+// Which editor that control gets.
+constexpr int kEditNone_ = 0, kEditKey_ = 1, kEditJog_ = 2, kEditSoftKey_ = 3,
+              kEditBankCell_ = 4, kEditUf1Soft_ = 5;
+static int editorKindFor_(ButtonId editSel)
+{
+    if (editSel == ButtonId::None) return kEditNone_;
+    if (editSel >= ButtonId::TopSoftKey1
+        && editSel <= ButtonId::TopSoftKey8)
+        return kEditSoftKey_;
+    if (editSel == ButtonId::VPotBank
+     || editSel == ButtonId::SoftKey1Bank
+     || editSel == ButtonId::SoftKey2Bank
+     || editSel == ButtonId::SoftKey3Bank
+     || editSel == ButtonId::SoftKey4Bank
+     || editSel == ButtonId::SoftKey5Bank)
+        return kEditBankCell_;
+    if (editSel >= ButtonId::Uf1DisplaySoft1
+        && editSel <= ButtonId::Uf1DisplaySoft4)
+        return kEditUf1Soft_;
+    // The jog wheel is drawBindingEditor's too, as a page of its own.
+    return editSel == ButtonId::Uf1Jog ? kEditJog_ : kEditKey_;
+}
+
 // Order + visibility of the modes the channel encoder's picker walks: the UF1's
 // ring (MODE held + encoder) or the UF8's (ENC PUSH held + encoder).
 static void drawEncoderRingEditor_(ImGui_Context* ctx, bool uf8)
 {
-    int  (*seqAt)(int)        = uf8 ? reasixty_uf8EncoderSeqAt : reasixty_uf1EncoderSeqAt;
-    bool (*visible)(int)      = uf8 ? reasixty_uf8EncoderModeVisible
-                                    : reasixty_uf1EncoderModeVisible;
-    void (*setVisible)(int, bool) = uf8 ? reasixty_setUf8EncoderModeVisible
-                                        : reasixty_setUf1EncoderModeVisible;
-    void (*moveSeq)(int, int) = uf8 ? reasixty_uf8EncoderMoveSeq : reasixty_uf1EncoderMoveSeq;
+    const EncoderRing_ ring = encoderRing_(uf8);
+    int  (*seqAt)(int)        = ring.seqAt;
+    bool (*visible)(int)      = ring.visible;
+    void (*setVisible)(int, bool) = ring.setVisible;
+    void (*moveSeq)(int, int) = ring.moveSeq;
 
     ImGui_Spacing(ctx);
     ImGui_Separator(ctx);
-    ImGui_Text(ctx, uf8 ? "Channel encoder modes (UF8)" : "Channel encoder modes");
-    help_(ctx, uf8 ? "Order + visibility of the modes the channel encoder cycles "
-                     "(hold ENC PUSH + turn)."
-                   : "Order + visibility of the modes the channel encoder cycles "
-                     "(hold MODE + turn).");
+    ImGui_Text(ctx, ring.title);
+    help_(ctx, ring.tip);
     ImGui_Spacing(ctx);
 
     const int total = reasixty_uf1EncoderModeTotal();
@@ -5196,65 +5778,8 @@ void drawBindingEditor(ImGui_Context* ctx, int layer, ButtonId id)
     const std::string labelActionBefore =
         actionIdentity_(bd.shortPress[static_cast<int>(Modifier::Plain)]);
 
-    char header[200];
-    // Header reads left-to-right with broadest context first
-    // ("Editing: Layer 2, Quick 1, FLIP") — Frank 2026-05-13.
-    // Layer / Quick buttons are self-identifying, so their header
-    // skips the redundant "1" face label entirely.
-    const bool idIsLayer =
-        id == ButtonId::Layer1 || id == ButtonId::Layer2
-     || id == ButtonId::Layer3;
-    const bool idIsQuick =
-        id == ButtonId::Quick1 || id == ButtonId::Quick2
-     || id == ButtonId::Quick3;
-    // UC1 has no user-facing layer concept — hide the "Layer N" breadcrumb
-    // and the LED block for its controls (Frank 2026-07-02).
-    const bool idIsUc1 =
-        id == ButtonId::Uc1Encoder1 || id == ButtonId::Uc1Encoder2
-     || id == ButtonId::Uc1Encoder2Push || id == ButtonId::Uc1Magnifier
-     || id == ButtonId::Uc1Btn360;
-    // UF1 shares the Layer map but has NO UF8 "Quick" concept — skip the
-    // Layer/Quick breadcrumb (same as UC1) so the UF1 page reads as UF1,
-    // not UF8 (Frank 2026-07-30). One contiguous ButtonId block.
-    const bool idIsUf1 =
-        id >= ButtonId::Uf1VpotAbovePush && id <= ButtonId::Uf1Jog;
-    // UF1 encoders + V-Pot pushes have NO physical button LED (they are rotary
-    // controls), so hide the LED block for them like the UC1 encoders (Frank
-    // 2026-07-31: "LED optionen wo sie keinen Sinn machen, z.B. auf Encoder").
-    // These 6 ids sit contiguously at the head of the UF1 block.
-    const bool idIsUf1NoLed =
-        (id >= ButtonId::Uf1VpotAbovePush && id <= ButtonId::Uf1ChannelPush)
-        || id == ButtonId::Uf1Jog            // jog is rotary — no physical LED
-        || uf8::bindings::isUf1JogTurnId(id) // …and so are its user modes' turns
-        || id == ButtonId::Uf1ChannelEncoder;  // …and so is the CHANNEL rotation
-    const int  quickNum =
-        (id == ButtonId::Quick1) ? 1
-      : (id == ButtonId::Quick2) ? 2
-      : (id == ButtonId::Quick3) ? 3 : 0;
-
-    if (idIsUc1 || idIsUf1) {
-        // No layer/Quick breadcrumb for UC1 / UF1 — just the control face.
-        snprintf(header, sizeof(header), "Editing: %s", hwFaceLabel(id));
-    } else if (idIsLayer) {
-        snprintf(header, sizeof(header),
-                      "Editing: Layer %d", layer + 1);
-    } else if (idIsQuick) {
-        snprintf(header, sizeof(header),
-                      "Editing: Layer %d, Quick %d", layer + 1, quickNum);
-    } else {
-        // Generic button: layer + (engaged Quick) breadcrumb, then face.
-        const int liveQ = reasixty_activeQuickFor(layer);
-        if (liveQ >= 0) {
-            snprintf(header, sizeof(header),
-                          "Editing: Layer %d, Quick %d, %s",
-                          layer + 1, liveQ + 1, hwFaceLabel(id));
-        } else {
-            snprintf(header, sizeof(header),
-                          "Editing: Layer %d, %s",
-                          layer + 1, hwFaceLabel(id));
-        }
-    }
-    ImGui_Text(ctx, header);
+    const std::string header = bindingEditorHeader_(layer, id, hwFaceLabel(id));
+    ImGui_Text(ctx, header.c_str());
     if (uf8::bindings::isUf1JogTurnId(id)) {
         // Not a key on the schematic: the way back is this button.
         if (ImGui_Button(ctx, "Back to JOG WHEEL##jogback", nullptr, nullptr))
@@ -5544,42 +6069,13 @@ void drawBindingEditor(ImGui_Context* ctx, int layer, ButtonId id)
         return;
     }
 
-    // True when the binding's plain short slot maps a button to a
-    // Modifier role. Combining a modifier with itself is undefined, so
-    // we hide the modifier rows + long press for these bindings.
-    auto& shortPlain = bd.shortPress[static_cast<int>(Modifier::Plain)];
-    const bool plainIsModifier =
-        shortPlain.type == ActionType::Builtin
-        && (shortPlain.action == "mod_shift"
-         || shortPlain.action == "mod_cmd"
-         || shortPlain.action == "mod_ctrl");
+    // What the key is and has: plainIsModifier_, longPressNotice_ and
+    // editorShowsLedBlock_ above, where the web settings window asks them too.
+    const bool plainIsModifier = plainIsModifier_(bd);
 
     const bool momentary = (bd.behavior == Behavior::Momentary);
-    // Long-press: hidden only when this button IS itself a modifier (the
-    // modifier slots make no sense for a modifier binding) OR when it's the
-    // encoder rotate gesture (no press/hold concept on a rotation). All
-    // three behaviours (Momentary / Toggle / Hold) support long-press —
-    // Momentary picks short OR long on release; Toggle / Hold fire primary
-    // on press then long additively on hold-and-release past threshold.
-    const bool isEncoder = (id == ButtonId::ChannelEncoder
-                          || id == ButtonId::Uc1Encoder1
-                          || id == ButtonId::Uc1Encoder2
-                          || id == ButtonId::Uf1ChannelEncoder
-                          || uf8::bindings::isUf1JogTurnId(id));
-    // ⇨ THE UF8 PUSH HAS NO LONG PRESS: holding it picks the encoder mode, and
-    // letting go unturned is a change of mind (Frank 02.10.2026). Every mode's
-    // own PUSH too.
-    ButtonId pushBase = ButtonId::None;
-    const bool isUf8Push = id == ButtonId::ChannelPush
-        || (uf8::bindings::splitPerEncModeUf8Id(id, &pushBase, nullptr)
-            && pushBase == ButtonId::ChannelPush);
-    const bool longPressAvailable = !plainIsModifier && !isEncoder && !isUf8Push;
-    // Controls with no addressable button LED → hide the LED-appearance block.
-    // The rotate-gesture encoders (isEncoder) PLUS the channel-encoder PUSH —
-    // a real button (so it KEEPS long-press, hence not in isEncoder) but with
-    // no LED of its own (Frank 2026-07-31: "dreh weg, bei push nicht"). UC1
-    // controls are covered separately by idIsUc1.
-    const bool idNoLed = isEncoder || id == ButtonId::ChannelPush;
+    const int  longNotice = longPressNotice_(bd, id);
+    const bool longPressAvailable = longNotice == kLongPressOk_;
 
     // Two side-by-side columns. Each child sized half the available
     // width with matching height so the bordered panels read as a pair.
@@ -5589,8 +6085,7 @@ void drawBindingEditor(ImGui_Context* ctx, int layer, ButtonId id)
     if (colW < 320) colW = 320;
     const double colH = 480;
 
-    static const char* kModNames[]   = { "(no modifier)", "+ Shift / Fine",
-                                         "+ Cmd",  "+ Ctrl" };
+    const char* const* kModNames = kModifierSlotNames_;
     static const char* kModSlugs[]   = { "pl", "sh", "cm", "ct" };
 
     auto drawColumn = [&](const char* title, const char* tag,
@@ -5635,22 +6130,7 @@ void drawBindingEditor(ImGui_Context* ctx, int layer, ButtonId id)
                 bool en = bd.hasLongPress;
                 if (ImGui_Checkbox(ctx, "Enable long-press (held > 0.5 s)",
                                    &en)) {
-                    bd.hasLongPress = en;
-                    if (en && slots[0].type == ActionType::Noop) {
-                        slots[0].type = ActionType::Builtin;
-                    }
-                    // Auto-coerce to Momentary so short and long are
-                    // mutually exclusive (defer-and-choose). Otherwise
-                    // a Toggle / Hold binding fires the short action on
-                    // press-edge AND the long action on release-after-
-                    // threshold — almost never what the user wants
-                    // when they attach a long-press (Frank 2026-05-14:
-                    // folder_mode on PAN long-press also flipped pan
-                    // mode). Override by re-picking Toggle / Hold in
-                    // the Behavior combo above.
-                    if (en && bd.behavior != Behavior::Momentary) {
-                        bd.behavior = Behavior::Momentary;
-                    }
+                    setLongPressEnabled_(bd, en);
                     dirty = true;
                 }
                 help_(ctx,
@@ -5676,32 +6156,13 @@ void drawBindingEditor(ImGui_Context* ctx, int layer, ButtonId id)
             // entirely when this binding is itself a modifier.
             if (plainIsModifier) {
                 ImGui_Spacing(ctx);
-                ImGui_TextDisabled(ctx,
-                    "(Modifier rows hidden — this button IS a modifier.)");
+                ImGui_TextDisabled(ctx, kModifierRowsHiddenNote_);
             } else {
                 for (int m = 1; m < kModifierCount; ++m) {
                     ImGui_Spacing(ctx);
                     ImGui_Separator(ctx);
                     char hdr[96];
-                    if (slots[m].type != ActionType::Noop && !slots[m].action.empty()) {
-                        // Resolve to the user-facing label so builtins
-                        // appear under their friendly name (e.g.
-                        // "Nav Mode: Regions only (no drill)" instead
-                        // of "marker_overlay_regions_only_toggle"
-                        // Frank 2026-05-19). Non-builtins fall through
-                        // to the raw action string (REAPER actions
-                        // already use their `_` id, MIDI commands
-                        // ditto).
-                        const std::string disp =
-                            (slots[m].type == ActionType::Builtin)
-                            ? builtinDisplayName(slots[m].action)
-                            : slots[m].action;
-                        snprintf(hdr, sizeof(hdr), "%s   →  %s",
-                                      kModNames[m], disp.c_str());
-                    } else {
-                        snprintf(hdr, sizeof(hdr), "%s   (empty)",
-                                      kModNames[m]);
-                    }
+                    snprintf(hdr, sizeof(hdr), "%s", modifierSlotSummary_(m, slots[m]).c_str());
                     // `###` (not `##`) so only the slug after the ###
                     // determines the ImGui ID — without this, picking a
                     // native action changes the visible label, which
@@ -5742,24 +6203,14 @@ void drawBindingEditor(ImGui_Context* ctx, int layer, ButtonId id)
                                     "shown on the surface",
                                     lblBuf, sizeof(lblBuf),
                                     nullptr, nullptr)) {
-            bd.label = lblBuf;
-            // Typing claims the name; emptying the field hands it back to the
-            // action, and refills it right away so the field always shows what
-            // the surface will show.
-            bd.labelIsUserSet = !bd.label.empty();
-            if (!bd.labelIsUserSet) {
-                bd.label = autoLabelForAction_(
-                    bd.shortPress[static_cast<int>(Modifier::Plain)]);
-            }
-            uf8::bindings::setBinding(layer, id, bd);
-            uf8::bindings::save();
+            applyKeyLabel_(layer, id, bd, lblBuf);
         }
         ImGui_PopItemWidth(ctx);
         help_(ctx, "Empty = follow the assigned action.");
         ImGui_Spacing(ctx);
     }
 
-    const bool idIsSel = (id == ButtonId::Uf8Select || id == ButtonId::Uf1Sel);
+    const bool idIsSel = idIsSel_(id);
     if (!idIsSel) {
     drawColumn("SHORT PRESS", "sp", bd.shortPress, /*isLongCol*/ false);
     ImGui_SameLine(ctx, nullptr, nullptr);
@@ -5774,16 +6225,7 @@ void drawBindingEditor(ImGui_Context* ctx, int layer, ButtonId id)
         if (lpOpen) {
             ImGui_Text(ctx, "LONG PRESS");
             ImGui_Separator(ctx);
-            if (isEncoder) {
-                ImGui_TextDisabled(ctx,
-                    "Long-press doesn't apply to encoder rotation.");
-            } else if (isUf8Push) {
-                ImGui_TextDisabled(ctx,
-                    "Holding the push picks the encoder mode.");
-            } else {
-                ImGui_TextDisabled(ctx,
-                    "Long-press disabled — this button IS a modifier.");
-            }
+            ImGui_TextDisabled(ctx, kLongPressNotices_[longNotice]);
             if (bd.hasLongPress) { bd.hasLongPress = false; dirty = true; }
         }
         if (lpBegun) ImGui_EndChild(ctx);
@@ -5798,21 +6240,17 @@ void drawBindingEditor(ImGui_Context* ctx, int layer, ButtonId id)
         if (spOpen) {
             ImGui_Text(ctx, "SHORT PRESS");
             ImGui_Separator(ctx);
-            ImGui_TextDisabled(ctx, "Selects the track (built-in).");
-            ImGui_TextDisabled(ctx, "Shift + SEL extends the selection.");
-            ImGui_TextDisabled(ctx, "In REC / REC + MON it arms the track.");
+            for (const char* note : kSelNotes_) ImGui_TextDisabled(ctx, note);
             // DOUBLE PRESS lives in this column (Frank 2026-09-30): it is the
             // press side of SEL. Inline widgets inside the existing child, not
             // a child of its own ([[learnings]] #19).
             ImGui_Spacing(ctx);
             ImGui_Separator(ctx);
             ImGui_Text(ctx, "DOUBLE PRESS");
-            ImGui_TextDisabled(ctx, "2nd tap < 0.4 s, on top of the select");
+            ImGui_TextDisabled(ctx, kDoublePressNote_);
             bool en = bd.hasDoublePress;
             if (ImGui_Checkbox(ctx, "Enable double-press", &en)) {
-                bd.hasDoublePress = en;
-                if (en && bd.doublePress[0].type == ActionType::Noop)
-                    bd.doublePress[0].type = ActionType::Builtin;
+                setDoublePressEnabled_(bd, en);
                 dirty = true;
             }
             if (bd.hasDoublePress) {
@@ -5839,15 +6277,8 @@ void drawBindingEditor(ImGui_Context* ctx, int layer, ButtonId id)
     // drawStepPicker_ with isDoublePress=true so a browsed REAPER action
     // routes to the doublePress slot (not the short slot).
 
-    // LED appearance is UF8-only — the UC1's encoders / 360 / MAGNIFY
-    // don't expose user-settable RGB, so hide the whole LED block on the
-    // UC1 bindings page (idIsUc1 computed above). Also hide it for the UF8
-    // Channel Encoder ROTATE + PUSH (idNoLed) and the UF1 rotary controls
-    // (encoders + V-Pot pushes, idIsUf1NoLed) — none expose a button LED.
-    // SEL (idIsSel) is also hidden: its LED follows the REAPER track colour
-    // natively (SEL-follows-track-colour), not the binding, so an LED editor
-    // there would be a dead control (Frank 2026-08-03).
-    if (!idIsUc1 && !idNoLed && !idIsUf1NoLed && !idIsSel) {
+    // Where the LED block is hidden, and why: editorShowsLedBlock_.
+    if (editorShowsLedBlock_(id)) {
     ImGui_Spacing(ctx);
     ImGui_Separator(ctx);
 
@@ -5981,25 +6412,16 @@ void drawBindingEditor(ImGui_Context* ctx, int layer, ButtonId id)
     // ring (reasixty_uf1Encoder* accessors), independent of `bd` / `dirty`.
     // The encoder-mode ring under the encoder's push: the UF1's (MODE held)
     // and the UF8's (ENC PUSH held, any mode's push tile). One block, two rings.
-    if (id == ButtonId::Uf1ChannelPush)
+    if (const int ringOf = encoderRingOf_(id); ringOf == kRingUf1_)
         drawEncoderRingEditor_(ctx, false);
-    else if (ButtonId pb; id == ButtonId::ChannelPush
-             || (uf8::bindings::splitPerEncModeUf8Id(id, &pb, nullptr)
-                 && pb == ButtonId::ChannelPush))
+    else if (ringOf == kRingUf8_)
         drawEncoderRingEditor_(ctx, true);
 
 
     popBindingsTheme(ctx, themePushed);
 
     if (cleared) clearBinding(layer, id);
-    else if (dirty) {
-        // UF1 only, because the UF1 is the only surface where this editor
-        // offers a Label at all. The UF8's top-soft-key LCD has its own
-        // per-slot label with its own fallback, and pushing a full REAPER
-        // action name into an 8-character cell would be a downgrade there.
-        if (idIsUf1) refreshAutoLabel_(bd, labelActionBefore);
-        setBinding(layer, id, bd);
-    }
+    else if (dirty) commitBindingEdit_(layer, id, bd, labelActionBefore);
 
     ImGui_PopID(ctx);
 }
@@ -8310,7 +8732,7 @@ void uf1Tiles(Shown& v)
     v.uf1Bank = uf1BankLine_();
     add(ButtonId::Uf1Jog);
     v.tiles.push_back(fixed("uf1_mode_fixed", "MODE picks the UF1 view: hold it and press a display soft-key.\nNot bindable."));
-    v.tiles.push_back(fixed("uf1_scrub_fixed", "SCRUB picks the Jog Mode: hold it and turn the jog wheel.\nNot bindable."));
+    v.tiles.push_back(fixed(toName(ButtonId::Uf1Scrub), "SCRUB picks the Jog Mode: hold it and turn the jog wheel.\nNot bindable."));
 }
 
 // The slot a page names, as the id the surface is on.
@@ -8440,6 +8862,1029 @@ void exportUc1()
 void importUc1()
 {
     g_status = reasixty_importUc1ViaDialog(uf8::bindings::getActiveLayer()) ? "UC1 bindings imported." : "Import cancelled or failed.";
+}
+
+// ---- the editor under the device ----------------------------------------------
+// drawBindingEditor as plain values, and its widgets as functions. Every rule is
+// one of the functions the ImGui editor calls too ("the binding editor's rules",
+// "the slot picker's rules", "the action picker's rules" above).
+static_assert(kRepeatMsLo == uf8::bindings::kRepeatMsMin && kRepeatMsHi == uf8::bindings::kRepeatMsMax,
+              "webui/BindingsBackend.h names the repeat interval's range for the page");
+
+namespace {
+
+// The control the editor is on, and which editor that is: what drawBindings
+// derives from its selection, from the web window's.
+struct EditCtx {
+    int      kind  = kEditNone_;
+    ButtonId id    = ButtonId::None;
+    int      layer = 0;
+};
+EditCtx editCtx()
+{
+    using namespace uf8::bindings;
+    EditCtx c;
+    c.id   = editSelectionFor_(g_sel, deviceTab(), getQuickLayer());
+    c.kind = editorKindFor_(c.id);
+    // Per key, as drawBindings asks: the selector keys stay on the layer the
+    // surface is on.
+    if (c.id != ButtonId::None) c.layer = layerForButton(c.id);
+    return c;
+}
+
+// The control's name in the web editor's header. Where hwFaceLabel has no name
+// and gives the id's internal one (the UC1's 360 and MAGNIFY, a UF1 key that
+// has a binding per view), the web header names the key: the drawing's legend,
+// the base key's face. The ImGui header is not changed.
+const char* webFaceLabel(ButtonId id)
+{
+    if (id == ButtonId::Uc1Btn360)    return "360";
+    if (id == ButtonId::Uc1Magnifier) return "MAGNIFY";
+    if (ButtonId base; uf8::bindings::splitPerViewUf1Id(id, &base, nullptr)) return hwFaceLabel(base);
+    return hwFaceLabel(id);
+}
+
+// What a text field of the page may hold: no control characters, and no longer
+// than the ImGui field's buffer (cut between characters).
+std::string fieldText(const std::string& text, int maxBytes)
+{
+    std::string out;
+    for (const char ch : text)
+        if (static_cast<unsigned char>(ch) >= 0x20 && ch != 0x7F) out += ch;
+    if (static_cast<int>(out.size()) > maxBytes) {
+        size_t cut = static_cast<size_t>(maxBytes);
+        while (cut > 0 && (static_cast<unsigned char>(out[cut]) & 0xC0) == 0x80) --cut;
+        out.resize(cut);
+    }
+    return out;
+}
+
+// ---- LEDs ----
+LedLook look(const uint8_t rgb[3], uf8::bindings::Brightness bri)
+{
+    LedLook l;
+    l.rgb        = (int(rgb[0]) << 16) | (int(rgb[1]) << 8) | int(rgb[2]);
+    l.brightness = static_cast<int>(bri);
+    int n = 0;
+    const uf8::PaletteRgb* palette = uf8::selPaletteRgb(&n);
+    for (int i = 0; i < n; ++i)
+        if (palette[i].r == rgb[0] && palette[i].g == rgb[1] && palette[i].b == rgb[2]) { l.palette = i; break; }
+    return l;
+}
+// A swatch of the palette popup, into a colour. False: no such place.
+bool paletteInto(int place, uint8_t (&rgb)[3])
+{
+    int n = 0;
+    const uf8::PaletteRgb* palette = uf8::selPaletteRgb(&n);
+    if (place < 0 || place >= n) return false;
+    rgb[0] = palette[place].r;
+    rgb[1] = palette[place].g;
+    rgb[2] = palette[place].b;
+    return true;
+}
+bool brightnessInto(int value, uf8::bindings::Brightness& bri)
+{
+    if (value < 0 || value > 2) return false;
+    bri = static_cast<uf8::bindings::Brightness>(value);
+    return true;
+}
+
+// ---- the key capture of a macro row ----
+// One capture is armed at a time across BOTH windows: g_kbCapturePrefix is the
+// ImGui editor's row while that listens, kWebCapture while a row of the web
+// editor does (no ImGui row has that name: theirs all hold a '#'). Arming here
+// disarms there and the other way round, and each window only takes a key for
+// its own row.
+const char* const kWebCapture = "web";
+struct WebCapture {
+    ButtonId id = ButtonId::None;
+    int layer = 0, gesture = 0, mod = 0, step = 0, row = 0;
+};
+WebCapture g_capture;
+bool captureIs(const EditCtx& c, const SlotAddr& at, int step, int row)
+{
+    return g_kbCapturePrefix == kWebCapture && g_capture.id == c.id && g_capture.layer == c.layer
+        && g_capture.gesture == at.gesture && g_capture.mod == at.mod && g_capture.step == step && g_capture.row == row;
+}
+
+// ---- which slots the editor shows ----
+// The slot an address names, or nullptr when the editor does not show it for
+// this binding: no SHORT column on SEL, no modifier slots on a key that is a
+// modifier, the long slots only where there is a LONG PRESS column and it is
+// on, the double press on SEL only.
+uf8::bindings::ActionSlot* slotAt(uf8::bindings::Binding& bd, ButtonId id, const SlotAddr& at)
+{
+    using namespace uf8::bindings;
+    if (at.store != 0 || at.mod < 0 || at.mod >= kModifierCount) return nullptr;
+    if (at.mod > 0 && plainIsModifier_(bd)) return nullptr;
+    const bool sel = idIsSel_(id);
+    switch (at.gesture) {
+        case 0: return sel ? nullptr : &bd.shortPress[at.mod];
+        case 1:
+            if (!bd.hasLongPress) return nullptr;
+            if (!sel && longPressNotice_(bd, id) != kLongPressOk_) return nullptr;
+            return &bd.longPress[at.mod];
+        case 2: return (sel && at.mod == 0 && bd.hasDoublePress) ? &bd.doublePress[0] : nullptr;
+        default: return nullptr;
+    }
+}
+// SEL's double press is one step, drawn without the chain.
+bool isChain(const SlotAddr& at) { return at.gesture != 2; }
+int  stepsShown(const uf8::bindings::ActionSlot& s, const SlotAddr& at)
+{
+    return isChain(at) ? uf8::bindings::stepCount(s) : 1;
+}
+ActionPickDest_ pickDest(const EditCtx& c, const SlotAddr& at, int step)
+{
+    ActionPickDest_ d;
+    d.layer         = c.layer;
+    d.id            = c.id;
+    d.isLongPress   = at.gesture == 1;
+    d.modIdx        = at.mod;
+    d.stepIdx       = step;
+    d.isDoublePress = at.gesture == 2;
+    return d;
+}
+const char* const* sslLabels(const BuiltinParamField_& pf)
+{
+    return reasixty_softkeyStockLabels(reasixty_focusedDomain(), pf.sslComboBank);
+}
+
+// What the ImGui editor corrects while it draws a binding, for everything the
+// web editor shows of it: a long press where the key has none, a repeat on a
+// slot that may not repeat, the label of an explicit-bank SSL step. True when
+// something changed.
+bool settle(uf8::bindings::Binding& bd, ButtonId id)
+{
+    using namespace uf8::bindings;
+    bool changed = false;
+    const bool sel   = idIsSel_(id);
+    const int  mods  = plainIsModifier_(bd) ? 1 : kModifierCount;
+    const int  lpWhy = longPressNotice_(bd, id);
+    auto steps = [&](ActionSlot& s, int n) {
+        for (int i = 0; i < n; ++i) {
+            ActionStep& st = stepAt(s, i);
+            if (st.type != ActionType::Builtin) continue;
+            const BuiltinParamField_ pf = builtinParamField_(st.action);
+            if (pf.kind != ParamKind_::SslFunction) continue;
+            if (sslBankAutoLabel_(stepFields_(st, /*withLabel*/ true), pf.sslBankIdx, sslLabels(pf))) changed = true;
+        }
+    };
+    if (!sel) {
+        for (int m = 0; m < mods; ++m) steps(bd.shortPress[m], stepCount(bd.shortPress[m]));
+        if (lpWhy != kLongPressOk_ && bd.hasLongPress) { bd.hasLongPress = false; changed = true; }
+    } else if (bd.hasDoublePress) {
+        steps(bd.doublePress[0], 1);
+    }
+    if ((sel || lpWhy == kLongPressOk_) && bd.hasLongPress)
+        for (int m = 0; m < mods; ++m) {
+            steps(bd.longPress[m], stepCount(bd.longPress[m]));
+            if (settleRepeat_(bd.longPress[m])) changed = true;
+        }
+    return changed;
+}
+
+// ---- a message, into the binding ----
+// `fn` gets the editor's binding and says whether it changed it; a change goes
+// the way the ImGui editor's goes (commitBindingEdit_). Nothing happens while
+// the editor is not the key editor, or is on another control than the message
+// was written for.
+template <class Fn>
+void editBinding(const std::string& control, Fn&& fn)
+{
+    using namespace uf8::bindings;
+    const EditCtx c = editCtx();
+    if (c.kind != kEditKey_ || control != toName(c.id)) return;
+    Binding bd = getBinding(c.layer, c.id);
+    const std::string labelActionBefore = actionIdentity_(bd.shortPress[static_cast<int>(Modifier::Plain)]);
+    if (!fn(bd, c)) return;
+    settle(bd, c.id);
+    commitBindingEdit_(c.layer, c.id, bd, labelActionBefore);
+}
+template <class Fn>
+void editSlot(const SlotAddr& at, Fn&& fn)
+{
+    editBinding(at.control, [&](uf8::bindings::Binding& bd, const EditCtx& c) {
+        uf8::bindings::ActionSlot* s = slotAt(bd, c.id, at);
+        return s && fn(*s, c);
+    });
+}
+template <class Fn>
+void editStep(const SlotAddr& at, int step, Fn&& fn)
+{
+    editSlot(at, [&](uf8::bindings::ActionSlot& s, const EditCtx& c) {
+        if (step < 0 || step >= stepsShown(s, at)) return false;
+        uf8::bindings::ActionStep& st = uf8::bindings::stepAt(s, step);
+        return fn(st, stepFields_(st, /*withLabel*/ true), c);
+    });
+}
+template <class Fn>
+void editStepOfType(const SlotAddr& at, int step, uf8::bindings::ActionType type, Fn&& fn)
+{
+    editStep(at, step, [&](uf8::bindings::ActionStep& st, const ActionFieldsRef& f, const EditCtx& c) {
+        return st.type == type && fn(st, f, c);
+    });
+}
+// The rows of a keyboard macro step.
+template <class Fn>
+void editKeys(const SlotAddr& at, int step, Fn&& fn)
+{
+    editStepOfType(at, step, uf8::bindings::ActionType::Keyboard,
+                   [&](uf8::bindings::ActionStep& st, const ActionFieldsRef&, const EditCtx&) {
+        std::vector<keymacro::MacroEntry> rows = macroRows_(st.action);
+        if (!fn(rows)) return false;
+        st.action = keymacro::formatMacro(rows);
+        return true;
+    });
+}
+// The slot's "LED override" block, where the slot has one.
+template <class Fn>
+void editLedOverride(const SlotAddr& at, Fn&& fn)
+{
+    editSlot(at, [&](uf8::bindings::ActionSlot& s, const EditCtx&) {
+        if (!isChain(at)) return false;
+        if (!slotOffersLedOverride_(uf8::bindings::stepCount(s), at.mod, at.gesture == 1, /*withLedOverride*/ true)) return false;
+        return fn(s.led);
+    });
+}
+// A step without changing it: for what opens a window instead of storing.
+bool readStep(const SlotAddr& at, int step, uf8::bindings::ActionStep& out, EditCtx& c)
+{
+    using namespace uf8::bindings;
+    c = editCtx();
+    if (c.kind != kEditKey_ || at.control != toName(c.id)) return false;
+    Binding bd = getBinding(c.layer, c.id);
+    const ActionSlot* s = slotAt(bd, c.id, at);
+    if (!s || step < 0 || step >= stepsShown(*s, at)) return false;
+    out = stepAt(*s, step);
+    return true;
+}
+
+// The key a browser reports, by the name a macro stores it under: the keys the
+// ImGui capture knows (capturedKeyName_), "" for any other. The character first,
+// as the ImGui keys are; the key's place on the board where the character is
+// not a plain letter or digit (Shift + 1, Alt + a letter on a Mac).
+std::string macroKeyName(const std::string& domKey, const std::string& domCode)
+{
+    auto alnum = [](char ch) { return (ch >= 'a' && ch <= 'z') || (ch >= '0' && ch <= '9'); };
+    if (domKey.size() == 1) {
+        const char ch = static_cast<char>(std::tolower(static_cast<unsigned char>(domKey[0])));
+        if (alnum(ch)) return std::string(1, ch);
+        if (ch == ' ') return "space";
+    }
+    static const struct { const char* dom; const char* name; } kNamed[] = {
+        {"Tab", "tab"}, {"Enter", "enter"}, {"Escape", "escape"}, {"Backspace", "backspace"}, {"Delete", "delete"},
+        {"Insert", "insert"}, {"Home", "home"}, {"End", "end"}, {"PageUp", "pageup"}, {"PageDown", "pagedown"},
+        {"ArrowLeft", "left"}, {"ArrowRight", "right"}, {"ArrowUp", "up"}, {"ArrowDown", "down"},
+    };
+    for (const auto& k : kNamed)
+        if (domKey == k.dom) return k.name;
+    if ((domKey.size() == 2 || domKey.size() == 3) && domKey[0] == 'F') {
+        const int n = std::atoi(domKey.c_str() + 1);
+        if (n >= 1 && n <= 12 && domKey == "F" + std::to_string(n)) return "f" + std::to_string(n);
+    }
+    if (domCode.size() == 4 && domCode.compare(0, 3, "Key") == 0 && domCode[3] >= 'A' && domCode[3] <= 'Z')
+        return std::string(1, static_cast<char>(domCode[3] - 'A' + 'a'));
+    if (domCode.size() == 6 && domCode.compare(0, 5, "Digit") == 0 && domCode[5] >= '0' && domCode[5] <= '9')
+        return std::string(1, domCode[5]);
+    return {};
+}
+
+// A key arrived for the row that listens: it becomes the row's chord and the
+// capture ends, as in drawKeyboardChordField. Only while the editor shows that
+// row; else the capture stays armed for when it does.
+void landCapturedKey(const char* nm, bool ctrl, bool alt, bool shift, bool cmd)
+{
+    using namespace uf8::bindings;
+    if (g_kbCapturePrefix != kWebCapture) return;
+    const EditCtx c = editCtx();
+    if (c.kind != kEditKey_ || c.id != g_capture.id || c.layer != g_capture.layer) return;
+    const WebCapture cap = g_capture;
+    SlotAddr at;
+    at.control = toName(c.id);
+    at.gesture = cap.gesture;
+    at.mod     = cap.mod;
+    g_kbCapturePrefix.clear();
+    editKeys(at, cap.step, [&](std::vector<keymacro::MacroEntry>& rows) {
+        if (cap.row < 0 || cap.row >= static_cast<int>(rows.size())) return false;
+        rows[static_cast<size_t>(cap.row)].chord = composeChord_(nm, ctrl, alt, shift, cmd);
+        return true;
+    });
+}
+
+// ---- the state ----
+Step stepView(const uf8::bindings::ActionStep& st, const EditCtx& c, const SlotAddr& at, int stepIdx)
+{
+    using namespace uf8::bindings;
+    Step v;
+    v.type   = static_cast<int>(st.type);   // the radios are in the enum's order
+    v.waitMs = st.wait_ms;
+    switch (st.type) {
+        case ActionType::Noop: break;
+        case ActionType::Reaper: {
+            for (const ActionSectionItem_& it : kActionSections_) v.sections.push_back({it.name, it.id});
+            v.section    = st.section;
+            v.actionId   = st.action;
+            v.browsing   = actionPickerOpenFor_(pickDest(c, at, stepIdx));
+            v.actionName = reasixty_resolveActionName(st.action, st.section);
+            v.fireAgainOffered = !st.action.empty();
+            v.toggles    = v.fireAgainOffered && reasixty_actionIsToggle(st.action, st.section);
+            v.fireAgain  = st.fireOnInactive;
+            break;
+        }
+        case ActionType::Keyboard: {
+            const std::vector<keymacro::MacroEntry> rows = macroRows_(st.action);
+            for (size_t r = 0; r < rows.size(); ++r)
+                v.keys.push_back({rows[r].delayMs, rows[r].chord, captureIs(c, at, stepIdx, static_cast<int>(r))});
+            break;
+        }
+        case ActionType::Builtin: {
+            v.builtin     = st.action;
+            v.builtinName = builtinPreview_(st.action);
+            const BuiltinParamField_ pf = builtinParamField_(st.action);
+            switch (pf.kind) {
+                case ParamKind_::None:
+                case ParamKind_::Modifier: break;
+                case ParamKind_::PanelSide:
+                    v.paramField = 1;
+                    v.param      = (st.param == 1) ? 1 : 0;
+                    for (int i = 0; i < 2; ++i) v.paramChoices.push_back({kUf1PanelSideLabels_[i], i});
+                    v.paramPreview = kUf1PanelSideLabels_[v.param];
+                    break;
+                case ParamKind_::FxParam:
+                    v.paramField = 2;
+                    v.param      = st.param;
+                    for (const FxParamLink_& e : fxParamLinkTable_())
+                        v.paramChoices.push_back({fxParamSlotText_(e.linkIdx, e.name), e.linkIdx});
+                    v.paramPreview = fxParamSlotPreview_(st.param);
+                    v.stepOffered  = true;
+                    v.paramStep    = fxParamStepShown_(st.stepValue);
+                    v.wrapOffered  = true;
+                    v.wrap         = st.wrap;
+                    break;
+                case ParamKind_::Flip:
+                    v.paramField = 3;
+                    v.param      = (st.param == 1) ? 1 : 0;
+                    break;
+                case ParamKind_::SslFunction: {
+                    v.paramField = 4;
+                    v.param      = std::clamp(st.param, 0, 7);
+                    const char* const* labels = sslLabels(pf);
+                    for (int i = 0; i < 8; ++i) v.paramChoices.push_back({sslSlotLabel_(labels, i), i});
+                    v.paramPreview = sslSlotLabel_(labels, v.param);
+                    break;
+                }
+                case ParamKind_::Plain:
+                    v.paramField = 5;
+                    v.param      = st.param;
+                    break;
+            }
+            if (builtinUsesText(st.action)) {
+                v.textOffered = true;
+                v.text        = st.textParam;
+                if (st.action == "obs_scene_recall") {
+                    v.scenesOffered = true;
+                    v.scenes        = reasixty::obs::manager().scenes();
+                    v.scenePreview  = obsScenePreview_(st.textParam);
+                }
+            }
+            break;
+        }
+        case ActionType::Midi: {
+            v.midiDevice = midiDevicePreview_(st.midiDevice);
+            v.midiOuts.push_back({kMidiAllOutputs_, "", st.midiDevice.empty()});
+            bool sawCurrent = st.midiDevice.empty();
+            for (const MidiOutput_& out : midiOutputs_()) {
+                const bool cur = (st.midiDevice == out.name);
+                if (cur) sawCurrent = true;
+                v.midiOuts.push_back({out.name, out.name, cur});
+            }
+            if (!sawCurrent) v.midiOuts.push_back({midiOfflineLabel_(st.midiDevice), st.midiDevice, true});
+            v.midiChannel = st.midiChannel;
+            for (int i = 0; i < kMidiMsgCount_; ++i) v.midiMessages.push_back({kMidiMsgNames_[i], i});
+            v.midiMessage = std::clamp(st.midiMsgType, 0, kMidiMsgCount_ - 1);
+            v.midiData1   = st.midiData1;
+            v.midiData2   = st.midiData2;
+            break;
+        }
+    }
+    return v;
+}
+
+Slot slotView(const uf8::bindings::ActionSlot& s, const EditCtx& c, int gesture, int mod)
+{
+    using namespace uf8::bindings;
+    Slot v;
+    v.addr.control = toName(c.id);
+    v.addr.gesture = gesture;
+    v.addr.mod     = mod;
+    v.name    = kModifierSlotNames_[mod];
+    v.empty   = (s.type == ActionType::Noop || s.action.empty());
+    v.summary = modifierSlotSummary_(mod, s);
+    v.chain   = isChain(v.addr);
+    const int n = stepsShown(s, v.addr);
+    for (int i = 0; i < n; ++i) v.steps.push_back(stepView(stepAt(s, i), c, v.addr, i));
+    if (v.chain && slotOffersLedOverride_(stepCount(s), mod, gesture == 1, /*withLedOverride*/ true)) {
+        v.ledOverrideOffered = true;
+        v.overrideActive     = s.led.hasActive;
+        v.active             = look(s.led.color, s.led.brightness);
+        v.overrideInactive   = s.led.hasInactive;
+        v.inactive           = look(s.led.inactiveColor, s.led.inactiveBrightness);
+    }
+    if (gesture == 1) {
+        const int state = repeatState_(s);
+        v.repeatState = state + 1;
+        if (state != kRepeatOffered_) v.repeatNotice = kRepeatNotices_[state];
+        v.repeat   = s.repeat;
+        v.repeatMs = std::clamp<int>(s.repeatMs, kRepeatMsMin, kRepeatMsMax);
+    }
+    return v;
+}
+
+} // namespace
+
+void editorTick()
+{
+    using namespace uf8::bindings;
+    const EditCtx c = editCtx();
+    if (c.kind != kEditKey_) return;
+    // The capture's poll: the keys drawKeyboardChordField gets from the OS, with
+    // the modifiers the OS has down. Every other key comes from the page
+    // (captureKey), whose own modifiers go with it.
+    if (g_kbCapturePrefix == kWebCapture) {
+        if (const char* nm = osCapturedKeyName_()) {
+            bool ctrl = false, alt = false, shift = false, cmd = false;
+#if defined(__APPLE__) || defined(_WIN32)
+            captureHeldMods_(nullptr, ctrl, alt, shift, cmd);
+#endif
+            landCapturedKey(nm, ctrl, alt, shift, cmd);
+        }
+    }
+    Binding bd = getBinding(c.layer, c.id);
+    const std::string labelActionBefore = actionIdentity_(bd.shortPress[static_cast<int>(Modifier::Plain)]);
+    if (settle(bd, c.id)) commitBindingEdit_(c.layer, c.id, bd, labelActionBefore);
+}
+
+Editor editor()
+{
+    using namespace uf8::bindings;
+    const EditCtx c = editCtx();
+    Editor e;
+    e.kind = c.kind;
+    if (c.kind == kEditNone_) return e;
+    e.control = toName(c.id);
+    if (c.kind != kEditKey_ && c.kind != kEditJog_) return e;
+    e.header = bindingEditorHeader_(c.layer, c.id, webFaceLabel(c.id));
+    if (c.kind == kEditJog_) return e;
+
+    const Binding bd = getBinding(c.layer, c.id);
+    e.backToJog  = isUf1JogTurnId(c.id);
+    e.labelShown = uf1ControlShowsLabel_(c.id);
+    e.label      = bd.label;
+
+    const bool plainMod = plainIsModifier_(bd);
+    if (plainMod) e.modifierRowsNote = kModifierRowsHiddenNote_;
+    auto column = [&](const ActionSlot* slots, int gesture) {
+        std::vector<Slot> out;
+        const int mods = plainMod ? 1 : kModifierCount;
+        for (int m = 0; m < mods; ++m) out.push_back(slotView(slots[m], c, gesture, m));
+        return out;
+    };
+
+    e.sel = idIsSel_(c.id);
+    for (const char* label : kPressModeLabels_) e.behaviors.push_back(label);
+    e.behavior = static_cast<int>(pressModeOf(bd));
+    if (!e.sel) {
+        e.behaviorOffered = bindingOffersPressChoice_(bd);
+        e.shortSlots      = column(bd.shortPress, 0);
+        e.longNotice      = longPressNotice_(bd, c.id);
+        e.longNoticeText  = kLongPressNotices_[e.longNotice];
+    } else {
+        for (const char* note : kSelNotes_) e.selNotes.push_back(note);
+        e.doubleNote  = kDoublePressNote_;
+        e.doublePress = bd.hasDoublePress;
+        if (bd.hasDoublePress) e.doubleSlot = slotView(bd.doublePress[0], c, 2, 0);
+    }
+    if (e.longNotice == kLongPressOk_) {
+        e.longPress = bd.hasLongPress;
+        if (bd.hasLongPress) e.longSlots = column(bd.longPress, 1);
+    }
+
+    e.ledShown         = editorShowsLedBlock_(c.id);
+    e.ledActive        = look(bd.color, bd.brightness);
+    e.ledInactive      = look(bd.inactiveColor, bd.inactiveBrightness);
+    e.ledShowWhenEmpty = bd.ledShowWhenEmpty;
+    {
+        int n = 0;
+        const uf8::PaletteRgb* palette = uf8::selPaletteRgb(&n);
+        for (int i = 0; i < n; ++i) e.palette.push_back((int(palette[i].r) << 16) | (int(palette[i].g) << 8) | int(palette[i].b));
+    }
+
+    e.ring = encoderRingOf_(c.id);
+    if (e.ring != kRingNone_) {
+        const EncoderRing_ ring = encoderRing_(e.ring == kRingUf8_);
+        e.ringTitle = ring.title;
+        e.ringTip   = ring.tip;
+        const int total = reasixty_uf1EncoderModeTotal();
+        for (int pos = 0; pos < total; ++pos) {
+            const int mode = ring.seqAt(pos);
+            e.ringModes.push_back({mode, ring.visible(mode), reasixty_uf1EncoderModeName(mode)});
+        }
+    }
+    return e;
+}
+
+std::vector<BuiltinCategory> builtinCatalogue(const std::string& search, const SlotAddr& at, int step)
+{
+    using namespace uf8::bindings;
+    std::vector<BuiltinCategory> out;
+    EditCtx    c;
+    ActionStep st;
+    if (!readStep(at, step, st, c) || st.type != ActionType::Builtin) return out;
+    // The ImGui field holds 127 bytes.
+    const std::string needle = fieldText(search, 127);
+    bool filtering = false;
+    for (BuiltinCat_& cat : builtinCatalogueFor_(needle.c_str(), c.id, st.action, &filtering)) {
+        BuiltinCategory v;
+        v.name          = cat.name;
+        v.openByDefault = cat.openByDefault && !filtering;
+        v.forcedOpen    = filtering;
+        v.holdsCurrent  = cat.holdsCurrent;
+        for (const std::string& n : cat.names) {
+            const char* d = builtinDescription(n);
+            v.entries.push_back({n, builtinDisplayName(n), (d && *d) ? d : "", n == st.action});
+        }
+        out.push_back(std::move(v));
+    }
+    return out;
+}
+
+// -- the binding as a whole --
+void setLabel(const std::string& control, const std::string& text)
+{
+    using namespace uf8::bindings;
+    const EditCtx c = editCtx();
+    if (c.kind != kEditKey_ || control != toName(c.id) || !uf1ControlShowsLabel_(c.id)) return;
+    Binding bd = getBinding(c.layer, c.id);
+    applyKeyLabel_(c.layer, c.id, bd, fieldText(text, kLabelMaxBytes).c_str());
+}
+
+void setBehavior(const std::string& control, int behavior)
+{
+    using namespace uf8::bindings;
+    if (behavior != 0 && behavior != 1) return;
+    editBinding(control, [&](Binding& bd, const EditCtx& c) {
+        if (idIsSel_(c.id) || !bindingOffersPressChoice_(bd)) return false;
+        if (behavior == static_cast<int>(pressModeOf(bd))) return false;
+        setPressMode(bd, static_cast<PressMode>(behavior));
+        return true;
+    });
+}
+
+void setLongPress(const std::string& control, bool on)
+{
+    editBinding(control, [&](uf8::bindings::Binding& bd, const EditCtx& c) {
+        if (!idIsSel_(c.id) && longPressNotice_(bd, c.id) != kLongPressOk_) return false;
+        if (bd.hasLongPress == on) return false;
+        setLongPressEnabled_(bd, on);
+        return true;
+    });
+}
+
+void setDoublePress(const std::string& control, bool on)
+{
+    editBinding(control, [&](uf8::bindings::Binding& bd, const EditCtx& c) {
+        if (!idIsSel_(c.id) || bd.hasDoublePress == on) return false;
+        setDoublePressEnabled_(bd, on);
+        return true;
+    });
+}
+
+void setLedColor(const std::string& control, bool active, int palette)
+{
+    editBinding(control, [&](uf8::bindings::Binding& bd, const EditCtx& c) {
+        return editorShowsLedBlock_(c.id) && paletteInto(palette, active ? bd.color : bd.inactiveColor);
+    });
+}
+
+void setLedBrightness(const std::string& control, bool active, int brightness)
+{
+    editBinding(control, [&](uf8::bindings::Binding& bd, const EditCtx& c) {
+        return editorShowsLedBlock_(c.id) && brightnessInto(brightness, active ? bd.brightness : bd.inactiveBrightness);
+    });
+}
+
+void setLedShowWhenEmpty(const std::string& control, bool on)
+{
+    editBinding(control, [&](uf8::bindings::Binding& bd, const EditCtx& c) {
+        if (!editorShowsLedBlock_(c.id) || bd.ledShowWhenEmpty == on) return false;
+        bd.ledShowWhenEmpty = on;
+        return true;
+    });
+}
+
+void clearControl(const std::string& control)
+{
+    const EditCtx c = editCtx();
+    if (c.kind != kEditKey_ || control != uf8::bindings::toName(c.id)) return;
+    uf8::bindings::clearBinding(c.layer, c.id);
+}
+
+void backToJogWheel()
+{
+    // The ImGui button hands its pane the selection through g_jogPendingSelect;
+    // this window's selection is its own.
+    if (uf8::bindings::isUf1JogTurnId(editCtx().id)) g_sel = ButtonId::Uf1Jog;
+}
+
+void setRingModeVisible(const std::string& control, int mode, bool on)
+{
+    const EditCtx c = editCtx();
+    if (c.kind != kEditKey_ || control != uf8::bindings::toName(c.id)) return;
+    const int which = encoderRingOf_(c.id);
+    if (which == kRingNone_) return;
+    const EncoderRing_ ring = encoderRing_(which == kRingUf8_);
+    const int total = reasixty_uf1EncoderModeTotal();
+    for (int pos = 0; pos < total; ++pos)
+        if (ring.seqAt(pos) == mode) { ring.setVisible(mode, on); return; }
+}
+
+void moveRingMode(const std::string& control, int pos, int dir)
+{
+    const EditCtx c = editCtx();
+    if (c.kind != kEditKey_ || control != uf8::bindings::toName(c.id)) return;
+    const int which = encoderRingOf_(c.id);
+    if (which == kRingNone_) return;
+    const int total = reasixty_uf1EncoderModeTotal();
+    if (pos < 0 || pos >= total) return;
+    // No button on the first row's up and the last row's down.
+    if (!((dir == -1 && pos > 0) || (dir == 1 && pos < total - 1))) return;
+    encoderRing_(which == kRingUf8_).moveSeq(pos, dir);
+}
+
+// -- a slot --
+void addStep(const SlotAddr& at)
+{
+    editSlot(at, [&](uf8::bindings::ActionSlot& s, const EditCtx&) {
+        if (!isChain(at)) return false;
+        s.extraSteps.emplace_back();
+        return true;
+    });
+}
+
+void removeStep(const SlotAddr& at, int step)
+{
+    editSlot(at, [&](uf8::bindings::ActionSlot& s, const EditCtx&) {
+        // "Remove" is only there with more than one step.
+        const int n = uf8::bindings::stepCount(s);
+        if (!isChain(at) || n < 2 || step < 0 || step >= n) return false;
+        removeStep_(s, step);
+        return true;
+    });
+}
+
+void setWaitMs(const SlotAddr& at, int step, int ms)
+{
+    editSlot(at, [&](uf8::bindings::ActionSlot& s, const EditCtx&) {
+        // The field is under every step but the last.
+        if (!isChain(at) || step < 0 || step >= uf8::bindings::stepCount(s) - 1) return false;
+        uf8::bindings::stepAt(s, step).wait_ms = clampWaitMs_(ms);
+        return true;
+    });
+}
+
+void setLedOverride(const SlotAddr& at, bool active, bool on)
+{
+    editLedOverride(at, [&](uf8::bindings::LedOverride& led) {
+        bool& has = active ? led.hasActive : led.hasInactive;
+        if (has == on) return false;
+        has = on;
+        return true;
+    });
+}
+
+void setLedOverrideColor(const SlotAddr& at, bool active, int palette)
+{
+    editLedOverride(at, [&](uf8::bindings::LedOverride& led) {
+        // The swatch is only there while the override is ticked.
+        if (!(active ? led.hasActive : led.hasInactive)) return false;
+        return paletteInto(palette, active ? led.color : led.inactiveColor);
+    });
+}
+
+void setLedOverrideBrightness(const SlotAddr& at, bool active, int brightness)
+{
+    editLedOverride(at, [&](uf8::bindings::LedOverride& led) {
+        if (!(active ? led.hasActive : led.hasInactive)) return false;
+        return brightnessInto(brightness, active ? led.brightness : led.inactiveBrightness);
+    });
+}
+
+void resetLedOverride(const SlotAddr& at)
+{
+    editLedOverride(at, [&](uf8::bindings::LedOverride& led) {
+        led = uf8::bindings::LedOverride{};
+        return true;
+    });
+}
+
+void setRepeat(const SlotAddr& at, bool on)
+{
+    editSlot(at, [&](uf8::bindings::ActionSlot& s, const EditCtx&) {
+        if (at.gesture != 1 || repeatState_(s) != kRepeatOffered_ || s.repeat == on) return false;
+        s.repeat = on;
+        return true;
+    });
+}
+
+void setRepeatMs(const SlotAddr& at, int ms)
+{
+    using namespace uf8::bindings;
+    editSlot(at, [&](ActionSlot& s, const EditCtx&) {
+        // "Interval" is only there while the repeat is ticked.
+        if (at.gesture != 1 || repeatState_(s) != kRepeatOffered_ || !s.repeat) return false;
+        s.repeatMs = static_cast<std::uint16_t>(std::clamp<int>(ms, kRepeatMsMin, kRepeatMsMax));
+        return true;
+    });
+}
+
+// -- a step --
+void setStepType(const SlotAddr& at, int step, int type)
+{
+    using namespace uf8::bindings;
+    if (type < 0 || type > static_cast<int>(ActionType::Midi)) return;
+    editStep(at, step, [&](ActionStep&, const ActionFieldsRef& f, const EditCtx&) {
+        // A click on the radio that is on already stores too, as the ImGui radio's does.
+        setActionType_(f, static_cast<ActionType>(type));
+        return true;
+    });
+}
+
+void setActionSection(const SlotAddr& at, int step, int section)
+{
+    using namespace uf8::bindings;
+    bool listed = false;
+    for (const ActionSectionItem_& it : kActionSections_) listed = listed || it.id == section;
+    if (!listed) return;
+    editStepOfType(at, step, ActionType::Reaper, [&](ActionStep& st, const ActionFieldsRef& f, const EditCtx&) {
+        if (st.section == section) return false;
+        setActionSection_(f, section);
+        return true;
+    });
+}
+
+void setActionId(const SlotAddr& at, int step, const std::string& id)
+{
+    using namespace uf8::bindings;
+    editStepOfType(at, step, ActionType::Reaper, [&](ActionStep& st, const ActionFieldsRef&, const EditCtx&) {
+        st.action = fieldText(id, kActionIdMaxBytes);
+        return true;
+    });
+}
+
+void browseAction(const SlotAddr& at, int step)
+{
+    using namespace uf8::bindings;
+    EditCtx    c;
+    ActionStep st;
+    if (!readStep(at, step, st, c) || st.type != ActionType::Reaper) return;
+    // What REAPER's action list returns is stored by main.cpp's own poll
+    // (reasixty_actionPickerPoll), whichever window asked.
+    toggleActionPicker_(pickDest(c, at, step), st.section);
+}
+
+void loadReaScript(const SlotAddr& at, int step)
+{
+    using namespace uf8::bindings;
+    EditCtx    c;
+    ActionStep st;
+    if (!readStep(at, step, st, c) || st.type != ActionType::Reaper) return;
+    // The file dialog first, the binding after it: REAPER goes on running while
+    // the dialog is up.
+    const std::string picked = reasixty_loadReaScript(st.section);
+    if (picked.empty()) return;
+    editStepOfType(at, step, ActionType::Reaper, [&](ActionStep& now, const ActionFieldsRef&, const EditCtx&) {
+        now.action = picked;
+        return true;
+    });
+}
+
+void setFireAgain(const SlotAddr& at, int step, bool on)
+{
+    using namespace uf8::bindings;
+    editStepOfType(at, step, ActionType::Reaper, [&](ActionStep& st, const ActionFieldsRef&, const EditCtx&) {
+        // The tick is only there once an action is set.
+        if (st.action.empty() || st.fireOnInactive == on) return false;
+        st.fireOnInactive = on;
+        return true;
+    });
+}
+
+void setKeyDelay(const SlotAddr& at, int step, int row, int ms)
+{
+    editKeys(at, step, [&](std::vector<keymacro::MacroEntry>& rows) {
+        if (row < 0 || row >= static_cast<int>(rows.size())) return false;
+        rows[static_cast<size_t>(row)].delayMs = clampWaitMs_(ms);
+        return true;
+    });
+}
+
+void setKeyChord(const SlotAddr& at, int step, int row, const std::string& chord)
+{
+    editKeys(at, step, [&](std::vector<keymacro::MacroEntry>& rows) {
+        if (row < 0 || row >= static_cast<int>(rows.size())) return false;
+        rows[static_cast<size_t>(row)].chord = fieldText(chord, kChordMaxBytes);
+        return true;
+    });
+}
+
+void toggleKeyCapture(const SlotAddr& at, int step, int row)
+{
+    using namespace uf8::bindings;
+    EditCtx    c;
+    ActionStep st;
+    if (!readStep(at, step, st, c) || st.type != ActionType::Keyboard) return;
+    if (row < 0 || row >= static_cast<int>(macroRows_(st.action).size())) return;
+    if (captureIs(c, at, step, row)) {
+        g_kbCapturePrefix.clear();
+        return;
+    }
+    g_capture.id      = c.id;
+    g_capture.layer   = c.layer;
+    g_capture.gesture = at.gesture;
+    g_capture.mod     = at.mod;
+    g_capture.step    = step;
+    g_capture.row     = row;
+    g_kbCapturePrefix = kWebCapture;
+}
+
+void removeKey(const SlotAddr& at, int step, int row)
+{
+    editKeys(at, step, [&](std::vector<keymacro::MacroEntry>& rows) {
+        if (row < 0 || row >= static_cast<int>(rows.size())) return false;
+        rows.erase(rows.begin() + row);
+        return true;
+    });
+}
+
+void addKey(const SlotAddr& at, int step)
+{
+    editKeys(at, step, [&](std::vector<keymacro::MacroEntry>& rows) {
+        rows.push_back(keymacro::MacroEntry{});
+        return true;
+    });
+}
+
+void captureKey(const std::string& domKey, const std::string& domCode, bool ctrl, bool alt, bool shift, bool meta)
+{
+    if (g_kbCapturePrefix != kWebCapture) return;
+    const std::string nm = macroKeyName(domKey, domCode);
+    if (nm.empty()) return;   // a modifier on its own, or a key a macro does not hold
+    landCapturedKey(nm.c_str(), ctrl, alt, shift, meta);
+}
+
+void setBuiltin(const SlotAddr& at, int step, const std::string& id)
+{
+    using namespace uf8::bindings;
+    editStepOfType(at, step, ActionType::Builtin, [&](ActionStep& st, const ActionFieldsRef&, const EditCtx& c) {
+        // Only what the list offers for this control: a registered action that
+        // is not an internal one, of this device, in a category.
+        if (!builtinOfferedFor_(id, c.id)) return false;
+        const std::vector<std::string> names = builtinNames();
+        if (std::find(names.begin(), names.end(), id) == names.end()) return false;
+        st.action = id;
+        return true;
+    });
+}
+
+void setParam(const SlotAddr& at, int step, int value)
+{
+    using namespace uf8::bindings;
+    editStepOfType(at, step, ActionType::Builtin, [&](ActionStep& st, const ActionFieldsRef& f, const EditCtx&) {
+        const BuiltinParamField_ pf = builtinParamField_(st.action);
+        switch (pf.kind) {
+            case ParamKind_::PanelSide:
+            case ParamKind_::Flip:
+                if (value != 0 && value != 1) return false;
+                st.param = value;
+                return true;
+            case ParamKind_::FxParam:
+                for (const FxParamLink_& e : fxParamLinkTable_())
+                    if (e.linkIdx == value) { st.param = value; return true; }
+                return false;
+            case ParamKind_::SslFunction:
+                if (value < 0 || value > 7) return false;
+                setSslSlot_(f, value, pf.sslBankIdx, sslLabels(pf));
+                return true;
+            case ParamKind_::Plain:
+                st.param = value;
+                return true;
+            case ParamKind_::None:
+            case ParamKind_::Modifier: return false;
+        }
+        return false;
+    });
+}
+
+void setParamStep(const SlotAddr& at, int step, double value)
+{
+    using namespace uf8::bindings;
+    if (!(value == value)) return;   // not a number
+    editStepOfType(at, step, ActionType::Builtin, [&](ActionStep& st, const ActionFieldsRef&, const EditCtx&) {
+        if (builtinParamField_(st.action).kind != ParamKind_::FxParam) return false;
+        st.stepValue = static_cast<float>(std::clamp(value, kParamStepMin, kParamStepMax));
+        return true;
+    });
+}
+
+void setParamWrap(const SlotAddr& at, int step, bool on)
+{
+    using namespace uf8::bindings;
+    editStepOfType(at, step, ActionType::Builtin, [&](ActionStep& st, const ActionFieldsRef&, const EditCtx&) {
+        if (builtinParamField_(st.action).kind != ParamKind_::FxParam || st.wrap == on) return false;
+        st.wrap = on;
+        return true;
+    });
+}
+
+void setText(const SlotAddr& at, int step, const std::string& text)
+{
+    using namespace uf8::bindings;
+    editStepOfType(at, step, ActionType::Builtin, [&](ActionStep& st, const ActionFieldsRef&, const EditCtx&) {
+        if (!builtinUsesText(st.action)) return false;
+        st.textParam = fieldText(text, kTextParamMaxBytes);
+        return true;
+    });
+}
+
+void setObsScene(const SlotAddr& at, int step, const std::string& scene)
+{
+    using namespace uf8::bindings;
+    editStepOfType(at, step, ActionType::Builtin, [&](ActionStep& st, const ActionFieldsRef&, const EditCtx&) {
+        if (!builtinUsesText(st.action) || st.action != "obs_scene_recall") return false;
+        if (scene.empty()) {
+            st.textParam.clear();
+            return true;
+        }
+        // Only a scene OBS reports; any other name is typed into "Name".
+        const std::vector<std::string> scenes = reasixty::obs::manager().scenes();
+        if (std::find(scenes.begin(), scenes.end(), scene) == scenes.end()) return false;
+        st.textParam = scene;
+        return true;
+    });
+}
+
+void setMidiDevice(const SlotAddr& at, int step, const std::string& name)
+{
+    using namespace uf8::bindings;
+    editStepOfType(at, step, ActionType::Midi, [&](ActionStep& st, const ActionFieldsRef&, const EditCtx&) {
+        if (name.empty()) {
+            st.midiDevice.clear();
+            return true;
+        }
+        // An output REAPER lists. The stored one that is offline is a line of the
+        // list too, and picking it changes nothing.
+        for (const MidiOutput_& out : midiOutputs_())
+            if (out.name == name) { st.midiDevice = name; return true; }
+        return false;
+    });
+}
+
+void setMidiChannel(const SlotAddr& at, int step, int channel)
+{
+    using namespace uf8::bindings;
+    editStepOfType(at, step, ActionType::Midi, [&](ActionStep& st, const ActionFieldsRef&, const EditCtx&) {
+        st.midiChannel = clampMidiChannel_(channel);
+        return true;
+    });
+}
+
+void setMidiMessage(const SlotAddr& at, int step, int message)
+{
+    using namespace uf8::bindings;
+    if (message < 0 || message >= kMidiMsgCount_) return;
+    editStepOfType(at, step, ActionType::Midi, [&](ActionStep& st, const ActionFieldsRef&, const EditCtx&) {
+        st.midiMsgType = message;
+        return true;
+    });
+}
+
+void setMidiData1(const SlotAddr& at, int step, int value)
+{
+    using namespace uf8::bindings;
+    editStepOfType(at, step, ActionType::Midi, [&](ActionStep& st, const ActionFieldsRef&, const EditCtx&) {
+        st.midiData1 = clampMidiData_(value);
+        return true;
+    });
+}
+
+void setMidiData2(const SlotAddr& at, int step, int value)
+{
+    using namespace uf8::bindings;
+    editStepOfType(at, step, ActionType::Midi, [&](ActionStep& st, const ActionFieldsRef&, const EditCtx&) {
+        st.midiData2 = clampMidiData_(value);
+        return true;
+    });
 }
 
 } // namespace bindweb
@@ -8677,35 +10122,11 @@ void SettingsScreen::drawBindings(ImGui_Context* ctx)
     // otherwise a UF8 soft-key selection would linger on the UC1 page (its
     // Edit Quick / sub-bank selectors + soft-key editor) even though the
     // UC1 is independent of the UF8 Quick / layer (Frank 2026-07-02).
-    const bool selIsUc1 =
-        s_selected == ButtonId::Uc1Encoder1
-     || s_selected == ButtonId::Uc1Encoder2
-     || s_selected == ButtonId::Uc1Encoder2Push
-     || s_selected == ButtonId::Uc1Magnifier
-     || s_selected == ButtonId::Uc1Btn360;
-    // UF1 ButtonIds are one contiguous block at the tail of the enum
-    // (Bindings.h: Uf1VpotAbovePush … Uf1Rec) — range-test covers them all.
-    const bool selIsUf1 =
-        s_selected >= ButtonId::Uf1VpotAbovePush
-     && s_selected <= ButtonId::Uf1Jog;
-    // A MIDI CC layer has its own editor above; the key editor stays away.
-    const bool ccEditUf8 = s_deviceTab == 0
-        && uf8::bindings::layerKind(s_editLayer) == uf8::bindings::LayerKind::MidiCc;
-    const ButtonId editSel =
-        (s_deviceTab == 2) ? (selIsUf1 ? s_selected : ButtonId::None) : // UF1 tab: UF1 only
-        (s_deviceTab == 1) ? (selIsUc1 ? s_selected : ButtonId::None) : // UC1 tab: UC1 only
-        (ccEditUf8 || selIsUc1 || selIsUf1) ? ButtonId::None : s_selected; // UF8 tab: neither
+    const ButtonId editSel = editSelectionFor_(s_selected, s_deviceTab, s_editLayer);
 
-    const bool isTopSoftKey =
-        editSel >= ButtonId::TopSoftKey1
-        && editSel <= ButtonId::TopSoftKey8;
-    const bool isSubBankCell =
-        editSel == ButtonId::VPotBank
-     || editSel == ButtonId::SoftKey1Bank
-     || editSel == ButtonId::SoftKey2Bank
-     || editSel == ButtonId::SoftKey3Bank
-     || editSel == ButtonId::SoftKey4Bank
-     || editSel == ButtonId::SoftKey5Bank;
+    const int  editKind      = editorKindFor_(editSel);
+    const bool isTopSoftKey  = editKind == kEditSoftKey_;
+    const bool isSubBankCell = editKind == kEditBankCell_;
 
     // Quick / Sub-Bank selector. These do not hold an edit state of their own
     // any more: clicking one DISPATCHES its binding, which engages that bank on
@@ -9148,8 +10569,7 @@ void SettingsScreen::drawBindings(ImGui_Context* ctx)
         // selected + a Per-Quick LED override so the user can
         // distinguish (L, Q) contexts visually. Frank 2026-05-13.
         drawSubBankCellEditor_(ctx, s_editLayer, s_editQuick, editSel);
-    } else if (editSel >= ButtonId::Uf1DisplaySoft1
-               && editSel <= ButtonId::Uf1DisplaySoft4) {
+    } else if (editKind == kEditUf1Soft_) {
         // UF1 display soft-key → the 10-bank soft-key store (DAW mode).
         // ⇨ THE MATRIX IS THE SELECTOR, the way it is on the UF8 (Frank
         // 2026-09-09). It replaces the Bank slider, which only ever showed the
