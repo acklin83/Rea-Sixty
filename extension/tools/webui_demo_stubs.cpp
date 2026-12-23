@@ -815,14 +815,21 @@ void shownTick() {}
 Shown shown()
 {
     DemoBindings& d = demoB();
+    // The device to open with, as the extension remembers it (webui_demo's bindings_device_tab=2).
+    static bool s_read = false;
+    if (!s_read) {
+        s_read = true;
+        const char* tab = demoGetExtState("rea_sixty", "bindings_device_tab");
+        if (tab && *tab >= '0' && *tab <= '2') d.v.device = *tab - '0';
+    }
     Shown v = d.v;
     v.tiles.clear();
     if (v.device == 0) {
         const char* const bound[] = {"flip", "pan", "fine", "btn_360", "nav", "nudge", "auto_read", "auto_write", "bank_left", "bank_right",
                                      "page_left", "page_right", "send_plugin_1", "send_plugin_2", "channel_encoder", "channel_push"};
         for (const char* b : bound) v.tiles.push_back(demoTile(b, true, "FLIP\n  Plain: Flip faders and V-Pots\n  +Shift: REAPER: Toggle mixer"));
-        const char* const empty[] = {"plugin", "channel", "auto_off", "auto_trim", "auto_latch", "auto_touch", "foot_1", "foot_2",
-                                     "uf8_select", "selection_norm", "selection_rec", "selection_auto", "enc_focus", "zoom_up",
+        const char* const empty[] = {"plugin_btn", "channel", "auto_off", "auto_trim", "auto_latch", "auto_touch", "foot_1", "foot_2",
+                                     "uf8_select", "selection_norm", "selection_rec", "selection_auto", "focus", "zoom_up",
                                      "zoom_down", "zoom_left", "zoom_right", "zoom_center", "send_plugin_3", "send_plugin_4",
                                      "send_plugin_5", "send_plugin_6", "send_plugin_7", "send_plugin_8"};
         for (const char* e : empty) v.tiles.push_back(demoTile(e, false));
@@ -835,7 +842,7 @@ Shown shown()
             q.edit = (i == 3);
             v.tiles.push_back(q);
         }
-        const char* const banks[] = {"vpot_bank", "softkey_1_bank", "softkey_2_bank", "softkey_3_bank", "softkey_4_bank", "softkey_5_bank"};
+        const char* const banks[] = {"vpot_bank", "softkey_bank_1", "softkey_bank_2", "softkey_bank_3", "softkey_bank_4", "softkey_bank_5"};
         for (int i = 0; i < 6; ++i) {
             Tile t = demoTile(banks[i], false);
             t.live = (i == 1);
@@ -843,7 +850,7 @@ Shown shown()
             v.tiles.push_back(t);
         }
         for (int i = 1; i <= 8; ++i) {
-            Tile t = demoTile(("top_soft_key_" + std::to_string(i)).c_str(), false);
+            Tile t = demoTile(("top_soft_" + std::to_string(i)).c_str(), false);
             if (i == 2) t.tint = 0xFF2020;
             if (i == 5) t.tint = 0x2030FF;
             v.tiles.push_back(t);
@@ -858,14 +865,14 @@ Shown shown()
                                      "uf1_vpot_1_push", "uf1_nav_up", "uf1_nav_down", "uf1_nav_left", "uf1_nav_right", "uf1_nav_centre",
                                      "uf1_shift", "uf1_sec_left", "uf1_sec_right"};
         for (const char* b : bound) v.tiles.push_back(demoTile(b, true, "PLAY\n  Plain: Play"));
-        const char* const empty[] = {"uf1_channel_soft_key", "uf1_five_to_eight", "uf1_arrow_left", "uf1_arrow_right", "uf1_foot_1",
+        const char* const empty[] = {"uf1_channel_softkey", "uf1_5_to_8", "uf1_arrow_left", "uf1_arrow_right", "uf1_foot_1",
                                      "uf1_foot_2", "uf1_cycle", "uf1_click", "uf1_sec_key_1", "uf1_sec_key_2", "uf1_vpot_above_push",
                                      "uf1_vpot_2_push", "uf1_vpot_3_push", "uf1_vpot_4_push", "uf1_display_soft_1",
                                      "uf1_display_soft_2", "uf1_display_soft_3", "uf1_display_soft_4", "uf1_jog"};
         for (const char* e : empty) v.tiles.push_back(demoTile(e, false));
         Tile m; m.slot = "uf1_mode_fixed"; m.locked = true; m.tip = "MODE picks the UF1 view: hold it and press a display soft-key.\nNot bindable.";
         v.tiles.push_back(m);
-        Tile sc; sc.slot = "uf1_scrub_fixed"; sc.locked = true; sc.tip = "SCRUB picks the Jog Mode: hold it and turn the jog wheel.\nNot bindable.";
+        Tile sc; sc.slot = "uf1_scrub"; sc.locked = true; sc.tip = "SCRUB picks the Jog Mode: hold it and turn the jog wheel.\nNot bindable.";
         v.tiles.push_back(sc);
         v.uf1Soft = {"SOFT 1", "Undo", "SOFT 3", "Save"};
         v.uf1Bank = "BANK 1/10";

@@ -343,6 +343,20 @@ function formPage(pageId) {
       if (it.focus) focusNew = n;
       // A password is not sent here: the field shows that one is set, and what is typed replaces it.
       update = d => { lab.textContent = d.label; lab.style.display = d.label ? '' : 'none'; n.placeholder = d.has ? '\u2022\u2022\u2022\u2022\u2022\u2022\u2022\u2022' : (d.hint || ''); if (document.activeElement !== n && n.value !== d.v) n.value = d.v; };
+    } else if (it.k === 'confirm') {
+      // A button that asks before it acts.
+      const b = btn('', 'dng', () => confirmBox(cur.title, cur.text, cur.ok, () => send({ t: 'act', page: pageId, id: it.id })));
+      let cur = it; line.appendChild(b);
+      update = d => { cur = d; b.textContent = d.label; };
+    } else if (it.k === 'surface') {
+      // A device with its controls (devices.js). A click picks a control; what a
+      // control looks like comes with the state.
+      const s = Surface.make(it.dev, {
+        pick: slot => send({ t: 'act', page: pageId, id: it.id, v: slot }),
+        menu: () => {},
+      });
+      line.classList.add('surf'); line.appendChild(s.root);
+      update = d => s.update(d);
     } else if (it.k === 'link') {
       const b = el('button', 'lnk'); b.onclick = () => send({ t: 'act', page: pageId, id: it.id }); line.appendChild(b);
       update = d => { b.textContent = d.label; b.title = d.hover || ''; };
@@ -463,7 +477,7 @@ function formPage(pageId) {
       if (root.dataset.most !== most) { root.dataset.most = most; delete root.dataset.flow; }
       // `sl`: the form's sameLine() before a control, the same as its own `same`.
       for (const it of form) if (it.sl) it.same = true;
-      const now = form.map((it, i) => it.k + ':' + (it.id || (it.k === 'section' ? it.title : i)) + ':' + (it.same ? 1 : 0)).join('|');
+      const now = form.map((it, i) => it.k + ':' + (it.id || (it.k === 'section' ? it.title : i)) + ':' + (it.same ? 1 : 0) + (it.dev || '')).join('|');
       let keep = null;
       if (now !== shape) {
         // The list changed: every element is made anew. A field that has the
@@ -516,7 +530,7 @@ function formPage(pageId) {
 PAGES.appearance = () => formPage('appearance');
 PAGES.behaviour = () => formPage('behaviour');
 PAGES.devices = () => formPage('devices');
-for (const id of ['modes', 'favourites', 'stickypot', 'parametergroups', 'selectionsets', 'exchange']) PAGES[id] = () => formPage(id);
+for (const id of ['bindings', 'modes', 'favourites', 'stickypot', 'parametergroups', 'selectionsets', 'exchange']) PAGES[id] = () => formPage(id);
 
 function render() {
   const sh = state.shell;

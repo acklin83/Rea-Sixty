@@ -9,6 +9,7 @@
 <style>html{background:#191a1d}html[data-theme=light]{background:#eceef1}</style>
 <script>document.documentElement.dataset.theme = new URLSearchParams(location.search).get('theme') === 'light' ? 'light' : 'dark';</script>
 <link rel="stylesheet" href="app.css">
+<link rel="stylesheet" href="devices.css">
 </head>
 <body>
 <div class="bd">
@@ -19,6 +20,7 @@
   <main id="main"></main>
 </div>
 <div class="modal" id="modal"></div>
+<script src="devices.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

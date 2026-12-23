@@ -363,6 +363,8 @@ foreach(pair
         "index.html|webui_index_html.h|kWebUiIndexHtml"
         "app.css|webui_app_css.h|kWebUiAppCss"
         "app.js|webui_app_js.h|kWebUiAppJs"
+        "devices.css|webui_devices_css.h|kWebUiDevicesCss"
+        "devices.js|webui_devices_js.h|kWebUiDevicesJs"
         "archivo.woff2|webui_archivo_woff2.h|kWebUiArchivoWoff2")
     string(REPLACE "|" ";" parts "${pair}")
     list(GET parts 0 webui_file)

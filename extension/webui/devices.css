@@ -1,0 +1,120 @@
+/* The three surfaces as drawings (Bindings pane), built by devices.js.
+   Every control sits at the coordinate measured from the device's photo
+   (UF8 1600 x 962, UF1 1100 x 1421, UC1 central panel 640 x 292) and scales
+   with the drawing's width through --u (one photo pixel).
+   Rules: LED colour only on keys. V-Pots, encoders, faders and the jog wheel
+   have no LED: bound is bright, empty is pale, never a coloured ring.
+   Everything is scoped under .sfc, the class of a drawing's root and of its
+   row of extra tiles, so the rest of the page is not touched. */
+
+/* ── Keys: on the drawing (.pk) and as tiles under it (.big) ───────────────── */
+.sfc .kb{display:grid;place-items:center;height:22px;padding:0 3px;border-radius:5px;
+  background:linear-gradient(180deg,var(--bt1),var(--bt2));border:1px solid var(--bt-bd);
+  font-size:10.5px;font-weight:600;font-style:normal;letter-spacing:.02em;position:relative;
+  text-align:center;white-space:nowrap;overflow:hidden;
+  /* Three marks that can meet on one key, each its own layer of the shadow */
+  --s-led:0 0 transparent;--s-edit:0 0 transparent;--s-cur:0 0 transparent;
+  box-shadow:var(--s-led),var(--s-edit),var(--s-cur)}
+.sfc .kb:hover{filter:brightness(1.2)}
+.sfc .kb.big{height:30px;min-width:74px;font-size:12px}
+/* Empty: pale and dashed */
+.sfc .kb.e{color:var(--faint);border-style:dashed;background:none}
+/* The layer, Quick or bank the hardware is on */
+.sfc .kb.act{background:var(--acc);border-color:var(--acc);color:var(--acc-fg)}
+/* The control the editor is on */
+.sfc .kb.cur{--s-cur:0 0 0 2px var(--acc)}
+/* The key's LED colour, at its bottom edge */
+.sfc .kb.led{--s-led:inset 0 -3px 0 var(--led)}
+/* The Quick the editor points at, when the hardware is on another: a thin line inside the key */
+.sfc .kb.edit{--s-edit:inset 0 0 0 1.5px var(--acc-ink)}
+.sfc .kb.act.edit{--s-edit:inset 0 0 0 1.5px var(--acc-fg)}
+/* A dynamic bank: a small corner */
+.sfc .kb.dyn::before{content:"";position:absolute;top:0;right:0;width:0;height:0;border-style:solid;
+  border-width:0 max(5px,calc(12*var(--u,.6px))) max(5px,calc(12*var(--u,.6px))) 0;
+  border-color:transparent var(--acc-ink) transparent transparent}
+.sfc .kb.act.dyn::before{border-right-color:var(--acc-fg)}
+/* Not bindable */
+.sfc .kb.fx{opacity:.35;cursor:default}
+.sfc .kb.fx:hover{filter:none}
+
+/* ── The drawing ───────────────────────────────────────────────────────────── */
+/* --u: one photo pixel. --m: one CSS pixel of a smallest type size, which
+   shrinks with the drawing once it is narrower than --mw, so labels keep their
+   place on a narrow page instead of the drawing asking for a scroll bar. */
+.sfc .dv{position:relative;width:100%;container-type:inline-size;
+  --u:calc(100cqw/var(--w));--m:calc(100cqw/var(--mw))}
+.sfc .dv.uf8d{--mw:900}
+.sfc .dv.uf1d{--mw:470;max-width:600px;margin:0 auto}
+.sfc .dv.uc1c{--mw:480;max-width:720px;margin:0 auto}
+.sfc .dv .at{position:absolute;transform:translate(-50%,-50%);display:grid;place-items:center;width:max-content}
+/* Panel, printed circle, printed line */
+.sfc .dv .rc{position:absolute;border-radius:calc(12*var(--u));background:var(--in);border:1px solid var(--bd)}
+.sfc .dv .rg{position:absolute;transform:translate(-50%,-50%);border-radius:50%;border:1.5px solid var(--faint);opacity:.7}
+.sfc .dv .ln{position:absolute;background:var(--faint);opacity:.55}
+.sfc .dv .kb.pk{padding:0;min-width:0;border-radius:calc(5*var(--u));
+  font-size:max(min(8px,calc(8*var(--m))),calc(17*var(--u)))}
+.sfc .dv .kb.pk.rd{border-radius:50%}
+/* Printed legends: .cap a group's caption, .f the fine print */
+.sfc .dv .pl{font-style:normal;font-weight:600;font-stretch:76%;letter-spacing:.03em;color:var(--dim);white-space:nowrap;line-height:1}
+.sfc .dv .pl.cap{color:var(--fg)}
+.sfc .dv .pl.f{color:var(--faint);font-weight:400;letter-spacing:0}
+
+/* Dials: V-Pots, encoders, the jog wheel. No LED, so no colour. */
+.sfc .dv .vp{display:block;position:relative;width:var(--d);height:var(--d);border-radius:50%;cursor:pointer;
+  background:linear-gradient(180deg,var(--bt1),var(--bt2));border:1px solid var(--bt-bd);
+  box-shadow:0 calc(5*var(--u)) calc(10*var(--u)) rgba(0,0,0,.4)}
+.sfc .dv .vp::after{content:"";position:absolute;left:50%;top:9%;height:24%;width:max(2px,calc(4*var(--u)));
+  margin-left:calc(-2*var(--u));border-radius:1px;background:var(--fg)}
+/* The scale printed around an encoder */
+.sfc .dv .vp.arc::before{content:"";position:absolute;inset:calc(-13*var(--u));border-radius:50%;
+  border:1.5px solid var(--faint);border-bottom-color:transparent}
+.sfc .dv .vp.cur{box-shadow:0 0 0 2px var(--acc)}
+.sfc .dv .vp.un{opacity:.42}
+.sfc .dv .vp.fx{opacity:.3;cursor:default}
+.sfc .dv .vp.deco{pointer-events:none}
+.sfc .dv .vp.jog{background:linear-gradient(180deg,var(--bt2),var(--in))}
+.sfc .dv .vp.jog::after{left:auto;right:11%;top:13%;width:29%;height:29%;margin:0;border-radius:50%;
+  background:var(--in);border:1px solid var(--bt-bd)}
+
+/* Faders: slot and cap */
+.sfc .dv .pf{position:absolute;transform:translateX(-50%);width:max(3px,calc(8*var(--u)));border-radius:calc(4*var(--u));
+  background:#050506;border:1px solid var(--bd);display:block}
+.sfc .dv .pf>i{position:absolute;left:50%;transform:translate(-50%,-50%);width:calc(52*var(--u));height:calc(86*var(--u));
+  border-radius:calc(7*var(--u));display:block;border:1px solid var(--bt-bd);
+  background:linear-gradient(180deg,var(--bt1),var(--bt2) 46%,var(--bt-bd) 50%,var(--bt2) 54%,var(--bt1));
+  box-shadow:0 calc(6*var(--u)) calc(12*var(--u)) rgba(0,0,0,.5)}
+
+/* Displays. A display of the hardware is dark in the light theme too. */
+.sfc .dv .pd{--bd:#30333a;--fg:#f1f2f4;--dim:#989da8;--faint:#6c717b;--acc-ink:#f2c94c;
+  position:absolute;background:#07080a;border:1px solid var(--bd);border-radius:calc(7*var(--u));
+  display:grid;place-items:center;text-align:center;overflow:hidden;
+  font-size:max(min(8px,calc(8*var(--m))),calc(15*var(--u)));color:var(--dim)}
+.sfc .dv .pd span,.sfc .dv .pd small,.sfc .dv .pd strong,.sfc .dv .pd em{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+/* UF8 scribble strip: the soft-key's label */
+.sfc .dv .pd.sc{color:var(--acc-ink);font-weight:600}
+/* UF1 small display */
+.sfc .dv .pd.tr1{color:var(--acc-ink);font-weight:600;font-size:max(min(9px,calc(9*var(--m))),calc(22*var(--u)))}
+/* UF1 large display: four soft-key labels on top, the bank at the bottom */
+.sfc .dv .pd.big{grid-template-rows:auto 1fr auto;place-items:stretch;padding:calc(14*var(--u)) 0}
+.sfc .dv .pd.big .r4{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));justify-items:center;
+  font-size:max(min(9px,calc(9*var(--m))),calc(20*var(--u)));font-weight:600;color:var(--acc-ink)}
+.sfc .dv .pd.big .bk{align-self:end;font-size:max(min(8px,calc(8*var(--m))),calc(17*var(--u)));color:var(--dim)}
+/* UC1 display: three lines */
+.sfc .dv .pd.ucd .uc{display:grid;gap:calc(4*var(--u));min-width:0;max-width:100%}
+.sfc .dv .pd.ucd small{font-size:max(min(7.5px,calc(7.5*var(--m))),calc(14*var(--u)));color:var(--dim)}
+.sfc .dv .pd.ucd strong{font-size:max(min(9px,calc(9*var(--m))),calc(19*var(--u)));color:var(--fg)}
+.sfc .dv .pd.ucd em{font-style:normal;font-size:max(min(7.5px,calc(7.5*var(--m))),calc(14*var(--u)));color:var(--acc-ink)}
+/* UC1 channel number */
+.sfc .dv .seven{font-family:ui-monospace,Menlo,monospace;font-weight:700;color:#ff5a4e;background:#1a0705;border:1px solid #401410;
+  border-radius:5px;padding:calc(5*var(--u)) calc(11*var(--u));letter-spacing:.12em;min-width:calc(40*var(--u));min-height:1em;
+  font-size:max(min(10px,calc(10*var(--m))),calc(30*var(--u)))}
+
+/* ── Tiles beside the drawing: controls the photo does not show ────────────── */
+/* Foot switches (UF8, UF1): a caption and two tiles on a line */
+.sfc.dvt{display:flex;flex-wrap:wrap;align-items:center;gap:10px}
+.sfc .dvt{display:flex;flex-wrap:wrap;align-items:center;gap:10px;margin-top:12px}
+.sfc .dvl{color:var(--dim)}
+/* UC1: what each encoder can be bound to, under the panel */
+.sfc .dve{display:grid;grid-template-columns:1fr 1fr;gap:14px;max-width:720px;margin:12px auto 0}
+.sfc .dve .kt{font-size:10.5px;font-weight:600;letter-spacing:.06em;color:var(--dim);text-align:center;margin:0 0 4px}
+.sfc .dve .dvr{display:flex;flex-wrap:wrap;gap:6px;align-items:center;justify-content:center}

@@ -12,7 +12,9 @@
 // The page, embedded like the companion scripts (cmake/embed_factory_bundle.cmake).
 #include "webui_app_css.h"         // uf8::setup_bundle::kWebUiAppCss{Bytes,Size}
 #include "webui_app_js.h"          // …kWebUiAppJs…
-#include "webui_archivo_woff2.h"   // …kWebUiArchivoWoff2…
+#include "webui_archivo_woff2.h"
+#include "webui_devices_css.h"
+#include "webui_devices_js.h"   // …kWebUiArchivoWoff2…
 #include "webui_index_html.h"      // …kWebUiIndexHtml…
 
 #include <chrono>
@@ -92,6 +94,8 @@ bool serve(const std::string& name, Asset& a)
     if (name.empty() || name == "index.html") { a = {"text/html; charset=utf-8", b::kWebUiIndexHtmlBytes, b::kWebUiIndexHtmlSize}; return true; }
     if (name == "app.css")       { a = {"text/css; charset=utf-8", b::kWebUiAppCssBytes, b::kWebUiAppCssSize}; return true; }
     if (name == "app.js")        { a = {"text/javascript; charset=utf-8", b::kWebUiAppJsBytes, b::kWebUiAppJsSize}; return true; }
+    if (name == "devices.css")   { a = {"text/css; charset=utf-8", b::kWebUiDevicesCssBytes, b::kWebUiDevicesCssSize}; return true; }
+    if (name == "devices.js")    { a = {"text/javascript; charset=utf-8", b::kWebUiDevicesJsBytes, b::kWebUiDevicesJsSize}; return true; }
     if (name == "archivo.woff2") { a = {"font/woff2", b::kWebUiArchivoWoff2Bytes, b::kWebUiArchivoWoff2Size}; return true; }
     return false;
 }

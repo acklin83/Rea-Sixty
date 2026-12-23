@@ -223,3 +223,5 @@ th .fl{min-height:0}
 th .txt{font-weight:600}
 /* A table of two columns (control and parameter): the first is the same width in every such table */
 .card:not(.wide) .tbl td:first-child:nth-last-child(2){width:42%}
+/* A device's drawing takes its card's width */
+.fl.surf{display:block;min-height:0}
