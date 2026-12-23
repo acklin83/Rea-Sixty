@@ -214,3 +214,12 @@ button.sw.pl{width:52px}
 .mbody .hit{color:var(--acc-ink);font-weight:600}
 .mbody table.mt{width:100%;margin:8px 0 12px}
 .mbody .mt th,.mbody .mt td{white-space:normal;vertical-align:top;padding:5px 14px 5px 0;font-size:13px}
+.tone3{color:var(--acc-ink)}
+/* Text that is pressed: a line of a list, a heading that sorts */
+.lnk{color:var(--fg);font-weight:600;text-align:left;padding:2px 0}
+.lnk:hover{color:var(--acc-ink)}
+th .lnk{color:var(--dim);font-size:12px}
+th .fl{min-height:0}
+th .txt{font-weight:600}
+/* A table of two columns (control and parameter): the first is the same width in every such table */
+.card:not(.wide) .tbl td:first-child:nth-last-child(2){width:42%}

@@ -1,5 +1,7 @@
 #include "ExchangeView.h"
 
+#include "ExchangeTypes.h"
+
 #include <algorithm>
 #include <chrono>
 #include <cstdint>
@@ -42,6 +44,22 @@ namespace {
 namespace up = uf8::user_plugins;
 namespace http = reasixty::http;
 
+// The types the answers are kept as, and the rules of showing them that the web
+// window shares (ExchangeTypes.h).
+using exchange::CtrlCell;
+using exchange::ExtFunc;
+using exchange::MapDetail;
+using exchange::MapRow;
+using exchange::ModBind;
+using exchange::PluginRow;
+using exchange::Section;
+using exchange::Uf1Slot;
+using exchange::Uf8Grid;
+using exchange::Uf8Strip;
+using exchange::Uf8Vpot;
+using exchange::uf8Grid;
+using exchange::vpotModeTag;
+
 constexpr const char* kExtSection  = "rea_sixty";
 constexpr const char* kKeyApiUrl   = "exchange_api_url";
 constexpr const char* kKeyApiToken = "exchange_token";
@@ -74,61 +92,17 @@ int         g_healthColor = 0;
 enum class View { List, Plugin, Map };
 View g_view = View::List;
 
-struct PluginRow {
-    std::string slug, name, vendor, surfaces;
-    int mapCount = 0, bestCoverage = 0, bestParamCoverage = -1;
-};
 std::vector<PluginRow> g_plugins;
 uint64_t    g_listReq = 0;
 std::string g_listError;
 bool        g_listedOnce = false;
 
-struct MapRow {
-    int id = 0;
-    std::string author, surfaces, domain, description;
-    int covN = 0, covD = 0, covPct = 0, works = 0;
-    int paramN = -1, paramD = -1, paramPct = 0;   // paramD < 0 = not available
-};
 std::string g_pluginSlug, g_pluginName, g_pluginVendor;
 std::vector<MapRow> g_maps;
 uint64_t    g_pluginReq = 0;
 std::string g_pluginError;
 
 // ---- one map's detail (screen 3): the control -> parameter mappings --------
-struct CtrlCell { std::string control, param; bool bound = false; };
-struct Section  { std::string name; int total = 0, hit = 0; std::vector<CtrlCell> cells; };
-struct Uf8Vpot  { int faderBank = 0, vpotBank = 0, strip = 0; std::string label, param, mode; };
-struct Uf8Strip { int faderBank = 0, strip = 0; std::string kind, param; };
-struct ModBind  { std::string layer, control, param; };
-struct ExtFunc  { std::string name, param; };   // UC1 EXT FUNCS (hidden BACK-menu)
-// One bound UF1 plugin-mode position. kind is "vpot" or "softkey"; page/idx
-// are derived server-side from the flat pos (4 per page, both streams).
-struct Uf1Slot  { int pos = 0, page = 0, idx = 0; bool inverted = false;
-                  std::string kind, label, param; };
-struct MapDetail {
-    int id = 0;
-    std::string pluginName, vendor, surfaces, domain, author, description, licence;
-    int covN = 0, covD = 0, covPct = 0;
-    int paramN = -1, paramD = -1, paramPct = 0;   // paramD < 0 = not available
-    bool isUf8 = false;
-    int uf8Vpots = 0, uf8VpotSlots = 0, uf8Strips = 0, uf8StripSlots = 0;
-    std::vector<Section> sections;
-    std::vector<Uf8Vpot>  uf8VpotBindings;
-    std::vector<Uf8Strip> uf8StripBindings;
-    std::vector<std::pair<int, std::string>> alsoMapped;              // linkIdx, param
-    std::vector<ModBind> modLayers;
-    std::vector<ExtFunc> extFuncs;                                    // UC1 EXT FUNCS
-    // The explicit UF1 layer. Carried for EVERY domain — a UC1+UF1 map keeps
-    // its CS/BC domain, so gating this the way uf8 is gated would hide the
-    // half the author meant to share. Empty = the map has no UF1 layer.
-    std::vector<Uf1Slot> uf1Slots;
-    // "Works for me" — the count everyone sees, and whether THIS account is
-    // one of them. -1 means the server could not say because we sent no token,
-    // which is NOT the same as "no": showing an un-pressed button to someone
-    // with no credential would invite a click that can only fail.
-    int works = 0;
-    int worksMine = -1;
-};
 MapDetail   g_mapDetail;
 uint64_t    g_mapReq = 0;
 std::string g_mapError;
@@ -770,6 +744,52 @@ void pumpDownload() {
     }
 }
 
+// Everything the requests brought since the last frame. Both windows.
+void pumpAll() {
+    loadOnce();
+    pumpHealth();
+    pumpList();
+    pumpPlugin();
+    pumpMap();
+    pumpDownload();
+    pumpWorks();
+    pumpLink();
+}
+
+// Live search: refetch a short beat after the last keystroke; and a header
+// click that changed the sort refetches as soon as no request is in flight.
+void pumpSearch() {
+    if (g_searchDirty && !g_listReq) {
+        const auto ms = std::chrono::duration_cast<std::chrono::milliseconds>(
+            std::chrono::steady_clock::now() - g_searchDirtyAt).count();
+        if (ms >= 180) { g_searchDirty = false; fetchList(); }
+    }
+    if (g_sortPending && !g_listReq) { g_sortPending = false; fetchList(); }
+}
+
+void startHealth() {
+    g_healthResult.clear();
+    g_healthReq = http::begin("GET", baseUrl() + "/health");
+    if (!g_healthReq) { g_healthResult = "Bad server URL."; g_healthColor = 0xCC4444FF; }
+}
+
+// The user has a map of their own for the plug-in being installed: replace it
+// (no undo) or keep it.
+void resolveClash(bool replace) {
+    g_pendingClash = false;
+    if (replace) applyInstall(std::move(g_pendingInstall), g_pendingClashWith);
+    else         g_installStatus.clear();
+    g_pendingInstall = up::MapShare();
+    g_pendingClashWith.clear();
+}
+
+// A header of the index: the same again turns the order, another starts ascending.
+void sortByKey(const std::string& key) {
+    if (g_sort == key) g_sortAsc = !g_sortAsc;
+    else { g_sort = key; g_sortAsc = true; }
+    g_sortPending = true;
+}
+
 // ---- render ---------------------------------------------------------------
 void drawSettings(ImGui_Context* ctx) {
     ImGui_Text(ctx, "Server");
@@ -814,11 +834,8 @@ void drawSettings(ImGui_Context* ctx) {
 
     ImGui_Spacing(ctx);
     const bool busy = g_healthReq != 0;
-    if (ImGui_Button(ctx, busy ? "Testing…##exch_test" : "Test connection##exch_test", nullptr, nullptr) && !busy) {
-        g_healthResult.clear();
-        g_healthReq = http::begin("GET", baseUrl() + "/health");
-        if (!g_healthReq) { g_healthResult = "Bad server URL."; g_healthColor = 0xCC4444FF; }
-    }
+    if (ImGui_Button(ctx, busy ? "Testing…##exch_test" : "Test connection##exch_test", nullptr, nullptr) && !busy)
+        startHealth();
     if (!g_healthResult.empty()) {
         ImGui_SameLine(ctx, nullptr, nullptr);
         if (g_healthColor) ImGui_TextColored(ctx, g_healthColor, g_healthResult.c_str());
@@ -834,13 +851,7 @@ void drawList(ImGui_Context* ctx) {
         g_searchDirty = true;
         g_searchDirtyAt = std::chrono::steady_clock::now();
     }
-    if (g_searchDirty && !g_listReq) {
-        const auto ms = std::chrono::duration_cast<std::chrono::milliseconds>(
-            std::chrono::steady_clock::now() - g_searchDirtyAt).count();
-        if (ms >= 180) { g_searchDirty = false; fetchList(); }
-    }
-    // A header click changed the sort — refetch as soon as no request is in flight.
-    if (g_sortPending && !g_listReq) { g_sortPending = false; fetchList(); }
+    pumpSearch();
     ImGui_SameLine(ctx, nullptr, nullptr);
     if (ImGui_Button(ctx, g_listReq ? "Loading…##exch_refresh" : "Refresh##exch_refresh", nullptr, nullptr) && !g_listReq)
         fetchList();
@@ -896,9 +907,7 @@ void drawList(ImGui_Context* ctx) {
             const char* arrow = (g_sort == h.key) ? (g_sortAsc ? " ^" : " v") : "";
             snprintf(lbl, sizeof(lbl), "%s%s##hdr%d", h.label, arrow, h.col);
             if (ImGui_Selectable(ctx, lbl, nullptr, nullptr, nullptr, nullptr)) {
-                if (g_sort == h.key) g_sortAsc = !g_sortAsc;
-                else { g_sort = h.key; g_sortAsc = true; }
-                g_sortPending = true;
+                sortByKey(h.key);
             }
         }
 
@@ -1022,36 +1031,17 @@ void drawPlugin(ImGui_Context* ctx) {
 // with the parameter on the tooltip. Then the fader/solo/cut/sel strip
 // bindings. 2 fader banks × 8 V-Pot banks × 8 strips = 128 slots.
 // Value / StepCycle / Toggle -> a short lower-case tag next to the V-Pot param.
-const char* vpotModeTag(const std::string& m) {
-    if (m == "Toggle")    return "toggle";
-    if (m == "StepCycle") return "step";
-    return "turn";
-}
 
 void drawUf8Grids(ImGui_Context* ctx, const MapDetail& d) {
     // The UF8 is 8 channel strips side by side. One fader bank shown at a time
     // (like the hardware's BANK button): strips are COLUMNS, strip controls
     // (Fader/Solo/Mute/Sel) are the first rows, then one row per V-Pot bank.
     // A selector switches to the second fader bank when it carries bindings.
-    const char* kKinds[4] = { "fader", "solo", "cut", "sel" };
     const char* kKindLabel[4] = { "Fader", "Solo", "Mute", "Sel" };
-
-    const Uf8Strip* strip[2][8][4] = {};
-    for (const auto& s : d.uf8StripBindings) {
-        int ki = -1;
-        for (int k = 0; k < 4; ++k) if (s.kind == kKinds[k]) { ki = k; break; }
-        if (ki >= 0 && s.faderBank < 2 && s.strip < 8) strip[s.faderBank][s.strip][ki] = &s;
-    }
-    const Uf8Vpot* vpot[2][8][8] = {};
-    for (const auto& v : d.uf8VpotBindings)
-        if (v.faderBank < 2 && v.vpotBank < 8 && v.strip < 8) vpot[v.faderBank][v.vpotBank][v.strip] = &v;
-
-    bool has[2] = { false, false };
-    for (int fb = 0; fb < 2; ++fb)
-        for (int s = 0; s < 8; ++s) {
-            for (int k = 0; k < 4; ++k) if (strip[fb][s][k]) has[fb] = true;
-            for (int vb = 0; vb < 8; ++vb) if (vpot[fb][vb][s]) has[fb] = true;
-        }
+    const Uf8Grid grid = uf8Grid(d);   // ExchangeTypes.h, the web window's too
+    const auto& strip = grid.strip;
+    const auto& vpot  = grid.vpot;
+    const bool* has   = grid.has;
     if (!has[0] && !has[1]) return;
 
     // Keep the selection on a bank that exists.
@@ -1171,19 +1161,11 @@ void drawMap(ImGui_Context* ctx) {
         ImGui_TextColored(ctx, g_installColor, g_installStatus.c_str());
         ImGui_TextWrapped(ctx, "You already have a mapping for this plug-in. "
                                "Replacing discards your version — there is no undo.");
-        if (ImGui_Button(ctx, "Replace mine##exch_replace", nullptr, nullptr)) {
-            g_pendingClash = false;
-            applyInstall(std::move(g_pendingInstall), g_pendingClashWith);
-            g_pendingInstall = up::MapShare();
-            g_pendingClashWith.clear();
-        }
+        if (ImGui_Button(ctx, "Replace mine##exch_replace", nullptr, nullptr))
+            resolveClash(/*replace*/ true);
         ImGui_SameLine(ctx, nullptr, nullptr);
-        if (ImGui_Button(ctx, "Keep mine##exch_keep", nullptr, nullptr)) {
-            g_pendingClash = false;
-            g_pendingInstall = up::MapShare();
-            g_pendingClashWith.clear();
-            g_installStatus.clear();
-        }
+        if (ImGui_Button(ctx, "Keep mine##exch_keep", nullptr, nullptr))
+            resolveClash(/*replace*/ false);
     } else {
         if (ImGui_Button(ctx, downloading ? "Installing…##exch_map_inst"
                                           : "Install this mapping##exch_map_inst",
@@ -1394,15 +1376,132 @@ void drawMap(ImGui_Context* ctx) {
 
 } // namespace
 
+// ---- for the web settings window (ExchangeTypes.h) --------------------------
+// The same state, the same requests. What the ImGui pane does inside its draw
+// functions, as functions.
+namespace exchange {
+
+void pump()
+{
+    pumpAll();
+    if (!g_listedOnce && !g_listReq) fetchList();
+    pumpSearch();
+}
+
+Shown shown()
+{
+    Shown v;
+    v.showSettings  = g_showSettings;
+    v.apiUrl        = g_apiUrl;
+    v.hasToken      = g_token[0] != 0;
+    v.linking       = g_linking;
+    v.linkUserCode  = g_linkUserCode;
+    v.linkCanReopen = !g_linkUrl.empty();
+    v.linkStatus    = g_linkStatus;
+    v.linkColor     = g_linkColor;
+    v.healthBusy    = g_healthReq != 0;
+    v.healthResult  = g_healthResult;
+    v.healthColor   = g_healthColor;
+
+    v.view      = (g_view == View::List) ? 0 : (g_view == View::Plugin) ? 1 : 2;
+    v.search    = g_search;
+    v.sort      = g_sort;
+    v.sortAsc   = g_sortAsc;
+    v.listBusy  = g_listReq != 0;
+    v.listError = g_listError;
+    v.plugins   = &g_plugins;
+
+    v.pluginSlug   = g_pluginSlug;
+    v.pluginName   = g_pluginName;
+    v.pluginVendor = g_pluginVendor;
+    v.pluginError  = g_pluginError;
+    v.pluginBusy   = g_pluginReq != 0;
+    v.maps         = &g_maps;
+
+    v.map           = &g_mapDetail;
+    v.mapError      = g_mapError;
+    v.mapBusy       = g_mapReq != 0;
+    v.uf8FaderSel   = g_uf8FaderSel;
+    v.downloading   = g_dlReq != 0;
+    v.installStatus = g_installStatus;
+    v.installColor  = g_installColor;
+    v.pendingClash  = g_pendingClash;
+    v.worksBusy     = g_worksReq != 0;
+    v.worksStatus   = g_worksStatus;
+    v.worksColor    = g_worksColor;
+    v.worksVersion  = g_worksVersion;
+    return v;
+}
+
+void toggleSettings() { g_showSettings = !g_showSettings; }
+
+void setApiUrl(const std::string& url)
+{
+    snprintf(g_apiUrl, sizeof(g_apiUrl), "%s", url.c_str());
+    SetExtState(kExtSection, kKeyApiUrl, g_apiUrl, true);
+}
+
+void setToken(const std::string& token)
+{
+    snprintf(g_token, sizeof(g_token), "%s", token.c_str());
+    SetExtState(kExtSection, kKeyApiToken, g_token, true);
+}
+
+void linkStart() { if (!g_linking) startLink(); }
+void linkReopen() { if (g_linking && !g_linkUrl.empty()) reasixty_openUrl(g_linkUrl.c_str()); }
+void linkCancel() { if (g_linking) stopLink("Cancelled.", 0); }
+void testConnection() { if (!g_healthReq) startHealth(); }
+
+void setSearch(const std::string& text)
+{
+    snprintf(g_search, sizeof(g_search), "%s", text.c_str());
+    g_searchDirty   = true;
+    g_searchDirtyAt = std::chrono::steady_clock::now();
+}
+
+void refresh() { if (!g_listReq) fetchList(); }
+
+void sortBy(const std::string& key)
+{
+    for (const char* k : {"name", "vendor", "maps", "coverage"})
+        if (key == k) { sortByKey(key); return; }
+}
+
+void choosePlugin(const std::string& slug)
+{
+    // Only a plug-in the index lists: the page names a line, it supplies nothing.
+    for (const PluginRow& p : g_plugins)
+        if (p.slug == slug) { openPlugin(slug); return; }
+}
+
+void chooseMap(int mapId)
+{
+    for (const MapRow& m : g_maps)
+        if (m.id == mapId) { openMap(mapId); return; }
+}
+
+void back()
+{
+    if (g_view == View::Map) g_view = View::Plugin;
+    else                     g_view = View::List;
+}
+
+void install() { if (g_view == View::Map && !g_dlReq && !g_pendingClash) startInstall(g_mapDetail.id); }
+void resolveInstallClash(bool replaceMine) { if (g_pendingClash) resolveClash(replaceMine); }
+
+void worksToggle()
+{
+    if (g_view != View::Map || g_worksReq) return;
+    toggleWorks(g_mapDetail.id, /*undo*/ g_mapDetail.worksMine == 1);
+}
+
+void setWorksVersion(const std::string& version) { snprintf(g_worksVersion, sizeof(g_worksVersion), "%s", version.c_str()); }
+void setUf8FaderBank(int fb) { if (fb == 0 || fb == 1) g_uf8FaderSel = fb; }
+
+} // namespace exchange
+
 void ExchangeView::draw(ImGui_Context* ctx) {
-    loadOnce();
-    pumpHealth();
-    pumpList();
-    pumpPlugin();
-    pumpMap();
-    pumpDownload();
-    pumpWorks();
-    pumpLink();
+    pumpAll();
 
     ImGui_Text(ctx, "Mapping Exchange");
     ImGui_SameLine(ctx, nullptr, nullptr);

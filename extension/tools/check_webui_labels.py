@@ -73,6 +73,40 @@ PANES = {
         ["webui/app.js", "src/webui/Model_Modes_Obs.cpp"],
         set(),
     ),
+    # The Exchange pane's five draw functions. Ids after "##" and the ExtState's
+    # names are never shown.
+    "exchange": (
+        "src/ExchangeView.cpp", "void ExchangeView::draw",
+        ["webui/app.js", "src/webui/Model_Exchange.cpp"],
+        set(),
+    ),
+    "exchange_settings": (
+        "src/ExchangeView.cpp", "void drawSettings",
+        ["webui/app.js", "src/webui/Model_Exchange.cpp"],
+        # What the exchange itself says when a link is cancelled (linkCancel in
+        # ExchangeView.cpp); the page shows it as the link's status.
+        {"Cancelled."},
+    ),
+    "exchange_list": (
+        "src/ExchangeView.cpp", "void drawList",
+        ["webui/app.js", "src/webui/Model_Exchange.cpp"],
+        set(),
+    ),
+    "exchange_plugin": (
+        "src/ExchangeView.cpp", "void drawPlugin",
+        ["webui/app.js", "src/webui/Model_Exchange.cpp"],
+        set(),
+    ),
+    "exchange_uf8": (
+        "src/ExchangeView.cpp", "void drawUf8Grids",
+        ["webui/app.js", "src/webui/Model_Exchange.cpp", "src/ExchangeTypes.h"],
+        set(),
+    ),
+    "exchange_map": (
+        "src/ExchangeView.cpp", "void drawMap",
+        ["webui/app.js", "src/webui/Model_Exchange.cpp"],
+        set(),
+    ),
     "manual": (
         "src/ManualView.cpp", "void ManualView::draw",
         ["webui/app.js", "src/webui/Model_Manual.cpp"],

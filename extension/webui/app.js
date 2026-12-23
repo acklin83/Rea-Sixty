@@ -343,6 +343,9 @@ function formPage(pageId) {
       if (it.focus) focusNew = n;
       // A password is not sent here: the field shows that one is set, and what is typed replaces it.
       update = d => { lab.textContent = d.label; lab.style.display = d.label ? '' : 'none'; n.placeholder = d.has ? '\u2022\u2022\u2022\u2022\u2022\u2022\u2022\u2022' : (d.hint || ''); if (document.activeElement !== n && n.value !== d.v) n.value = d.v; };
+    } else if (it.k === 'link') {
+      const b = el('button', 'lnk'); b.onclick = () => send({ t: 'act', page: pageId, id: it.id }); line.appendChild(b);
+      update = d => { b.textContent = d.label; b.title = d.hover || ''; };
     } else if (it.k === 'choice') {
       const b = el('button', 'mi'); b.onclick = () => send({ t: 'act', page: pageId, id: it.id }); line.appendChild(b); line.classList.add('ch');
       update = d => { b.textContent = d.label; b.classList.toggle('on', !!d.v); };
@@ -487,8 +490,8 @@ function formPage(pageId) {
             if (it.head.length) { const r = el('tr'); for (const h of it.head) r.appendChild(el('th', '', h)); table.appendChild(r); }
             card.appendChild(table); parts.push(null); continue;
           }
-          if (it.k === 'tr') { tr = el('tr'); table.appendChild(tr); parts.push(null); continue; }
-          if (it.k === 'td') { host = el('td'); tr.appendChild(host); last = null; parts.push(null); continue; }
+          if (it.k === 'tr') { tr = el('tr'); tr.dataset.head = it.head ? 1 : ''; table.appendChild(tr); parts.push(null); continue; }
+          if (it.k === 'td') { host = el(tr.dataset.head ? 'th' : 'td'); tr.appendChild(host); last = null; parts.push(null); continue; }
           if (it.k === 'endtable') { host = card; last = null; table = tr = null; parts.push(null); continue; }
           if (it.k === 'endpopup') { if (under) { host = under.host; last = under.last; under = null; } parts.push(null); continue; }
           const part = make(it);
@@ -513,7 +516,7 @@ function formPage(pageId) {
 PAGES.appearance = () => formPage('appearance');
 PAGES.behaviour = () => formPage('behaviour');
 PAGES.devices = () => formPage('devices');
-for (const id of ['modes', 'favourites', 'stickypot', 'parametergroups', 'selectionsets']) PAGES[id] = () => formPage(id);
+for (const id of ['modes', 'favourites', 'stickypot', 'parametergroups', 'selectionsets', 'exchange']) PAGES[id] = () => formPage(id);
 
 function render() {
   const sh = state.shell;

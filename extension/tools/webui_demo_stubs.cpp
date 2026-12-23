@@ -7,6 +7,7 @@
 #include "reaper_plugin_functions.h"
 
 #include "FavouriteNames.h"
+#include "ExchangeTypes.h"
 #include "ParameterGroups.h"
 #include "webui/ModesBackends.h"
 
@@ -672,3 +673,115 @@ void setMarkers(bool enabled, const std::string& prefix, int durationMs)
     g_hue.markers.durationMs = durationMs;
 }
 } // namespace uf8::webui::hue
+
+// ── Exchange ──
+// A server that answers at once: six plug-ins, and for each the same two maps,
+// one for the UC1 with sections and one for the UF8 with both fader banks.
+namespace uf8::exchange {
+namespace {
+struct DemoExchange {
+    Shown                  v;
+    std::vector<PluginRow> plugins = {
+        {"bx-console-ssl-4000-g", "bx_console SSL 4000 G", "Plugin Alliance", "uc1", 2, 59, 59},
+        {"spl-iron", "SPL IRON", "Plugin Alliance", "uc1", 1, 18, 18},
+        {"ssl-delta-control-16", "SSL Delta Control 16", "SSL", "uf8", 1, 100, 100},
+        {"ssl-delta-control-mix-bus", "SSL Delta Control Mix Bus", "SSL", "uf8", 1, 64, 64},
+        {"the-analog-molecule-deluxe", "The Analog Molecule Deluxe", "DocShadrach", "uc1", 1, 53, -1},
+        {"uadx-1176-rev-a", "UADx 1176 Rev A Compressor", "Universal Audio", "uc1", 1, 64, 64},
+    };
+    std::vector<MapRow> maps;
+    MapDetail           uc1, uf8;
+    bool                tokenSet = false;
+    DemoExchange()
+    {
+        MapRow a;
+        a.id = 11; a.author = "drummerboy"; a.surfaces = "uc1"; a.description = "EQ and dynamics, both filters."; a.works = 3;
+        a.paramN = 38; a.paramD = 64;
+        MapRow b;
+        b.id = 12; b.surfaces = "uf8"; b.works = 0;
+        maps = {a, b};
+
+        uc1.id = 11; uc1.pluginName = "bx_console SSL 4000 G"; uc1.vendor = "Plugin Alliance"; uc1.surfaces = "uc1";
+        uc1.author = "drummerboy"; uc1.licence = "CC0"; uc1.description = "EQ and dynamics, both filters.";
+        uc1.paramN = 38; uc1.paramD = 64; uc1.works = 3; uc1.worksMine = 0;
+        uc1.sections = {
+            {"EQ", 4, 3, {{"HF Gain", "EQ HF Gain", true}, {"HF Freq", "EQ HF Freq", true}, {"HF Bell", "", true}, {"HMF Q", "", false}}},
+            {"Dynamics", 3, 2, {{"Threshold", "Comp Threshold", true}, {"Ratio", "Comp Ratio", true}, {"Release", "", false}}},
+            {"Filters", 2, 2, {{"HPF", "HP Freq", true}, {"LPF", "LP Freq", true}}},
+        };
+        uc1.uf1Slots = {{0, 0, 0, false, "vpot", "", "EQ HF Gain"}, {1, 0, 1, true, "softkey", "EQ IN", ""}, {4, 1, 0, false, "vpot", "", "Comp Threshold"}};
+        uc1.alsoMapped = {{41, "Output Gain"}, {42, ""}};
+        uc1.modLayers  = {{"option", "HF Gain", "EQ HF Q"}, {"ctrlOption", "Threshold", ""}};
+        uc1.extFuncs   = {{"THD", "THD Amount"}, {"", "Stereo Mode"}};
+
+        uf8.id = 12; uf8.pluginName = "bx_console SSL 4000 G"; uf8.vendor = "Plugin Alliance"; uf8.surfaces = "uf8"; uf8.isUf8 = true;
+        uf8.worksMine = -1;
+        uf8.uf8StripBindings = {{0, 0, "fader", "Output Gain"}, {0, 0, "solo", ""}, {1, 2, "cut", "EQ In"}};
+        uf8.uf8VpotBindings  = {{0, 0, 0, "HF", "EQ HF Gain", "Turn"}, {0, 0, 1, "", "EQ HF Freq", "StepCycle"}, {0, 2, 3, "", "", "Toggle"},
+                                {1, 0, 2, "", "Comp Ratio", "Turn"}};
+        v.apiUrl = "https://api.reasixty.com";
+        v.sort   = "name";
+    }
+};
+DemoExchange& demo()
+{
+    static DemoExchange d;
+    return d;
+}
+} // namespace
+void pump() {}
+Shown shown()
+{
+    DemoExchange& d = demo();
+    d.v.plugins  = &d.plugins;
+    d.v.maps     = &d.maps;
+    if (!d.v.map) d.v.map = &d.uc1;
+    d.v.hasToken = d.tokenSet;
+    return d.v;
+}
+void toggleSettings() { demo().v.showSettings = !demo().v.showSettings; }
+void setApiUrl(const std::string& url) { demo().v.apiUrl = url; }
+void setToken(const std::string& token) { demo().tokenSet = !token.empty(); }
+void linkStart() { demo().v.linking = true; demo().v.linkUserCode = "WXYZ-1234"; demo().v.linkCanReopen = true; }
+void linkReopen() {}
+void linkCancel() { demo().v.linking = false; demo().v.linkStatus = "Cancelled."; }
+void testConnection() { demo().v.healthResult = "Connected \xE2\x80\x94 server is up."; demo().v.healthColor = 0x44AA44FF; }
+void setSearch(const std::string& text) { demo().v.search = text; }
+void refresh() {}
+void sortBy(const std::string& key)
+{
+    Shown& v = demo().v;
+    if (v.sort == key) v.sortAsc = !v.sortAsc;
+    else { v.sort = key; v.sortAsc = true; }
+}
+void choosePlugin(const std::string& slug)
+{
+    DemoExchange& d = demo();
+    for (const PluginRow& p : d.plugins)
+        if (p.slug == slug) { d.v.view = 1; d.v.pluginSlug = slug; d.v.pluginName = p.name; d.v.pluginVendor = p.vendor; }
+}
+void chooseMap(int mapId)
+{
+    DemoExchange& d = demo();
+    d.v.view = 2;
+    d.v.map  = (mapId == 12) ? &d.uf8 : &d.uc1;
+    d.v.installStatus.clear();
+}
+void back() { demo().v.view = demo().v.view == 2 ? 1 : 0; }
+void install() { demo().v.pendingClash = true; demo().v.installStatus = "You have your own map for this plug-in."; demo().v.installColor = 0xCC8844FF; }
+void resolveInstallClash(bool replaceMine)
+{
+    Shown& v = demo().v;
+    v.pendingClash  = false;
+    v.installStatus = replaceMine ? "Installed." : "";
+    v.installColor  = replaceMine ? 0x44AA44FF : 0;
+}
+void worksToggle()
+{
+    DemoExchange& d = demo();
+    d.uc1.worksMine = d.uc1.worksMine == 1 ? 0 : 1;
+    d.uc1.works += d.uc1.worksMine == 1 ? 1 : -1;
+}
+void setWorksVersion(const std::string& version) { demo().v.worksVersion = version; }
+void setUf8FaderBank(int fb) { demo().v.uf8FaderSel = fb; }
+} // namespace uf8::exchange

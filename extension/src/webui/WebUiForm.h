@@ -84,7 +84,8 @@ class Form {
         for (const char* h : head) out_->str(h);
         out_->endArr().endObj();
     }
-    void row() { if (out_) item("tr").endObj(); }
+    // `head`: the line is the table's heading (its cells may hold links that sort).
+    void row(bool head = false) { if (out_) item("tr").kv("head", head).endObj(); }
     void cell() { if (out_) item("td").endObj(); }
     void tableEnd() { if (out_) item("endtable").endObj(); }
     // A name with a light before it that is on for the one in use. `live`:
@@ -118,6 +119,13 @@ class Form {
         }
         if (mine(id)) set(msg_->str);
     }
+    // Text that is pressed: a line of a list that opens, a heading that sorts.
+    // `hover`: shown while the pointer rests on it.
+    void link(const char* id, const std::string& label, const std::function<void()>& press, const std::string& hover = {})
+    {
+        if (out_) { head("link", id, label.c_str(), nullptr, 0).kv("hover", hover).endObj(); return; }
+        if (mine(id)) press();
+    }
     // One entry of a list that is folded out (popup). `on`: the one in use.
     void choice(const char* id, const std::string& label, bool on, const std::function<void()>& pick)
     {
@@ -127,6 +135,8 @@ class Form {
     // In message mode: the message has found its control. A pane whose later
     // lines read what a setter has just changed returns here.
     bool done() const { return done_; }
+    // This run applies a message of the page (it does not write the state).
+    bool acting() const { return msg_ != nullptr; }
     // A button that folds a list out under it. Says whether it is open: only
     // then the caller names the list's controls. popupEnd() follows either way.
     //     if (f.popup("grp", "Grp 1, 3", "A track in any ticked group…")) { f.toggle(…); }

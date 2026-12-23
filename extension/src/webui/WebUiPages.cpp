@@ -79,6 +79,7 @@ const PageModel* const kModels[] = {
     &kSelectionSetsModel,
     &kStickyPotModel,
     &kParameterGroupsModel,
+    &kExchangeModel,
     &kManualModel,
     &kAboutModel,
 };
