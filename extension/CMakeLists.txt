@@ -457,6 +457,11 @@ add_library(reaper_uf8 MODULE
     # to nothing elsewhere.
     src/linux_keys.cpp
     src/ExchangeView.cpp
+    # Stage 0 of the web-window plan: a test window for developers (ExtState
+    # rea_sixty/web_stage0). One half per platform, each guarded by its own #if.
+    src/webui/WebSpike.cpp
+    src/webui/WebSpike_win.cpp
+    src/webui/WebSpike_linux.cpp
 )
 
 if(APPLE)
@@ -481,6 +486,10 @@ if(APPLE)
     target_sources(reaper_uf8 PRIVATE src/macos_http.mm)
     set_source_files_properties(src/macos_http.mm PROPERTIES
         COMPILE_FLAGS "-fno-objc-arc")
+    # The stage-0 web test window (WKWebView). New code, so with ARC.
+    target_sources(reaper_uf8 PRIVATE src/webui/WebSpike_mac.mm)
+    set_source_files_properties(src/webui/WebSpike_mac.mm PROPERTIES
+        COMPILE_FLAGS "-fobjc-arc")
 endif()
 
 # SWELL's swell-types.h #defines min/max as 2-arg macros, which collide
@@ -539,10 +548,26 @@ if(APPLE)
         "-framework CoreFoundation"
         "-framework Foundation"
         "-framework ApplicationServices"
-        "-framework AppKit")
+        "-framework AppKit"
+        # The stage-0 web test window (src/webui/WebSpike_mac.mm).
+        "-framework WebKit")
 endif()
 
 if(WIN32)
+    # WebView2's SDK with the static loader (no extra DLL) for the stage-0 web
+    # test window (src/webui/WebSpike_win.cpp). Same package, version and checksum
+    # as ORC's further down; declared here because the extension builds without ORC.
+    include(FetchContent)
+    FetchContent_Declare(orc_webview2
+        URL "https://www.nuget.org/api/v2/package/Microsoft.Web.WebView2/1.0.4314.35"
+        URL_HASH SHA256=90778deb1b77e36292828b4b5833c9255c27533f40e0ddd55891ae718944edc4
+        DOWNLOAD_NAME webview2.zip
+        DOWNLOAD_EXTRACT_TIMESTAMP TRUE)
+    FetchContent_MakeAvailable(orc_webview2)
+    target_include_directories(reaper_uf8 PRIVATE "${orc_webview2_SOURCE_DIR}/build/native/include")
+    target_link_libraries(reaper_uf8 PRIVATE
+        "${orc_webview2_SOURCE_DIR}/build/native/x64/WebView2LoaderStatic.lib"
+        version shlwapi ole32)
     # ReaPack-friendly DLL discovery on Windows. With /DELAYLOAD the
     # actual LoadLibrary for libusb-1.0.dll / hidapi.dll happens lazily
     # on first call instead of at REAPER startup. REAPER_PLUGIN_ENTRY

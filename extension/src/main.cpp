@@ -34,6 +34,7 @@
 #define REAPERAPI_IMPLEMENT
 #include "reaper_plugin.h"
 #include "LogPath.h"
+#include "webui/WebSpike.h"
 #include "reaper_plugin_functions.h"
 
 // Host-OS modifier-key polling for Alt-drag snap-back. REAPER's SDK
@@ -51700,6 +51701,13 @@ custom_action_register_t g_actionMidiInProbe{
     0, "REASIXTY_DEBUG_MIDI_IN_PROBE", "Rea-Sixty: Debug: MIDI input probe (10 s, log only)", nullptr,
 };
 int g_cmdMidiInProbe = 0;
+// Stage 0 of the web-window plan (webui/WebSpike.h): a test window that measures
+// whether a web view and its keyboard work inside REAPER. Registered only with
+// ExtState rea_sixty/web_stage0 set, so it is in no customer's action list.
+custom_action_register_t g_actionWebStage0{
+    0, "REASIXTY_DEBUG_WEB_STAGE0", "Rea-Sixty: Debug: web window test (stage 0)", nullptr,
+};
+int g_cmdWebStage0 = 0;
 custom_action_register_t g_actionVcaSpillSelected{
     0, "REASIXTY_VCA_SPILL_SELECTED", "Rea-Sixty: VCA spill (selected track)", nullptr,
 };
@@ -52312,6 +52320,7 @@ bool hookCommand2(KbdSectionInfo* /*sec*/, int command,
     if (command == 0) return false;
     if (command == g_cmdBrightnessUp)   { brightnessUp();   return true; }
     if (command == g_cmdMidiInProbe)    { midiInProbeStart_(); return true; }
+    if (g_cmdWebStage0 && command == g_cmdWebStage0) { uf8::webspike::toggle(); return true; }
     if (command == g_cmdBrightnessDown) { brightnessDown(); return true; }
     if (command == g_cmdToggleMixer)    { g_mixerToggleRequest.store(true); return true; }
     if (command == g_cmdRestart)        { g_restartRequest.store(true); return true; }
@@ -61515,6 +61524,8 @@ extern "C" REAPER_PLUGIN_DLL_EXPORT int REAPER_PLUGIN_ENTRYPOINT(
         // quit would otherwise never reach the disk.
         reasixty_flushCatalogSave(/*force*/ true);
         if (g_insertMarkersEnabled.load()) clearAllInsertMarkers_();
+        // The stage-0 test window, when a developer has it open.
+        uf8::webspike::shutdown();
         // Tell the companion overlay to stop drawing (extension going away).
         SetExtState("rea_sixty", "overlay", "0;0;", false);
         // Stop the DynaMount worker thread + close its sockets (created in the
@@ -62024,6 +62035,11 @@ extern "C" REAPER_PLUGIN_DLL_EXPORT int REAPER_PLUGIN_ENTRYPOINT(
     g_cmdVcaMode           = plugin_register("custom_action", &g_actionVcaMode);
     g_cmdBankFollowsSel    = plugin_register("custom_action", &g_actionBankFollowsSel);
     g_cmdMidiInProbe       = plugin_register("custom_action", &g_actionMidiInProbe);
+    // Its own switch, rea_sixty/web_stage0: dev_probes would also put the UF1
+    // screen probe into About on the machine it is set on.
+    if (const char* dp = GetExtState("rea_sixty", "web_stage0");
+        dp && *dp && std::strcmp(dp, "0") != 0)
+        g_cmdWebStage0 = plugin_register("custom_action", &g_actionWebStage0);
     g_cmdVcaSpillSelected  = plugin_register("custom_action", &g_actionVcaSpillSelected);
     g_cmdVcaSpillExit      = plugin_register("custom_action", &g_actionVcaSpillExit);
     g_cmdUf1ExtenderSide   = plugin_register("custom_action", &g_actionUf1ExtenderSide);
