@@ -36,10 +36,24 @@ The old ImGui window is untouched in what it shows and stays the default. The we
 - `tools/check_webui_labels.py`: every text of an old pane (or tab function) must be in its web page.
 - Looked at in WebKit (`orc_settings_shot.swift` against `webui_demo`) and clicked through in the browser pane: Devices, the three table panes, Favourites (search list, bank list), Modes tabs.
 
+## Looked at in REAPER (Linux, test machine, REAPER 7.65, build `73372467`)
+
+Built natively on the Ubuntu test machine and installed there. No surface was connected.
+
+- **The web window** opens as a Chrome window in front of REAPER and shows the real state. Every moved pane and all eight Modes tabs came up with no script error and nothing running out of the page.
+- **What is set reaches REAPER's own store** (read back from `reaper-extstate.ini`, then put back): the LED brightness step, sleep and its minutes, the notch zone (3.5 % shown is `0.0350` stored), "Reopen on last tab viewed", and the Modes tab, which the web window reads from and writes to the ImGui window's `modes_subtab`.
+- **Real data:** Favourites lists the built-in strips (32C, CS 2, 4K G, 4K E, 4K B, Link) and its search narrows them; Modes › NAV names both keys a toggle is bound to; the Manual has its 32 chapters and its search finds "udev" in two; Exchange loads the index from api.reasixty.com, opens a plug-in and a map with its nine sections.
+- **The ImGui window after the shared rules were pulled out:** Favourites, Modes › NAV, Manual and the Exchange index draw as before, and NAV names the same keys as the web window.
+- After REAPER ended, none of its ports was still held (the socket fix of the session before).
+
+How: `extension/tools/settings_window_cycle.lua` given to REAPER on its command line opens the ImGui window on one pane after the other, for a screenshot each; the web page was driven from here through an SSH tunnel to the port of REAPER's page server. ⚠ Under Linux `reaper -nonewinst script.lua` started a second instance instead of running the script in the first.
+
 ## Not looked at
 
-- Nothing of this session was seen inside REAPER, on any platform. The demo runs the real models against stand-ins.
-- Windows: the panes compile there (CI `windows-x64` green for `6d3d5416`); the page in WebView2 has not been seen.
+- In the ImGui window, what needs a click: an opened slot list in Favourites, the Manual's search, Exchange's sorting, search, UF8 grid and install, and Hue's target list with lamps (no bridge there).
+- Hardware: no surface was connected, so brightness, Identify and the calibration tests moved nothing.
+- macOS and Windows inside REAPER. The panes compile there (CI green); the page in WKWebView and WebView2 with these panes has not been seen.
+- In the web window, nothing that changes something outside the settings was pressed: no install from the exchange, no linking, no Hue pairing, no reset.
 
 ## Open
 
