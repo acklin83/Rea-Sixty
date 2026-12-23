@@ -1,13 +1,14 @@
 // The Bindings pane of the web settings window.
 //
-// ⇨ IN PROGRESS (BAUPLAN stage 3). Here so far: the three devices drawn after
-// their photos with every control's real state, picking a control by click and
-// by a press on the surface, the rows under the device and the row at the
-// bottom, a key's editor, and (Model_Bindings_Layers.cpp) the UF8's layer row,
-// the MIDI CC layer, the rows above the editor, the jog wheel's page, the menu
-// of a control and dragging one onto another. Not here yet: the editors of a
-// soft-key and a bank and their matrices. Until they are, the pane is only
-// listed for a developer (WebUiPages.cpp, ExtState web_wip).
+// Here: the three devices drawn after their photos with every control's real
+// state, picking a control by click and by a press on the surface, the rows
+// under the device and the row at the bottom. In files of their own
+// (Model_Bindings.h): a key's editor (Model_Bindings_Editor.cpp); the UF8's
+// layer row, the MIDI CC layer, the rows above the editor, the jog wheel's
+// page, the menu of a control and dragging one onto another
+// (Model_Bindings_Layers.cpp); the soft-key matrices with their menus and
+// dialogs and the editors of a soft-key and of a bank
+// (Model_Bindings_SoftKeys.cpp).
 //
 // What a control looks like and what the displays show is SettingsScreen.cpp's,
 // through webui/BindingsBackend.h; the drawing is the page's (webui/devices.js).

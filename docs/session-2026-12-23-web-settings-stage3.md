@@ -107,3 +107,38 @@ Checked on the StoerPC (build `0992dc2f`, real backend):
 
 Not checked: a drag with a real pointer, Alt as the copy key under Linux,
 CC values typed in, presets saved.
+
+## Soft-key slice merged (`5cdaf942`), Bindings out of the gate
+
+"Soft-Key Sets" (UF8) and "Soft-Key Banks" (UF1) with rename in place and
+dragging, the editors of a UF8 soft-key, a UF8 bank key and a UF1 display
+soft-key, dynamic-bank settings, presets, factory banks, the bank menus with
+their submenus and every dialog. Backend `webui/BindingsBackend_SoftKeys.h`,
+model `Model_Bindings_SoftKeys.cpp`, page `webui/softkeys.js`.
+
+Merging: both slices had pulled `softKeyDropFor_` out of the old code with the
+two modifiers in opposite order. One definition `(cmd, alt)` kept, the other
+side's five callers turned round.
+
+Checked on the StoerPC (build `5cdaf942`, real backend):
+- Old window: both matrices and the three editors draw as before.
+- Web window: the UF8 matrix with the same cells as the old window (sets 8 and 9
+  SSL), a free soft-key given a built-in and a label (the drawing's display and
+  the matrix cell follow), "Clear whole key?" confirmed, the bank menu with the
+  entries of the inventory and the right ones greyed, opened with a real right
+  click, its submenu on hover; the UF1 matrix and its menu.
+- `bindings.json` and the ExtState restored afterwards.
+
+Then: the UF8 matrix keeps to its card at a narrow window (a long bank name
+wraps), and Bindings is in `kModels`: the pane is listed for everyone who opens
+the web window. FX Learn stays behind `web_wip` until its surface views are in.
+
+Also merged: FX Learn without its surface views (`fa373c0f`), checked on the
+StoerPC against the real backend: welcome view, "+ New" with the 340 installed
+plug-ins, a map for ReaComp created, the plug-in inserted, 24 parameters listed
+and filtered, the GR dialog, the map deleted again; the old window shows the
+same map with the same values. Files and ExtState the test made were removed.
+
+Not checked: Mac and Windows in REAPER, hardware (modifier edge, the UF1 panel
+preview while a bank is renamed), a drag with a real pointer, presets saved and
+recalled, factory banks loaded, AutoLearn, Share, the light theme of FX Learn.

@@ -121,6 +121,7 @@ const PageModel* const kModels[] = {
     &kDevicesModel,
     &kAppearanceModel,
     &kBehaviourModel,
+    &kBindingsModel,
     &kModesModel,
     &kFavouritesModel,
     &kSelectionSetsModel,
@@ -134,7 +135,6 @@ const PageModel* const kModels[] = {
 // Panes that are being moved and are not complete yet. Listed only for a
 // developer: ExtState rea_sixty / web_wip = 1.
 const PageModel* const kWipModels[] = {
-    &kBindingsModel,
     &kFxLearnModel,
 };
 

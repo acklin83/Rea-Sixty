@@ -44,3 +44,11 @@
 .c7 .dot7.on{background:var(--fg)}
 /* The UF1's "Dynamic bank" beside its label: a list, not a line across the card */
 .card.wide .fl.row>.pop.fld{flex:0 1 300px}
+/* The UF8's matrix never leaves its card: the set's name and the Plain / Shift
+   switch keep their width, the six banks share the rest. A name too long for
+   its column goes onto a second line: cut short, "SSL CS Bank 1" to "6" would
+   all read the same. */
+.skm:not(.u1m){table-layout:fixed;width:100%;min-width:0}
+.skm:not(.u1m) th:first-child{width:170px}
+.skm:not(.u1m) th:last-child{width:124px;padding-right:0}
+.skm:not(.u1m) th,.skm:not(.u1m) td.bc{min-width:0;white-space:normal;line-height:1.2;overflow-wrap:anywhere}
