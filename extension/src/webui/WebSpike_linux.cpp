@@ -6,6 +6,7 @@
 
 #include "WebSpike.h"
 
+#include "../ChildProcess.h"
 #include "../LogPath.h"
 
 #include <cstdio>
@@ -33,25 +34,6 @@ std::string firstLine(const char* cmd)
     return out;
 }
 
-void spawnDetached(const char* prog, const std::string& arg)
-{
-    const pid_t pid = fork();
-    if (pid == 0) {
-        // Twice, so the browser is nobody's child and REAPER never waits for it.
-        if (fork() == 0) {
-            // ⛔ The browser keeps none of REAPER's open files and sockets: measured
-            // 23.12.2026, Chrome held REAPER's listening ports after REAPER had quit.
-            long max = sysconf(_SC_OPEN_MAX);
-            if (max < 0 || max > 65536) max = 65536;
-            for (int fd = 3; fd < max; ++fd) ::close(fd);
-            execlp(prog, prog, arg.c_str(), static_cast<char*>(nullptr));
-            _exit(127);
-        }
-        _exit(0);
-    }
-    if (pid > 0) waitpid(pid, nullptr, 0);
-}
-
 } // namespace
 
 const char* platName() { return "linux"; }
@@ -76,7 +58,7 @@ bool platOpen(const std::string& html)
     if (FILE* f = fopen(path.c_str(), "w")) {
         fputs(html.c_str(), f);
         fclose(f);
-        spawnDetached("xdg-open", "file://" + path);
+        uf8::spawnDetachedNoInherit({"xdg-open", "file://" + path});
         logLine("linux: handed %s to xdg-open", path.c_str());
     } else {
         logLine("linux: could not write %s", path.c_str());

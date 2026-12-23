@@ -42,6 +42,8 @@
   }
 #endif
 
+#include "ChildProcess.h"   // sockNoInherit: after the socket headers above
+
 #include <atomic>
 #include <mutex>
 #include <thread>
@@ -1089,6 +1091,8 @@ bool setPortExclusive(socket_t s) {
 socket_t makeUdp(uint16_t port, bool reuse) {
     socket_t s = ::socket(AF_INET, SOCK_DGRAM, 0);
     if (s == kInvalid) return kInvalid;
+    // No program started from REAPER inherits this port (ChildProcess.h).
+    uf8::sockNoInherit(s);
     // `reuse` only ever means the FIXED data ports; the ephemeral ones (port 0)
     // never ask for it, and must not — see setPortExclusive.
     if (reuse) setPortExclusive(s);
@@ -1113,6 +1117,7 @@ void workerMain(uint16_t tcpPort, uint16_t dataPort) {
     if (listenFd == kInvalid) { slogAlways("[err] TCP socket() failed (err %d)", sockErr());
                                 g_running = false; return; }
     setPortExclusive(listenFd);
+    uf8::sockNoInherit(listenFd);
     sockaddr_in la{}; la.sin_family = AF_INET; la.sin_port = htons(tcpPort); la.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
     if (::bind(listenFd, reinterpret_cast<sockaddr*>(&la), sizeof(la)) != 0 || ::listen(listenFd, 8) != 0) {
         slogAlways("[err] TCP bind/listen :%u failed (err %d) — port in use? "
@@ -1400,6 +1405,7 @@ void workerMain(uint16_t tcpPort, uint16_t dataPort) {
 
         if (readable.count(listenFd)) {
             socket_t c = ::accept(listenFd, nullptr, nullptr);
+            if (c != kInvalid) uf8::sockNoInherit(c);
             if (c != kInvalid && clients.size() >= kMaxClients) {
                 // Refuse rather than serve a runaway. poll() means a flood can no
                 // longer kill the host, but every extra connection still costs a

@@ -6,6 +6,8 @@
 
 #include "WebUiWindow.h"
 
+#include "../ChildProcess.h"
+
 #include <cstdlib>
 #include <initializer_list>
 #include <string>
@@ -17,35 +19,6 @@
 namespace uf8::webui::window {
 
 namespace {
-
-bool spawnDetached(const std::vector<std::string>& args)
-{
-    if (args.empty()) return false;
-    const pid_t pid = fork();
-    if (pid < 0) return false;
-    if (pid == 0) {
-        // Twice, so the browser is nobody's child and REAPER never waits for it.
-        if (fork() == 0) {
-            // ⛔ The browser keeps none of REAPER's open files and sockets: measured
-            // 23.12.2026, Chrome held REAPER's listening ports after REAPER had quit.
-            long max = sysconf(_SC_OPEN_MAX);
-            if (max < 0 || max > 65536) max = 65536;
-            // ⛔ ::close, with the colons: this namespace has a close(int) of its own
-            // (the window's), and without them the loop called that one and closed
-            // nothing. Found by looking at Chrome's open files on Linux.
-            for (int fd = 3; fd < max; ++fd) ::close(fd);
-            std::vector<char*> argv;
-            for (const std::string& a : args) argv.push_back(const_cast<char*>(a.c_str()));
-            argv.push_back(nullptr);
-            execvp(argv[0], argv.data());
-            _exit(127);
-        }
-        _exit(0);
-    }
-    int status = 0;
-    waitpid(pid, &status, 0);
-    return true;
-}
 
 // The first of `names` that is a program on PATH, "" when none is.
 std::string onPath(std::initializer_list<const char*> names)
@@ -82,12 +55,12 @@ bool open(int, const std::string& url, const char*, int width, int height)
 {
     const std::string chrome = onPath({"google-chrome", "google-chrome-stable", "chromium", "chromium-browser"});
     if (!chrome.empty()
-        && spawnDetached({chrome, "--app=" + url,
+        && uf8::spawnDetachedNoInherit({chrome, "--app=" + url,
                           "--window-size=" + std::to_string(width) + "," + std::to_string(height)})) {
         logLine("linux: opened the page as a window of %s", chrome.c_str());
         return false;   // on screen, but not a window of ours
     }
-    if (spawnDetached({"xdg-open", url})) logLine("linux: handed the page to xdg-open");
+    if (uf8::spawnDetachedNoInherit({"xdg-open", url})) logLine("linux: handed the page to xdg-open");
     else                                  logLine("linux: could not run xdg-open; open %s in a browser", url.c_str());
     return false;
 }

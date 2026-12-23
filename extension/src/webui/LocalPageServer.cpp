@@ -4,6 +4,7 @@
 #include "LocalPageServer.h"
 
 #include "../../orc/WebSocket.h"
+#include "../ChildProcess.h"
 
 #include <cctype>
 #include <chrono>
@@ -67,19 +68,6 @@ void randomBytes(unsigned char* out, std::size_t n)
 #endif
 }
 
-// ⛔ NO CHILD INHERITS A SOCKET OF THIS SERVER. Measured on Linux, 23.12.2026: a
-// browser started from REAPER kept the listening socket open after REAPER had
-// quit, port and all. Whatever the extension starts later (a browser, xdg-open,
-// a shell) gets none of these.
-void noInherit(sock_t s)
-{
-#if defined(_WIN32)
-    ::SetHandleInformation(reinterpret_cast<HANDLE>(s), HANDLE_FLAG_INHERIT, 0);
-#else
-    ::fcntl(s, F_SETFD, ::fcntl(s, F_GETFD) | FD_CLOEXEC);
-#endif
-}
-
 std::string makeToken()
 {
     unsigned char b[16];
@@ -110,7 +98,8 @@ std::string LocalPageServer::start(Serve serve, Log log)
     orc::sock::startup();
     const sock_t fd = ::socket(AF_INET, SOCK_STREAM, 0);
     if (fd == kNone) return {};
-    noInherit(fd);
+    // No program started from REAPER inherits this port (ChildProcess.h).
+    uf8::sockNoInherit(fd);
     sockaddr_in me{};
     me.sin_family      = AF_INET;
     me.sin_port        = 0;                         // the system picks
@@ -272,7 +261,7 @@ void LocalPageServer::loop(std::uintptr_t listenValue, std::string token, Serve 
                         const sock_t fd = ::accept(listenFd, reinterpret_cast<sockaddr*>(&peer), &len);
                         if (fd == kNone) break;
                         if (conns.size() >= kMaxConns) { orc::sock::closeSock(fd); continue; }
-                        noInherit(fd);
+                        uf8::sockNoInherit(fd);
                         orc::sock::setNonBlocking(fd);
                         orc::sock::noSigPipe(fd);
                         char ip[INET_ADDRSTRLEN] = {};

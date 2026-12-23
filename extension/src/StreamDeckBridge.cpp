@@ -36,6 +36,7 @@
   #define SD_POLL ::poll
 #endif
 
+#include "ChildProcess.h"   // sockNoInherit: after the socket headers above
 #include "WDL/jsonparse.h"
 #include "JsonTree.h"
 
@@ -223,6 +224,8 @@ void workerMain(int port, bool bindAll) {
 
     socket_t listenFd = ::socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
     if (listenFd == kInvalid) { g_running = false; netCleanup(); return; }
+    // No program started from REAPER inherits this port (ChildProcess.h).
+    uf8::sockNoInherit(listenFd);
 
     int yes = 1;
     setsockopt(listenFd, SOL_SOCKET, SO_REUSEADDR,
@@ -280,6 +283,7 @@ void workerMain(int port, bool bindAll) {
             if (readable.count(listenFd)) {
                 socket_t fd = ::accept(listenFd, nullptr, nullptr);
                 if (fd != kInvalid) {
+                    uf8::sockNoInherit(fd);
                     setNonBlocking(fd);
                     int one = 1;
                     setsockopt(fd, IPPROTO_TCP, TCP_NODELAY,

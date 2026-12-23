@@ -34,6 +34,7 @@
 #define REAPERAPI_IMPLEMENT
 #include "reaper_plugin.h"
 #include "LogPath.h"
+#include "ChildProcess.h"
 #include "webui/WebSpike.h"
 #include "webui/WebUi.h"
 #include "reaper_plugin_functions.h"
@@ -57480,9 +57481,9 @@ void reasixty_openUrl(const char* url)
     snprintf(cmd, sizeof(cmd), "/usr/bin/open '%s'", url);
     std::system(cmd);
 #else
-    char cmd[1024];
-    snprintf(cmd, sizeof(cmd), "xdg-open '%s' &", url);
-    std::system(cmd);
+    // ⛔ Not through system(): a browser that starts here would inherit REAPER's
+    // open sockets and hold their ports after REAPER has quit (ChildProcess.h).
+    uf8::spawnDetachedNoInherit({"xdg-open", url});
 #endif
 }
 
@@ -57507,9 +57508,8 @@ void reasixty_revealInFinder(const char* path)
     snprintf(cmd, sizeof(cmd), "/usr/bin/open '%s'", path);
     std::system(cmd);
 #else
-    char cmd[1024];
-    snprintf(cmd, sizeof(cmd), "xdg-open '%s' &", path);
-    std::system(cmd);
+    // As reasixty_openUrl: the file manager gets none of REAPER's sockets.
+    uf8::spawnDetachedNoInherit({"xdg-open", path});
 #endif
 }
 
