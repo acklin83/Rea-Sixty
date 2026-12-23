@@ -86,20 +86,33 @@ class Form {
     void row() { if (out_) item("tr").endObj(); }
     void cell() { if (out_) item("td").endObj(); }
     void tableEnd() { if (out_) item("endtable").endObj(); }
-    // A name with a light before it that is on for the one in use.
-    void marked(const std::string& text, bool on)
+    // A name with a light before it that is on for the one in use. `live`:
+    // the one in use is running right now (a scene on air), shown as that.
+    void marked(const std::string& text, bool on, bool live = false)
     {
         if (!out_) return;
-        item("marked").kv("text", text).kv("on", on).endObj();
+        item("marked").kv("text", text).kv("on", on).kv("live", live).endObj();
     }
-    // A line of text to type. `hint` shows while it is empty. `focus`: it takes
-    // the keyboard when it appears (a list's search field).
+    // What a link is doing, a light and the words: 0 off, 1 trying, 2 up, 3 gave up.
+    void status(int level, const std::string& text)
+    {
+        if (!out_) return;
+        item("status").kv("level", level).kv("text", text).endObj();
+    }
+    // A line of text to type, its label after it. `hint` shows while it is
+    // empty. `focus`: it takes the keyboard when it appears (a list's search
+    // field). `width`: in px, 0 = what the line has.
+    // ⛔ `secret`: a password. It is NEVER sent to the page: the page learns only
+    // that one is set, shows that, and sends a new one when it is typed. (Under
+    // Linux the page's address with its token is on the browser's command line,
+    // where another user of the machine can read it.)
     void input(const char* id, const char* label, const std::string& v, const char* hint,
                const std::function<void(const std::string&)>& set, const char* tip = nullptr, int indent = 0,
-               bool focus = false)
+               bool focus = false, int width = 0, bool secret = false)
     {
         if (out_) {
-            head("input", id, label, tip, indent).kv("v", v).kv("hint", hint ? hint : "").kv("focus", focus).endObj();
+            head("input", id, label, tip, indent).kv("v", secret ? std::string() : v).kv("hint", hint ? hint : "")
+                .kv("focus", focus).kv("w", width).kv("secret", secret).kv("has", secret && !v.empty()).endObj();
             return;
         }
         if (mine(id)) set(msg_->str);

@@ -237,15 +237,20 @@ function formPage(pageId) {
       update = d => { p.textContent = d.text; };
     } else if (it.k === 'marked') {
       const dot = el('i', 'dot acc'), t = el('span'); line.append(dot, t);
-      update = d => { dot.style.visibility = d.on ? '' : 'hidden'; t.textContent = d.text; };
+      update = d => { dot.style.visibility = d.on ? '' : 'hidden'; t.textContent = d.text; line.classList.toggle('live', !!(d.live && d.on)); };
+    } else if (it.k === 'status') {
+      const dot = el('i', 'dot'), t = el('span'); line.append(dot, t);
+      update = d => { dot.className = 'dot ' + ['off', 'try', '', 'bad'][d.level]; t.textContent = d.text; };
     } else if (it.k === 'input') {
       // Sent as it is typed, as the old window's field.
-      const lab = el('span', 'lbl'), n = el('input', 'inp'); n.type = 'text'; n.spellcheck = false;
+      const lab = el('span', 'lbl'), n = el('input', 'inp'); n.type = it.secret ? 'password' : 'text'; n.spellcheck = false;
+      if (it.w) { n.style.width = it.w + 'px'; n.style.flex = 'none'; }
       n.oninput = () => set(it.id, n.value);
       n.onkeydown = e => { if (e.key === 'Enter') n.blur(); };
-      line.append(lab, n);
+      line.append(n, lab);
       if (it.focus) focusNew = n;
-      update = d => { lab.textContent = d.label; lab.style.display = d.label ? '' : 'none'; n.placeholder = d.hint || ''; if (document.activeElement !== n && n.value !== d.v) n.value = d.v; };
+      // A password is not sent here: the field shows that one is set, and what is typed replaces it.
+      update = d => { lab.textContent = d.label; lab.style.display = d.label ? '' : 'none'; n.placeholder = d.has ? '\u2022\u2022\u2022\u2022\u2022\u2022\u2022\u2022' : (d.hint || ''); if (document.activeElement !== n && n.value !== d.v) n.value = d.v; };
     } else if (it.k === 'choice') {
       const b = el('button', 'mi'); b.onclick = () => send({ t: 'act', page: pageId, id: it.id }); line.appendChild(b); line.classList.add('ch');
       update = d => { b.textContent = d.label; b.classList.toggle('on', !!d.v); };
@@ -343,7 +348,7 @@ function formPage(pageId) {
       };
     }
     // A field that is rebuilt while it is typed in gets its text and cursor back (update below).
-    const field = line.querySelector('input[type=text]'); if (field && it.id) field.dataset.fid = it.id;
+    const field = line.querySelector('input[type=text],input[type=password]'); if (field && it.id) field.dataset.fid = it.id;
     // `host`: the line the control sits in, which is the one before it for `same`.
     let tip = null;
     const part = { line, host: line, update: d => { update(d); if (it.k === 'popup') return; if (d.tip && !tip) { tip = tipMark(d.tip); part.host.appendChild(tip); } if (tip) tip.title = d.tip || ''; } };
@@ -403,7 +408,7 @@ function formPage(pageId) {
       form.forEach((it, i) => { if (parts[i]) parts[i].update(it); });
       flow(root, cards);
       if (keep) {
-        const n = [...root.querySelectorAll('input[type=text]')].find(e => e.dataset.fid === keep.id);
+        const n = [...root.querySelectorAll('input')].find(e => e.dataset.fid === keep.id);
         if (n) { n.value = keep.v; n.focus(); try { n.setSelectionRange(keep.a, keep.b); } catch (e) { /* not a text field */ } }
       } else if (focusNew) { focusNew.focus(); }
       focusNew = null;

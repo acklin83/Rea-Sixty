@@ -8,6 +8,7 @@
 
 #include "FavouriteNames.h"
 #include "ParameterGroups.h"
+#include "webui/ModesBackends.h"
 
 #include <algorithm>
 #include <cstdint>
@@ -549,3 +550,16 @@ std::string settingsBoundKeysText(const char* builtin)
     return {};
 }
 } // namespace uf8
+
+// ── Modes › OBS ──
+std::string reasixty_orcModesDir() { return "/demo/orc/modes"; }
+int reasixty_importModesFromOrc() { return 12; }
+namespace uf8::webui::obs {
+static View g_obs = {true, "127.0.0.1", 4455, "", 2, "connected, OBS 31.0", {"Wide", "Close", "Desk"}, "Close"};
+View view() { return g_obs; }
+void setEnabled(bool on) { g_obs.enabled = on; }
+void setHost(const std::string& host) { g_obs.host = host; }
+void setPort(int port) { g_obs.port = port; }
+void setPassword(const std::string& password) { g_obs.password = password; }
+void refreshScenes() {}
+} // namespace uf8::webui::obs

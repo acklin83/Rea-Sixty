@@ -32,6 +32,7 @@ struct Item {
     std::string       k, id, text;   // text: what a field holds
     double            v = 0, lo = 0, hi = 0, step = 0;
     bool              on = false;
+    bool              secret = false, has = false;   // a password: never in the state, only that one is set
     std::vector<bool> optionOff;   // radio and combo: one per entry
 };
 
@@ -75,6 +76,8 @@ std::vector<Item> controls(const Shell& sh, bool* ok, std::vector<std::string>* 
         it.lo   = num(e, "min");
         it.hi   = num(e, "max");
         it.step = num(e, "step");
+        it.secret = str(e, "secret") == "true";
+        it.has    = str(e, "has") == "true";
         if (const wdl_json_element* opts = e->get_item_by_name("options"))
             for (int j = 0; opts->enum_item(j); ++j) it.optionOff.push_back(str(opts->enum_item(j), "off") == "true");
         out.push_back(it);
@@ -196,8 +199,17 @@ int walkShown(Shell& sh, const std::string& pane, const std::string& skip)
         } else if (it.k == "input") {
             list = setText(sh, pane, id, "Typed Name");
             const Item* q = find(list, id);
-            if (q && q->text != "Typed Name") fail(pane, id, "typed a text, the state says another");
-            list = setText(sh, pane, id, it.text.c_str());
+            if (it.secret) {
+                // ⛔ A password must not come back to the page, only that one is set.
+                if (q && !q->text.empty()) fail(pane, id, "a password is in the state the page gets");
+                if (q && !q->has) fail(pane, id, "typed a password, the state says none is set");
+                list = setText(sh, pane, id, "");
+                q = find(list, id);
+                if (q && q->has) fail(pane, id, "emptied the password, the state says one is set");
+            } else {
+                if (q && q->text != "Typed Name") fail(pane, id, "typed a text, the state says another");
+                list = setText(sh, pane, id, it.text.c_str());
+            }
         } else if (it.k == "button" || it.k == "choice") {
             list = set(sh, pane, id, "act", 0, false);
         } else {

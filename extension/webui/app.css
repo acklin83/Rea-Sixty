@@ -179,3 +179,7 @@ table.tbl{border-collapse:collapse;margin:8px 0}
 .card:not(.wide) .tbl td:first-child{white-space:nowrap}
 .card:not(.wide) .tbl td:last-child,.card:not(.wide) .tbl th:last-child{padding-right:0}
 .card:not(.wide) .tbl .sel{width:100%;max-width:none}
+.dot.try{background:var(--acc)}
+.dot.bad{background:var(--dng)}
+.fl.live{color:var(--ok)}
+.fl.live .dot{background:var(--ok)}

@@ -50,6 +50,16 @@ PANES = {
         ["webui/app.js", "src/webui/Model_Modes.cpp"],
         {"Modes", "modes_subtabs", "nav_per_surface", "nav_push_actions", "label", "uf8", "uc1", "uf1"},
     ),
+    "modes_import": (
+        "src/SettingsScreen.cpp", "static void drawImportFromOrc_",
+        ["webui/app.js", "src/webui/Model_Modes_Obs.cpp"],
+        set(),
+    ),
+    "modes_obs": (
+        "src/SettingsScreen.cpp", "static void drawObsTab_",
+        ["webui/app.js", "src/webui/Model_Modes_Obs.cpp"],
+        set(),
+    ),
     "favourites": (
         "src/SettingsScreen.cpp", "void SettingsScreen::drawFavourites",
         ["webui/app.js", "src/webui/Model_Favourites.cpp"],
