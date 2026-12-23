@@ -3,9 +3,11 @@
 // ⇨ IN PROGRESS (BAUPLAN stage 3). Here so far: the three devices drawn after
 // their photos with every control's real state, picking a control by click and
 // by a press on the surface, the rows under the device and the row at the
-// bottom. Not here yet: the editors (a key's, a soft-key's, a bank's, the jog
-// wheel's), the MIDI CC layer, the context menus, dragging. Until they are, the
-// pane is only listed for a developer (WebUiPages.cpp, ExtState web_wip).
+// bottom, a key's editor, and (Model_Bindings_Layers.cpp) the UF8's layer row,
+// the MIDI CC layer, the rows above the editor, the jog wheel's page, the menu
+// of a control and dragging one onto another. Not here yet: the editors of a
+// soft-key and a bank and their matrices. Until they are, the pane is only
+// listed for a developer (WebUiPages.cpp, ExtState web_wip).
 //
 // What a control looks like and what the displays show is SettingsScreen.cpp's,
 // through webui/BindingsBackend.h; the drawing is the page's (webui/devices.js).
@@ -47,6 +49,7 @@ void writeSurface(Json& o, const bw::Shown& v)
     o.endArr().kv("bank", v.uf1Bank).kv("small", "TRACK 1").endObj();
     o.key("uc1").obj().kv("seg", "001").key("lines").arr().str("MAIN").str("Track Name").str("Stereo Bus").endArr().endObj();
     o.endObj();
+    bindingsSurfaceDrag(o);
 }
 
 void describe(Form& f)
@@ -71,10 +74,25 @@ void describe(Form& f)
     if (f.done()) return;
 
     f.section("", nullptr, /*wide*/ true);
-    f.custom("surface", "surface", [&v](Json& o) { writeSurface(o, v); }, [](const Msg& m) { bw::pick(m.str); });
+    // The UF8's layer row first. On a MIDI CC layer its editor stands in place
+    // of the drawing and of the rows under it.
+    const bool ccLayer = v.device == 0 && bindingsLayerRow(f);
     if (f.done()) return;
+    if (ccLayer) {
+        bindingsCcLayer(f);
+        if (f.done()) return;
+    } else {
+        // The row has a card of its own, as in the mockup.
+        if (v.device == 0) f.section("", nullptr, /*wide*/ true);
+        f.custom("surface", "surface", [&v](Json& o) { writeSurface(o, v); },
+                 [](const Msg& m) { if (!bindingsSurfaceAct(m.str)) bw::pick(m.str); });
+        bindingsTileMenu(f);
+        if (f.done()) return;
+    }
 
-    if (v.device == 0) {
+    if (ccLayer) {
+        // Nothing under a CC layer's editor but the row at the bottom.
+    } else if (v.device == 0) {
         f.text("Scroll banks:");
         f.sameLine();
         f.radio("scroll", "", v.scrollByOne ? 1 : 0, {"by 8", "by 1"}, [](int i) { bw::setScrollByOne(i == 1); });
@@ -107,8 +125,13 @@ void describe(Form& f)
         }
     }
 
-    // The editor for the picked control.
+    // The rows that switch the surface's view or mode, then the editor for the
+    // picked control: a key's, or the jog wheel's page.
+    bindingsModeRows(f);
+    if (f.done()) return;
     bindingsEditor(f);
+    if (f.done()) return;
+    bindingsJogEditor(f);
     if (f.done()) return;
 
     // The row at the bottom: the UC1's bindings as a file, or the layer's.

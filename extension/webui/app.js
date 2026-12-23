@@ -371,6 +371,7 @@ function formPage(pageId) {
       // Sent as it is typed, as the old window's field.
       const lab = el('span', 'lbl'), n = el('input', 'inp'); n.type = it.secret ? 'password' : 'text'; n.spellcheck = false;
       if (it.w) { n.style.width = it.w + 'px'; n.style.flex = 'none'; }
+      if (it.max) n.maxLength = it.max;
       n.oninput = () => set(it.id, n.value);
       n.onkeydown = e => { if (e.key === 'Enter') n.blur(); };
       line.append(n, lab);
@@ -387,11 +388,27 @@ function formPage(pageId) {
       // control looks like comes with the state.
       const s = Surface.make(it.dev, {
         pick: slot => send({ t: 'act', page: pageId, id: it.id, v: slot }),
-        // A right click: the extension opens the menu for that control.
-        menu: slot => send({ t: 'act', page: pageId, id: it.id, v: 'ctx:' + slot }),
+        // A right click: the extension opens the menu for that control (a dial may have none where its key has).
+        menu: (slot, kind) => send({ t: 'act', page: pageId, id: it.id, v: 'ctx:' + slot + (kind === 'knob' ? ':dial' : '') }),
+        // A control dropped on another: the extension decides what that does.
+        drop: (from, to, mods) => send({ t: 'act', page: pageId, id: it.id, v: 'drop:' + from + ':' + to + ':' + mods }),
       });
       line.classList.add('surf'); line.appendChild(s.root);
       update = d => s.update(d);
+    } else if (it.k === 'cells') {
+      // A row of cells one of which is picked (a CC page's controls, its colours).
+      const row = el('span', 'cells'); line.appendChild(row);
+      update = d => {
+        if (row.children.length !== d.cells.length) {
+          row.textContent = '';
+          d.cells.forEach((c, i) => { const b = el('button', 'cell'); b.type = 'button'; b.onclick = () => send({ t: 'act', page: pageId, id: it.id, v: i }); row.appendChild(b); });
+        }
+        d.cells.forEach((c, i) => {
+          const b = row.children[i];
+          b.textContent = c.t; b.className = 'cell' + (c.sw ? ' sw' : '') + (c.on ? ' on' : '') + (c.tint >= 0 && !c.sw ? ' tint' : '');
+          if (c.tint >= 0) b.style.setProperty('--c', '#' + c.tint.toString(16).padStart(6, '0')); else b.style.removeProperty('--c');
+        });
+      };
     } else if (it.k === 'link') {
       const b = el('button', 'lnk'); b.onclick = () => send({ t: 'act', page: pageId, id: it.id }); line.appendChild(b);
       update = d => { b.textContent = d.label; b.title = d.hover || ''; };
@@ -439,6 +456,7 @@ function formPage(pageId) {
       const wrap = el('span', 'pop' + (it.field ? ' fld' : '')), b = el('button', it.field ? 'sel' : 'bt sm'), menu = el('div', 'menu'), head = el('h5'), list = el('div', 'mlist');
       const me = { wrap, open: false, close: () => set(it.id, false) };
       b.onclick = () => set(it.id, !me.open);
+      if (it.w) { wrap.style.width = it.w + 'px'; wrap.style.flex = 'none'; }
       menu.append(head, list); wrap.append(b, menu); line.appendChild(wrap); popups.push(me);
       line.menu = list;
       update = d => { me.open = !!d.v; b.textContent = d.label; b.title = d.tip || ''; head.textContent = d.title || ''; head.style.display = d.title ? '' : 'none'; menu.style.display = d.v ? '' : 'none';
@@ -531,7 +549,8 @@ function formPage(pageId) {
     const field = line.querySelector('input[type=text],input[type=password]'); if (field && it.id) field.dataset.fid = it.id;
     // `host`: the line the control sits in, which is the one before it for `same`.
     let tip = null;
-    const part = { line, host: line, update: d => { update(d); if (it.k === 'popup') return; if (d.tip && !tip) { tip = tipMark(d.tip); part.host.appendChild(tip); } if (tip) tip.title = d.tip || ''; } };
+    // `tail`: the control's own last element, once it is placed. Its tip goes after that, not after what shares the line behind it.
+    const part = { line, host: line, tail: null, update: d => { update(d); if (it.k === 'popup') return; if (d.tip && !tip) { tip = tipMark(d.tip); if (part.tail && part.tail.parentNode === part.host) part.tail.after(tip); else part.host.appendChild(tip); } if (tip) tip.title = d.tip || ''; } };
     return part;
   };
   return {
@@ -600,6 +619,7 @@ function formPage(pageId) {
           const part = make(it);
           if (it.same && last) { last.classList.add('row'); while (part.line.firstChild) last.appendChild(part.line.firstChild); part.host = last; }
           else { host.appendChild(part.line); last = part.line; }
+          part.tail = part.host.lastChild;
           parts.push(part);
           // What follows a list that folds out (a popup, a menu, a menu inside
           // it, a dialog), up to its end, is what is in it.

@@ -20,6 +20,10 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 
+# The files of the Bindings pane's web page.
+BINDINGS_PAGE = ["webui/app.js", "webui/devices.js", "src/webui/Model_Bindings.cpp",
+                 "src/webui/Model_Bindings_Editor.cpp", "src/webui/Model_Bindings_Layers.cpp"]
+
 # pane: (source file, function, files of the web page, literals that are not text)
 PANES = {
     "about": (
@@ -135,6 +139,68 @@ PANES = {
     "behaviour": (
         "src/SettingsScreen_General.cpp", "void SettingsScreen::drawBehaviour",
         ["webui/app.js", "src/webui/Model_Behaviour.cpp"],
+        set(),
+    ),
+    # ── Bindings: the parts that have moved. The pane's own function
+    # (drawBindings) is added when its last part has; until then each part is
+    # held to the function that draws it. A text the ImGui pane and the web
+    # window both take from one constant or function (the notices of a column,
+    # a row's status) is in neither list: it cannot differ.
+    # A key's editor: the header, the columns, the LED block, "Clear binding",
+    # and the jog wheel's page.
+    "bindings_editor": (
+        "src/SettingsScreen.cpp", "void drawBindingEditor", BINDINGS_PAGE,
+        # Ids of the old editor's rows, columns and popups, never shown.
+        {"jogmode_", "lp_col_disabled", "sp_col_sel", "dp_pl", "palette_"},
+    ),
+    "bindings_slot": (
+        "src/SettingsScreen.cpp", "bool drawSlotPicker", BINDINGS_PAGE,
+        # The id of the old editor's colour popup, never shown.
+        {"palette_"},
+    ),
+    "bindings_action": (
+        "src/SettingsScreen.cpp", "bool drawActionPicker", BINDINGS_PAGE,
+        # The ids of the five radios and a built-in's internal name, never
+        # shown. "Display label" with its hint is only drawn for a UF8 soft-key
+        # whose caller hands the picker a label (controlHasDisplayLabel_): a
+        # key's editor never does, so the web key editor has no such field.
+        {"rd_none", "rd_reaper", "rd_kbd", "rd_native", "rd_midi", "obs_scene_recall",
+         "Display label", "shown on the UF8 LCD"},
+    ),
+    "bindings_chord": (
+        "src/SettingsScreen.cpp", "static bool drawKeyboardChordField", BINDINGS_PAGE,
+        set(),
+    ),
+    "bindings_ring": (
+        "src/SettingsScreen.cpp", "static void drawEncoderRingEditor_", BINDINGS_PAGE,
+        # The id of a row, never shown.
+        {"encmode_"},
+    ),
+    # "View:", "Encoder mode:", "Jog Mode:" above the editor.
+    "bindings_rows": (
+        "src/SettingsScreen.cpp", "static void drawEditorModeRows_", BINDINGS_PAGE,
+        set(),
+    ),
+    # The menu of a control of the drawings.
+    "bindings_menu": (
+        "src/SettingsScreen.cpp", "void renderBindingContextMenu_", BINDINGS_PAGE,
+        set(),
+    ),
+    # The UF8's layer row and the MIDI CC layer's editor.
+    "bindings_layer_row": (
+        "src/SettingsScreen_MidiCc.cpp", "bool drawUf8LayerKindRow", BINDINGS_PAGE,
+        set(),
+    ),
+    "bindings_cc_layer": (
+        "src/SettingsScreen_MidiCc.cpp", "bool drawLayerBlock_", BINDINGS_PAGE,
+        set(),
+    ),
+    "bindings_cc_grid": (
+        "src/SettingsScreen_MidiCc.cpp", "void drawUf8MidiCcLayer", BINDINGS_PAGE,
+        set(),
+    ),
+    "bindings_cc_control": (
+        "src/SettingsScreen_MidiCc.cpp", "bool drawControlEditor_", BINDINGS_PAGE,
         set(),
     ),
 }

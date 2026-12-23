@@ -118,3 +118,11 @@
 .sfc .dve{display:grid;grid-template-columns:1fr 1fr;gap:14px;max-width:720px;margin:12px auto 0}
 .sfc .dve .kt{font-size:10.5px;font-weight:600;letter-spacing:.06em;color:var(--dim);text-align:center;margin:0 0 4px}
 .sfc .dve .dvr{display:flex;flex-wrap:wrap;gap:6px;align-items:center;justify-content:center}
+
+/* ── Dragging a control onto another of its family ─────────────────────────── */
+/* The control the drop would land on */
+.sfc .kb.drop{outline:2px dashed var(--acc-ink);outline-offset:2px}
+.sfc.dragging,.sfc.dragging .kb{cursor:grabbing}
+/* What the drop will do, at the pointer ("Move binding" / "Copy binding") */
+.sfc-drag{position:fixed;z-index:80;pointer-events:none;padding:3px 8px;border-radius:5px;white-space:nowrap;
+  background:var(--menu);border:1px solid var(--bt-bd);color:var(--fg);font-size:11.5px;box-shadow:0 4px 14px rgba(0,0,0,.4)}

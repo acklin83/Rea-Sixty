@@ -108,13 +108,15 @@ class Form {
     // that one is set, shows that, and sends a new one when it is typed. (Under
     // Linux the page's address with its token is on the browser's command line,
     // where another user of the machine can read it.)
+    // `maxLen`: the most characters the field takes (a name a display shows), 0 = any.
     void input(const char* id, const char* label, const std::string& v, const char* hint,
                const std::function<void(const std::string&)>& set, const char* tip = nullptr, int indent = 0,
-               bool focus = false, int width = 0, bool secret = false)
+               bool focus = false, int width = 0, bool secret = false, int maxLen = 0)
     {
         if (out_) {
             head("input", id, label, tip, indent).kv("v", secret ? std::string() : v).kv("hint", hint ? hint : "")
-                .kv("focus", focus).kv("w", width).kv("secret", secret).kv("has", secret && !v.empty()).endObj();
+                .kv("focus", focus).kv("w", width).kv("secret", secret).kv("has", secret && !v.empty()).kv("max", maxLen)
+                .endObj();
             return;
         }
         if (mine(id)) set(msg_->str);
@@ -198,13 +200,14 @@ class Form {
     //     if (f.popup("grp", "Grp 1, 3", "A track in any ticked group…")) { f.toggle(…); }
     //     f.popupEnd();
     // `field`: it looks like a list to choose from (its label is what is chosen).
+    // `width`: of such a field in px, 0 = what the line has.
     bool popup(const char* id, const std::string& label, const char* title, const std::string& tip = {},
-               bool same = false, bool field = false)
+               bool same = false, bool field = false, int width = 0)
     {
         const bool open = openPopup() == id;
         if (out_) {
             head("popup", id, label.c_str(), tip.c_str(), 0).kv("same", same).kv("v", open).kv("title", title ? title : "")
-                .kv("field", field).endObj();
+                .kv("field", field).kv("w", width).endObj();
             return open;
         }
         if (mine(id)) {
@@ -274,10 +277,11 @@ class Form {
     }
     // Plain text. `same`: on the line of the control before it. `width`: the
     // least it takes in px, so the texts of several lines form a column.
-    void text(const std::string& text, int indent = 0, bool same = false, int width = 0)
+    // `tip`: what it explains, shown beside it.
+    void text(const std::string& text, int indent = 0, bool same = false, int width = 0, const char* tip = nullptr)
     {
         if (!out_) return;
-        item("text").kv("text", text).kv("indent", indent).kv("same", same).kv("w", width).endObj();
+        item("text").kv("text", text).kv("indent", indent).kv("same", same).kv("w", width).kv("tip", tip ? tip : "").endObj();
     }
     // The control named next stands on the line of the one before it, whatever
     // its kind (ImGui's SameLine).
