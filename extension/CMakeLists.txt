@@ -308,6 +308,39 @@ add_custom_command(
 add_custom_target(reasixty_mode_banner_lua_gen ALL
     DEPENDS ${REASIXTY_MODE_BANNER_LUA_HEADER})
 
+# The typeface of the focused-track panel and the mode banner (Archivo, two
+# weights, with its licence), embedded the same way. The extension writes the
+# three files to <ResourcePath>/Scripts/rea-sixty/fonts/ on load, and the two
+# scripts load the .ttf files from there through ReaImGui.
+set(REASIXTY_COMPANION_FONT_HEADERS "")
+foreach(pair
+        "Archivo-Regular.ttf|companion_font_regular_ttf.h|kCompanionFontRegular"
+        "Archivo-SemiBold.ttf|companion_font_semibold_ttf.h|kCompanionFontSemiBold"
+        "OFL-Archivo.txt|companion_font_licence_txt.h|kCompanionFontLicence")
+    string(REPLACE "|" ";" parts "${pair}")
+    list(GET parts 0 font_file)
+    list(GET parts 1 font_header)
+    list(GET parts 2 font_symbol)
+    set(font_src "${CMAKE_CURRENT_SOURCE_DIR}/scripts/fonts/${font_file}")
+    set(font_out "${CMAKE_CURRENT_BINARY_DIR}/generated/${font_header}")
+    add_custom_command(
+        OUTPUT ${font_out}
+        COMMAND ${CMAKE_COMMAND}
+            -DSRCFILE=${font_src}
+            -DOUTFILE=${font_out}
+            -DSYMBOL=${font_symbol}
+            -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/embed_factory_bundle.cmake
+        DEPENDS
+            ${font_src}
+            ${CMAKE_CURRENT_SOURCE_DIR}/cmake/embed_factory_bundle.cmake
+        COMMENT "Embedding scripts/fonts/${font_file}"
+        VERBATIM
+    )
+    list(APPEND REASIXTY_COMPANION_FONT_HEADERS ${font_out})
+endforeach()
+add_custom_target(reasixty_companion_fonts_gen ALL
+    DEPENDS ${REASIXTY_COMPANION_FONT_HEADERS})
+
 # Bake the canonical user manual (docs/user-manual.md) into a header so the
 # Settings → Manual tab renders it offline, always in lockstep with the repo
 # doc — no second copy to maintain, no runtime file to ship.
@@ -698,6 +731,7 @@ add_dependencies(reaper_uf8 reasixty_inserts_overlay_lua_gen)
 add_dependencies(reaper_uf8 reasixty_assignment_hud_lua_gen)
 add_dependencies(reaper_uf8 reasixty_focused_panel_lua_gen)
 add_dependencies(reaper_uf8 reasixty_mode_banner_lua_gen)
+add_dependencies(reaper_uf8 reasixty_companion_fonts_gen)
 add_dependencies(reaper_uf8 reasixty_user_manual_gen)
 add_dependencies(reaper_uf8 reasixty_webui_gen)
 set_source_files_properties(src/webui/WebUi.cpp
@@ -914,6 +948,30 @@ if(NOT WIN32)
     target_include_directories(test_protocol PRIVATE src)
     enable_testing()
     add_test(NAME protocol COMMAND test_protocol)
+
+    # The two companion scripts that stay ReaImGui (focused-track panel, mode
+    # banner), run for a few frames against a stand-in for REAPER and ReaImGui:
+    # nothing left pushed after a frame, Archivo and the system font where
+    # Archivo lacks a sign, factory and stored colours
+    # (tests/companion_scripts_test.lua says what it holds them to). Needs a Lua
+    # of 5.3 or newer on the build machine (REAPER's own is 5.4); left out
+    # without one.
+    find_program(LUA_EXECUTABLE NAMES lua lua5.4 lua5.3)
+    set(REASIXTY_LUA_OK 1)
+    if(LUA_EXECUTABLE)
+        execute_process(
+            COMMAND ${LUA_EXECUTABLE} -e "assert(math.type and string.unpack)"
+            RESULT_VARIABLE REASIXTY_LUA_OK OUTPUT_QUIET ERROR_QUIET)
+    endif()
+    if(LUA_EXECUTABLE AND REASIXTY_LUA_OK EQUAL 0)
+        add_test(NAME companion_scripts
+            COMMAND ${LUA_EXECUTABLE}
+                ${CMAKE_CURRENT_SOURCE_DIR}/tests/companion_scripts_test.lua
+                ${CMAKE_CURRENT_SOURCE_DIR}/scripts
+                ${CMAKE_CURRENT_BINARY_DIR}/companion_scripts_test)
+    else()
+        message(STATUS "No Lua 5.3+ interpreter: ctest companion_scripts is left out")
+    endif()
 
     # Press / Toggle on a key (Frank 2026-09-28): what fires on press and
     # release per kind of action, the modifiers, the editor's choice, the load

@@ -79,6 +79,32 @@ local function csRgb() return math.floor(num("overlay_cs_col", 0xFFFF00)) & 0xFF
 local function bcRgb() return math.floor(num("overlay_bc_col", 0xFF0000)) & 0xFFFFFF end
 
 ------------------------------------------------------------------------
+-- Look: the colours of the web settings window (extension/webui/app.css,
+-- dark), by the names they have there. The floating windows are dark in both
+-- themes. Background and border are the FACTORY values only: what the user
+-- picked under Customize is stored and wins. The CS and BC colours are the
+-- product-wide ones above and are not part of this.
+------------------------------------------------------------------------
+local C = {
+  card   = 0x24262C,   -- --c1     window
+  bd     = 0x30333A,   -- --bd     window border, drop-down border
+  fg     = 0xF1F2F4,   -- --fg     plug-in name, text in controls and menus
+  dim    = 0x989DA8,   -- --dim    value, the label in front of a control
+  faint  = 0x6C717B,   -- --faint  nothing there, a greyed menu row
+  track  = 0xB0B0BC,   --          track name (.tn in the mockup)
+  param  = 0xA8C6F0,   --          parameter name (.pa in the mockup)
+  inset  = 0x101114,   -- --in     drop-down
+  hov    = 0x202227,   -- --hov    drop-down under the pointer
+  bt     = 0x33363E,   -- --bt1    button; the ticked row's ground in a list
+  btHov  = 0x393C45,   --          button under the pointer (--bt1, 12 % brighter)
+  btDown = 0x2A2D34,   -- --bt2    button held
+  btBd   = 0x3D4049,   -- --bt-bd  button and menu border, menu rule, row under the pointer
+  menu   = 0x2B2E35,   -- --menu   menu, drop-down list
+  acc    = 0xF2C94C,   -- --acc    a tick
+  ok     = 0x62E07A,   -- --ok     the mode-change line
+}
+
+------------------------------------------------------------------------
 -- Focused-track data — ported verbatim from rea_sixty_focused_panel.lua
 ------------------------------------------------------------------------
 local function readActive()
@@ -322,12 +348,300 @@ local ctx  = reaper.ImGui_CreateContext('Rea-Sixty Focused Panel', DOCK_CFG)
 -- time, so we create+attach ONCE (2nd arg = style flags, not px) and just push a
 -- different px each frame. (Pre-0.10 baked the size into CreateFont — if this
 -- spike ever runs on an older ReaImGui, switch to recreate-on-change.)
-local font = reaper.ImGui_CreateFont('sans-serif', 0)
-reaper.ImGui_Attach(ctx, font)
+--
+-- Archivo, as in the settings window: Regular and SemiBold, two .ttf files the
+-- extension writes to Scripts/rea-sixty/fonts/ when it loads (ReaImGui reads a
+-- font from a file, CreateFontFromFile, v0.10+). They hold Latin only, 230
+-- characters, and a font from a file gets NO stand-in for a character it
+-- lacks, unlike a system font. So every text is cut into runs: Archivo draws
+-- what it has, 'sans-serif' draws the rest (the arrows, the grip, a track name
+-- in another script), as it drew everything before. No file, an older
+-- ReaImGui, a file that will not load: everything is 'sans-serif', as before.
+--
+-- This block is the same in rea_sixty_mode_banner.lua. Keep them equal.
+local sans = reaper.ImGui_CreateFont('sans-serif', 0)
+reaper.ImGui_Attach(ctx, sans)
 local function fontPx()
   return math.max(8, math.floor(num("focused_panel_font", 18)))
 end
 local font_px = fontPx()
+
+-- The characters a TrueType file can draw: its cmap, format 4 (the Basic
+-- Multilingual Plane; the Latin subset has nothing above it). nil when the
+-- file is not there or is not a TrueType file.
+local function readGlyphs(path)
+  local f = io.open(path, "rb")
+  if not f then return nil end
+  local d = f:read("*a"); f:close()
+  if not d or #d < 12 or d:sub(1, 4) ~= "\0\1\0\0" then return nil end
+  local ok, has = pcall(function()
+    local cmap
+    for i = 0, string.unpack(">I2", d, 5) - 1 do
+      local tag, _, off = string.unpack(">c4I4I4", d, 13 + 16 * i)
+      if tag == "cmap" then cmap = off end
+    end
+    if not cmap then return nil end
+    local set, any = {}, false
+    for i = 0, string.unpack(">I2", d, cmap + 3) - 1 do
+      local sub = cmap + string.unpack(">I4", d, cmap + 9 + 8 * i)
+      if string.unpack(">I2", d, sub + 1) == 4 then
+        local segs2   = string.unpack(">I2", d, sub + 7)
+        local endAt   = sub + 14
+        local startAt = endAt + segs2 + 2
+        local deltaAt = startAt + segs2
+        local rangeAt = deltaAt + segs2
+        for k = 0, segs2 - 2, 2 do
+          local last  = string.unpack(">I2", d, endAt   + k + 1)
+          local first = string.unpack(">I2", d, startAt + k + 1)
+          local delta = string.unpack(">I2", d, deltaAt + k + 1)
+          local range = string.unpack(">I2", d, rangeAt + k + 1)
+          for c = first, math.min(last, 0xFFFE) do
+            local g
+            if range == 0 then
+              g = (c + delta) & 0xFFFF
+            else
+              g = string.unpack(">I2", d, rangeAt + k + range + 2 * (c - first) + 1)
+              if g ~= 0 then g = (g + delta) & 0xFFFF end
+            end
+            if g ~= 0 then set[c] = true; any = true end
+          end
+        end
+      end
+    end
+    return any and set or nil
+  end)
+  return ok and has or nil
+end
+
+local FONT_DIR = reaper.GetResourcePath() .. "/Scripts/rea-sixty/fonts/"
+local glyphs   = nil    -- what Archivo can draw; nil = Archivo is not in use
+local regular  = nil    -- ImGui_Font, weight 400
+local semibold = nil    -- ImGui_Font, weight 600; regular stands in without it
+local base     = sans   -- what the window pushed for this frame
+local runCache, runCount = {}, 0
+
+local function loadFace(file)
+  if not reaper.ImGui_CreateFontFromFile then return nil end
+  local path = FONT_DIR .. file
+  local has  = readGlyphs(path)
+  if not has then return nil end
+  local ok, f = pcall(reaper.ImGui_CreateFontFromFile, path)
+  if not ok or not f then return nil end
+  if not pcall(reaper.ImGui_Attach, ctx, f) then return nil end
+  return f, has
+end
+regular, glyphs = loadFace("Archivo-Regular.ttf")
+if regular then semibold = loadFace("Archivo-SemiBold.ttf") end
+
+-- Push a font at the size in use. ReaImGui opens a font file inside PushFont,
+-- when the font is first used and again after it went unused for a while, and
+-- raises when it cannot make a font of it. Then Archivo is given up for good
+-- and the system font is pushed in its place: one push to pop, either way.
+local function pushFont(f)
+  if f ~= sans then
+    if pcall(reaper.ImGui_PushFont, ctx, f, font_px) then return end
+    regular, semibold, glyphs = nil, nil, nil
+    runCache, runCount = {}, 0
+  end
+  reaper.ImGui_PushFont(ctx, sans, font_px)
+end
+
+-- The window's font for one frame. Remembered, so that a piece of text in
+-- that font pushes nothing.
+local function pushBaseFont()
+  base = regular or sans
+  pushFont(base)
+  if not regular then base = sans end
+end
+
+-- The font for a piece of text: Archivo in the asked weight when it can draw
+-- the piece, else the system font.
+local function faceFont(covered, bold)
+  if not regular or not covered then return sans end
+  if bold and semibold then return semibold end
+  return regular
+end
+
+-- Cut a text into pieces Archivo can draw and pieces it cannot:
+-- { { text, covered }, ... }. Lenient with broken UTF-8 (a name comes from
+-- wherever it comes from): a stray byte is a piece Archivo cannot draw. A
+-- space stays with the piece in front of it. Kept, because the same few
+-- strings are drawn every frame.
+local function textRuns(s)
+  local runs = runCache[s]
+  if runs then return runs end
+  runs = {}
+  if not glyphs or s == "" then
+    runs[1] = { s, glyphs ~= nil }
+  else
+    local from, kind, pos, len = 1, nil, 1, #s
+    while pos <= len do
+      local a, b = s:find("^[\0-\127\194-\253][\128-\191]*", pos)
+      local covered = false
+      if a then
+        local n, c = b - a + 1, s:byte(a)
+        if n == 2 then
+          c = ((c & 0x1F) << 6) | (s:byte(a + 1) & 0x3F)
+        elseif n == 3 then
+          c = ((c & 0x0F) << 12) | ((s:byte(a + 1) & 0x3F) << 6) | (s:byte(a + 2) & 0x3F)
+        elseif n > 3 then
+          c = -1                               -- above the BMP: not in the file
+        end
+        covered = glyphs[c] == true
+        if c == 0x20 and kind ~= nil then covered = kind end
+      else
+        b = pos
+      end
+      if kind == nil then
+        kind = covered
+      elseif covered ~= kind then
+        runs[#runs + 1] = { s:sub(from, pos - 1), kind }
+        from, kind = pos, covered
+      end
+      pos = b + 1
+    end
+    runs[#runs + 1] = { s:sub(from), kind }
+  end
+  if runCount >= 256 then runCache, runCount = {}, 0 end
+  runCache[s] = runs
+  runCount = runCount + 1
+  return runs
+end
+
+-- One piece of coloured text, each run in the font that can draw it. Several
+-- runs are one group, so the caller can still ask about "the last item".
+local function text(col, s, bold)
+  local runs = textRuns(s)
+  local many = #runs > 1
+  if many then reaper.ImGui_BeginGroup(ctx) end
+  for i, r in ipairs(runs) do
+    if i > 1 then reaper.ImGui_SameLine(ctx, 0, 0) end
+    local f = faceFont(r[2], bold)
+    local push = f ~= base
+    if push then pushFont(f) end
+    reaper.ImGui_TextColored(ctx, col, r[1])
+    if push then reaper.ImGui_PopFont(ctx) end
+  end
+  if many then reaper.ImGui_EndGroup(ctx) end
+end
+
+-- The width text() will take.
+local function textWidth(s, bold)
+  local w = 0
+  for _, r in ipairs(textRuns(s)) do
+    local f = faceFont(r[2], bold)
+    local push = f ~= base
+    if push then pushFont(f) end
+    w = w + reaper.ImGui_CalcTextSize(ctx, r[1])
+    if push then reaper.ImGui_PopFont(ctx) end
+  end
+  return w
+end
+
+-- A control's label is one piece and takes one font: Archivo when it can draw
+-- every sign of it, else the system font (the two arrows, the grip, a set or
+-- bank named in another script). `label` may carry an "##id" tail. Returns
+-- whether a font was pushed; the caller pops it.
+local function pushLabelFont(label)
+  if base == sans then return false end
+  local shown = label:match("^(.-)##") or label
+  for _, r in ipairs(textRuns(shown)) do
+    if not r[2] then
+      pushFont(sans)
+      return true
+    end
+  end
+  return false
+end
+
+-- Distances of the mockup. It gives them for its 18 px line; they follow the
+-- font size the user has set: 14 between two blocks on a row, 8 between two
+-- rows, 5 between the two arrows of a pair.
+local function sc(px) return math.max(1, math.floor(px * font_px / 18 + 0.5)) end
+
+-- Button, drop-down and list row in the look of the settings window. The
+-- colours and the frame are pushed once around the content (pushControlLook);
+-- these add what differs per control and the font for the label.
+local function button(label)
+  local pushed = pushLabelFont(label)
+  local rv = reaper.ImGui_Button(ctx, label)
+  if pushed then reaper.ImGui_PopFont(ctx) end
+  return rv
+end
+
+local function selectable(label, selected)
+  local pushed = pushLabelFont(label)
+  local rv = reaper.ImGui_Selectable(ctx, label, selected)
+  if pushed then reaper.ImGui_PopFont(ctx) end
+  return rv
+end
+
+-- The drop-down: dark inset, thin border, no arrow box of its own. Open, its
+-- list keeps the row pitch lists have always had here; end it with endCombo().
+--
+-- Its text keeps the 4 px from the left edge it always had, not the mockup's
+-- 9: the widths are fixed (168 and 150), and "Instance Scroll (all)" is 140 px
+-- wide in Archivo at 18, which is exactly what 168 leaves beside the arrow.
+local function beginCombo(id, preview)
+  reaper.ImGui_PushStyleColor(ctx, reaper.ImGui_Col_Border(),        rgba(C.bd))
+  reaper.ImGui_PushStyleColor(ctx, reaper.ImGui_Col_Button(),        rgba(C.inset))
+  reaper.ImGui_PushStyleColor(ctx, reaper.ImGui_Col_ButtonHovered(), rgba(C.hov))
+  reaper.ImGui_PushStyleVar(ctx, reaper.ImGui_StyleVar_FrameRounding(), 6)
+  reaper.ImGui_PushStyleVar(ctx, reaper.ImGui_StyleVar_FramePadding(), 4, 3)
+  local pushed = pushLabelFont(preview)
+  local open = reaper.ImGui_BeginCombo(ctx, id, preview)
+  if pushed then reaper.ImGui_PopFont(ctx) end
+  reaper.ImGui_PopStyleVar(ctx, 2)
+  reaper.ImGui_PopStyleColor(ctx, 3)
+  if open then
+    reaper.ImGui_PushStyleVar(ctx, reaper.ImGui_StyleVar_ItemSpacing(), 8, 4)
+  end
+  return open
+end
+local function endCombo()
+  reaper.ImGui_PopStyleVar(ctx, 1)
+  reaper.ImGui_EndCombo(ctx)
+end
+
+-- Around the panel's content: the colours and the frame of its controls, and
+-- the row pitch. Around the right-click menu: the colours only (pushMenuLook),
+-- so the menu keeps the measures it had.
+local function pushMenuLook()
+  reaper.ImGui_PushStyleColor(ctx, reaper.ImGui_Col_Text(),          rgba(C.fg))
+  reaper.ImGui_PushStyleColor(ctx, reaper.ImGui_Col_TextDisabled(),  rgba(C.faint))
+  reaper.ImGui_PushStyleColor(ctx, reaper.ImGui_Col_PopupBg(),       rgba(C.menu))
+  reaper.ImGui_PushStyleColor(ctx, reaper.ImGui_Col_Border(),        rgba(C.btBd))
+  reaper.ImGui_PushStyleColor(ctx, reaper.ImGui_Col_Separator(),     rgba(C.btBd))
+  reaper.ImGui_PushStyleColor(ctx, reaper.ImGui_Col_Header(),        rgba(C.bt))
+  reaper.ImGui_PushStyleColor(ctx, reaper.ImGui_Col_HeaderHovered(), rgba(C.btBd))
+  reaper.ImGui_PushStyleColor(ctx, reaper.ImGui_Col_HeaderActive(),  rgba(C.btBd))
+  reaper.ImGui_PushStyleVar(ctx, reaper.ImGui_StyleVar_PopupRounding(), 9)
+  -- The window's own padding is taken at Begin; from here on the value is the
+  -- one menus, lists and tooltips have always had.
+  reaper.ImGui_PushStyleVar(ctx, reaper.ImGui_StyleVar_WindowPadding(), 8, 8)
+end
+local function popMenuLook()
+  reaper.ImGui_PopStyleVar(ctx, 2)
+  reaper.ImGui_PopStyleColor(ctx, 8)
+end
+
+local function pushControlLook()
+  reaper.ImGui_PushStyleColor(ctx, reaper.ImGui_Col_Button(),         rgba(C.bt))
+  reaper.ImGui_PushStyleColor(ctx, reaper.ImGui_Col_ButtonHovered(),  rgba(C.btHov))
+  reaper.ImGui_PushStyleColor(ctx, reaper.ImGui_Col_ButtonActive(),   rgba(C.btDown))
+  reaper.ImGui_PushStyleColor(ctx, reaper.ImGui_Col_FrameBg(),        rgba(C.inset))
+  reaper.ImGui_PushStyleColor(ctx, reaper.ImGui_Col_FrameBgHovered(), rgba(C.hov))
+  reaper.ImGui_PushStyleColor(ctx, reaper.ImGui_Col_FrameBgActive(),  rgba(C.hov))
+  reaper.ImGui_PushStyleColor(ctx, reaper.ImGui_Col_CheckMark(),      rgba(C.acc))
+  reaper.ImGui_PushStyleVar(ctx, reaper.ImGui_StyleVar_FrameRounding(),   7)
+  reaper.ImGui_PushStyleVar(ctx, reaper.ImGui_StyleVar_FrameBorderSize(), 1)
+  reaper.ImGui_PushStyleVar(ctx, reaper.ImGui_StyleVar_FramePadding(),    9, 3)
+  reaper.ImGui_PushStyleVar(ctx, reaper.ImGui_StyleVar_ItemSpacing(),     8, sc(8))
+end
+local function popControlLook()
+  reaper.ImGui_PopStyleVar(ctx, 4)
+  reaper.ImGui_PopStyleColor(ctx, 7)
+end
 
 -- Restore saved position/size (own keys → coexists with composite panel).
 local function loadRect()
@@ -382,18 +696,17 @@ end
 
 local function segment(tag, tagRgb, name, pn, pv, trk, trkRgb, openTr, openIdx)
   local lit = name ~= nil
-  local dim = lit and 0xB0B0BC or 0x6A6A74
+  local dim = lit and C.track or C.faint
   -- Track name position: before (default) or after the CS/BC tag+name+param.
   local after = reaper.GetExtState(SECT, "focused_panel_track_after") == "1"
 
   if trk ~= nil and not after then
-    reaper.ImGui_TextColored(ctx, rgba(trkRgb or dim), (trk or "") .. "  ")
+    text(rgba(trkRgb or dim), (trk or "") .. "  ")
     reaper.ImGui_SameLine(ctx, 0, 0)
   end
-  reaper.ImGui_TextColored(ctx, rgba(tagRgb), tag .. " ")
+  text(rgba(tagRgb), tag .. " ", true)          -- the tag is the bold one
   reaper.ImGui_SameLine(ctx, 0, 0)
-  reaper.ImGui_TextColored(ctx, rgba(lit and 0xEDEDF2 or 0x6A6A74),
-    name or "\xE2\x80\x94")
+  text(rgba(lit and C.fg or C.faint), name or "\xE2\x80\x94")
   -- Click the plug-in name → float/unfloat its FX window (hand cursor = affordance).
   if lit and openTr and openIdx and openIdx >= 0
      and reaper.GetExtState(SECT, "focused_panel_open_click") ~= "0" then
@@ -404,15 +717,15 @@ local function segment(tag, tagRgb, name, pn, pv, trk, trkRgb, openTr, openIdx)
   end
   if pn and pn ~= "" then
     reaper.ImGui_SameLine(ctx, 0, 0)
-    reaper.ImGui_TextColored(ctx, rgba(0xA8C6F0), "   " .. pn)
+    text(rgba(C.param), "   " .. pn)
     if pv and pv ~= "" then
       reaper.ImGui_SameLine(ctx, 0, 0)
-      reaper.ImGui_TextColored(ctx, rgba(0x9A9AA2), " " .. pv)
+      text(rgba(C.dim), " " .. pv)
     end
   end
   if trk ~= nil and after then
     reaper.ImGui_SameLine(ctx, 0, 0)
-    reaper.ImGui_TextColored(ctx, rgba(trkRgb or dim), "  " .. (trk or ""))
+    text(rgba(trkRgb or dim), "  " .. (trk or ""))
   end
 end
 
@@ -456,9 +769,9 @@ end
 
 -- One dimmed label + its value, the look every mode element shares.
 local function labelled(label, value)
-  reaper.ImGui_TextColored(ctx, rgba(0x8890A0), label .. " ")
+  text(rgba(C.dim), label .. " ")
   reaper.ImGui_SameLine(ctx, 0, 0)
-  reaper.ImGui_TextColored(ctx, rgba(0xC8D0E0), value)
+  text(rgba(C.fg), value)
 end
 
 -- ⇨ ONE FIXED WIDTH FOR EVERY DROP-DOWN IN THIS PANEL. The readouts used to be
@@ -505,13 +818,14 @@ local function drawModeCombo(label, key, fallback, prefix)
     return
   end
   local cur = (active >= 0 and list[active + 1]) and list[active + 1].name or "—"
-  reaper.ImGui_TextColored(ctx, rgba(0x8890A0), label .. " ")
+  reaper.ImGui_AlignTextToFramePadding(ctx)     -- the label on the control's line
+  text(rgba(C.dim), label .. " ")
   reaper.ImGui_SameLine(ctx, 0, 0)
   reaper.ImGui_SetNextItemWidth(ctx, COMBO_W)
-  if reaper.ImGui_BeginCombo(ctx, "##" .. key, cur) then
+  if beginCombo("##" .. key, cur) then
     for i, m in ipairs(list) do
       local isCur = (i == active + 1)
-      if reaper.ImGui_Selectable(ctx, m.name .. "##" .. key .. i, isCur) and not isCur then
+      if selectable(m.name .. "##" .. key .. i, isCur) and not isCur then
         local b = m.builtin
         if b == "" and active >= 0 and list[active + 1] then
           b = list[active + 1].builtin        -- toggle the active one off
@@ -519,14 +833,14 @@ local function drawModeCombo(label, key, fallback, prefix)
         if b ~= "" then sendPanelCmd(prefix .. b) end
       end
     end
-    reaper.ImGui_EndCombo(ctx)
+    endCombo()
   end
 end
 
 local function drawModeIndicator()
   local f = modeState()
   drawModeCombo("Sel", "uf8_selmodes", f and f[1])
-  reaper.ImGui_SameLine(ctx, 0, font_px)
+  reaper.ImGui_SameLine(ctx, 0, sc(14))
   drawModeCombo("Enc", "uf8_encmodes", f and f[2])
 end
 
@@ -592,35 +906,38 @@ local function drawUf8Bank()
   -- surface on that set. Hold the modifier to reach it, as before.
   local cur = (active >= 0 and list[active + 1]) and list[active + 1].name
               or "(none)"
-  reaper.ImGui_TextColored(ctx, rgba(0x8890A0), "UF8 SK-Bank ")
+  reaper.ImGui_AlignTextToFramePadding(ctx)
+  text(rgba(C.dim), "UF8 SK-Bank ")
   reaper.ImGui_SameLine(ctx, 0, 0)
   reaper.ImGui_SetNextItemWidth(ctx, COMBO_W)
-  if reaper.ImGui_BeginCombo(ctx, "##u8bank", cur) then
+  if beginCombo("##u8bank", cur) then
     for i, b in ipairs(list) do
-      if reaper.ImGui_Selectable(ctx, b.name .. "##u8b" .. i, i == active + 1) then
+      if selectable(b.name .. "##u8b" .. i, i == active + 1) then
         sendPanelCmd("u8bank;" .. b.l .. ";" .. b.q .. ";" .. b.sb .. ";" .. b.set)
       end
     end
-    reaper.ImGui_EndCombo(ctx)
+    endCombo()
   end
 end
 
 local function drawButtons()
-  if reaper.ImGui_Button(ctx, "Settings") then runAction("_REASIXTY_TOGGLE_SETTINGS") end
-  reaper.ImGui_SameLine(ctx, 0, math.max(4, font_px * 0.5))
-  if reaper.ImGui_Button(ctx, "HUD") then runAction("_REASIXTY_LEARN_HUD_TOGGLE") end
+  if button("Settings") then runAction("_REASIXTY_TOGGLE_SETTINGS") end
+  reaper.ImGui_SameLine(ctx, 0, sc(14))
+  if button("HUD") then runAction("_REASIXTY_LEARN_HUD_TOGGLE") end
 end
 
 local function drawCycle()
   local function pair(label, prevCmd, nextCmd)
-    reaper.ImGui_TextColored(ctx, rgba(0x9A9AA2), label .. " ")
+    reaper.ImGui_AlignTextToFramePadding(ctx)
+    text(rgba(C.dim), label .. " ")
     reaper.ImGui_SameLine(ctx, 0, 0)
-    if reaper.ImGui_Button(ctx, "\xE2\x97\x80##p" .. label) then runAction(prevCmd) end
-    reaper.ImGui_SameLine(ctx, 0, 2)
-    if reaper.ImGui_Button(ctx, "\xE2\x96\xB6##n" .. label) then runAction(nextCmd) end
+    -- The two arrows are not in Archivo: button() gives them the system font.
+    if button("\xE2\x97\x80##p" .. label) then runAction(prevCmd) end
+    reaper.ImGui_SameLine(ctx, 0, sc(5))
+    if button("\xE2\x96\xB6##n" .. label) then runAction(nextCmd) end
   end
   pair("CS", "_REASIXTY_CS_CYCLE_PREV", "_REASIXTY_CS_CYCLE_NEXT")
-  reaper.ImGui_SameLine(ctx, 0, font_px)
+  reaper.ImGui_SameLine(ctx, 0, sc(14))
   pair("BC", "_REASIXTY_BC_CYCLE_PREV", "_REASIXTY_BC_CYCLE_NEXT")
 end
 
@@ -747,11 +1064,11 @@ local function drawContent()
     if showMode then
       -- Per-domain copy/own (Frank 2026-06-26). Full ImGui_Button so the height
       -- matches the set combo.
-      if reaper.ImGui_Button(ctx, csOwn and "CS: Own" or "CS: Copy") then
+      if button(csOwn and "CS: Own" or "CS: Copy") then
         sendPanelCmd("favmode;cs;" .. (csOwn and "0" or "1"))
       end
-      reaper.ImGui_SameLine(ctx, 0, font_px)
-      if reaper.ImGui_Button(ctx, bcOwn and "BC: Own" or "BC: Copy") then
+      reaper.ImGui_SameLine(ctx, 0, sc(14))
+      if button(bcOwn and "BC: Own" or "BC: Copy") then
         sendPanelCmd("favmode;bc;" .. (bcOwn and "0" or "1"))
       end
       drew = true
@@ -759,19 +1076,19 @@ local function drawContent()
     if showSet then
       -- CS and BC sets are assigned independently (Frank 2026-06-26).
       local function setCombo(label, key, curVal, cmd)
-        if drew then reaper.ImGui_SameLine(ctx, 0, font_px) end
+        if drew then reaper.ImGui_SameLine(ctx, 0, sc(14)) end
         reaper.ImGui_SetNextItemWidth(ctx, 150)
         local preview = label .. ": " .. ((curVal ~= "" and curVal) or "(base)")
-        if reaper.ImGui_BeginCombo(ctx, "##fav_" .. label, preview) then
-          if reaper.ImGui_Selectable(ctx, "(Base Favourites)", curVal == "") then
+        if beginCombo("##fav_" .. label, preview) then
+          if selectable("(Base Favourites)", curVal == "") then
             sendPanelCmd(cmd .. ";")
           end
           for _, nm in ipairs(readSets(key)) do
-            if reaper.ImGui_Selectable(ctx, nm, curVal == nm) then
+            if selectable(nm, curVal == nm) then
               sendPanelCmd(cmd .. ";" .. nm)
             end
           end
-          reaper.ImGui_EndCombo(ctx)
+          endCombo()
         end
         drew = true
       end
@@ -811,13 +1128,13 @@ local function drawContent()
   pollModeBanner()
   if reaper.GetExtState(SECT, "focused_panel_banner") == "1"
      and reaper.time_precise() < mb_until and mb_text ~= "" then
-    local bw = reaper.ImGui_CalcTextSize(ctx, mb_text)
+    local bw = textWidth(mb_text)
     local aw = reaper.ImGui_GetContentRegionAvail(ctx)
     local bx = reaper.ImGui_GetCursorPosX(ctx)
     if reaper.GetExtState(SECT, "focused_panel_center_h") == "1" and bw < aw then
       reaper.ImGui_SetCursorPosX(ctx, bx + math.floor((aw - bw) * 0.5))
     end
-    reaper.ImGui_TextColored(ctx, rgba(0x70E0A0), mb_text)
+    text(rgba(C.ok), mb_text)
   end
 
   -- ROWS ARE A REAL THING. The ordered blocks are partitioned at the breaks
@@ -860,10 +1177,10 @@ local function drawContent()
     reaper.ImGui_BeginGroup(ctx)
     for bi, id in ipairs(row) do
       local b = blocks[id]
-      if bi > 1 then reaper.ImGui_SameLine(ctx, 0, font_px) end
+      if bi > 1 then reaper.ImGui_SameLine(ctx, 0, sc(14)) end
       reaper.ImGui_PushID(ctx, id)
       if arrange then
-        reaper.ImGui_Button(ctx, "\xE2\xA0\xBF")        -- ⠿ drag grip
+        button("\xE2\xA0\xBF")        -- ⠿ drag grip (not in Archivo: system font)
         if reaper.ImGui_BeginDragDropSource(ctx) then
           reaper.ImGui_SetDragDropPayload(ctx, "FP_BLOCK", id)
           reaper.ImGui_Text(ctx, id)
@@ -1236,7 +1553,8 @@ local function loop()
       reaper.ImGui_SetNextWindowPos(ctx, restore_x, restore_y)
       reaper.ImGui_SetNextWindowSize(ctx, restore_w, restore_h)
     else
-      reaper.ImGui_SetNextWindowSize(ctx, 320, 64)
+      -- Two lines of 18 px, the row gap and the padding of the look below.
+      reaper.ImGui_SetNextWindowSize(ctx, 320, 68)
     end
     first_frame = false
   end
@@ -1255,16 +1573,17 @@ local function loop()
     end
   end
 
-  local bg = math.floor(num("focused_panel_bg",     0x1C1C1F)) & 0xFFFFFF
-  local bd = math.floor(num("focused_panel_border", 0x3A3D44)) & 0xFFFFFF
+  local bg = math.floor(num("focused_panel_bg",     C.card)) & 0xFFFFFF
+  local bd = math.floor(num("focused_panel_border", C.bd))   & 0xFFFFFF
   local corner = math.floor(num("focused_panel_corner", 6))
 
   reaper.ImGui_PushStyleColor(ctx, reaper.ImGui_Col_WindowBg(), rgba(bg, 0xF0))
   reaper.ImGui_PushStyleColor(ctx, reaper.ImGui_Col_Border(),   rgba(bd))
   reaper.ImGui_PushStyleVar(ctx, reaper.ImGui_StyleVar_WindowRounding(), corner)
   reaper.ImGui_PushStyleVar(ctx, reaper.ImGui_StyleVar_WindowBorderSize(), 1)
+  reaper.ImGui_PushStyleVar(ctx, reaper.ImGui_StyleVar_WindowPadding(), 16, 12)
 
-  reaper.ImGui_PushFont(ctx, font, font_px)   -- v0.10: size at push time
+  pushBaseFont()                                -- v0.10: size at push time
   -- ReaImGui 0.10 / Dear ImGui 1.92 rule: End() is PAIRED with the `visible`
   -- branch — call it ONLY when Begin returns true. Calling End unconditionally
   -- (the old <=0.9 convention) raises "Calling End() too many times!" whenever the
@@ -1272,6 +1591,7 @@ local function loop()
   -- official ReaImGui_Demo does exactly this: `if not rv then return` / End inside.
   local visible, open = reaper.ImGui_Begin(ctx, 'Rea-Sixty Focused##fp', true, wflags)
   if visible then
+    pushMenuLook()      -- for everything inside: menus, lists, tooltips
     -- Optional centering: offset the cursor by (avail − content)/2 using LAST
     -- frame's measured content size (1-frame lag, invisible). Content is wrapped
     -- in a group so GetItemRectSize yields its bounding box. Frank 2026-06-27.
@@ -1284,9 +1604,11 @@ local function loop()
       -- floor for the same reason the row offset floors: whole pixels.
       reaper.ImGui_SetCursorPosY(ctx, sy + math.floor((availH - g_contentH) * 0.5))
     end
+    pushControlLook()
     reaper.ImGui_BeginGroup(ctx)
     drawContent()
     reaper.ImGui_EndGroup(ctx)
+    popControlLook()
     g_contentW, g_contentH = reaper.ImGui_GetItemRectSize(ctx)
     fpTrace(availW, availH)
 
@@ -1323,12 +1645,13 @@ local function loop()
         saveRect(px, py, pw, ph)
       end
     end
+    popMenuLook()
     reaper.ImGui_End(ctx)   -- only when visible (see note at Begin)
   end
   -- Pop* are UNCONDITIONAL: they balance the pushes made BEFORE Begin (font +
   -- style stacks are independent of the window stack).
   reaper.ImGui_PopFont(ctx)
-  reaper.ImGui_PopStyleVar(ctx, 2)
+  reaper.ImGui_PopStyleVar(ctx, 3)
   reaper.ImGui_PopStyleColor(ctx, 2)
 
   if open then

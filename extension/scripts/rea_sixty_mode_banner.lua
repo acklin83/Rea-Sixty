@@ -68,12 +68,198 @@ local function holdSecs() return math.max(0.3, num("mode_banner_secs", 2.0)) end
 local function fontPx()   return math.max(10, math.floor(num("mode_banner_font", 30))) end
 
 ------------------------------------------------------------------------
--- ImGui context + font
+-- Look: the colours of the web settings window (extension/webui/app.css,
+-- dark), by the names they have there. The floating windows are dark in both
+-- themes. Background and text colour are the FACTORY values only: what the
+-- user picked in the right-click menu is stored and wins.
+------------------------------------------------------------------------
+local C = {
+  card  = 0x24262C,   -- --c1     window
+  bd    = 0x30333A,   -- --bd     window border
+  fg    = 0xF1F2F4,   -- --fg     text
+  faint = 0x6C717B,   -- --faint  a greyed menu row
+  bt    = 0x33363E,   -- --bt1    the ticked row's ground in a menu
+  btBd  = 0x3D4049,   -- --bt-bd  menu border, menu rule, row under the pointer
+  menu  = 0x2B2E35,   -- --menu   menu
+}
+
+------------------------------------------------------------------------
+-- ImGui context + typeface
+--
+-- Archivo, as in the settings window: Regular and SemiBold, two .ttf files the
+-- extension writes to Scripts/rea-sixty/fonts/ when it loads (ReaImGui reads a
+-- font from a file, CreateFontFromFile, v0.10+). They hold Latin only, 230
+-- characters, and a font from a file gets NO stand-in for a character it
+-- lacks, unlike a system font. So every text is cut into runs: Archivo draws
+-- what it has, 'sans-serif' draws the rest (the ring's marker, a mode name in
+-- another script), as it drew everything before. No file, an older ReaImGui,
+-- a file that will not load: everything is 'sans-serif', as before.
+--
+-- This block is the same in rea_sixty_focused_panel_imgui.lua. Keep them equal.
 ------------------------------------------------------------------------
 local ctx  = reaper.ImGui_CreateContext('Rea-Sixty Mode Banner')
-local font = reaper.ImGui_CreateFont('sans-serif', 0)
-reaper.ImGui_Attach(ctx, font)
+local sans = reaper.ImGui_CreateFont('sans-serif', 0)
+reaper.ImGui_Attach(ctx, sans)
 local font_px = fontPx()
+
+-- The characters a TrueType file can draw: its cmap, format 4 (the Basic
+-- Multilingual Plane; the Latin subset has nothing above it). nil when the
+-- file is not there or is not a TrueType file.
+local function readGlyphs(path)
+  local f = io.open(path, "rb")
+  if not f then return nil end
+  local d = f:read("*a"); f:close()
+  if not d or #d < 12 or d:sub(1, 4) ~= "\0\1\0\0" then return nil end
+  local ok, has = pcall(function()
+    local cmap
+    for i = 0, string.unpack(">I2", d, 5) - 1 do
+      local tag, _, off = string.unpack(">c4I4I4", d, 13 + 16 * i)
+      if tag == "cmap" then cmap = off end
+    end
+    if not cmap then return nil end
+    local set, any = {}, false
+    for i = 0, string.unpack(">I2", d, cmap + 3) - 1 do
+      local sub = cmap + string.unpack(">I4", d, cmap + 9 + 8 * i)
+      if string.unpack(">I2", d, sub + 1) == 4 then
+        local segs2   = string.unpack(">I2", d, sub + 7)
+        local endAt   = sub + 14
+        local startAt = endAt + segs2 + 2
+        local deltaAt = startAt + segs2
+        local rangeAt = deltaAt + segs2
+        for k = 0, segs2 - 2, 2 do
+          local last  = string.unpack(">I2", d, endAt   + k + 1)
+          local first = string.unpack(">I2", d, startAt + k + 1)
+          local delta = string.unpack(">I2", d, deltaAt + k + 1)
+          local range = string.unpack(">I2", d, rangeAt + k + 1)
+          for c = first, math.min(last, 0xFFFE) do
+            local g
+            if range == 0 then
+              g = (c + delta) & 0xFFFF
+            else
+              g = string.unpack(">I2", d, rangeAt + k + range + 2 * (c - first) + 1)
+              if g ~= 0 then g = (g + delta) & 0xFFFF end
+            end
+            if g ~= 0 then set[c] = true; any = true end
+          end
+        end
+      end
+    end
+    return any and set or nil
+  end)
+  return ok and has or nil
+end
+
+local FONT_DIR = reaper.GetResourcePath() .. "/Scripts/rea-sixty/fonts/"
+local glyphs   = nil    -- what Archivo can draw; nil = Archivo is not in use
+local regular  = nil    -- ImGui_Font, weight 400
+local semibold = nil    -- ImGui_Font, weight 600; regular stands in without it
+local base     = sans   -- what the window pushed for this frame
+local runCache, runCount = {}, 0
+
+local function loadFace(file)
+  if not reaper.ImGui_CreateFontFromFile then return nil end
+  local path = FONT_DIR .. file
+  local has  = readGlyphs(path)
+  if not has then return nil end
+  local ok, f = pcall(reaper.ImGui_CreateFontFromFile, path)
+  if not ok or not f then return nil end
+  if not pcall(reaper.ImGui_Attach, ctx, f) then return nil end
+  return f, has
+end
+regular, glyphs = loadFace("Archivo-Regular.ttf")
+if regular then semibold = loadFace("Archivo-SemiBold.ttf") end
+
+-- Push a font at the size in use. ReaImGui opens a font file inside PushFont,
+-- when the font is first used and again after it went unused for a while, and
+-- raises when it cannot make a font of it. Then Archivo is given up for good
+-- and the system font is pushed in its place: one push to pop, either way.
+local function pushFont(f)
+  if f ~= sans then
+    if pcall(reaper.ImGui_PushFont, ctx, f, font_px) then return end
+    regular, semibold, glyphs = nil, nil, nil
+    runCache, runCount = {}, 0
+  end
+  reaper.ImGui_PushFont(ctx, sans, font_px)
+end
+
+-- The window's font for one frame. Remembered, so that a piece of text in
+-- that font pushes nothing.
+local function pushBaseFont()
+  base = regular or sans
+  pushFont(base)
+  if not regular then base = sans end
+end
+
+-- The font for a piece of text: Archivo in the asked weight when it can draw
+-- the piece, else the system font.
+local function faceFont(covered, bold)
+  if not regular or not covered then return sans end
+  if bold and semibold then return semibold end
+  return regular
+end
+
+-- Cut a text into pieces Archivo can draw and pieces it cannot:
+-- { { text, covered }, ... }. Lenient with broken UTF-8 (a name comes from
+-- wherever it comes from): a stray byte is a piece Archivo cannot draw. A
+-- space stays with the piece in front of it. Kept, because the same few
+-- strings are drawn every frame.
+local function textRuns(s)
+  local runs = runCache[s]
+  if runs then return runs end
+  runs = {}
+  if not glyphs or s == "" then
+    runs[1] = { s, glyphs ~= nil }
+  else
+    local from, kind, pos, len = 1, nil, 1, #s
+    while pos <= len do
+      local a, b = s:find("^[\0-\127\194-\253][\128-\191]*", pos)
+      local covered = false
+      if a then
+        local n, c = b - a + 1, s:byte(a)
+        if n == 2 then
+          c = ((c & 0x1F) << 6) | (s:byte(a + 1) & 0x3F)
+        elseif n == 3 then
+          c = ((c & 0x0F) << 12) | ((s:byte(a + 1) & 0x3F) << 6) | (s:byte(a + 2) & 0x3F)
+        elseif n > 3 then
+          c = -1                               -- above the BMP: not in the file
+        end
+        covered = glyphs[c] == true
+        if c == 0x20 and kind ~= nil then covered = kind end
+      else
+        b = pos
+      end
+      if kind == nil then
+        kind = covered
+      elseif covered ~= kind then
+        runs[#runs + 1] = { s:sub(from, pos - 1), kind }
+        from, kind = pos, covered
+      end
+      pos = b + 1
+    end
+    runs[#runs + 1] = { s:sub(from), kind }
+  end
+  if runCount >= 256 then runCache, runCount = {}, 0 end
+  runCache[s] = runs
+  runCount = runCount + 1
+  return runs
+end
+
+-- One piece of coloured text, each run in the font that can draw it. Several
+-- runs are one group, so the caller can still ask about "the last item".
+local function text(col, s, bold)
+  local runs = textRuns(s)
+  local many = #runs > 1
+  if many then reaper.ImGui_BeginGroup(ctx) end
+  for i, r in ipairs(runs) do
+    if i > 1 then reaper.ImGui_SameLine(ctx, 0, 0) end
+    local f = faceFont(r[2], bold)
+    local push = f ~= base
+    if push then pushFont(f) end
+    reaper.ImGui_TextColored(ctx, col, r[1])
+    if push then reaper.ImGui_PopFont(ctx) end
+  end
+  if many then reaper.ImGui_EndGroup(ctx) end
+end
 
 -- Position persists under its own key. Default: roughly screen-top-centre on
 -- the first run (no JS_ dependency — a sensible fixed offset the user nudges).
@@ -182,6 +368,12 @@ local ring_first_y = nil    -- this frame: screen y of the first row
 local ring_live_y  = nil    -- this frame: screen y of the live row
 local WIN_PAD_Y    = 10     -- matches the WindowPadding we push below
 
+-- The ring's rows sit 1.25 font sizes apart (the mockup's line height): the
+-- gap between two rows, and the row pitch the placement assumes until it has
+-- measured one.
+local function ringGap()   return math.floor(font_px * 0.25 + 0.5) end
+local function ringLineH() return font_px + ringGap() end
+
 local function ringDy(above, lineh)
   local base = ring_base or (WIN_PAD_Y + lineh)
   local step = ring_step or lineh
@@ -194,9 +386,9 @@ end
 local function drawRing(fg)
   local n = #ring_names
 
-  reaper.ImGui_PushStyleVar(ctx, reaper.ImGui_StyleVar_ItemSpacing(), 8, 2)
-  reaper.ImGui_TextColored(ctx, rgba(fg, 0x70), ring_kind)
-  reaper.ImGui_PopStyleVar(ctx, 1)
+  -- Caption and modes on one even pitch.
+  reaper.ImGui_PushStyleVar(ctx, reaper.ImGui_StyleVar_ItemSpacing(), 8, ringGap())
+  text(rgba(fg, 0x70), ring_kind)
 
   local from, to = ringSpan()
   ring_live_y, ring_first_y = nil, nil
@@ -213,13 +405,15 @@ local function drawRing(fg)
       -- at a glance on a dim screen or from across the room.
       local _, cy = reaper.ImGui_GetCursorScreenPos(ctx)
       ring_live_y = cy
-      reaper.ImGui_TextColored(ctx, rgba(fg, 0xFF), "\xE2\x96\xB8 " .. name)
+      -- The marker is not in Archivo: text() hands it to the system font.
+      text(rgba(fg, 0xFF), "\xE2\x96\xB8 " .. name, true)
     else
       local d = math.abs(off)
       local a = math.max(0x30, 0xB0 - (d - 1) * 0x40)
-      reaper.ImGui_TextColored(ctx, rgba(fg, a), "   " .. name)
+      text(rgba(fg, a), "   " .. name)
     end
   end
+  reaper.ImGui_PopStyleVar(ctx, 1)
 end
 
 local function pollBanner()
@@ -338,7 +532,23 @@ end
 -- id is registered in this window's id stack, so an IsPopupOpen from outside the
 -- Begin/End would hash a different id and silently answer for nothing.
 local function drawContextMenu()
-  if not reaper.ImGui_BeginPopup(ctx, POPUP_ID) then return false end
+  -- The menu in the colours of the settings window's menus. Pushed around the
+  -- whole of it, popped on both ways out.
+  reaper.ImGui_PushStyleColor(ctx, reaper.ImGui_Col_PopupBg(),       rgba(C.menu))
+  reaper.ImGui_PushStyleColor(ctx, reaper.ImGui_Col_Border(),        rgba(C.btBd))
+  reaper.ImGui_PushStyleColor(ctx, reaper.ImGui_Col_Separator(),     rgba(C.btBd))
+  reaper.ImGui_PushStyleColor(ctx, reaper.ImGui_Col_Text(),          rgba(C.fg))
+  reaper.ImGui_PushStyleColor(ctx, reaper.ImGui_Col_TextDisabled(),  rgba(C.faint))
+  reaper.ImGui_PushStyleColor(ctx, reaper.ImGui_Col_CheckMark(),     rgba(C.fg))
+  reaper.ImGui_PushStyleColor(ctx, reaper.ImGui_Col_Header(),        rgba(C.bt))
+  reaper.ImGui_PushStyleColor(ctx, reaper.ImGui_Col_HeaderHovered(), rgba(C.btBd))
+  reaper.ImGui_PushStyleColor(ctx, reaper.ImGui_Col_HeaderActive(),  rgba(C.btBd))
+  reaper.ImGui_PushStyleVar(ctx, reaper.ImGui_StyleVar_PopupRounding(), 9)
+  if not reaper.ImGui_BeginPopup(ctx, POPUP_ID) then
+    reaper.ImGui_PopStyleVar(ctx, 1)
+    reaper.ImGui_PopStyleColor(ctx, 9)
+    return false
+  end
   if reaper.ImGui_MenuItem(ctx, "Font size\xE2\x80\xA6")  then setFontSize() end
   if reaper.ImGui_MenuItem(ctx, "Duration\xE2\x80\xA6")   then setHold() end
   if reaper.ImGui_MenuItem(ctx, "Ring neighbours\xE2\x80\xA6") then setWings() end
@@ -358,6 +568,8 @@ local function drawContextMenu()
     reaper.SetExtState(SECT, RUNKEY, "0", false)
   end
   reaper.ImGui_EndPopup(ctx)
+  reaper.ImGui_PopStyleVar(ctx, 1)
+  reaper.ImGui_PopStyleColor(ctx, 9)
   return true
 end
 
@@ -417,7 +629,7 @@ local function loop()
   if ringing then
     local from, to = ringSpan()
     ring_above = -from
-    local dy = ringDy(ring_above, font_px * 1.35)
+    local dy = ringDy(ring_above, ringLineH())
     want_x, want_y = anchor_x, anchor_y + WIN_PAD_Y - dy
     reaper.ImGui_SetNextWindowPos(ctx, want_x, want_y)
     was_ringing  = true
@@ -427,8 +639,8 @@ local function loop()
     first_frame = false
   end
 
-  local bg = math.floor(num("mode_banner_bg", 0x101216)) & 0xFFFFFF
-  local fg = math.floor(num("mode_banner_fg", 0x9CD1FF)) & 0xFFFFFF
+  local bg = math.floor(num("mode_banner_bg", C.card)) & 0xFFFFFF
+  local fg = math.floor(num("mode_banner_fg", C.fg))   & 0xFFFFFF
   local bgA = showing and 0xF0 or 0x00
   local bdA = showing and 0xFF or 0x00
 
@@ -442,17 +654,17 @@ local function loop()
   end
 
   reaper.ImGui_PushStyleColor(ctx, reaper.ImGui_Col_WindowBg(), rgba(bg, bgA))
-  reaper.ImGui_PushStyleColor(ctx, reaper.ImGui_Col_Border(),   rgba(0x3A4660, bdA))
+  reaper.ImGui_PushStyleColor(ctx, reaper.ImGui_Col_Border(),   rgba(C.bd, bdA))
   reaper.ImGui_PushStyleVar(ctx, reaper.ImGui_StyleVar_WindowRounding(), 8)
   reaper.ImGui_PushStyleVar(ctx, reaper.ImGui_StyleVar_WindowBorderSize(), 1)
   reaper.ImGui_PushStyleVar(ctx, reaper.ImGui_StyleVar_WindowPadding(), 16, 10)
 
-  reaper.ImGui_PushFont(ctx, font, font_px)
+  pushBaseFont()
   local visible, open = reaper.ImGui_Begin(ctx, 'Rea-Sixty Mode##mb', true, flags)
   if visible then
     if showing then
       if ringing then drawRing(fg)
-      else            reaper.ImGui_TextColored(ctx, rgba(fg), cur_text) end
+      else            text(rgba(fg), cur_text, true) end
       local hovered = reaper.ImGui_IsWindowHovered(ctx)
       if hovered and reaper.ImGui_IsMouseClicked(ctx, 1) then
         reaper.ImGui_OpenPopup(ctx, POPUP_ID)
@@ -474,7 +686,7 @@ local function loop()
         -- Dragged out from under us? Then the anchor moved with it.
         if want_x and (math.abs(px - want_x) > 0.5 or math.abs(py - want_y) > 0.5) then
           anchor_x = px
-          anchor_y = py + ringDy(ring_above, font_px * 1.35) - WIN_PAD_Y
+          anchor_y = py + ringDy(ring_above, ringLineH()) - WIN_PAD_Y
         end
       else
         anchor_x, anchor_y = px, py

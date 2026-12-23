@@ -161,6 +161,9 @@
 #include "assignment_hud_lua.h"   // generated: uf8::setup_bundle::kAssignmentHudLua{Bytes,Size}
 #include "focused_panel_lua.h"    // generated: uf8::setup_bundle::kFocusedPanelLua{Bytes,Size}
 #include "mode_banner_lua.h"      // generated: uf8::setup_bundle::kModeBannerLua{Bytes,Size}
+#include "companion_font_regular_ttf.h"   // generated: uf8::setup_bundle::kCompanionFontRegular{Bytes,Size}
+#include "companion_font_semibold_ttf.h"  // generated: uf8::setup_bundle::kCompanionFontSemiBold{Bytes,Size}
+#include "companion_font_licence_txt.h"   // generated: uf8::setup_bundle::kCompanionFontLicence{Bytes,Size}
 #include "BindingsHost.h"
 #include "Uf1Spread.h"   // the shared UF1 painter, drawn by ORC too
 
@@ -61368,6 +61371,61 @@ void reasixty_syncAssignmentHudRun()
     else if (!want && running) SetExtState("rea_sixty", "hud_imgui_running", "0", false);
 }
 
+// ---- The typeface of the focused-track panel and the mode banner -----------
+// Archivo in two weights, with its licence, written to
+// <ResourcePath>/Scripts/rea-sixty/fonts/. The two scripts load the .ttf files
+// from there (ReaImGui reads a font from a file, not from the dylib); a script
+// that does not find them draws in 'sans-serif', as it did before. Same
+// byte-compare as the scripts: a file is written only when it is missing or
+// differs from the shipped one.
+static void reasixty_deployCompanionFonts()
+{
+    const char* base = GetResourcePath ? GetResourcePath() : nullptr;
+    if (!base || !*base) return;
+    const std::string scriptsRoot = std::string(base) + "/Scripts";
+    const std::string home        = scriptsRoot + "/rea-sixty";
+    const std::string dir         = home + "/fonts";
+#ifdef _WIN32
+    _mkdir(scriptsRoot.c_str());
+    _mkdir(home.c_str());
+    _mkdir(dir.c_str());
+#else
+    mkdir(scriptsRoot.c_str(), 0755);
+    mkdir(home.c_str(), 0755);
+    mkdir(dir.c_str(), 0755);
+#endif
+    struct Shipped { const char* name; const unsigned char* bytes; size_t len; };
+    const Shipped files[] = {
+        { "Archivo-Regular.ttf",  uf8::setup_bundle::kCompanionFontRegularBytes,
+                                  uf8::setup_bundle::kCompanionFontRegularSize },
+        { "Archivo-SemiBold.ttf", uf8::setup_bundle::kCompanionFontSemiBoldBytes,
+                                  uf8::setup_bundle::kCompanionFontSemiBoldSize },
+        { "OFL-Archivo.txt",      uf8::setup_bundle::kCompanionFontLicenceBytes,
+                                  uf8::setup_bundle::kCompanionFontLicenceSize },
+    };
+    for (const Shipped& f : files) {
+        const std::string path = dir + "/" + f.name;
+        const char* data = reinterpret_cast<const char*>(f.bytes);
+        if (FILE* rf = std::fopen(path.c_str(), "rb")) {
+            std::fseek(rf, 0, SEEK_END);
+            const long sz = std::ftell(rf);
+            std::fseek(rf, 0, SEEK_SET);
+            bool same = false;
+            if (sz == static_cast<long>(f.len)) {
+                std::string buf(f.len, '\0');
+                same = (std::fread(&buf[0], 1, f.len, rf) == f.len)
+                    && (std::memcmp(buf.data(), data, f.len) == 0);
+            }
+            std::fclose(rf);
+            if (same) continue;
+        }
+        if (FILE* wf = std::fopen(path.c_str(), "wb")) {
+            std::fwrite(data, 1, f.len, wf);
+            std::fclose(wf);
+        }
+    }
+}
+
 // ---- Frameless focused-track panel companion lifecycle (same clone) --------
 static std::string focusedPanelLuaPath_()
 {
@@ -61415,6 +61473,7 @@ static void reasixty_deployFocusedPanelLua()
 bool reasixty_toggleFocusedPanel()
 {
     reasixty_deployFocusedPanelLua();
+    reasixty_deployCompanionFonts();        // the script loads them at its start
     const std::string path = focusedPanelLuaPath_();
     if (path.empty()) return false;
     const int cmdId = AddRemoveReaScript(/*add*/ true, /*sectionID*/ 0,
@@ -61485,6 +61544,7 @@ static void reasixty_deployModeBannerLua()
 bool reasixty_toggleModeBanner()
 {
     reasixty_deployModeBannerLua();
+    reasixty_deployCompanionFonts();        // the script loads them at its start
     const std::string path = modeBannerLuaPath_();
     if (path.empty()) return false;
     const int cmdId = AddRemoveReaScript(/*add*/ true, /*sectionID*/ 0,
@@ -61681,6 +61741,9 @@ extern "C" REAPER_PLUGIN_DLL_EXPORT int REAPER_PLUGIN_ENTRYPOINT(
     // returns early when it matches, so this costs a stat and a read per start.
     reasixty_deployModeBannerLua();
     reasixty_deployFocusedPanelLua();
+    // And the typeface both of them load at their start, for the same reason: a
+    // script autostarted through __startup.lua runs before any toggle.
+    reasixty_deployCompanionFonts();
     reasixty_cleanupLegacyLua();   // purge pre-ReaImGui gfx HUD/panel scripts
 
     initLog("step: capture g_reaperGetFunc");
