@@ -322,7 +322,9 @@ void toggleSettings()
     g_textFocus = false;
     // The page has its state the moment it connects.
     g_server.publish(buildState());
-    const bool own = window::open(window::kSettings, g_url, "Rea-Sixty", 1240, 860);
+    // The theme rides in the address, so the first thing drawn has its colour.
+    const std::string url = g_url + (reasixty_theme() == 2 ? "?theme=light" : "?theme=dark");
+    const bool own = window::open(window::kSettings, url, "Rea-Sixty", 1240, 860);
     g_browser = !own;
     g_lastPage = std::chrono::steady_clock::now();
     timer(true);

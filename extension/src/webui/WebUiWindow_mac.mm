@@ -11,6 +11,7 @@
 @property (nonatomic, strong) NSWindow*  window;
 @property (nonatomic, strong) WKWebView* web;
 @property (nonatomic, assign) int        ident;
+@property (nonatomic, assign) BOOL       light;   // the page's theme, for what shows before it
 @end
 
 @implementation RSWebWindow
@@ -31,7 +32,9 @@
     self.window.releasedWhenClosed = NO;
     self.window.delegate = self;
     // The page is dark: no white flash before it has drawn.
-    self.window.backgroundColor = [NSColor colorWithSRGBRed:0x19 / 255.0 green:0x1A / 255.0 blue:0x1D / 255.0 alpha:1];
+    self.window.backgroundColor = self.light
+        ? [NSColor colorWithSRGBRed:0xEC / 255.0 green:0xEE / 255.0 blue:0xF1 / 255.0 alpha:1]
+        : [NSColor colorWithSRGBRed:0x19 / 255.0 green:0x1A / 255.0 blue:0x1D / 255.0 alpha:1];
     [self.window center];
     // Where it was last, and how big: macOS keeps it under this name.
     [self.window setFrameAutosaveName:[NSString stringWithFormat:@"ReaSixtyWeb%d", self.ident]];
@@ -40,10 +43,25 @@
     self.web.autoresizingMask = NSViewWidthSizable | NSViewHeightSizable;
     self.web.navigationDelegate = self;
     self.web.UIDelegate = self;
+    // ⛔ NO WHITE BEFORE THE PAGE. A web view paints white until its page has
+    // drawn (Frank 23.12.2026: "blitzt kurz beim start weiss"). So it paints
+    // nothing of its own, and the window's dark shows through until then.
+    @try {
+        [self.web setValue:@NO forKey:@"drawsBackground"];
+    } @catch (NSException*) {
+    }
+    if (@available(macOS 12.0, *)) self.web.underPageBackgroundColor = self.window.backgroundColor;
     [self.window.contentView addSubview:self.web];
 }
 
-- (void)webView:(WKWebView*)webView didFinishNavigation:(WKNavigation*)navigation { webView.alphaValue = 1; }
+// Shown once the page has drawn with its stylesheet: the load is finished here,
+// and the next turn of the run loop is after its first frame.
+- (void)webView:(WKWebView*)webView didFinishNavigation:(WKNavigation*)navigation
+{
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 60 * NSEC_PER_MSEC), dispatch_get_main_queue(), ^{
+        webView.alphaValue = 1;
+    });
+}
 
 - (void)webView:(WKWebView*)webView didFailProvisionalNavigation:(WKNavigation*)navigation withError:(NSError*)error
 {
@@ -89,6 +107,7 @@ bool open(int id, const std::string& url, const char* title, int width, int heig
     if (!g_win[id]) {
         g_win[id] = [[RSWebWindow alloc] init];
         g_win[id].ident = id;
+        g_win[id].light = url.find("theme=light") != std::string::npos;
         [g_win[id] buildWithTitle:[NSString stringWithUTF8String:title ? title : "Rea-Sixty"] width:width height:height];
     }
     RSWebWindow* w = g_win[id];
@@ -96,6 +115,12 @@ bool open(int id, const std::string& url, const char* title, int width, int heig
     if (!w.window.isVisible) {
         NSURL* u = [NSURL URLWithString:[NSString stringWithUTF8String:url.c_str()]];
         if (!u) return false;
+        // The theme may have changed since the window was built.
+        w.light = url.find("theme=light") != std::string::npos;
+        w.window.backgroundColor = w.light
+            ? [NSColor colorWithSRGBRed:0xEC / 255.0 green:0xEE / 255.0 blue:0xF1 / 255.0 alpha:1]
+            : [NSColor colorWithSRGBRed:0x19 / 255.0 green:0x1A / 255.0 blue:0x1D / 255.0 alpha:1];
+        if (@available(macOS 12.0, *)) w.web.underPageBackgroundColor = w.window.backgroundColor;
         w.web.alphaValue = 0;   // shown when it has drawn
         [w.web loadRequest:[NSURLRequest requestWithURL:u]];
     }

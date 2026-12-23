@@ -130,6 +130,9 @@ void createController(int id)
     wchar_t local[MAX_PATH];
     const DWORD n = ::GetEnvironmentVariableW(L"LOCALAPPDATA", local, MAX_PATH);
     const std::wstring data = (n > 0 && n < MAX_PATH) ? std::wstring(local) + L"\\Rea-Sixty\\WebView2" : std::wstring();
+    // No white flash before the page has drawn. Set before the environment exists,
+    // which is the way without one (as ORC does).
+    ::SetEnvironmentVariableW(L"WEBVIEW2_DEFAULT_BACKGROUND_COLOR", L"FF191A1D");
     const HRESULT hr = ::CreateCoreWebView2EnvironmentWithOptions(nullptr, data.empty() ? nullptr : data.c_str(), nullptr,
         Callback<ICoreWebView2CreateCoreWebView2EnvironmentCompletedHandler>(
             [withEnv, id](HRESULT r, ICoreWebView2Environment* env) -> HRESULT {

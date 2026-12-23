@@ -73,6 +73,25 @@ const toggle = (label, onchange) => {
   b.set = on => b.classList.toggle('on', !!on);
   return b;
 };
+// Cards in columns: each card goes into the column that is shortest so far, in
+// the page's order. Dealt again when the width, the set of visible cards or the
+// font changes; never by CSS columns (app.css says why).
+function flow(root, cards) {
+  const visible = cards.filter(c => c.style.display !== 'none');
+  const n = Math.max(1, Math.min(3, Math.floor((root.clientWidth + 12) / 312)));
+  const key = n + ':' + visible.map(c => cards.indexOf(c)).join(',');
+  if (root.dataset.flow === key) return;
+  root.dataset.flow = key;
+  const cols = [];
+  for (let i = 0; i < n; i++) cols.push(el('div', 'col'));
+  root.replaceChildren(...cols);
+  for (const c of visible) {
+    let best = cols[0];
+    for (const col of cols) if (col.offsetHeight < best.offsetHeight) best = col;
+    best.appendChild(c);
+  }
+}
+
 function confirmBox(title, text, ok, onOk) {
   const m = $('modal'); m.textContent = '';
   const c = card(title, el('p', '', text));
@@ -85,7 +104,8 @@ $('modal').addEventListener('click', e => { if (e.target === $('modal')) $('moda
 
 PAGES.about = () => {
   const act = id => () => send({ t: 'act', page: 'about', id });
-  const cols = el('div', 'cols'), u = {};
+  const cols = { list: [], appendChild(c) { this.list.push(c); } }, u = {};
+  const root = el('div', 'cols');
   const p = (text, cls) => el('p', cls || '', text);
 
   u.commits = p('');
@@ -146,7 +166,9 @@ PAGES.about = () => {
 
   const show = (e, on) => { e.style.display = on ? '' : 'none'; };
   return {
-    root: cols,
+    root,
+    cards: cols.list,
+    reflow() { delete root.dataset.flow; flow(root, cols.list); },
     update(d) {
       u.commits.textContent = 'This project took ' + d.commits + ' commits so far.';
       u.version.textContent = d.version;
@@ -163,6 +185,7 @@ PAGES.about = () => {
       if (d.win) { u.winStatus.textContent = d.win.status; show(u.winButtons, !d.win.busy); u.winMsg.textContent = d.win.msg; show(u.winMsg, !!d.win.msg); }
       show(u.udevCard, !!d.udev);
       if (d.udev) { u.udevMsg.textContent = d.udev.msg; show(u.udevMsg, !!d.udev.msg); }
+      flow(root, cols.list);
     },
   };
 };
@@ -184,5 +207,9 @@ function render() {
   }
   if (page) page.update(state.data);
 }
+
+// The columns are dealt again when the window's width or the font changes.
+window.addEventListener('resize', () => { if (page && page.cards) flow(page.root, page.cards); });
+if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => { if (page && page.reflow) page.reflow(); });
 
 connect();

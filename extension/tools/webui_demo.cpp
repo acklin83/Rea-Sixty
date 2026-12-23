@@ -3,7 +3,9 @@
 // the page can be looked at in a browser. Prints the address, then every message
 // the page sends. Ends when stdin closes or after the seconds given as argument.
 //
-//   webui_demo [seconds]
+//   webui_demo [seconds] [mac]
+//
+// With "mac" the state has neither the Windows nor the Linux card, as on a Mac.
 //
 #include "webui/LocalPageServer.h"
 
@@ -30,6 +32,8 @@ static bool serve(const std::string& name, Asset& a)
     return false;
 }
 
+static bool g_macOnly = false;
+
 static std::string state(bool light, bool console, const std::string& query, const std::string& setupMsg)
 {
     static const char* const kRail[][2] = {
@@ -54,15 +58,18 @@ static std::string state(bool light, bool console, const std::string& query, con
          "\"reaper\":\"7.86/demo\",\"repo\":\"https://github.com/acklin83/Rea-Sixty\",\"setupMsg\":\"" + setupMsg + "\",\"console\":";
     s += console ? "true" : "false";
     s += ",\"logFrames\":\"/tmp/reaper_uf8_frames.log\",\"logColors\":\"/tmp/reaper_uf8_colors.log\","
-         "\"reveal\":\"Reveal log folder in Finder\","
-         "\"win\":{\"status\":\"UF8: not connected\\nUC1: not connected\\nUF1: not connected\",\"busy\":false,\"msg\":\"\"},"
-         "\"udev\":{\"msg\":\"\"}}}";
+         "\"reveal\":\"Reveal log folder in Finder\"";
+    if (!g_macOnly)
+        s += ",\"win\":{\"status\":\"UF8: not connected\\nUC1: not connected\\nUF1: not connected\",\"busy\":false,\"msg\":\"\"},"
+             "\"udev\":{\"msg\":\"\"}";
+    s += "}}";
     return s;
 }
 
 int main(int argc, char** argv)
 {
     const int seconds = argc > 1 ? std::atoi(argv[1]) : 600;
+    g_macOnly = argc > 2 && std::string(argv[2]) == "mac";
     uf8::webui::LocalPageServer srv;
     const std::string url = srv.start(serve, [](const std::string& line) { std::printf("log: %s\n", line.c_str()); std::fflush(stdout); });
     if (url.empty()) { std::printf("no socket\n"); return 1; }
