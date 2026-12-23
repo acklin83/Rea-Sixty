@@ -20,6 +20,11 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 
+# The web page's files for the Bindings pane's soft-keys: their own model, the
+# key editor's (a slot, a swatch with Off / Dim / Bright) and the page's scripts.
+SOFTKEYS = ["webui/app.js", "webui/softkeys.js", "src/webui/Model_Bindings_SoftKeys.cpp",
+            "src/webui/Model_Bindings_Editor.cpp"]
+
 # pane: (source file, function, files of the web page, literals that are not text)
 PANES = {
     "about": (
@@ -136,6 +141,69 @@ PANES = {
         "src/SettingsScreen_General.cpp", "void SettingsScreen::drawBehaviour",
         ["webui/app.js", "src/webui/Model_Behaviour.cpp"],
         set(),
+    ),
+    # The Bindings pane's soft-keys: the two matrices, the menu of a bank with
+    # its dialogs, and the editors of a soft-key and of its bank. Left out are
+    # the names of ImGui popups, of drag payloads and of id scopes, never shown.
+    # What these functions say through a function of "the soft-key editors'
+    # rules" / "the soft-key matrices' rules" (SettingsScreen.cpp) is said by
+    # the same function in the web page, so it is in neither list.
+    "bindings_set_matrix": (
+        "src/SettingsScreen.cpp", "static void drawSoftKeySetMatrix_",
+        SOFTKEYS, {"SK_SET", "SK_BANK"},
+    ),
+    "bindings_set_menu": (
+        "src/SettingsScreen.cpp", "static void renderBankMatrixContextMenu_",
+        SOFTKEYS, set(),
+    ),
+    "bindings_set_dialogs": (
+        "src/SettingsScreen.cpp", "static void renderBankMatrixModals_",
+        SOFTKEYS, set(),
+    ),
+    "bindings_uf1_matrix": (
+        "src/SettingsScreen.cpp", "static void drawUf1BankMatrix_",
+        SOFTKEYS, {"SK_UF1BANK", "SK_UF1KEY"},
+    ),
+    "bindings_uf1_menu": (
+        "src/SettingsScreen.cpp", "static void renderUf1BankMatrixContextMenu_",
+        SOFTKEYS, set(),
+    ),
+    "bindings_uf1_dialogs": (
+        "src/SettingsScreen.cpp", "static void renderUf1BankMatrixModals_",
+        SOFTKEYS, set(),
+    ),
+    "bindings_uf1_bank": (
+        "src/SettingsScreen.cpp", "static uf8::bindings::DynamicBankKind drawUf1BankSettings_",
+        SOFTKEYS, set(),
+    ),
+    "bindings_softkey": (
+        "src/SettingsScreen.cpp", "void drawUserQuickSlotEditor_",
+        SOFTKEYS, {"uqslot_inline", "uqled_palette_", "act_", "inact_"},
+    ),
+    "bindings_uf1_softkey": (
+        "src/SettingsScreen.cpp", "void drawUf1SoftBankSlotEditor_",
+        SOFTKEYS, {"uf1sb_", "uf1sbled_pal_", "act_", "ina_"},
+    ),
+    "bindings_bank_cell": (
+        "src/SettingsScreen.cpp", "void drawSubBankCellEditor_",
+        SOFTKEYS, {"sbov_palette_", "act_L", "inact_L"},
+    ),
+    # The definition, not the declaration above the slot editor.
+    "bindings_dynamic_bank": (
+        "src/SettingsScreen.cpp", "static void drawDynamicBankSettings_(ImGui_Context* ctx, int layer, int quick,",
+        SOFTKEYS, set(),
+    ),
+    "bindings_fx_gestures": (
+        "src/SettingsScreen.cpp", "static void drawFxBankGestures_",
+        SOFTKEYS, set(),
+    ),
+    "bindings_group_gestures": (
+        "src/SettingsScreen.cpp", "static void drawParamGroupBankGestures_",
+        SOFTKEYS, set(),
+    ),
+    "bindings_track_colours": (
+        "src/SettingsScreen.cpp", "void drawTrackColourPalette_",
+        SOFTKEYS, set(),
     ),
 }
 

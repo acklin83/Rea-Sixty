@@ -107,6 +107,10 @@ void describe(Form& f)
         }
     }
 
+    // The soft-key matrix and the editor of a soft-key or of its bank.
+    bindingsSoftKeys(f);
+    if (f.done()) return;
+
     // The editor for the picked control.
     bindingsEditor(f);
     if (f.done()) return;

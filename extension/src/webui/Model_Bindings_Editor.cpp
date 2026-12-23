@@ -26,6 +26,13 @@ namespace bw = uf8::bindweb;
 // The search text of the built-in list that is open, and which list it belongs
 // to: a list that opens starts with an empty search.
 std::string g_search, g_searchFor;
+void freshSearch()
+{
+    if (openPopup() != g_searchFor) {
+        g_search.clear();
+        g_searchFor = openPopup();
+    }
+}
 
 // A list of choices that carry a value. What is set may not be among them: then
 // `preview` stands in the field, listed and not to pick.
@@ -250,15 +257,30 @@ void slots(Form& f, const std::vector<bw::Slot>& list, const std::string& note, 
 
 } // namespace
 
+// For the editors of a soft-key (Model_Bindings_SoftKeys.cpp): the same slot,
+// swatch and list as a key's.
+void bindingsSlot(Form& f, const uf8::bindweb::Slot& s, const std::string& prefix, const std::vector<int>& palette)
+{
+    freshSearch();
+    slot(f, s, prefix, palette);
+}
+void bindingsLedLook(Form& f, const std::string& id, const uf8::bindweb::LedLook& look, const std::vector<int>& palette,
+                     const std::function<void(int)>& setColor, const std::function<void(int)>& setBrightness)
+{
+    ledLook(f, id, look, palette, setColor, setBrightness);
+}
+void bindingsChoiceCombo(Form& f, const std::string& id, const char* label, const std::vector<uf8::bindweb::Choice>& choices,
+                         int value, const std::string& preview, const std::function<void(int)>& set, bool same)
+{
+    choiceCombo(f, id, label, choices, value, preview, set, same);
+}
+
 void bindingsEditor(Form& f)
 {
     if (!f.acting()) bw::editorTick();
     const bw::Editor e = bw::editor();
-    if (e.kind != 1) return;   // the other editors are later steps
-    if (openPopup() != g_searchFor) {
-        g_search.clear();
-        g_searchFor = openPopup();
-    }
+    if (e.kind != 1) return;   // the soft-keys' editors are Model_Bindings_SoftKeys.cpp's
+    freshSearch();
     const std::string ctl = e.control;
     const std::string p   = "e:" + ctl + ":";
 
