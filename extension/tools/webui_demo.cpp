@@ -8,6 +8,7 @@
 //
 // key=value: an ExtState of section rea_sixty set before the first state, to
 // open a pane where it is to be looked at (modes_subtab=3 = Modes on NAV).
+// theme=light shows the page in the light theme.
 //
 // Prints the address, then every message the page sends. Ends after `seconds`.
 #include "webui/LocalPageServer.h"
@@ -26,6 +27,8 @@
 #include <cstdlib>
 #include <string>
 #include <thread>
+
+void reasixty_setTheme(int t);   // 1 dark, 2 light (the stand-in's)
 
 using uf8::webui::Asset;
 
@@ -48,7 +51,10 @@ int main(int argc, char** argv)
     for (int i = 4; i < argc; ++i) {
         const std::string kv = argv[i];
         const size_t eq = kv.find('=');
-        if (eq != std::string::npos && SetExtState) SetExtState("rea_sixty", kv.substr(0, eq).c_str(), kv.substr(eq + 1).c_str(), false);
+        if (eq == std::string::npos) continue;
+        // theme=light is not an ExtState: it is the extension's theme setting.
+        if (kv.substr(0, eq) == "theme") reasixty_setTheme(kv.substr(eq + 1) == "light" ? 2 : 1);
+        else if (SetExtState) SetExtState("rea_sixty", kv.substr(0, eq).c_str(), kv.substr(eq + 1).c_str(), false);
     }
 
     uf8::webui::LocalPageServer srv;
