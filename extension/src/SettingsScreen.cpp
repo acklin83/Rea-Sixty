@@ -13593,6 +13593,18 @@ CurveEditorTarget curveTargetForUf8VPot_(int strip, int bank,
 void fxlUc1UnbindAll_();
 void fxlUf8UnbindAll_();
 void fxlUf1UnbindAll_();
+// The curve editor ("Advanced…" / "Knob travel…"), on the target openCurveEditor_ set.
+void        fxlCurveSetSensitivity_(double sens);
+std::string fxlCurveSteppedText_(int numSteps, double pStep);
+float       fxlCurveCanvasNorm_(const uf8::KnobTravel& sl, float v);
+void        fxlCurveAddPoint_(const uf8::KnobTravel& sl, float t, float vNorm);
+int         fxlCurveMovePoint_(const uf8::KnobTravel& sl, int idx, float t, float vNorm);
+void        fxlCurveRemovePoint_(const uf8::KnobTravel& sl, int idx);
+enum { kFxlCurveLinear = 0, kFxlCurveLog, kFxlCurveExp, kFxlCurveResetAll };
+void        fxlCurvePreset_(const uf8::KnobTravel& sl, int which);
+// The feel presets' menu.
+std::string fxlFeelSlotLabel_(int i);
+bool        fxlFeelAnyUsed_();
 // "Knob travel:" of a menu (UC1 knob, UF8 V-Pot).
 struct FxlTravel {
     bool        stepped = false;   // the parameter has steps: Min and Max snap to them
@@ -13697,7 +13709,7 @@ void drawFxLearnCurveEditorPopup_(ImGui_Context* ctx)
                 &sens, nullptr, nullptr, "%.2fx", nullptr))
         {
             if (sens < 0.01) sens = 0.01; else if (sens > 4.0) sens = 4.0;
-            g_curveEditorTarget.setSensitivity(static_cast<float>(sens));
+            fxlCurveSetSensitivity_(sens);
             sl.sensitivity = static_cast<float>(sens);
         }
         ImGui_SameLine(ctx, nullptr, nullptr);
@@ -13716,12 +13728,7 @@ void drawFxLearnCurveEditorPopup_(ImGui_Context* ctx)
     // line with REAPER's reported step count + per-step size, then the
     // standard Close button.
     if (isStepped) {
-        char info[160];
-        snprintf(info, sizeof(info),
-            "Stepped parameter — %d values (~%.3f per step). "
-            "Curve disabled; Min/Max snap to the step grid.",
-            curveNumSteps, curvePStep);
-        ImGui_TextWrapped(ctx, info);
+        ImGui_TextWrapped(ctx, fxlCurveSteppedText_(curveNumSteps, curvePStep).c_str());
         ImGui_Separator(ctx);
         if (ImGui_Button(ctx, "Close##fxl_curve_close_stepped",
                          nullptr, nullptr)) {
@@ -13776,16 +13783,7 @@ void drawFxLearnCurveEditorPopup_(ImGui_Context* ctx)
     // rangeMax, bottom edge is rangeMin. Without this rescale a tight
     // range (e.g. Min=0, Max=0.5) would paint Linear as a flat-ish
     // shallow line instead of the 45° diagonal users expect.
-    const float kSpan = sl.rangeMax - sl.rangeMin;
-    const bool  kSpanOk = (kSpan > 1e-6f);
-    auto vToCanvasNorm = [&](float v) -> float {
-        if (!kSpanOk) return 0.5f;
-        return (v - sl.rangeMin) / kSpan;
-    };
-    auto canvasNormToV = [&](float vNorm) -> float {
-        if (!kSpanOk) return sl.rangeMin;
-        return sl.rangeMin + vNorm * kSpan;
-    };
+    auto vToCanvasNorm = [&](float v) -> float { return fxlCurveCanvasNorm_(sl, v); };
     auto toCanvas = [&](float t, float v) {
         return std::pair<double, double>{
             cx + static_cast<double>(t) * canvasW,
@@ -13855,31 +13853,12 @@ void drawFxLearnCurveEditorPopup_(ImGui_Context* ctx)
             if (nearestIdx >= 0) {
                 s_dragIdx = nearestIdx;
             } else {
-                // Add a new point at the mouse pos. Canvas Y is
-                // normalised within [rangeMin..rangeMax]; convert back
-                // to absolute param-space for storage.
-                float t = static_cast<float>((mouseX - cx) / canvasW);
-                float vNorm = static_cast<float>(
-                    1.0 - (mouseY - cy) / canvasH);
-                if (t < 0.01f)    t = 0.01f;
-                if (t > 0.99f)    t = 0.99f;
-                if (vNorm < 0.0f) vNorm = 0.0f;
-                if (vNorm > 1.0f) vNorm = 1.0f;
-                const float v = canvasNormToV(vNorm);
-                auto pts = sl.curvePoints;
-                pts.emplace_back(t, v);
-                std::sort(pts.begin(), pts.end(),
-                          [](const auto& a, const auto& b) {
-                              return a.first < b.first;
-                          });
-                g_curveEditorTarget.setCurvePoints(std::move(pts));
+                // Add a new point at the mouse pos (fxlCurveAddPoint_).
+                fxlCurveAddPoint_(sl, static_cast<float>((mouseX - cx) / canvasW),
+                                  static_cast<float>(1.0 - (mouseY - cy) / canvasH));
             }
         }
-        if (rClick && nearestIdx >= 0) {
-            auto pts = sl.curvePoints;
-            pts.erase(pts.begin() + nearestIdx);
-            g_curveEditorTarget.setCurvePoints(std::move(pts));
-        }
+        if (rClick && nearestIdx >= 0) fxlCurveRemovePoint_(sl, nearestIdx);
     }
     if (ImGui_IsMouseReleased(ctx, 0)) {
         s_dragIdx = -1;
@@ -13890,29 +13869,11 @@ void drawFxLearnCurveEditorPopup_(ImGui_Context* ctx)
     if (s_dragIdx >= 0 &&
         s_dragIdx < static_cast<int>(sl.curvePoints.size()))
     {
-        float t = static_cast<float>((mouseX - cx) / canvasW);
-        float vNorm = static_cast<float>(
-            1.0 - (mouseY - cy) / canvasH);
-        if (t < 0.01f)    t = 0.01f;
-        if (t > 0.99f)    t = 0.99f;
-        if (vNorm < 0.0f) vNorm = 0.0f;
-        if (vNorm > 1.0f) vNorm = 1.0f;
-        const float v = canvasNormToV(vNorm);
-        auto pts = sl.curvePoints;
-        pts[s_dragIdx] = { t, v };
-        std::sort(pts.begin(), pts.end(),
-                  [](const auto& a, const auto& b) {
-                      return a.first < b.first;
-                  });
-        // After sort, the dragged index may have moved — re-find it by
-        // matching (t, v) to keep dragging coherent.
-        for (size_t i = 0; i < pts.size(); ++i) {
-            if (pts[i].first == t && pts[i].second == v) {
-                s_dragIdx = static_cast<int>(i);
-                break;
-            }
-        }
-        g_curveEditorTarget.setCurvePoints(std::move(pts));
+        // After the sort the dragged point may sit at another index
+        // (fxlCurveMovePoint_ says which).
+        s_dragIdx = fxlCurveMovePoint_(sl, s_dragIdx,
+                                       static_cast<float>((mouseX - cx) / canvasW),
+                                       static_cast<float>(1.0 - (mouseY - cy) / canvasH));
     }
 
     // Preset row. Curves are expressed in absolute param-space y (not
@@ -13924,66 +13885,17 @@ void drawFxLearnCurveEditorPopup_(ImGui_Context* ctx)
     // vice versa — instead of the one-sided unipolar bend. Checked at
     // click time so a polarity flip in the parent menu takes effect
     // without re-opening the popup. Frank 2026-05-26.
-    const bool bipolar = g_curveEditorTarget.isBipolar
-                            && g_curveEditorTarget.isBipolar();
-    if (ImGui_SmallButton(ctx, "Linear##fxl_curve_preset_lin")) {
-        g_curveEditorTarget.setCurvePoints({});
-    }
+    if (ImGui_SmallButton(ctx, "Linear##fxl_curve_preset_lin"))
+        fxlCurvePreset_(sl, kFxlCurveLinear);
     ImGui_SameLine(ctx, nullptr, nullptr);
-    if (ImGui_SmallButton(ctx, "Log##fxl_curve_preset_log")) {
-        const float a = sl.rangeMin;
-        const float b = sl.rangeMax;
-        std::vector<std::pair<float, float>> pts;
-        if (bipolar) {
-            // Mirrored around 0.5 — gentle ramp near centre, coarse at
-            // the edges. Useful when fine control near the extremes is
-            // less important than feel near the neutral position.
-            const float c = a + (b - a) * 0.5f;
-            pts = {
-                {0.25f, a + (b - a) * 0.30f},
-                {0.50f, c},
-                {0.75f, a + (b - a) * 0.70f},
-            };
-        } else {
-            pts = {
-                {0.25f, a + (b - a) * 0.55f},
-                {0.50f, a + (b - a) * 0.80f},
-                {0.75f, a + (b - a) * 0.93f},
-            };
-        }
-        g_curveEditorTarget.setCurvePoints(std::move(pts));
-    }
+    if (ImGui_SmallButton(ctx, "Log##fxl_curve_preset_log"))
+        fxlCurvePreset_(sl, kFxlCurveLog);
     ImGui_SameLine(ctx, nullptr, nullptr);
-    if (ImGui_SmallButton(ctx, "Exp##fxl_curve_preset_exp")) {
-        const float a = sl.rangeMin;
-        const float b = sl.rangeMax;
-        std::vector<std::pair<float, float>> pts;
-        if (bipolar) {
-            // Mirrored — rushes to the extremes early, leaving fine
-            // control concentrated around 0.5. Pan / mid-range freq
-            // sweeps feel right with this shape.
-            const float c = a + (b - a) * 0.5f;
-            pts = {
-                {0.25f, a + (b - a) * 0.10f},
-                {0.50f, c},
-                {0.75f, a + (b - a) * 0.90f},
-            };
-        } else {
-            pts = {
-                {0.25f, a + (b - a) * 0.07f},
-                {0.50f, a + (b - a) * 0.20f},
-                {0.75f, a + (b - a) * 0.45f},
-            };
-        }
-        g_curveEditorTarget.setCurvePoints(std::move(pts));
-    }
+    if (ImGui_SmallButton(ctx, "Exp##fxl_curve_preset_exp"))
+        fxlCurvePreset_(sl, kFxlCurveExp);
     ImGui_SameLine(ctx, nullptr, nullptr);
-    if (ImGui_SmallButton(ctx, "Reset all##fxl_curve_preset_reset")) {
-        g_curveEditorTarget.setCurvePoints({});
-        if (g_curveEditorTarget.supportsSensitivity) {
-            g_curveEditorTarget.setSensitivity(1.0f);
-        }
-    }
+    if (ImGui_SmallButton(ctx, "Reset all##fxl_curve_preset_reset"))
+        fxlCurvePreset_(sl, kFxlCurveResetAll);
 
     help_(ctx,
         "Click empty canvas: add point. Drag: move. Right-click:\n"
@@ -15291,12 +15203,8 @@ void drawFeelPresetMenu_(
 
     if (ImGui_BeginMenu(ctx, "Save feel to", nullptr)) {
         for (int i = 0; i < feel_presets::kCount; ++i) {
-            if (presets[i].used)
-                snprintf(lbl, sizeof(lbl), "%d: %s##sv_%s_%d",
-                         i + 1, presets[i].name.c_str(), idScope, i);
-            else
-                snprintf(lbl, sizeof(lbl), "%d: (empty)##sv_%s_%d",
-                         i + 1, idScope, i);
+            snprintf(lbl, sizeof(lbl), "%s##sv_%s_%d",
+                     fxlFeelSlotLabel_(i).c_str(), idScope, i);
             if (ImGui_MenuItem(ctx, lbl, nullptr, nullptr, nullptr)) {
                 if (presets[i].used) {
                     // Overwrite in place, keeping the slot's name — no rename
@@ -15314,16 +15222,15 @@ void drawFeelPresetMenu_(
         ImGui_EndMenu(ctx);
     }
 
-    bool anyUsed = false;
-    for (const auto& p : presets) if (p.used) { anyUsed = true; break; }
+    const bool anyUsed = fxlFeelAnyUsed_();
     if (ImGui_BeginMenu(ctx, "Apply feel from", nullptr)) {
         if (!anyUsed) {
             ImGui_TextDisabled(ctx, "(no presets saved)");
         } else {
             for (int i = 0; i < feel_presets::kCount; ++i) {
                 if (!presets[i].used) continue;
-                snprintf(lbl, sizeof(lbl), "%d: %s##ap_%s_%d",
-                         i + 1, presets[i].name.c_str(), idScope, i);
+                snprintf(lbl, sizeof(lbl), "%s##ap_%s_%d",
+                         fxlFeelSlotLabel_(i).c_str(), idScope, i);
                 if (ImGui_MenuItem(ctx, lbl, nullptr, nullptr, nullptr))
                     apply(presets[i]);
             }
@@ -15336,8 +15243,8 @@ void drawFeelPresetMenu_(
     if (anyUsed && ImGui_BeginMenu(ctx, "Clear preset", nullptr)) {
         for (int i = 0; i < feel_presets::kCount; ++i) {
             if (!presets[i].used) continue;
-            snprintf(lbl, sizeof(lbl), "%d: %s##clr_%s_%d",
-                     i + 1, presets[i].name.c_str(), idScope, i);
+            snprintf(lbl, sizeof(lbl), "%s##clr_%s_%d",
+                     fxlFeelSlotLabel_(i).c_str(), idScope, i);
             if (ImGui_MenuItem(ctx, lbl, nullptr, nullptr, nullptr))
                 feel_presets::clear(i);
         }
@@ -20637,6 +20544,43 @@ const Uf8Control* uf8Controls_(int* outCount)
     return tbl;
 }
 
+// ---- the UF8 view's rules, for both settings windows ----------------------------
+// Defined in the section "what FX Learn shows and does, for both settings
+// windows" before drawFxLearnEditor_; declared here for the ImGui view below.
+// A control of the UF8 view as it stands in the fader bank and the V-Pot bank
+// the hardware is on.
+struct FxlUf8Ctl {
+    int  bank = 0;            // the V-Pot bank shown (the hardware's soft-key bank)
+    int  mapped = -1;
+    bool isMapped = false, isListen = false;
+};
+FxlUf8Ctl   fxlUf8Ctl_(const Uf8Control& ctrl);
+int         fxlUf8State_(const FxlUf8Ctl& c);
+std::string fxlUf8SoftKeyText_(int strip);
+bool        fxlUf8SoftKeyActive_(int strip);
+std::string fxlUf8SoftKeyMenuTitle_(int strip);
+bool        fxlUf8CanFillSeq_(int strip, int mapped, const EditingFx& fx);
+void        fxlUf8Click_(const Uf8Control& ctrl, const FxlUf8Ctl& c);
+std::string fxlUf8Tip_(const Uf8Control& ctrl, const FxlUf8Ctl& c, const EditingFx& fx);
+void        fxlUf8DropParam_(const Uf8Control& ctrl, const FxlUf8Ctl& c, int p);
+void        fxlUf8DropVpot_(int fbFrom, int bankFrom, int stripFrom, const Uf8Control& to, const FxlUf8Ctl& c, bool copy);
+std::string fxlUf8DragName_(int strip);
+std::string fxlUf8MenuTitle_(const Uf8Control& ctrl, const FxlUf8Ctl& c, const EditingFx& fx);
+std::string fxlUf8FaderLabel_(int strip);
+// What a V-Pot's menu reads.
+struct FxlUf8VpotVals {
+    uf8::VPotMode mode = uf8::VPotMode::Value;
+    std::string   label;
+    double        deflt = 0.5;
+};
+FxlUf8VpotVals fxlUf8VpotVals_(int strip, int bank);
+void        fxlUf8SetStepCycle_(int strip, int bank, int mapped, const EditingFx& fx);
+int         fxlUf8StepAddKey_(int strip, int bank);
+void        fxlUf8Clear_(const Uf8Control& ctrl, const FxlUf8Ctl& c);
+std::string fxlUf8BarTip_(int strip, int bank);
+void        fxlUf8SetFaderBank_(int fb);
+// ---- end of the declarations ---------------------------------------------------
+
 // Per-control interactive overlay on top of drawUf8Face_'s chassis paint.
 // Mirrors drawUc1Control_'s pattern: state-aware ring/box + mapped tag +
 // inverted indicator + InvisibleButton hit area + drag-drop target +
@@ -20655,34 +20599,31 @@ void drawUf8Control_(ImGui_Context* ctx, ImGui_DrawList* dl,
     // Use the raw accessor — reasixty_softkeyCurrentBank() returns the
     // user-Quick activeSubBank (0..5) when a Quick is engaged, which
     // would clip the 8-bank range; FX-Learn always wants g_softKeyBank.
-    const int  bank      = reasixty_softKeyBankRaw();
-    g_uf8EditingBank     = bank;
-    const int  mapped    = mappedVst3ForUf8_(ctrl.kind, ctrl.strip, bank);
-    const bool isMapped  = (mapped >= 0);
-    const bool isListen  = g_listeningUf8.matches(ctrl.kind, ctrl.strip, bank);
-    // UF8 has no modifier-layer overlays (UC1-only feature) → no inherited-
-    // Normal ghost ring on the UF8 schematic.
-    const bool inheritsNormal = false;
+    const FxlUf8Ctl c = fxlUf8Ctl_(ctrl);
+    const int  bank      = c.bank;
+    const int  mapped    = c.mapped;
+    const bool isMapped  = c.isMapped;
+    const bool isListen  = c.isListen;
 
     // Scaled bbox — every draw + hit-test below flows from these, so they stay
     // aligned with the scaled face.
     const float bx = ctrl.cx * scale, by = ctrl.cy * scale;
     const float bw = ctrl.w  * scale, bh = ctrl.h  * scale;
 
-    // State → ring colour
+    // State → ring colour. UF8 has no modifier-layer overlays (UC1-only
+    // feature) → no inherited-Normal ghost ring on the UF8 schematic.
     uint32_t ringCol;
-    if (isListen) {
-        const double t     = ImGui_GetTime(ctx);
-        const double pulse = 0.5 + 0.5 * std::sin(t * 6.0);
-        const uint32_t bA  =
-            static_cast<uint32_t>(140 + 115 * pulse) & 0xFFu;
-        ringCol = (0xFFE040u << 8) | bA;
-    } else if (isMapped) {
-        ringCol = 0x60C060FF;
-    } else if (inheritsNormal) {
-        ringCol = 0x5878A0AA;   // ghost: inherits Normal
-    } else {
-        ringCol = 0x808890FF;
+    switch (fxlUf8State_(c)) {
+        case kFxlCtlListening: {
+            const double t     = ImGui_GetTime(ctx);
+            const double pulse = 0.5 + 0.5 * std::sin(t * 6.0);
+            const uint32_t bA  =
+                static_cast<uint32_t>(140 + 115 * pulse) & 0xFFu;
+            ringCol = (0xFFE040u << 8) | bA;
+            break;
+        }
+        case kFxlCtlBound: ringCol = 0x60C060FF; break;
+        default:           ringCol = 0x808890FF; break;
     }
 
     // Outline overlay
@@ -20707,8 +20648,7 @@ void drawUf8Control_(ImGui_Context* ctx, ImGui_DrawList* dl,
     // bank. No interactive hit-test for the label — the InvisibleButton
     // below handles left-click (bank switch) + right-click (popup).
     if (ctrl.kind == Uf8Control::TopSoftKey) {
-        std::string label = getUf8TopSoftKeyLabel_(ctrl.strip);
-        if (label.size() > 8) label.resize(8);
+        const std::string label = fxlUf8SoftKeyText_(ctrl.strip);
         if (!label.empty()) {
             pushSchematicLabelFont_(ctx, scale);
             ImGui_DrawList_AddText(dl, ox + bx + 4, oy + by + 4,
@@ -20721,7 +20661,7 @@ void drawUf8Control_(ImGui_Context* ctx, ImGui_DrawList* dl,
         // TopSoftKey whose bank matches the current g_softKeyBank;
         // matches the layer/quick ring pattern in the Bindings editor
         // mockup.
-        if (ctrl.strip == reasixty_softKeyBankRaw()) {
+        if (fxlUf8SoftKeyActive_(ctrl.strip)) {
             ImGui_DrawList_AddRect(dl,
                 ox + bx - 2, oy + by - 2,
                 ox + bx + bw + 2, oy + by + bh + 2,
@@ -20768,11 +20708,7 @@ void drawUf8Control_(ImGui_Context* ctx, ImGui_DrawList* dl,
                       "fxl_uf8_tsk_ctx_%d", ctrl.strip);
         if (ImGui_BeginPopupContextItem(ctx, popId, nullptr)) {
             const int softKeyBank = ctrl.strip;  // TopSoftKey N → bank N
-            char title[160];
-            snprintf(title, sizeof(title),
-                "TopSoftKey %d — Bank %d",
-                ctrl.strip + 1, softKeyBank + 1);
-            ImGui_TextDisabled(ctx, title);
+            ImGui_TextDisabled(ctx, fxlUf8SoftKeyMenuTitle_(ctrl.strip).c_str());
             ImGui_Separator(ctx);
 
             // Bank-scoped label — shown on the hardware TopSoftKey
@@ -20874,35 +20810,14 @@ void drawUf8Control_(ImGui_Context* ctx, ImGui_DrawList* dl,
                 // the bound param's name must carry a digit run. Offered while
                 // there's a position to the right OR a later fader bank to
                 // overflow into (Frank 2026-06-20).
-                if (g_uf8EditingFaderBank * 8 + ctrl.strip
-                        < uf8::kUserUf8FaderBankCount * 8 - 1) {
-                    const UserPluginMap* editing = nullptr;
-                    for (const auto& m : uf8::user_plugins::get().maps) {
-                        if (m.match == g_editingMatch) { editing = &m; break; }
+                if (fxlUf8CanFillSeq_(ctrl.strip, mapped, fx)) {
+                    if (ImGui_MenuItem(ctx, "Fill sequential (right)",
+                                       nullptr, nullptr, nullptr))
+                    {
+                        fillSequentialUf8_(Uf8Control::VPot,
+                            ctrl.strip, bank, mapped, fx);
                     }
-                    bool hasDigits = false;
-                    if (editing) {
-                        char nm[256];
-                        if (paramNameFor_(*editing, fx, mapped,
-                                          nm, sizeof(nm))) {
-                            for (size_t i = 0; nm[i]; ++i) {
-                                if (std::isdigit(
-                                        static_cast<unsigned char>(nm[i])))
-                                {
-                                    hasDigits = true; break;
-                                }
-                            }
-                        }
-                    }
-                    if (hasDigits) {
-                        if (ImGui_MenuItem(ctx, "Fill sequential (right)",
-                                           nullptr, nullptr, nullptr))
-                        {
-                            fillSequentialUf8_(Uf8Control::VPot,
-                                ctrl.strip, bank, mapped, fx);
-                        }
-                        ImGui_Separator(ctx);
-                    }
+                    ImGui_Separator(ctx);
                 }
 
                 if (ImGui_MenuItem(ctx, "Clear V-Pot binding", nullptr,
@@ -20944,100 +20859,13 @@ void drawUf8Control_(ImGui_Context* ctx, ImGui_DrawList* dl,
     if (ctrl.kind == Uf8Control::VPot && isMapped && !isListen) {
         char pl[40];
         snprintf(pl, sizeof(pl), "%d %d %d", g_uf8EditingFaderBank, bank, ctrl.strip);
-        char nm[48];
-        snprintf(nm, sizeof(nm), "V-Pot %d", ctrl.strip + 1);
-        softKeyDragSource_(ctx, "FXL_U8CELL", pl, nm);
+        softKeyDragSource_(ctx, "FXL_U8CELL", pl, fxlUf8DragName_(ctrl.strip));
     }
 
-    if (padClicked) {
-        if (isListen) {
-            g_listeningUf8.clear();
-        } else {
-            g_listeningUf8.kind  = ctrl.kind;
-            g_listeningUf8.strip = ctrl.strip;
-            g_listeningUf8.bank  = bank;
-            g_listeningLinkIdx   = -1;   // mutually exclusive with UC1 listen
-            g_listeningExt       = -1;
-            g_listeningUf1.clear();      // …and with the UF1 listen (v11)
-            // Fresh GUI listen → default continuous; a HW V-Pot PRESS while this
-            // slot listens flags the bind Toggle instead (Frank 2026-06-20).
-            reasixty_setUf8LearnAsToggle(false);
-        }
-    }
+    if (padClicked) fxlUf8Click_(ctrl, c);
 
-    if (ImGui_IsItemHovered(ctx, nullptr)) {
-        const char* kindLabel = "?";
-        switch (ctrl.kind) {
-            case Uf8Control::Fader:        kindLabel = "Fader";    break;
-            case Uf8Control::VPot:         kindLabel = "V-Pot";    break;
-            case Uf8Control::SoloBtn:      kindLabel = "Solo";     break;
-            case Uf8Control::CutBtn:       kindLabel = "Cut";      break;
-            case Uf8Control::SelBtn:       kindLabel = "Sel";      break;
-            case Uf8Control::BankLeftBtn:  kindLabel = "Bank \xE2\x97\x82"; break;
-            case Uf8Control::BankRightBtn: kindLabel = "Bank \xE2\x96\xB8"; break;
-            default: break;
-        }
-        const bool isNav = (ctrl.kind == Uf8Control::BankLeftBtn ||
-                            ctrl.kind == Uf8Control::BankRightBtn);
-        char tip[256];
-        if (isMapped) {
-            char pname[128] = {};
-            if (fx.ok) {
-                TrackFX_GetParamName(fx.tr, fx.fxIdx, mapped,
-                                     pname, sizeof(pname));
-            } else {
-                for (const auto& um : uf8::user_plugins::get().maps) {
-                    if (um.match != g_editingMatch) continue;
-                    for (const auto& pi : um.paramSnapshot) {
-                        if (pi.vst3Param == mapped) {
-                            std::strncpy(pname, pi.name.c_str(),
-                                         sizeof(pname) - 1);
-                            break;
-                        }
-                    }
-                    break;
-                }
-            }
-            // Bank suffix — every strip control is bank-scoped now
-            // (Frank 2026-05-16). Nav buttons are global → no suffix.
-            char bankSuffix[32] = {0};
-            if (!isNav) {
-                snprintf(bankSuffix, sizeof(bankSuffix),
-                              "  Soft-Key %d", bank + 1);
-            }
-            // Sensitivity factor (V-Pots only — discrete buttons have none),
-            // shown when it isn't the default 1.0. Frank 2026-06-25.
-            char sensStr[40] = {};
-            if (ctrl.kind == Uf8Control::VPot) {
-                uf8::KnobTravel tr{};
-                if (fetchUf8VPotTravel_(ctrl.strip, bank, tr)
-                    && tr.sensitivity != 1.0f)
-                    snprintf(sensStr, sizeof(sensStr),
-                             "\n  sensitivity x%.2g", tr.sensitivity);
-            }
-            if (isNav) {
-                snprintf(tip, sizeof(tip),
-                    "%s%s\n  -> param %d  '%s'%s",
-                    kindLabel, bankSuffix, mapped, pname, sensStr);
-            } else {
-                snprintf(tip, sizeof(tip),
-                    "%s strip %d%s\n  -> param %d  '%s'%s",
-                    kindLabel, ctrl.strip + 1, bankSuffix,
-                    mapped, pname, sensStr);
-            }
-        } else if (isNav) {
-            snprintf(tip, sizeof(tip),
-                "%s (global)\n  default: bank %s8 — "
-                "drag a param here to override",
-                kindLabel,
-                ctrl.kind == Uf8Control::BankLeftBtn ? "-" : "+");
-        } else {
-            snprintf(tip, sizeof(tip),
-                "%s strip %d\n  unmapped — drag a param here or click to listen",
-                kindLabel, ctrl.strip + 1);
-        }
-        ImGui_SetTooltip(ctx, tip);
-    }
+    if (ImGui_IsItemHovered(ctx, nullptr))
+        ImGui_SetTooltip(ctx, fxlUf8Tip_(ctrl, c, fx).c_str());
 
     if (ImGui_BeginDragDropTarget(ctx)) {
         char payload[16] = {};
@@ -21045,11 +20873,7 @@ void drawUf8Control_(ImGui_Context* ctx, ImGui_DrawList* dl,
         if (ImGui_AcceptDragDropPayload(ctx, "FXL_PARAM",
                                         payload, int(sizeof(payload)),
                                         &dropFlags)) {
-            const int p = std::atoi(payload);
-            if (p >= 0) {
-                bindUf8_(ctrl.kind, ctrl.strip, bank, p);
-                if (isListen) g_listeningUf8.clear();
-            }
+            fxlUf8DropParam_(ctrl, c, std::atoi(payload));
         }
         if (ctrl.kind == Uf8Control::VPot) {
             char cellPl[40] = {};
@@ -21058,8 +20882,7 @@ void drawUf8Control_(ImGui_Context* ctx, ImGui_DrawList* dl,
                                             int(sizeof(cellPl)), &cellFlags)) {
                 int fb = -1, bk = -1, st = -1;
                 if (std::sscanf(cellPl, "%d %d %d", &fb, &bk, &st) == 3)
-                    dropUf8VpotSlot_(fb, bk, st, g_uf8EditingFaderBank, bank,
-                        ctrl.strip,
+                    fxlUf8DropVpot_(fb, bk, st, ctrl, c,
                         softKeyDropNow_(ctx) == uf8::bindings::SoftKeyDrop::Copy);
             }
         }
@@ -21073,45 +20896,7 @@ void drawUf8Control_(ImGui_Context* ctx, ImGui_DrawList* dl,
         snprintf(popId, sizeof(popId), "fxl_uf8_ctx_%d_%d",
                       int(ctrl.kind), ctrl.strip);
         if (ImGui_BeginPopupContextItem(ctx, popId, nullptr)) {
-            char title[200];
-            char pname[128] = {0};
-            const UserPluginMap* editingForTitle = nullptr;
-            for (const auto& m : uf8::user_plugins::get().maps) {
-                if (m.match == g_editingMatch) {
-                    editingForTitle = &m; break;
-                }
-            }
-            if (editingForTitle) {
-                paramNameFor_(*editingForTitle, fx, mapped,
-                              pname, sizeof(pname));
-            }
-            const char* nm = pname[0] ? pname : nullptr;
-            if (isNav) {
-                if (nm) {
-                    snprintf(title, sizeof(title),
-                        "Bank %s  ->  %s",
-                        ctrl.kind == Uf8Control::BankLeftBtn
-                            ? "\xE2\x97\x82" : "\xE2\x96\xB8",
-                        nm);
-                } else {
-                    snprintf(title, sizeof(title),
-                        "Bank %s  ->  param %d",
-                        ctrl.kind == Uf8Control::BankLeftBtn
-                            ? "\xE2\x97\x82" : "\xE2\x96\xB8",
-                        mapped);
-                }
-            } else {
-                if (nm) {
-                    snprintf(title, sizeof(title),
-                        "strip %d  ->  %s",
-                        ctrl.strip + 1, nm);
-                } else {
-                    snprintf(title, sizeof(title),
-                        "strip %d  ->  param %d",
-                        ctrl.strip + 1, mapped);
-                }
-            }
-            ImGui_TextDisabled(ctx, title);
+            ImGui_TextDisabled(ctx, fxlUf8MenuTitle_(ctrl, c, fx).c_str());
             ImGui_Separator(ctx);
 
             if (ctrl.kind == Uf8Control::Fader ||
@@ -21140,19 +20925,10 @@ void drawUf8Control_(ImGui_Context* ctx, ImGui_DrawList* dl,
                     if (fetchUf8VPotTravel_(ctrl.strip, bank, curTravel)) {
                         ImGui_Separator(ctx);
                         ImGui_Text(ctx, "Knob travel:");
-                        // Stepped probe — drives Min/Max snap + reach hint.
-                        double uf8PStep = 0.0;
-                        bool   uf8IsStepped = false;
-                        if (fx.ok) {
-                            double pSm=0.0, pL=0.0; bool isT=false;
-                            if (TrackFX_GetParameterStepSizes(fx.tr,
-                                    fx.fxIdx, mapped,
-                                    &uf8PStep, &pSm, &pL, &isT)
-                                && !isT && uf8PStep > 0.0)
-                            {
-                                uf8IsStepped = true;
-                            }
-                        }
+                        // Stepped probe — drives Min/Max snap + reach hint (fxlTravel_).
+                        const FxlTravel travel = fxlTravel_(fx, mapped, curTravel.rangeMin, curTravel.rangeMax,
+                                                            !curTravel.curvePoints.empty(),
+                                                            curTravel.sensitivity != 1.0f);
                         // 4-col fixed-width table so Min/Max align
                         // pixel-perfect: Label | Slider | Input | Set.
                         int tblFlags = 0;
@@ -21206,26 +20982,16 @@ void drawUf8Control_(ImGui_Context* ctx, ImGui_DrawList* dl,
                                 "##fxl_uf8_range_min_i",
                                 "Set##fxl_uf8_range_min_cap",
                                 static_cast<double>(curTravel.rangeMin),
-                                [strip = ctrl.strip, bank,
-                                 uf8IsStepped, uf8PStep](float v) {
-                                    if (uf8IsStepped) {
-                                        v = uf8::snapToStep(v,
-                                            static_cast<float>(uf8PStep));
-                                    }
-                                    setUf8VPotRangeMin_(strip, bank, v);
+                                [strip = ctrl.strip, bank, &travel](float v) {
+                                    setUf8VPotRangeMin_(strip, bank, fxlTravelSnap_(travel, v));
                                 });
                             rangeRow("Max:",
                                 "##fxl_uf8_range_max_s",
                                 "##fxl_uf8_range_max_i",
                                 "Set##fxl_uf8_range_max_cap",
                                 static_cast<double>(curTravel.rangeMax),
-                                [strip = ctrl.strip, bank,
-                                 uf8IsStepped, uf8PStep](float v) {
-                                    if (uf8IsStepped) {
-                                        v = uf8::snapToStep(v,
-                                            static_cast<float>(uf8PStep));
-                                    }
-                                    setUf8VPotRangeMax_(strip, bank, v);
+                                [strip = ctrl.strip, bank, &travel](float v) {
+                                    setUf8VPotRangeMax_(strip, bank, fxlTravelSnap_(travel, v));
                                 });
                             ImGui_EndTable(ctx);
                         }
@@ -21235,27 +21001,11 @@ void drawUf8Control_(ImGui_Context* ctx, ImGui_DrawList* dl,
                             setUf8VPotRangeMin_(ctrl.strip, bank, 0.0f);
                             setUf8VPotRangeMax_(ctrl.strip, bank, 1.0f);
                         }
-                        const bool hasCurve = !curTravel.curvePoints.empty();
-                        const bool hasSens  = curTravel.sensitivity != 1.0f;
-                        if (hasCurve || hasSens) {
+                        if (!travel.note.empty()) {
                             ImGui_SameLine(ctx, nullptr, nullptr);
-                            ImGui_TextDisabled(ctx,
-                                hasCurve ? "• curve + custom sens"
-                                         : "• custom sens");
+                            ImGui_TextDisabled(ctx, travel.note.c_str());
                         }
-                        if (uf8IsStepped) {
-                            const double span =
-                                static_cast<double>(curTravel.rangeMax)
-                              - static_cast<double>(curTravel.rangeMin);
-                            int reach = static_cast<int>(std::floor(
-                                span / uf8PStep + 0.5)) + 1;
-                            if (reach < 1) reach = 1;
-                            char hint[64];
-                            snprintf(hint, sizeof(hint),
-                                "~%d step%s reachable in this range",
-                                reach, reach == 1 ? "" : "s");
-                            ImGui_TextDisabled(ctx, hint);
-                        }
+                        if (travel.stepped) ImGui_TextDisabled(ctx, travel.reach.c_str());
                         if (ImGui_MenuItem(ctx, "Advanced…##fxl_uf8_adv",
                                            nullptr, nullptr, nullptr))
                         {
@@ -21272,13 +21022,7 @@ void drawUf8Control_(ImGui_Context* ctx, ImGui_DrawList* dl,
             // UserUf8StripBinding (per fader-bank, NOT per V-Pot bank),
             // so the popup persists into strip[g_uf8EditingFaderBank].
             if (ctrl.kind == Uf8Control::Fader) {
-                std::string curFLabel;
-                for (const auto& m : uf8::user_plugins::get().maps) {
-                    if (m.match != g_editingMatch) continue;
-                    curFLabel = m.uf8.strips[g_uf8EditingFaderBank]
-                                            [ctrl.strip].faderLabel;
-                    break;
-                }
+                const std::string curFLabel = fxlUf8FaderLabel_(ctrl.strip);
                 ImGui_Separator(ctx);
                 static char s_fLblBuf[16];
                 static int  s_fLblStrip = -1;
@@ -21317,27 +21061,10 @@ void drawUf8Control_(ImGui_Context* ctx, ImGui_DrawList* dl,
 
             if (ctrl.kind == Uf8Control::VPot) {
                 // V-Pot mode (Value/Toggle) + label edit + defaultNorm
-                uf8::VPotMode curMode = uf8::VPotMode::Value;
-                std::string   curLabel;
-                double        curDeflt = 0.5;
-                for (const auto& m : uf8::user_plugins::get().maps) {
-                    if (m.match != g_editingMatch) continue;
-                    const auto& bs = m.uf8.banks.banks[g_uf8EditingFaderBank][bank][ctrl.strip];
-                    curMode  = bs.vpotMode;
-                    curLabel = bs.label;
-                    // ⛔ READ WHAT THE WRITER WROTE. setUf8Label_ stores the
-                    // SHARED per-parameter name (v13) and CLEARS the cell's own
-                    // label, so reading bs.label alone showed an empty field the
-                    // moment the user pressed Enter — the name was saved and on
-                    // the surface, and the box he had just typed into went blank
-                    // (Frank 2026-09-16, mapping Nolly X). The cell label is the
-                    // fallback for an unbound slot, which is the only case
-                    // setUf8Label_ still writes it in.
-                    if (curLabel.empty())
-                        curLabel = sharedParamLabel_(g_editingMatch, bs.vst3Param);
-                    curDeflt = bs.defaultNorm;
-                    break;
-                }
+                const FxlUf8VpotVals vv = fxlUf8VpotVals_(ctrl.strip, bank);
+                const uf8::VPotMode curMode  = vv.mode;
+                const std::string   curLabel = vv.label;
+                const double        curDeflt = vv.deflt;
                 bool isVal = (curMode == uf8::VPotMode::Value);
                 if (ImGui_MenuItem(ctx, "V-Pot mode: Value",
                                    nullptr, &isVal, nullptr)) {
@@ -21351,34 +21078,7 @@ void drawUf8Control_(ImGui_Context* ctx, ImGui_DrawList* dl,
                 bool isStep = (curMode == uf8::VPotMode::StepCycle);
                 if (ImGui_MenuItem(ctx, "V-Pot mode: Step cycle (turn)",
                                    nullptr, &isStep, nullptr)) {
-                    setUf8VPotMode_(ctrl.strip, bank, uf8::VPotMode::StepCycle);
-                    // Materialise the bound param's discrete options as a
-                    // starting list so the V-Pot scrubs immediately (a
-                    // StepCycle slot with no steps is inert). Needs a live FX
-                    // instance to read the option grid; offline the user adds
-                    // steps via the editor below.
-                    if (uf8VpotSteps_(ctrl.strip, bank).empty()
-                        && fx.ok && mapped >= 0) {
-                        double s=0.0, a=0.0, b=0.0; bool isT=false;
-                        int opts = 0; double step = 1.0;
-                        if (TrackFX_GetParameterStepSizes(fx.tr, fx.fxIdx,
-                                mapped, &s, &a, &b, &isT)) {
-                            if (isT) { opts = 2; step = 1.0; }
-                            else if (s > 0.0 && s < 1.0) {
-                                opts = uf8::numStepsFor(static_cast<float>(s));
-                                step = s;
-                            }
-                        }
-                        if (opts >= 2) {
-                            std::vector<uf8::PushStep> v;
-                            for (int i = 0; i < opts; ++i) {
-                                float nrm = static_cast<float>(i * step);
-                                if (nrm > 1.0f) nrm = 1.0f;
-                                v.push_back(uf8::PushStep{mapped, nrm, true});
-                            }
-                            setUf8VpotSteps_(ctrl.strip, bank, std::move(v));
-                        }
-                    }
+                    fxlUf8SetStepCycle_(ctrl.strip, bank, mapped, fx);
                 }
 
                 // ---- Step cycle (rotary, VPotMode::StepCycle) ------------
@@ -21392,8 +21092,7 @@ void drawUf8Control_(ImGui_Context* ctx, ImGui_DrawList* dl,
                     ImGui_Text(ctx, "Step cycle:");
                     // +Add picker state — keyed on a synthetic id distinct
                     // from any UC1 linkIdx so switching popups resets it.
-                    const int addKey = -(1000 + g_uf8EditingFaderBank * 64
-                                         + bank * 8 + ctrl.strip);
+                    const int addKey = fxlUf8StepAddKey_(ctrl.strip, bank);
                     const UserPluginMap* vEditing = nullptr;
                     for (const auto& m : uf8::user_plugins::get().maps)
                         if (m.match == g_editingMatch) { vEditing = &m; break; }
@@ -21462,9 +21161,8 @@ void drawUf8Control_(ImGui_Context* ctx, ImGui_DrawList* dl,
                     // Non-binding hint for bipolar params — 0.5 is the
                     // intuitive centre but we leave the slider as the
                     // source of truth so the user can pick anything.
-                    if (getUf8VPotPolarity_(ctrl.strip, bank)
-                            == uf8::VPotPolarity::Bipolar
-                        && std::abs(curDeflt - 0.5) > 0.01)
+                    if (fxlShowCentre_(getUf8VPotPolarity_(ctrl.strip, bank)
+                                           == uf8::VPotPolarity::Bipolar, curDeflt))
                     {
                         ImGui_SameLine(ctx, nullptr, nullptr);
                         if (ImGui_SmallButton(ctx,
@@ -21592,40 +21290,19 @@ void drawUf8Control_(ImGui_Context* ctx, ImGui_DrawList* dl,
             // Nav buttons (Bank L/R) are global — no per-strip fill. Offered
             // while a position to the right OR a later fader bank exists to
             // overflow into (Frank 2026-06-20).
-            if (!isNav && g_uf8EditingFaderBank * 8 + ctrl.strip
-                              < uf8::kUserUf8FaderBankCount * 8 - 1) {
-                const UserPluginMap* editing = nullptr;
-                for (const auto& m : uf8::user_plugins::get().maps) {
-                    if (m.match == g_editingMatch) { editing = &m; break; }
+            if (!isNav && fxlUf8CanFillSeq_(ctrl.strip, mapped, fx)) {
+                if (ImGui_MenuItem(ctx, "Fill sequential (right)",
+                                   nullptr, nullptr, nullptr))
+                {
+                    fillSequentialUf8_(ctrl.kind, ctrl.strip, bank,
+                                       mapped, fx);
                 }
-                bool hasDigits = false;
-                if (editing) {
-                    char nm[256];
-                    if (paramNameFor_(*editing, fx, mapped,
-                                      nm, sizeof(nm))) {
-                        for (size_t i = 0; nm[i]; ++i) {
-                            if (std::isdigit(
-                                    static_cast<unsigned char>(nm[i]))) {
-                                hasDigits = true; break;
-                            }
-                        }
-                    }
-                }
-                if (hasDigits) {
-                    if (ImGui_MenuItem(ctx, "Fill sequential (right)",
-                                       nullptr, nullptr, nullptr))
-                    {
-                        fillSequentialUf8_(ctrl.kind, ctrl.strip, bank,
-                                           mapped, fx);
-                    }
-                    ImGui_Separator(ctx);
-                }
+                ImGui_Separator(ctx);
             }
 
             if (ImGui_MenuItem(ctx, "Clear binding", nullptr,
                                nullptr, nullptr)) {
-                if (isListen) g_listeningUf8.clear();
-                unbindUf8_(ctrl.kind, ctrl.strip, bank);
+                fxlUf8Clear_(ctrl, c);
             }
             ImGui_EndPopup(ctx);
         }
@@ -21688,16 +21365,7 @@ void drawFxLearnUf8StripBars_(ImGui_Context* ctx, ImGui_DrawList* dl,
             ImGui_OpenPopup(ctx, popId, nullptr);
         }
         if (ImGui_IsItemHovered(ctx, nullptr)) {
-            char tip[128];
-            snprintf(tip, sizeof(tip),
-                reasixty_sp("Strip %d colour bar (bank %d)\n"
-                            "  left-click: pick this strip\n"
-                            "  right-click: fill all 8 strips",
-                            "Strip %d color bar (bank %d)\n"
-                            "  left-click: pick this strip\n"
-                            "  right-click: fill all 8 strips"),
-                s + 1, bank + 1);
-            ImGui_SetTooltip(ctx, tip);
+            ImGui_SetTooltip(ctx, fxlUf8BarTip_(s, bank).c_str());
         }
         // Defer-open flag for the Fill-all palette popup. Calling
         // ImGui_OpenPopup directly inside the context-menu's
@@ -21830,59 +21498,79 @@ void drawFxLearnUf8StripBars_(ImGui_Context* ctx, ImGui_DrawList* dl,
 // Interaction mirrors the UF8 cells: drop a param from the list to bind,
 // right-click for unbind/invert/rename. The UF1 map is layer-free, so there is
 // no layer tab and no inherited-Normal ghost.
+// ---- the UF1 view's rules, for both settings windows ----------------------------
+// Defined in the section "what FX Learn shows and does, for both settings
+// windows" before drawFxLearnEditor_; declared here for the ImGui view below.
+// A cell of the page shown: soft-key or V-Pot `idx` (0..3).
+struct FxlUf1Cell {
+    int  pos = -1;                 // page * 4 + idx
+    int  mapped = -1;              // the parameter it drives: bound here, else inherited
+    bool isMapped = false;         // bound here
+    bool isInherited = false;      // nothing here, the UF1 takes it from the plug-in's map
+    bool isListen = false;
+    uint8_t  special = 0;          // a fixed action (soft-keys), 0 = none
+    bool     inverted = false;
+    uint32_t ledRgb = 0;           // a soft-key's LED colour, 0 = none
+    bool     tintText = false;     // the text is drawn in that colour
+    std::string shown;             // what the cell says while it does not listen
+};
+FxlUf1Cell  fxlUf1Cell_(const EditingFx& fx, bool softKeys, int idx);
+const char* fxlUf1ListeningText_();
+std::string fxlUf1CellTip_(const FxlUf1Cell& c, bool softKeys, int idx);
+void        fxlUf1Arm_(bool softKeys, int pos);
+void        fxlUf1Click_(const FxlUf1Cell& c, bool softKeys);
+void        fxlUf1DropParam_(const FxlUf1Cell& c, bool softKeys, int p);
+void        fxlUf1DropCell_(bool fromSoftKeys, int from, bool softKeys, int pos, bool copy);
+std::string fxlUf1MenuHeader_(const FxlUf1Cell& c, bool softKeys, int idx);
+uf8::UserUf1Slot fxlUf1Snap_(bool softKeys, int pos);
+void        fxlUf1SetBipolar_(bool softKeys, int pos, bool bip);
+int         fxlUf1SpecialIndex_(uint8_t special);
+// "Step colours" of a soft-key: a colour per step of a stepped parameter.
+struct FxlUf1StepColours {
+    bool        show = false;      // the parameter has two or more steps
+    std::string tooMany;           // more steps than colours: this line instead of the rows
+    struct Row { uint32_t rgb = 0; std::string text; };
+    std::vector<Row> rows;
+};
+FxlUf1StepColours fxlUf1StepColours_(const EditingFx& fx, int pos, int mapped);
+int         fxlUf1StepAddKey_(int pos);
+// "Send to UC1": the slots of the map's domain a cell's parameter can go to.
+struct FxlUf1Uc1Targets {
+    int state = 0;                 // 0 the list, 1 the map has no UC1 domain, 2 its domain has no layout
+    struct Item { int linkIdx = -1; std::string label; };
+    std::vector<Item> items;
+};
+FxlUf1Uc1Targets fxlUf1Uc1Targets_(const EditingFx& fx);
+void        fxlUf1SendToUc1_(bool softKeys, int pos, int linkIdx);
+const char* fxlUf1NameCaption_(bool softKeys);
+std::string fxlUf1NameSeed_(bool softKeys, int pos, int mapped);
+bool        fxlUf1NameClearable_(bool softKeys, int pos, int mapped);
+// The pages of the map and the one shown, settled once per pass.
+struct FxlUf1Pages {
+    int  pages = 1;                // the pages the map has
+    int  shownPages = 2;           // with the spare one
+    bool linked = false;           // the UF1 shows this plug-in: its page and the view's follow each other
+};
+FxlUf1Pages fxlUf1PagesTick_();
+bool        fxlUf1PageIsSpare_(const FxlUf1Pages& pg, int p);
+std::string fxlUf1PageLabel_(const FxlUf1Pages& pg, int p);
+void        fxlUf1PickPage_(const FxlUf1Pages& pg, int p);
+void        fxlUf1Fill_(int which, const EditingFx& fx);
+std::string fxlUf1EqFollowLabel_(bool globalOn);
+// ---- end of the declarations ---------------------------------------------------
+
 void drawFxLearnUf1Cell_(ImGui_Context* ctx, const EditingFx& fx,
                          bool softKeys, int idx)
 {
-    const int pos = g_uf1EditingPage * uf8::kUserUf1PerPage + idx;
-    const int explicitParam = mappedVst3ForUf1_(softKeys, pos);
-    // INHERITED: what the UF1 actually drives here when this position carries no
-    // explicit binding — the plug-in's learned CS/BC map filled sequentially, or
-    // a built-in strip's p188 slot. The editor used to draw "—" for those while
-    // the hardware was moving the parameter (Frank 2026-08-09).
-    const int inherited = (explicitParam >= 0) ? -1
-        : reasixty_uf1EffectiveParam(fx.tr, fx.fxIdx, softKeys,
-                                     g_uf1EditingPage, idx);
-    const int mapped = (explicitParam >= 0) ? explicitParam : inherited;
-    const bool isMapped = (explicitParam >= 0);
-    const bool isInherited = (explicitParam < 0 && inherited >= 0);
-    const bool isListen = g_listeningUf1.matches(softKeys, pos);
-
-    // Label: custom name if the user set one, else the plug-in's param name.
+    // What the cell is and says (fxlUf1Cell_).
+    const FxlUf1Cell c = fxlUf1Cell_(fx, softKeys, idx);
+    const int  pos         = c.pos;
+    const int  mapped      = c.mapped;
+    const bool isMapped    = c.isMapped;
+    const bool isInherited = c.isInherited;
+    const bool isListen    = c.isListen;
     char shown[96];
-    const uf8::UserUf1Slot* slot = nullptr;
-    if (const auto* v = uf1EditStream_(softKeys)) slot = uf8::uf1SlotAt(*v, pos);
-    const uint8_t special = slot ? slot->special : 0;
-    if (slot && !slot->customLabel.empty()) {
-        snprintf(shown, sizeof(shown), "%s", slot->customLabel.c_str());
-    } else if (special) {
-        // A fixed action (v14) names itself — the parameter underneath is
-        // ignored, so showing its name here was a lie (Frank 2026-08-09
-        // "mouse-over zeigt immer noch alten parameter").
-        snprintf(shown, sizeof(shown), "%s", uf1SpecialLabel_(special));
-    } else if (mapped >= 0) {
-        // Same order the devices and the HUD use: slot override → the shared
-        // per-parameter name → the UC1's engraved slot name → the plug-in's own.
-        // Without the middle steps the editor showed "Out Gain" where the HUD
-        // and the UF1 showed "Out" (Frank 2026-08-09).
-        const std::string shared = sharedParamLabel_(g_editingMatch, mapped);
-        if (!shared.empty()) {
-            snprintf(shown, sizeof(shown), "%s", shared.c_str());
-        } else if (const std::string canon =
-                       canonicalSlotNameForParam_(g_editingMatch, mapped);
-                   !canon.empty()) {
-            snprintf(shown, sizeof(shown), "%s", canon.c_str());
-        } else {
-            const UserPluginMap* editing = nullptr;
-            for (const auto& m : uf8::user_plugins::get().maps)
-                if (m.match == g_editingMatch) { editing = &m; break; }
-            char pn[64] = {};
-            if (!editing || !paramNameFor_(*editing, fx, mapped, pn, sizeof(pn)))
-                snprintf(pn, sizeof(pn), "param %d", mapped);
-            snprintf(shown, sizeof(shown), "%s", pn);
-        }
-    } else {
-        snprintf(shown, sizeof(shown), "—");
-    }
+    snprintf(shown, sizeof(shown), "%s", c.shown.c_str());
 
     // ⛔ The id buffer MUST outlast the label. `shown` holds up to 95 bytes and
     // this used to be char[64], so a long parameter name — FabFilter's are long —
@@ -21893,16 +21581,16 @@ void drawFxLearnUf1Cell_(ImGui_Context* ctx, const EditingFx& fx,
     // fits, and clamp the visible part by CHARACTERS rather than bytes so a clamp
     // can never split one either.
     char id[sizeof(shown) + 40];
-    const char* label = isListen ? "\xE2\x97\x8F listening\xE2\x80\xA6" : shown;
+    const char* label = isListen ? fxlUf1ListeningText_() : shown;
     snprintf(id, sizeof(id), "%s##uf1cell_%d_%d", label, softKeys ? 1 : 0, pos);
     double bw = 168.0, bh = 44.0;
     // Soft-key labels carry their LED colour (v12) so the editor reads like the
     // hardware does — you find the key by its colour, not by counting positions
     // (Frank 2026-08-09). Not while listening: amber owns the cell then.
-    const bool tintText = softKeys && slot && slot->ledRgb && !isListen;
+    const bool tintText = c.tintText;
     if (tintText)
         ImGui_PushStyleColor(ctx, ImGui_Col_Text,
-                             (slot->ledRgb << 8) | 0xFF);   // 0xRRGGBBAA
+                             (c.ledRgb << 8) | 0xFF);   // 0xRRGGBBAA
     const bool tinted = isListen || isMapped || isInherited;
     if (tinted) {
         // Amber while armed, green when bound, a MUTED green when the binding is
@@ -21919,17 +21607,7 @@ void drawFxLearnUf1Cell_(ImGui_Context* ctx, const EditingFx& fx,
     // arm, then touch the parameter in the plug-in GUI or on the hardware.
     // Clicking the armed cell again disarms. Arming clears the other two
     // listen states — all three are mutually exclusive.
-    if (ImGui_Button(ctx, id, &bw, &bh)) {
-        if (isListen) {
-            g_listeningUf1.clear();
-        } else {
-            g_listeningUf1.pos      = pos;
-            g_listeningUf1.softKeys = softKeys;
-            g_listeningLinkIdx      = -1;
-            g_listeningExt          = -1;
-            g_listeningUf8.clear();
-        }
-    }
+    if (ImGui_Button(ctx, id, &bw, &bh)) fxlUf1Click_(c, softKeys);
     // A bound cell drags onto another of its kind (#22, 2026-12-14).
     if (isMapped && !isListen) {
         char pl[32];
@@ -21939,37 +21617,8 @@ void drawFxLearnUf1Cell_(ImGui_Context* ctx, const EditingFx& fx,
     if (tinted) { int popN = 3; ImGui_PopStyleColor(ctx, &popN); }
     if (tintText) { int popT = 1; ImGui_PopStyleColor(ctx, &popT); }
 
-    if (ImGui_IsItemHovered(ctx, nullptr)) {
-        char tip[288];
-        const char* what = softKeys ? "Soft-key" : "V-Pot";
-        if (isListen)
-            snprintf(tip, sizeof(tip), "%s %d  (page %d)\n"
-                     "  listening — touch a parameter to bind it\n"
-                     "  click again to cancel",
-                     what, idx + 1, g_uf1EditingPage + 1);
-        else if (special)
-            // The action IS the binding here — naming the parameter would
-            // describe something the key no longer fires.
-            snprintf(tip, sizeof(tip), "%s %d  (page %d)\n  %s\n"
-                     "  right-click \xE2\x86\x92 Action to change it",
-                     what, idx + 1, g_uf1EditingPage + 1,
-                     uf1SpecialLabel_(special));
-        else if (isMapped)
-            snprintf(tip, sizeof(tip), "%s %d  (page %d)\n  %s%s\n"
-                     "  click to re-learn \xC2\xB7 right-click for options",
-                     what, idx + 1, g_uf1EditingPage + 1, shown,
-                     (slot && slot->inverted) ? "   [inverted]" : "");
-        else if (isInherited)
-            snprintf(tip, sizeof(tip), "%s %d  (page %d)\n  %s\n"
-                     "  inherited from this plug-in's map \xE2\x80\x94 live on the UF1\n"
-                     "  click to bind something else here",
-                     what, idx + 1, g_uf1EditingPage + 1, shown);
-        else
-            snprintf(tip, sizeof(tip), "%s %d  (page %d)\n"
-                     "  unmapped — click to listen, or drag a parameter here",
-                     what, idx + 1, g_uf1EditingPage + 1);
-        ImGui_SetTooltip(ctx, tip);
-    }
+    if (ImGui_IsItemHovered(ctx, nullptr))
+        ImGui_SetTooltip(ctx, fxlUf1CellTip_(c, softKeys, idx).c_str());
 
     // Bind by dropping a param from the parameter list (same payload the UC1
     // and UF8 cells accept).
@@ -21978,11 +21627,7 @@ void drawFxLearnUf1Cell_(ImGui_Context* ctx, const EditingFx& fx,
         int  dropFlags   = 0;
         if (ImGui_AcceptDragDropPayload(ctx, "FXL_PARAM", payload,
                                         int(sizeof(payload)), &dropFlags)) {
-            const int p = std::atoi(payload);
-            if (p >= 0) {
-                bindUf1_(softKeys, pos, p);
-                if (isListen) g_listeningUf1.clear();
-            }
+            fxlUf1DropParam_(c, softKeys, std::atoi(payload));
         }
         // Another cell: same kind only, a V-Pot never lands on a soft-key.
         char cellPl[32] = {};
@@ -21990,9 +21635,8 @@ void drawFxLearnUf1Cell_(ImGui_Context* ctx, const EditingFx& fx,
         if (ImGui_AcceptDragDropPayload(ctx, "FXL_U1CELL", cellPl,
                                         int(sizeof(cellPl)), &cellFlags)) {
             int sk = -1, from = -1;
-            if (std::sscanf(cellPl, "%d %d", &sk, &from) == 2
-                && (sk == 1) == softKeys)
-                dropUf1Slot_(softKeys, from, pos,
+            if (std::sscanf(cellPl, "%d %d", &sk, &from) == 2)
+                fxlUf1DropCell_(sk == 1, from, softKeys, pos,
                     softKeyDropNow_(ctx) == uf8::bindings::SoftKeyDrop::Copy);
         }
         ImGui_EndDragDropTarget(ctx);
@@ -22011,31 +21655,15 @@ void drawFxLearnUf1Cell_(ImGui_Context* ctx, const EditingFx& fx,
         // ⚠ Every mutator below re-upserts the map, which REPLACES the slot
         // vectors in the global catalog — the `slot` pointer resolved above
         // dangles from the first edit onwards. Snapshot by value at each use.
-        auto snap = [softKeys, pos] {
-            uf8::UserUf1Slot s{};
-            if (const auto* v = uf1EditStream_(softKeys))
-                if (const uf8::UserUf1Slot* p = uf8::uf1SlotAt(*v, pos)) s = *p;
-            return s;
-        };
+        auto snap = [softKeys, pos] { return fxlUf1Snap_(softKeys, pos); };
         // Menu shape is SHARED with the HUD's UF1 cell menu, item for item and
         // in this order — header, Learn, the type-specific blocks, Invert, Send
         // to UC1, Display name, Unbind (Frank 2026-08-09 "mach die menus komplett
         // identisch"). Change one, change the other.
-        {
-            char hdr[160];
-            snprintf(hdr, sizeof(hdr), "%s %d  (page %d)%s%s",
-                     softKeys ? "Soft-key" : "V-Pot", idx + 1,
-                     g_uf1EditingPage + 1, (mapped >= 0) ? "   \xE2\x86\x92  " : "",
-                     (mapped >= 0) ? shown : "");
-            ImGui_TextDisabled(ctx, hdr);
-        }
+        ImGui_TextDisabled(ctx, fxlUf1MenuHeader_(c, softKeys, idx).c_str());
         ImGui_Separator(ctx);
         if (ImGui_MenuItem(ctx, "Learn\xE2\x80\xA6", nullptr, nullptr, nullptr)) {
-            g_listeningUf1.pos      = pos;
-            g_listeningUf1.softKeys = softKeys;
-            g_listeningLinkIdx      = -1;
-            g_listeningExt          = -1;
-            g_listeningUf8.clear();
+            fxlUf1Arm_(softKeys, pos);
             ImGui_CloseCurrentPopup(ctx);
         }
         if (!softKeys) {
@@ -22043,11 +21671,7 @@ void drawFxLearnUf1Cell_(ImGui_Context* ctx, const EditingFx& fx,
             if (ImGui_MenuItem(ctx, reasixty_sp("Bipolar (centre detent)",
                                             "Bipolar (center detent)"),
                                nullptr, &bip, nullptr))
-                mutateUf1_([&](uf8::UserUf1Map& u) {
-                    auto& s = uf1SlotRef_(u, softKeys, pos);
-                    s.polarity = bip ? uf8::VPotPolarity::Bipolar
-                                     : uf8::VPotPolarity::Unipolar;
-                });
+                fxlUf1SetBipolar_(softKeys, pos, bip);
             // Range + sensitivity + curve all live in the shared Advanced popup,
             // so the UF1 gets the whole knob-travel editor without a second
             // implementation of it.
@@ -22072,7 +21696,7 @@ void drawFxLearnUf1Cell_(ImGui_Context* ctx, const EditingFx& fx,
                 if (ImGui_InputDouble(ctx, "##uf1_dn_i", &tmpDn, &dnStep,
                                       &dnFast, "%.3f", &dnInFlags))
                     setUf1DefaultNorm_(softKeys, pos, tmpDn);
-                if (bip && std::abs(tmpDn - 0.5) > 0.01) {
+                if (fxlShowCentre_(bip, tmpDn)) {
                     ImGui_SameLine(ctx, nullptr, nullptr);
                     if (ImGui_SmallButton(ctx, "0.5##uf1_dn_centre"))
                         setUf1DefaultNorm_(softKeys, pos, 0.5);
@@ -22108,9 +21732,7 @@ void drawFxLearnUf1Cell_(ImGui_Context* ctx, const EditingFx& fx,
             ImGui_Text(ctx, "Action:");
             {
                 const uint8_t curSpecial = snap().special;
-                int curIdx = 0;
-                for (int i = 0; i < int(std::size(kUf1Specials)); ++i)
-                    if (kUf1Specials[i].v == curSpecial) { curIdx = i; break; }
+                const int curIdx = fxlUf1SpecialIndex_(curSpecial);
                 ImGui_SetNextItemWidth(ctx, 200.0);
                 if (ImGui_BeginCombo(ctx, "##uf1_special",
                                      kUf1Specials[curIdx].label, nullptr)) {
@@ -22175,36 +21797,17 @@ void drawFxLearnUf1Cell_(ImGui_Context* ctx, const EditingFx& fx,
             // are the key's own Push cycle if it has one, else the ones REAPER
             // reports; uf1SlotStepIndex_ in main.cpp reads them the same way.
             {
-                std::vector<double> stepNorms;
-                for (const auto& ps : snap().pushSteps)
-                    if (ps.vst3Param == mapped && ps.enabled)
-                        stepNorms.push_back(ps.norm);
-                if (stepNorms.empty() && fx.ok && mapped >= 0) {
-                    double st = 0.0, sm = 0.0, lg = 0.0; bool tog = false;
-                    if (TrackFX_GetParameterStepSizes(fx.tr, fx.fxIdx, mapped,
-                                                      &st, &sm, &lg, &tog)) {
-                        if (tog) stepNorms = { 0.0, 1.0 };
-                        else if (st > 0.0 && st < 1.0) {
-                            const int n = uf8::numStepsFor(static_cast<float>(st));
-                            for (int k = 0; k < n && k <= uf8::kUf1MaxStepColours; ++k)
-                                stepNorms.push_back(k * st > 1.0 ? 1.0 : k * st);
-                        }
-                    }
-                }
-                if (stepNorms.size() >= 2) {
+                const FxlUf1StepColours sc = fxlUf1StepColours_(fx, pos, mapped);
+                if (sc.show) {
                     ImGui_Separator(ctx);
                     ImGui_Text(ctx, reasixty_sp("Step colours", "Step colors"));
-                    if (static_cast<int>(stepNorms.size()) > uf8::kUf1MaxStepColours) {
-                        char t[96];
-                        snprintf(t, sizeof(t), "More than %d steps: the LED colour "
-                                 "above applies.", uf8::kUf1MaxStepColours);
-                        ImGui_TextDisabled(ctx, t);
+                    if (!sc.tooMany.empty()) {
+                        ImGui_TextDisabled(ctx, sc.tooMany.c_str());
                     } else {
-                        const std::vector<uint32_t> cur = snap().stepRgb;
                         int paletteCount = 0;
                         const uf8::PaletteRgb* palette = uf8::selPaletteRgb(&paletteCount);
-                        for (size_t k = 0; k < stepNorms.size(); ++k) {
-                            const uint32_t rgb = (k < cur.size()) ? cur[k] : 0;
+                        for (size_t k = 0; k < sc.rows.size(); ++k) {
+                            const uint32_t rgb = sc.rows[k].rgb;
                             const int rgba = rgb
                                 ? static_cast<int>((rgb << 8) | 0xFF) : 0x30303CFF;
                             char bId[48], pId[48];
@@ -22214,12 +21817,7 @@ void drawFxLearnUf1Cell_(ImGui_Context* ctx, const EditingFx& fx,
                             if (ImGui_ColorButton(ctx, bId, rgba, &bf, &bw, &bh))
                                 ImGui_OpenPopup(ctx, pId, nullptr);
                             ImGui_SameLine(ctx, nullptr, nullptr);
-                            char val[64] = {0};
-                            if (!(fx.ok && TrackFX_FormatParamValueNormalized(
-                                    fx.tr, fx.fxIdx, mapped, stepNorms[k], val,
-                                    static_cast<int>(sizeof(val)))) || !val[0])
-                                snprintf(val, sizeof(val), "Step %zu", k + 1);
-                            ImGui_Text(ctx, val);
+                            ImGui_Text(ctx, sc.rows[k].text.c_str());
                             if (ImGui_BeginPopup(ctx, pId, nullptr)) {
                                 for (int j = 0; j < paletteCount; ++j) {
                                     const auto& pc = palette[j];
@@ -22261,7 +21859,7 @@ void drawFxLearnUf1Cell_(ImGui_Context* ctx, const EditingFx& fx,
             const int pp = pos;
             // +Add picker key: distinct from any UC1 linkIdx and from the UF8
             // step-cycle keys (which live around -1000).
-            drawPushStepEditor_(ctx, "uf1pc", -(5000 + pos), fx, pcEditing, mapped,
+            drawPushStepEditor_(ctx, "uf1pc", fxlUf1StepAddKey_(pos), fx, pcEditing, mapped,
                 [pp] { return uf1PushSteps_(true, pp); },
                 [pp](std::vector<uf8::PushStep> v) {
                     setUf1PushSteps_(true, pp, std::move(v));
@@ -22282,41 +21880,21 @@ void drawFxLearnUf1Cell_(ImGui_Context* ctx, const EditingFx& fx,
         // The param is COPIED: it keeps its UF1 position too. Needs a param, so
         // it stays out of an empty cell's menu.
         if (isMapped && ImGui_BeginMenu(ctx, "Send to UC1", nullptr)) {
-            const UserPluginMap* em = nullptr;
-            for (const auto& m : uf8::user_plugins::get().maps)
-                if (m.match == g_editingMatch) { em = &m; break; }
-            const uf8::PluginMap* topo =
-                em ? canonicalTopology_(em->domain) : nullptr;
-            if (!em || em->domain == uf8::Domain::None) {
+            const FxlUf1Uc1Targets ut = fxlUf1Uc1Targets_(fx);
+            if (ut.state == 1) {
                 // A UF1-only map has no UC1 domain to land in; inventing one
                 // here would silently decide CS-vs-BC for the user.
                 ImGui_TextDisabled(ctx, "This map has no UC1 domain");
                 ImGui_TextDisabled(ctx, "(set one in the mode picker)");
-            } else if (!topo) {
+            } else if (ut.state == 2) {
                 ImGui_TextDisabled(ctx, "No canonical layout for this domain");
             } else {
-                for (const auto& ls : topo->slots) {
-                    // Show what each slot currently holds on the layer being
-                    // edited, so overwriting is a decision, not an accident.
-                    char cur[80] = {0};
-                    uf8::UserLinkSlot snapSlot{};
-                    if (fetchSlotSnapshot_(ls.linkIdx, snapSlot)) {
-                        const uf8::SlotLayer& lay = editLayerRef_(snapSlot);
-                        if (lay.vst3Param >= 0) {
-                            char pn[64] = {};
-                            if (!paramNameFor_(*em, fx, lay.vst3Param, pn, sizeof(pn)))
-                                snprintf(pn, sizeof(pn), "param %d", lay.vst3Param);
-                            snprintf(cur, sizeof(cur), "  \xE2\x86\x92 %s", pn);
-                        }
-                    }
-                    char item[160];
-                    snprintf(item, sizeof(item), "%s%s##uf1_touc1_%d",
-                             ls.name ? ls.name : "(slot)", cur, ls.linkIdx);
-                    if (ImGui_MenuItem(ctx, item, nullptr, nullptr, nullptr)) {
-                        const uf8::UserUf1Slot s = snap();
-                        sendToUc1_(g_editingMatch, ls.linkIdx,
-                                   g_fxLearnEditLayer, s);
-                    }
+                for (const FxlUf1Uc1Targets::Item& it : ut.items) {
+                    char item[200];
+                    snprintf(item, sizeof(item), "%s##uf1_touc1_%d",
+                             it.label.c_str(), it.linkIdx);
+                    if (ImGui_MenuItem(ctx, item, nullptr, nullptr, nullptr))
+                        fxlUf1SendToUc1_(softKeys, pos, it.linkIdx);
                 }
             }
             ImGui_EndMenu(ctx);
@@ -22329,19 +21907,16 @@ void drawFxLearnUf1Cell_(ImGui_Context* ctx, const EditingFx& fx,
         // starts (measured on the hardware, Frank 2026-08-09), so name the
         // limit instead of letting the user discover it on the hardware.
         // Keep in step with kUf1LabelChars (main.cpp) and the HUD's UF1 cell.
-        ImGui_TextDisabled(ctx, softKeys ? "Display name (13 chars)"
-                                         : "Display name (11 chars)");
+        ImGui_TextDisabled(ctx, fxlUf1NameCaption_(softKeys));
         static char s_uf1LabelBuf[64] = {};
         static int  s_uf1LabelPos = -1;
         static bool s_uf1LabelSk  = false;
         if (s_uf1LabelPos != pos || s_uf1LabelSk != softKeys) {
             s_uf1LabelPos = pos; s_uf1LabelSk = softKeys;
             // Seed from the slot override if one survives from before v13,
-            // else from the shared per-parameter name.
-            std::string seed = snap().customLabel;
-            if (seed.empty())
-                seed = sharedParamLabel_(g_editingMatch, mapped);
-            snprintf(s_uf1LabelBuf, sizeof(s_uf1LabelBuf), "%s", seed.c_str());
+            // else from the shared per-parameter name (fxlUf1NameSeed_).
+            snprintf(s_uf1LabelBuf, sizeof(s_uf1LabelBuf), "%s",
+                     fxlUf1NameSeed_(softKeys, pos, mapped).c_str());
         }
         int inputFlags = 0;
         ImGui_SetNextItemWidth(ctx, 150.0);
@@ -22354,8 +21929,7 @@ void drawFxLearnUf1Cell_(ImGui_Context* ctx, const EditingFx& fx,
         if (ImGui_InputText(ctx, lblId, s_uf1LabelBuf,
                             sizeof(s_uf1LabelBuf), &inputFlags, nullptr))
             setUf1CustomLabel_(softKeys, pos, s_uf1LabelBuf);
-        if (!snap().customLabel.empty()
-            || !sharedParamLabel_(g_editingMatch, mapped).empty()) {
+        if (fxlUf1NameClearable_(softKeys, pos, mapped)) {
             ImGui_SameLine(ctx, nullptr, nullptr);
             if (ImGui_SmallButton(ctx, "X##uf1_label_clear")) {
                 s_uf1LabelBuf[0] = '\0';
@@ -22377,70 +21951,11 @@ void drawFxLearnUf1Cell_(ImGui_Context* ctx, const EditingFx& fx,
 
 void drawFxLearnUf1Schematic_(ImGui_Context* ctx, const EditingFx& fx)
 {
-    // Page selector. Pages exist as far as the highest mapped position, plus
-    // one spare so the user can always start a new page — the hardware page
-    // count follows the map (uf1MapPageCount), so a page that ends up empty
-    // simply stops existing again.
-    int pages = 1;
-    if (!g_editingMatch.empty()) {
-        const auto& cat = uf8::user_plugins::get();
-        for (const auto& m : cat.maps)
-            if (m.match == g_editingMatch) { pages = uf8::uf1MapPageCount(m.uf1); break; }
-    }
-    // Clamp BOTH ends. `pages` comes from the highest mapped position, and a map
-    // written by an older build can still carry positions past the ceiling, so the
-    // editor must survive one rather than trusting the fill to have capped it.
-    if (pages > uf8::kUserUf1MaxPages) pages = uf8::kUserUf1MaxPages;
-    const int shownPages = std::min(pages + 1, uf8::kUserUf1MaxPages);  // one spare
-    if (g_uf1EditingPage >= shownPages) g_uf1EditingPage = shownPages - 1;
-    if (g_uf1EditingPage < 0)           g_uf1EditingPage = 0;
-    // Page follows the HARDWARE and vice versa (Frank 2026-08-09), so paging
-    // ◄ ► on the UF1 moves the editor and clicking a page here moves the UF1.
-    // Gated on the device actually showing THIS map — otherwise editing one
-    // plug-in would silently page the hardware away from another.
-    const char* shownMatch = reasixty_uf1ShownMatch();
-    const bool  pageLinked = shownMatch && *shownMatch
-                          && g_editingMatch == shownMatch;
-    // ⇨ FOLLOW THE DEVICE'S MOVE, NOT THE MERE DIFFERENCE. Comparing the two
-    // positions every frame made the directions fight on exactly one page: the
-    // spare. A click parks the editor on it, we deliberately never send the device
-    // to a page it does not have (the painter clamps g_uf1CsPage to the map's page
-    // count anyway, main.cpp), and so the very next frame this pulled the editor
-    // back onto the device's page. "+" therefore looked dead whenever the UF1
-    // happened to be showing the plug-in being edited, and worked perfectly on any
-    // plug-in it was not — which is what made it read as a per-plug-in bug (Frank
-    // 2026-08-26: nothing on Pro-Q 4 and ValhallaVV, fine on Pro-C 3).
-    // ★ The Learn-HUD had this right from the start and says why in one line:
-    // "Only when it CHANGES, so clicking a page here still browses freely until the
-    // UF1 pages itself" (rea_sixty_assignment_hud_imgui.lua, renderUf1Tab). Two
-    // renderers, one rule — the other one was the reference all along.
-    static std::string s_linkedMatch;
-    static int         s_hwPageSeen = -1;
-    if (!pageLinked) {
-        s_linkedMatch.clear();
-        s_hwPageSeen = -1;
-    } else {
-        const int hw = reasixty_uf1CsPage();
-        // Adopted on the linking edge as well, so opening the editor on the plug-in
-        // the UF1 is showing still lands on the page it is showing.
-        if (s_linkedMatch != g_editingMatch || hw != s_hwPageSeen) {
-            s_linkedMatch = g_editingMatch;
-            s_hwPageSeen  = hw;
-            if (hw >= 0 && hw < shownPages) g_uf1EditingPage = hw;   // device → editor
-        }
-    }
-    // The spare stops being spare the moment something is bound on it. From then
-    // on the page really exists, so the device is sent to it ONCE — otherwise the
-    // editor would sit on a page the hardware has and is not showing, which is the
-    // split this row exists to prevent. The Learn-HUD does the same on the same
-    // trigger (Frank 2026-08-26: "hud und learn gleich!").
-    static int s_spareWas = -1;
-    if (pageLinked && s_spareWas >= 0 && s_spareWas < pages
-        && g_uf1EditingPage == s_spareWas) {
-        reasixty_setUf1CsPage(s_spareWas);
-        s_hwPageSeen = s_spareWas;
-    }
-    s_spareWas = (g_uf1EditingPage >= pages) ? g_uf1EditingPage : -1;
+    // Page selector: the pages the map has plus one spare, and the page shown,
+    // which follows the hardware and the other way round (fxlUf1PagesTick_).
+    const FxlUf1Pages pg = fxlUf1PagesTick_();
+    const int  shownPages = pg.shownPages;
+    const bool pageLinked = pg.linked;
 
     for (int p = 0; p < shownPages; ++p) {
         // Wrap after 8 rather than one endless SameLine row. Even inside the
@@ -22452,38 +21967,20 @@ void drawFxLearnUf1Schematic_(ImGui_Context* ctx, const EditingFx& fx)
         // or in the HUD tab (both follow uf1MapPageCount), so labelling it
         // "Page N" made the editor claim a page the other two didn't have
         // (Frank 2026-08-09). It becomes a page as soon as something is bound.
+        const bool isSpare = fxlUf1PageIsSpare_(pg, p);
         char lbl[24];
-        if (p == shownPages - 1 && p >= pages)
-            snprintf(lbl, sizeof(lbl), "+##uf1_newpage");
-        else
-            snprintf(lbl, sizeof(lbl), "Page %d", p + 1);
+        snprintf(lbl, sizeof(lbl), "%s%s", fxlUf1PageLabel_(pg, p).c_str(), isSpare ? "##uf1_newpage" : "");
         if (active) {
             ImGui_PushStyleColor(ctx, ImGui_Col_Button,        0x60C060FF);
             ImGui_PushStyleColor(ctx, ImGui_Col_ButtonHovered, 0x70D070FF);
             ImGui_PushStyleColor(ctx, ImGui_Col_ButtonActive,  0x80E080FF);
         }
-        const bool isSpare = (p == shownPages - 1 && p >= pages);
         double bw = isSpare ? 28.0 : 76.0, bh = 22.0;
-        if (ImGui_Button(ctx, lbl, &bw, &bh)) {
-            g_uf1EditingPage = p;
-            // Never page the hardware onto the spare — it has no such page, and the
-            // painter clamps it straight back. The edge tracker keeps its previous
-            // reading then, so the device standing still is not read as a move.
-            if (pageLinked && !isSpare) {
-                reasixty_setUf1CsPage(p);
-                s_hwPageSeen = p;
-            }
-        }
+        if (ImGui_Button(ctx, lbl, &bw, &bh)) fxlUf1PickPage_(pg, p);
         {
             // A cell dragged over a page button opens that page (#22).
             char dk[24]; snprintf(dk, sizeof(dk), "u1p%d", p);
-            if (dragDwellSwitch_(ctx, "FXL_U1CELL", dk)) {
-                g_uf1EditingPage = p;
-                if (pageLinked && !isSpare) {
-                    reasixty_setUf1CsPage(p);
-                    s_hwPageSeen = p;
-                }
-            }
+            if (dragDwellSwitch_(ctx, "FXL_U1CELL", dk)) fxlUf1PickPage_(pg, p);
         }
         if (isSpare && ImGui_IsItemHovered(ctx, nullptr))
             ImGui_SetTooltip(ctx, "New page — exists once you bind something here");
@@ -22514,8 +22011,7 @@ void drawFxLearnUf1Schematic_(ImGui_Context* ctx, const EditingFx& fx)
     // rather than a second copy of it (Frank 2026-08-08/09). Same four sit in
     // the HUD's right-click menu; both drive the same functions.
     if (ImGui_Button(ctx, "Fill: Replace##uf1_fill_rep", nullptr, nullptr))
-        guardedEditorAction_("Fill: Replace", [&] {
-            fillUf1WithRest_(g_editingMatch, fx.tr, fx.fxIdx, /*replace*/true); });
+        fxlUf1Fill_(0, fx);
     if (ImGui_IsItemHovered(ctx, nullptr))
         ImGui_SetTooltip(ctx,
             "Clear the UF1 layer, then take every parameter the UC1 does NOT\n"
@@ -22523,16 +22019,14 @@ void drawFxLearnUf1Schematic_(ImGui_Context* ctx, const EditingFx& fx)
             "everything else onto the V-Pots.");
     ImGui_SameLine(ctx, nullptr, nullptr);
     if (ImGui_Button(ctx, "Fill: Append##uf1_fill", nullptr, nullptr))
-        guardedEditorAction_("Fill: Append", [&] {
-            fillUf1WithRest_(g_editingMatch, fx.tr, fx.fxIdx, /*replace*/false); });
+        fxlUf1Fill_(1, fx);
     if (ImGui_IsItemHovered(ctx, nullptr))
         ImGui_SetTooltip(ctx,
             "Same, but adds to the end instead of clearing first — so the UC1\n"
             "mapping the UF1 starts from is kept, and the rest lands after it.");
     ImGui_SameLine(ctx, nullptr, nullptr);
     if (ImGui_Button(ctx, "Fill from UC1##uf1_fill_uc1", nullptr, nullptr))
-        guardedEditorAction_("Fill from UC1", [&] {
-            fillUf1FromUc1_(g_editingMatch); });
+        fxlUf1Fill_(2, fx);
     if (ImGui_IsItemHovered(ctx, nullptr))
         ImGui_SetTooltip(ctx,
             "Mirror the UC1 mapping onto the UF1 — what the UF1 shows on its\n"
@@ -22569,10 +22063,8 @@ void drawFxLearnUf1Schematic_(ImGui_Context* ctx, const EditingFx& fx)
                 "The default for every learned Channel Strip. Each map can still\n"
                 "override it below; new maps follow this.");
         int eqm = uf1EqGraphMode_(g_editingMatch);
-        const bool glob = globOn;
-        char follow[64];
-        snprintf(follow, sizeof(follow), "Follow global (%s)",
-                      glob ? "on" : "off");
+        const std::string followStr = fxlUf1EqFollowLabel_(globOn);
+        const char* const follow = followStr.c_str();
         ImGui_SetNextItemWidth(ctx, 240.0);
         if (ImGui_BeginCombo(ctx, "EQ Graph on the UF1",
                              eqm == 1 ? "Always on"
@@ -22629,16 +22121,10 @@ void drawFxLearnUf8Schematic_(ImGui_Context* ctx, const EditingFx& fx)
                 ImGui_PushStyleColor(ctx, ImGui_Col_ButtonActive,  0x80E080FF);
             }
             double bw = 100.0, bh = 22.0;
-            if (ImGui_Button(ctx, lbl, &bw, &bh)) {
-                ::reasixty_setUf8FaderBank(fb);
-                g_uf8EditingFaderBank = fb;
-            }
+            if (ImGui_Button(ctx, lbl, &bw, &bh)) fxlUf8SetFaderBank_(fb);
             {
                 char dk[24]; snprintf(dk, sizeof(dk), "u8f%d", fb);
-                if (dragDwellSwitch_(ctx, "FXL_U8CELL", dk)) {
-                    ::reasixty_setUf8FaderBank(fb);
-                    g_uf8EditingFaderBank = fb;
-                }
+                if (dragDwellSwitch_(ctx, "FXL_U8CELL", dk)) fxlUf8SetFaderBank_(fb);
             }
             if (active) {
                 int popN = 3;
@@ -24627,6 +24113,775 @@ void fxlUc1Clear_(int linkIdx)
     unbindSlot_(linkIdx);
 }
 
+// ---- the UF8 view: a control ---------------------------------------------------
+// Live-follow hardware: bank index is the current g_softKeyBank,
+// so a hardware TopSoftKey press immediately re-renders the mockup
+// and a mockup TopSoftKey click writes back via the same global
+// (Frank 2026-05-13: "Soll Live bei Soft-Key press umschalten").
+// Use the raw accessor — reasixty_softkeyCurrentBank() returns the
+// user-Quick activeSubBank (0..5) when a Quick is engaged, which
+// would clip the 8-bank range; FX-Learn always wants g_softKeyBank.
+// ⇨ Also sets g_uf8EditingBank, as the view did with every control it drew.
+FxlUf8Ctl fxlUf8Ctl_(const Uf8Control& ctrl)
+{
+    FxlUf8Ctl c;
+    c.bank           = reasixty_softKeyBankRaw();
+    g_uf8EditingBank = c.bank;
+    c.mapped         = mappedVst3ForUf8_(ctrl.kind, ctrl.strip, c.bank);
+    c.isMapped       = (c.mapped >= 0);
+    c.isListen       = g_listeningUf8.matches(ctrl.kind, ctrl.strip, c.bank);
+    return c;
+}
+int fxlUf8State_(const FxlUf8Ctl& c)
+{
+    if (c.isListen) return kFxlCtlListening;
+    if (c.isMapped) return kFxlCtlBound;
+    return kFxlCtlUnbound;
+}
+// A top soft-key's text. The label is bank-N's fixed text (Frank 2026-05-13:
+// soft-key press doesn't rewrite the other soft-keys), so it reads from
+// topSoftKeyLeds[strip] regardless of the currently active bank.
+std::string fxlUf8SoftKeyText_(int strip)
+{
+    std::string label = getUf8TopSoftKeyLabel_(strip);
+    if (label.size() > 8) label.resize(8);
+    return label;
+}
+// The soft-key whose V-Pot bank is the one shown.
+bool fxlUf8SoftKeyActive_(int strip)
+{
+    return strip == reasixty_softKeyBankRaw();
+}
+std::string fxlUf8SoftKeyMenuTitle_(int strip)
+{
+    const int softKeyBank = strip;  // TopSoftKey N → bank N
+    char title[160];
+    snprintf(title, sizeof(title),
+        "TopSoftKey %d — Bank %d",
+        strip + 1, softKeyBank + 1);
+    return title;
+}
+// "Fill sequential (right)": fill the strips to the right with
+// sequentially-numbered params derived from the current mapping's name (e.g.
+// "CH1 Volume" → "CH2 Volume"..."CH8 Volume"). Offered when the bound param's
+// name carries a digit run, while there's a position to the right OR a later
+// fader bank to overflow into (Frank 2026-06-20).
+bool fxlUf8CanFillSeq_(int strip, int mapped, const EditingFx& fx)
+{
+    if (!(g_uf8EditingFaderBank * 8 + strip
+              < uf8::kUserUf8FaderBankCount * 8 - 1))
+        return false;
+    const UserPluginMap* editing = nullptr;
+    for (const auto& m : uf8::user_plugins::get().maps) {
+        if (m.match == g_editingMatch) { editing = &m; break; }
+    }
+    bool hasDigits = false;
+    if (editing) {
+        char nm[256];
+        if (paramNameFor_(*editing, fx, mapped,
+                          nm, sizeof(nm))) {
+            for (size_t i = 0; nm[i]; ++i) {
+                if (std::isdigit(
+                        static_cast<unsigned char>(nm[i])))
+                {
+                    hasDigits = true; break;
+                }
+            }
+        }
+    }
+    return hasDigits;
+}
+// A click arms the control (V-Pot, fader, Solo, Cut, Sel, and the two bank
+// keys), a second one disarms it.
+void fxlUf8Click_(const Uf8Control& ctrl, const FxlUf8Ctl& c)
+{
+    if (c.isListen) {
+        g_listeningUf8.clear();
+    } else {
+        g_listeningUf8.kind  = ctrl.kind;
+        g_listeningUf8.strip = ctrl.strip;
+        g_listeningUf8.bank  = c.bank;
+        g_listeningLinkIdx   = -1;   // mutually exclusive with UC1 listen
+        g_listeningExt       = -1;
+        g_listeningUf1.clear();      // …and with the UF1 listen (v11)
+        // Fresh GUI listen → default continuous; a HW V-Pot PRESS while this
+        // slot listens flags the bind Toggle instead (Frank 2026-06-20).
+        reasixty_setUf8LearnAsToggle(false);
+    }
+}
+std::string fxlUf8Tip_(const Uf8Control& ctrl, const FxlUf8Ctl& c, const EditingFx& fx)
+{
+    const int bank = c.bank, mapped = c.mapped;
+    const char* kindLabel = "?";
+    switch (ctrl.kind) {
+        case Uf8Control::Fader:        kindLabel = "Fader";    break;
+        case Uf8Control::VPot:         kindLabel = "V-Pot";    break;
+        case Uf8Control::SoloBtn:      kindLabel = "Solo";     break;
+        case Uf8Control::CutBtn:       kindLabel = "Cut";      break;
+        case Uf8Control::SelBtn:       kindLabel = "Sel";      break;
+        case Uf8Control::BankLeftBtn:  kindLabel = "Bank \xE2\x97\x82"; break;
+        case Uf8Control::BankRightBtn: kindLabel = "Bank \xE2\x96\xB8"; break;
+        default: break;
+    }
+    const bool isNav = (ctrl.kind == Uf8Control::BankLeftBtn ||
+                        ctrl.kind == Uf8Control::BankRightBtn);
+    char tip[256];
+    if (c.isMapped) {
+        char pname[128] = {};
+        if (fx.ok) {
+            TrackFX_GetParamName(fx.tr, fx.fxIdx, mapped,
+                                 pname, sizeof(pname));
+        } else {
+            for (const auto& um : uf8::user_plugins::get().maps) {
+                if (um.match != g_editingMatch) continue;
+                for (const auto& pi : um.paramSnapshot) {
+                    if (pi.vst3Param == mapped) {
+                        std::strncpy(pname, pi.name.c_str(),
+                                     sizeof(pname) - 1);
+                        break;
+                    }
+                }
+                break;
+            }
+        }
+        // Bank suffix — every strip control is bank-scoped now
+        // (Frank 2026-05-16). Nav buttons are global → no suffix.
+        char bankSuffix[32] = {0};
+        if (!isNav) {
+            snprintf(bankSuffix, sizeof(bankSuffix),
+                          "  Soft-Key %d", bank + 1);
+        }
+        // Sensitivity factor (V-Pots only — discrete buttons have none),
+        // shown when it isn't the default 1.0. Frank 2026-06-25.
+        char sensStr[40] = {};
+        if (ctrl.kind == Uf8Control::VPot) {
+            uf8::KnobTravel tr{};
+            if (fetchUf8VPotTravel_(ctrl.strip, bank, tr)
+                && tr.sensitivity != 1.0f)
+                snprintf(sensStr, sizeof(sensStr),
+                         "\n  sensitivity x%.2g", tr.sensitivity);
+        }
+        if (isNav) {
+            snprintf(tip, sizeof(tip),
+                "%s%s\n  -> param %d  '%s'%s",
+                kindLabel, bankSuffix, mapped, pname, sensStr);
+        } else {
+            snprintf(tip, sizeof(tip),
+                "%s strip %d%s\n  -> param %d  '%s'%s",
+                kindLabel, ctrl.strip + 1, bankSuffix,
+                mapped, pname, sensStr);
+        }
+    } else if (isNav) {
+        snprintf(tip, sizeof(tip),
+            "%s (global)\n  default: bank %s8 — "
+            "drag a param here to override",
+            kindLabel,
+            ctrl.kind == Uf8Control::BankLeftBtn ? "-" : "+");
+    } else {
+        snprintf(tip, sizeof(tip),
+            "%s strip %d\n  unmapped — drag a param here or click to listen",
+            kindLabel, ctrl.strip + 1);
+    }
+    return tip;
+}
+// A parameter of the list dropped on it.
+void fxlUf8DropParam_(const Uf8Control& ctrl, const FxlUf8Ctl& c, int p)
+{
+    if (p >= 0) {
+        bindUf8_(ctrl.kind, ctrl.strip, c.bank, p);
+        if (c.isListen) g_listeningUf8.clear();
+    }
+}
+// A V-Pot dropped on this V-Pot, from the fader bank and V-Pot bank it was
+// picked up in.
+void fxlUf8DropVpot_(int fbFrom, int bankFrom, int stripFrom, const Uf8Control& to, const FxlUf8Ctl& c, bool copy)
+{
+    if (to.kind != Uf8Control::VPot) return;
+    dropUf8VpotSlot_(fbFrom, bankFrom, stripFrom, g_uf8EditingFaderBank, c.bank,
+        to.strip, copy);
+}
+// What a dragged V-Pot is called ("Move V-Pot 3").
+std::string fxlUf8DragName_(int strip)
+{
+    char nm[48];
+    snprintf(nm, sizeof(nm), "V-Pot %d", strip + 1);
+    return nm;
+}
+// The title of a bound control's menu.
+std::string fxlUf8MenuTitle_(const Uf8Control& ctrl, const FxlUf8Ctl& c, const EditingFx& fx)
+{
+    const int mapped = c.mapped;
+    const bool isNav = (ctrl.kind == Uf8Control::BankLeftBtn ||
+                        ctrl.kind == Uf8Control::BankRightBtn);
+    char title[200];
+    char pname[128] = {0};
+    const UserPluginMap* editingForTitle = nullptr;
+    for (const auto& m : uf8::user_plugins::get().maps) {
+        if (m.match == g_editingMatch) {
+            editingForTitle = &m; break;
+        }
+    }
+    if (editingForTitle) {
+        paramNameFor_(*editingForTitle, fx, mapped,
+                      pname, sizeof(pname));
+    }
+    const char* nm = pname[0] ? pname : nullptr;
+    if (isNav) {
+        if (nm) {
+            snprintf(title, sizeof(title),
+                "Bank %s  ->  %s",
+                ctrl.kind == Uf8Control::BankLeftBtn
+                    ? "\xE2\x97\x82" : "\xE2\x96\xB8",
+                nm);
+        } else {
+            snprintf(title, sizeof(title),
+                "Bank %s  ->  param %d",
+                ctrl.kind == Uf8Control::BankLeftBtn
+                    ? "\xE2\x97\x82" : "\xE2\x96\xB8",
+                mapped);
+        }
+    } else {
+        if (nm) {
+            snprintf(title, sizeof(title),
+                "strip %d  ->  %s",
+                ctrl.strip + 1, nm);
+        } else {
+            snprintf(title, sizeof(title),
+                "strip %d  ->  param %d",
+                ctrl.strip + 1, mapped);
+        }
+    }
+    return title;
+}
+// A fader's display label: stored per fader bank, NOT per V-Pot bank.
+std::string fxlUf8FaderLabel_(int strip)
+{
+    std::string curFLabel;
+    for (const auto& m : uf8::user_plugins::get().maps) {
+        if (m.match != g_editingMatch) continue;
+        curFLabel = m.uf8.strips[g_uf8EditingFaderBank]
+                                [strip].faderLabel;
+        break;
+    }
+    return curFLabel;
+}
+FxlUf8VpotVals fxlUf8VpotVals_(int strip, int bank)
+{
+    FxlUf8VpotVals v;
+    for (const auto& m : uf8::user_plugins::get().maps) {
+        if (m.match != g_editingMatch) continue;
+        const auto& bs = m.uf8.banks.banks[g_uf8EditingFaderBank][bank][strip];
+        v.mode  = bs.vpotMode;
+        v.label = bs.label;
+        // ⛔ READ WHAT THE WRITER WROTE. setUf8Label_ stores the
+        // SHARED per-parameter name (v13) and CLEARS the cell's own
+        // label, so reading bs.label alone showed an empty field the
+        // moment the user pressed Enter — the name was saved and on
+        // the surface, and the box he had just typed into went blank
+        // (Frank 2026-09-16, mapping Nolly X). The cell label is the
+        // fallback for an unbound slot, which is the only case
+        // setUf8Label_ still writes it in.
+        if (v.label.empty())
+            v.label = sharedParamLabel_(g_editingMatch, bs.vst3Param);
+        v.deflt = bs.defaultNorm;
+        break;
+    }
+    return v;
+}
+// "V-Pot mode: Step cycle (turn)".
+void fxlUf8SetStepCycle_(int strip, int bank, int mapped, const EditingFx& fx)
+{
+    setUf8VPotMode_(strip, bank, uf8::VPotMode::StepCycle);
+    // Materialise the bound param's discrete options as a
+    // starting list so the V-Pot scrubs immediately (a
+    // StepCycle slot with no steps is inert). Needs a live FX
+    // instance to read the option grid; offline the user adds
+    // steps via the editor below.
+    // ⇨ No ceiling on the options here, unlike the list's own probe.
+    if (uf8VpotSteps_(strip, bank).empty()
+        && fx.ok && mapped >= 0) {
+        double s=0.0, a=0.0, b=0.0; bool isT=false;
+        int opts = 0; double step = 1.0;
+        if (TrackFX_GetParameterStepSizes(fx.tr, fx.fxIdx,
+                mapped, &s, &a, &b, &isT)) {
+            if (isT) { opts = 2; step = 1.0; }
+            else if (s > 0.0 && s < 1.0) {
+                opts = uf8::numStepsFor(static_cast<float>(s));
+                step = s;
+            }
+        }
+        if (opts >= 2) {
+            std::vector<uf8::PushStep> v;
+            for (int i = 0; i < opts; ++i) {
+                float nrm = static_cast<float>(i * step);
+                if (nrm > 1.0f) nrm = 1.0f;
+                v.push_back(uf8::PushStep{mapped, nrm, true});
+            }
+            setUf8VpotSteps_(strip, bank, std::move(v));
+        }
+    }
+}
+// +Add picker state — keyed on a synthetic id distinct
+// from any UC1 linkIdx so switching popups resets it.
+int fxlUf8StepAddKey_(int strip, int bank)
+{
+    return -(1000 + g_uf8EditingFaderBank * 64
+             + bank * 8 + strip);
+}
+// "Clear binding".
+void fxlUf8Clear_(const Uf8Control& ctrl, const FxlUf8Ctl& c)
+{
+    if (c.isListen) g_listeningUf8.clear();
+    unbindUf8_(ctrl.kind, ctrl.strip, c.bank);
+}
+// The hover text of a strip's colour bar.
+std::string fxlUf8BarTip_(int strip, int bank)
+{
+    char tip[128];
+    snprintf(tip, sizeof(tip),
+        reasixty_sp("Strip %d colour bar (bank %d)\n"
+                    "  left-click: pick this strip\n"
+                    "  right-click: fill all 8 strips",
+                    "Strip %d color bar (bank %d)\n"
+                    "  left-click: pick this strip\n"
+                    "  right-click: fill all 8 strips"),
+        strip + 1, bank + 1);
+    return tip;
+}
+// "Fader Bank 1" / "Fader Bank 2": the hardware goes there with the view.
+void fxlUf8SetFaderBank_(int fb)
+{
+    ::reasixty_setUf8FaderBank(fb);
+    g_uf8EditingFaderBank = fb;
+}
+
+// ---- the UF1 view: a cell, the pages, the fills -----------------------------------
+FxlUf1Cell fxlUf1Cell_(const EditingFx& fx, bool softKeys, int idx)
+{
+    FxlUf1Cell c;
+    const int pos = g_uf1EditingPage * uf8::kUserUf1PerPage + idx;
+    c.pos = pos;
+    const int explicitParam = mappedVst3ForUf1_(softKeys, pos);
+    // INHERITED: what the UF1 actually drives here when this position carries no
+    // explicit binding — the plug-in's learned CS/BC map filled sequentially, or
+    // a built-in strip's p188 slot. The editor used to draw "—" for those while
+    // the hardware was moving the parameter (Frank 2026-08-09).
+    const int inherited = (explicitParam >= 0) ? -1
+        : reasixty_uf1EffectiveParam(fx.tr, fx.fxIdx, softKeys,
+                                     g_uf1EditingPage, idx);
+    const int mapped = (explicitParam >= 0) ? explicitParam : inherited;
+    c.mapped      = mapped;
+    c.isMapped    = (explicitParam >= 0);
+    c.isInherited = (explicitParam < 0 && inherited >= 0);
+    c.isListen    = g_listeningUf1.matches(softKeys, pos);
+
+    // Label: custom name if the user set one, else the plug-in's param name.
+    char shown[96];
+    const uf8::UserUf1Slot* slot = nullptr;
+    if (const auto* v = uf1EditStream_(softKeys)) slot = uf8::uf1SlotAt(*v, pos);
+    const uint8_t special = slot ? slot->special : 0;
+    c.special  = special;
+    c.inverted = slot && slot->inverted;
+    c.ledRgb   = slot ? slot->ledRgb : 0;
+    if (slot && !slot->customLabel.empty()) {
+        snprintf(shown, sizeof(shown), "%s", slot->customLabel.c_str());
+    } else if (special) {
+        // A fixed action (v14) names itself — the parameter underneath is
+        // ignored, so showing its name here was a lie (Frank 2026-08-09
+        // "mouse-over zeigt immer noch alten parameter").
+        snprintf(shown, sizeof(shown), "%s", uf1SpecialLabel_(special));
+    } else if (mapped >= 0) {
+        // Same order the devices and the HUD use: slot override → the shared
+        // per-parameter name → the UC1's engraved slot name → the plug-in's own.
+        // Without the middle steps the editor showed "Out Gain" where the HUD
+        // and the UF1 showed "Out" (Frank 2026-08-09).
+        const std::string shared = sharedParamLabel_(g_editingMatch, mapped);
+        if (!shared.empty()) {
+            snprintf(shown, sizeof(shown), "%s", shared.c_str());
+        } else if (const std::string canon =
+                       canonicalSlotNameForParam_(g_editingMatch, mapped);
+                   !canon.empty()) {
+            snprintf(shown, sizeof(shown), "%s", canon.c_str());
+        } else {
+            const UserPluginMap* editing = nullptr;
+            for (const auto& m : uf8::user_plugins::get().maps)
+                if (m.match == g_editingMatch) { editing = &m; break; }
+            char pn[64] = {};
+            if (!editing || !paramNameFor_(*editing, fx, mapped, pn, sizeof(pn)))
+                snprintf(pn, sizeof(pn), "param %d", mapped);
+            snprintf(shown, sizeof(shown), "%s", pn);
+        }
+    } else {
+        snprintf(shown, sizeof(shown), "—");
+    }
+    c.shown = shown;
+    // Soft-key labels carry their LED colour (v12) so the editor reads like the
+    // hardware does — you find the key by its colour, not by counting positions
+    // (Frank 2026-08-09). Not while listening: amber owns the cell then.
+    c.tintText = softKeys && slot && slot->ledRgb && !c.isListen;
+    return c;
+}
+// What a cell says while it listens.
+const char* fxlUf1ListeningText_()
+{
+    return "\xE2\x97\x8F listening\xE2\x80\xA6";
+}
+std::string fxlUf1CellTip_(const FxlUf1Cell& c, bool softKeys, int idx)
+{
+    const char* const shown = c.shown.c_str();
+    char tip[288];
+    const char* what = softKeys ? "Soft-key" : "V-Pot";
+    if (c.isListen)
+        snprintf(tip, sizeof(tip), "%s %d  (page %d)\n"
+                 "  listening — touch a parameter to bind it\n"
+                 "  click again to cancel",
+                 what, idx + 1, g_uf1EditingPage + 1);
+    else if (c.special)
+        // The action IS the binding here — naming the parameter would
+        // describe something the key no longer fires.
+        snprintf(tip, sizeof(tip), "%s %d  (page %d)\n  %s\n"
+                 "  right-click \xE2\x86\x92 Action to change it",
+                 what, idx + 1, g_uf1EditingPage + 1,
+                 uf1SpecialLabel_(c.special));
+    else if (c.isMapped)
+        snprintf(tip, sizeof(tip), "%s %d  (page %d)\n  %s%s\n"
+                 "  click to re-learn \xC2\xB7 right-click for options",
+                 what, idx + 1, g_uf1EditingPage + 1, shown,
+                 c.inverted ? "   [inverted]" : "");
+    else if (c.isInherited)
+        snprintf(tip, sizeof(tip), "%s %d  (page %d)\n  %s\n"
+                 "  inherited from this plug-in's map \xE2\x80\x94 live on the UF1\n"
+                 "  click to bind something else here",
+                 what, idx + 1, g_uf1EditingPage + 1, shown);
+    else
+        snprintf(tip, sizeof(tip), "%s %d  (page %d)\n"
+                 "  unmapped — click to listen, or drag a parameter here",
+                 what, idx + 1, g_uf1EditingPage + 1);
+    return tip;
+}
+// Arms the cell (click-and-turn learn), like the UC1/UF8 controls: arm, then
+// touch the parameter in the plug-in GUI or on the hardware. Arming clears the
+// other listen states — all are mutually exclusive.
+void fxlUf1Arm_(bool softKeys, int pos)
+{
+    g_listeningUf1.pos      = pos;
+    g_listeningUf1.softKeys = softKeys;
+    g_listeningLinkIdx      = -1;
+    g_listeningExt          = -1;
+    g_listeningUf8.clear();
+}
+// A click arms the cell; clicking the armed cell again disarms.
+void fxlUf1Click_(const FxlUf1Cell& c, bool softKeys)
+{
+    if (c.isListen) g_listeningUf1.clear();
+    else            fxlUf1Arm_(softKeys, c.pos);
+}
+// A parameter of the list dropped on it.
+void fxlUf1DropParam_(const FxlUf1Cell& c, bool softKeys, int p)
+{
+    if (p >= 0) {
+        bindUf1_(softKeys, c.pos, p);
+        if (c.isListen) g_listeningUf1.clear();
+    }
+}
+// Another cell dropped on it: same kind only, a V-Pot never lands on a soft-key.
+void fxlUf1DropCell_(bool fromSoftKeys, int from, bool softKeys, int pos, bool copy)
+{
+    if (fromSoftKeys == softKeys)
+        dropUf1Slot_(softKeys, from, pos, copy);
+}
+// The first line of a cell's menu.
+std::string fxlUf1MenuHeader_(const FxlUf1Cell& c, bool softKeys, int idx)
+{
+    char hdr[160];
+    snprintf(hdr, sizeof(hdr), "%s %d  (page %d)%s%s",
+             softKeys ? "Soft-key" : "V-Pot", idx + 1,
+             g_uf1EditingPage + 1, (c.mapped >= 0) ? "   \xE2\x86\x92  " : "",
+             (c.mapped >= 0) ? c.shown.c_str() : "");
+    return hdr;
+}
+// The slot by value: every mutator re-upserts the map, which REPLACES the slot
+// vectors in the catalog, so a pointer into them dangles from the first edit.
+uf8::UserUf1Slot fxlUf1Snap_(bool softKeys, int pos)
+{
+    uf8::UserUf1Slot s{};
+    if (const auto* v = uf1EditStream_(softKeys))
+        if (const uf8::UserUf1Slot* p = uf8::uf1SlotAt(*v, pos)) s = *p;
+    return s;
+}
+// "Bipolar (centre detent)".
+void fxlUf1SetBipolar_(bool softKeys, int pos, bool bip)
+{
+    mutateUf1_([&](uf8::UserUf1Map& u) {
+        auto& s = uf1SlotRef_(u, softKeys, pos);
+        s.polarity = bip ? uf8::VPotPolarity::Bipolar
+                         : uf8::VPotPolarity::Unipolar;
+    });
+}
+// The place of a soft-key's fixed action in the "Action:" list (kUf1Specials).
+int fxlUf1SpecialIndex_(uint8_t special)
+{
+    int curIdx = 0;
+    for (int i = 0; i < int(std::size(kUf1Specials)); ++i)
+        if (kUf1Specials[i].v == special) { curIdx = i; break; }
+    return curIdx;
+}
+// Step colours (Frank 2026-12-14, forum list #13): one colour per
+// step of a stepped parameter, up to kUf1MaxStepColours. The steps
+// are the key's own Push cycle if it has one, else the ones REAPER
+// reports; uf1SlotStepIndex_ in main.cpp reads them the same way.
+FxlUf1StepColours fxlUf1StepColours_(const EditingFx& fx, int pos, int mapped)
+{
+    FxlUf1StepColours out;
+    const uf8::UserUf1Slot snap = fxlUf1Snap_(/*softKeys*/ true, pos);
+    std::vector<double> stepNorms;
+    for (const auto& ps : snap.pushSteps)
+        if (ps.vst3Param == mapped && ps.enabled)
+            stepNorms.push_back(ps.norm);
+    if (stepNorms.empty() && fx.ok && mapped >= 0) {
+        double st = 0.0, sm = 0.0, lg = 0.0; bool tog = false;
+        if (TrackFX_GetParameterStepSizes(fx.tr, fx.fxIdx, mapped,
+                                          &st, &sm, &lg, &tog)) {
+            if (tog) stepNorms = { 0.0, 1.0 };
+            else if (st > 0.0 && st < 1.0) {
+                const int n = uf8::numStepsFor(static_cast<float>(st));
+                for (int k = 0; k < n && k <= uf8::kUf1MaxStepColours; ++k)
+                    stepNorms.push_back(k * st > 1.0 ? 1.0 : k * st);
+            }
+        }
+    }
+    if (stepNorms.size() < 2) return out;
+    out.show = true;
+    if (static_cast<int>(stepNorms.size()) > uf8::kUf1MaxStepColours) {
+        char t[96];
+        snprintf(t, sizeof(t), "More than %d steps: the LED colour "
+                 "above applies.", uf8::kUf1MaxStepColours);
+        out.tooMany = t;
+        return out;
+    }
+    const std::vector<uint32_t> cur = snap.stepRgb;
+    for (size_t k = 0; k < stepNorms.size(); ++k) {
+        FxlUf1StepColours::Row row;
+        row.rgb = (k < cur.size()) ? cur[k] : 0;
+        char val[64] = {0};
+        if (!(fx.ok && TrackFX_FormatParamValueNormalized(
+                fx.tr, fx.fxIdx, mapped, stepNorms[k], val,
+                static_cast<int>(sizeof(val)))) || !val[0])
+            snprintf(val, sizeof(val), "Step %zu", k + 1);
+        row.text = val;
+        out.rows.push_back(row);
+    }
+    return out;
+}
+// +Add picker key: distinct from any UC1 linkIdx and from the UF8
+// step-cycle keys (which live around -1000).
+int fxlUf1StepAddKey_(int pos)
+{
+    return -(5000 + pos);
+}
+// Send to UC1 — the reverse of the UC1 menu's "Send to UF1". The UC1's
+// slots are named and finite, so the user PICKS one (Frank 2026-08-08)
+// rather than the code guessing a "next free" that means nothing here.
+FxlUf1Uc1Targets fxlUf1Uc1Targets_(const EditingFx& fx)
+{
+    FxlUf1Uc1Targets out;
+    const UserPluginMap* em = nullptr;
+    for (const auto& m : uf8::user_plugins::get().maps)
+        if (m.match == g_editingMatch) { em = &m; break; }
+    const uf8::PluginMap* topo =
+        em ? canonicalTopology_(em->domain) : nullptr;
+    if (!em || em->domain == uf8::Domain::None) {
+        out.state = 1;
+    } else if (!topo) {
+        out.state = 2;
+    } else {
+        for (const auto& ls : topo->slots) {
+            // Show what each slot currently holds on the layer being
+            // edited, so overwriting is a decision, not an accident.
+            char cur[80] = {0};
+            uf8::UserLinkSlot snapSlot{};
+            if (fetchSlotSnapshot_(ls.linkIdx, snapSlot)) {
+                const uf8::SlotLayer& lay = editLayerRef_(snapSlot);
+                if (lay.vst3Param >= 0) {
+                    char pn[64] = {};
+                    if (!paramNameFor_(*em, fx, lay.vst3Param, pn, sizeof(pn)))
+                        snprintf(pn, sizeof(pn), "param %d", lay.vst3Param);
+                    snprintf(cur, sizeof(cur), "  \xE2\x86\x92 %s", pn);
+                }
+            }
+            char item[160];
+            snprintf(item, sizeof(item), "%s%s",
+                     ls.name ? ls.name : "(slot)", cur);
+            out.items.push_back({ls.linkIdx, item});
+        }
+    }
+    return out;
+}
+// The param is COPIED: it keeps its UF1 position too.
+void fxlUf1SendToUc1_(bool softKeys, int pos, int linkIdx)
+{
+    const uf8::UserUf1Slot s = fxlUf1Snap_(softKeys, pos);
+    sendToUc1_(g_editingMatch, linkIdx,
+               g_fxLearnEditLayer, s);
+}
+// The UF1 shows 11 characters of label before the yellow value zone
+// starts (measured on the hardware, Frank 2026-08-09), so name the
+// limit instead of letting the user discover it on the hardware.
+// Keep in step with kUf1LabelChars (main.cpp) and the HUD's UF1 cell.
+const char* fxlUf1NameCaption_(bool softKeys)
+{
+    return softKeys ? "Display name (13 chars)"
+                    : "Display name (11 chars)";
+}
+// What the name field starts with: the slot override if one survives from
+// before v13, else the shared per-parameter name.
+std::string fxlUf1NameSeed_(bool softKeys, int pos, int mapped)
+{
+    std::string seed = fxlUf1Snap_(softKeys, pos).customLabel;
+    if (seed.empty())
+        seed = sharedParamLabel_(g_editingMatch, mapped);
+    return seed;
+}
+// "X" beside the field: there is a name to take away.
+bool fxlUf1NameClearable_(bool softKeys, int pos, int mapped)
+{
+    return !fxlUf1Snap_(softKeys, pos).customLabel.empty()
+        || !sharedParamLabel_(g_editingMatch, mapped).empty();
+}
+// The device's page as last seen while it was linked, and the spare page the
+// view stood on: file-wide because a click on a page writes the first.
+std::string g_uf1LinkedMatch;
+int         g_uf1HwPageSeen = -1;
+int         g_uf1SpareWas   = -1;
+FxlUf1Pages fxlUf1PagesTick_()
+{
+    FxlUf1Pages pg;
+    // Page selector. Pages exist as far as the highest mapped position, plus
+    // one spare so the user can always start a new page — the hardware page
+    // count follows the map (uf1MapPageCount), so a page that ends up empty
+    // simply stops existing again.
+    int pages = 1;
+    if (!g_editingMatch.empty()) {
+        const auto& cat = uf8::user_plugins::get();
+        for (const auto& m : cat.maps)
+            if (m.match == g_editingMatch) { pages = uf8::uf1MapPageCount(m.uf1); break; }
+    }
+    // Clamp BOTH ends. `pages` comes from the highest mapped position, and a map
+    // written by an older build can still carry positions past the ceiling, so the
+    // editor must survive one rather than trusting the fill to have capped it.
+    if (pages > uf8::kUserUf1MaxPages) pages = uf8::kUserUf1MaxPages;
+    const int shownPages = std::min(pages + 1, uf8::kUserUf1MaxPages);  // one spare
+    if (g_uf1EditingPage >= shownPages) g_uf1EditingPage = shownPages - 1;
+    if (g_uf1EditingPage < 0)           g_uf1EditingPage = 0;
+    // Page follows the HARDWARE and vice versa (Frank 2026-08-09), so paging
+    // ◄ ► on the UF1 moves the editor and clicking a page here moves the UF1.
+    // Gated on the device actually showing THIS map — otherwise editing one
+    // plug-in would silently page the hardware away from another.
+    const char* shownMatch = reasixty_uf1ShownMatch();
+    const bool  pageLinked = shownMatch && *shownMatch
+                          && g_editingMatch == shownMatch;
+    // ⇨ FOLLOW THE DEVICE'S MOVE, NOT THE MERE DIFFERENCE. Comparing the two
+    // positions every frame made the directions fight on exactly one page: the
+    // spare. A click parks the editor on it, we deliberately never send the device
+    // to a page it does not have (the painter clamps g_uf1CsPage to the map's page
+    // count anyway, main.cpp), and so the very next frame this pulled the editor
+    // back onto the device's page. "+" therefore looked dead whenever the UF1
+    // happened to be showing the plug-in being edited, and worked perfectly on any
+    // plug-in it was not — which is what made it read as a per-plug-in bug (Frank
+    // 2026-08-26: nothing on Pro-Q 4 and ValhallaVV, fine on Pro-C 3).
+    // ★ The Learn-HUD had this right from the start and says why in one line:
+    // "Only when it CHANGES, so clicking a page here still browses freely until the
+    // UF1 pages itself" (rea_sixty_assignment_hud_imgui.lua, renderUf1Tab). Two
+    // renderers, one rule — the other one was the reference all along.
+    std::string& s_linkedMatch = g_uf1LinkedMatch;
+    int&         s_hwPageSeen  = g_uf1HwPageSeen;
+    if (!pageLinked) {
+        s_linkedMatch.clear();
+        s_hwPageSeen = -1;
+    } else {
+        const int hw = reasixty_uf1CsPage();
+        // Adopted on the linking edge as well, so opening the editor on the plug-in
+        // the UF1 is showing still lands on the page it is showing.
+        if (s_linkedMatch != g_editingMatch || hw != s_hwPageSeen) {
+            s_linkedMatch = g_editingMatch;
+            s_hwPageSeen  = hw;
+            if (hw >= 0 && hw < shownPages) g_uf1EditingPage = hw;   // device → editor
+        }
+    }
+    // The spare stops being spare the moment something is bound on it. From then
+    // on the page really exists, so the device is sent to it ONCE — otherwise the
+    // editor would sit on a page the hardware has and is not showing, which is the
+    // split this row exists to prevent. The Learn-HUD does the same on the same
+    // trigger (Frank 2026-08-26: "hud und learn gleich!").
+    int& s_spareWas = g_uf1SpareWas;
+    if (pageLinked && s_spareWas >= 0 && s_spareWas < pages
+        && g_uf1EditingPage == s_spareWas) {
+        reasixty_setUf1CsPage(s_spareWas);
+        s_hwPageSeen = s_spareWas;
+    }
+    s_spareWas = (g_uf1EditingPage >= pages) ? g_uf1EditingPage : -1;
+
+    pg.pages      = pages;
+    pg.shownPages = shownPages;
+    pg.linked     = pageLinked;
+    return pg;
+}
+// The LAST entry is the spare page — it does not exist on the hardware
+// or in the HUD tab (both follow uf1MapPageCount), so labelling it
+// "Page N" made the editor claim a page the other two didn't have
+// (Frank 2026-08-09). It becomes a page as soon as something is bound.
+bool fxlUf1PageIsSpare_(const FxlUf1Pages& pg, int p)
+{
+    return p == pg.shownPages - 1 && p >= pg.pages;
+}
+std::string fxlUf1PageLabel_(const FxlUf1Pages& pg, int p)
+{
+    char lbl[24];
+    if (fxlUf1PageIsSpare_(pg, p))
+        snprintf(lbl, sizeof(lbl), "+");
+    else
+        snprintf(lbl, sizeof(lbl), "Page %d", p + 1);
+    return lbl;
+}
+// A click on a page, and a cell dragged over it and held.
+void fxlUf1PickPage_(const FxlUf1Pages& pg, int p)
+{
+    g_uf1EditingPage = p;
+    // Never page the hardware onto the spare — it has no such page, and the
+    // painter clamps it straight back. The edge tracker keeps its previous
+    // reading then, so the device standing still is not read as a move.
+    if (pg.linked && !fxlUf1PageIsSpare_(pg, p)) {
+        reasixty_setUf1CsPage(p);
+        g_uf1HwPageSeen = p;
+    }
+}
+// The whole-layer actions. "The rest" = every functional param not
+// already on the UC1 — that is what makes the UF1 an EXTENSION of the UC1
+// rather than a second copy of it (Frank 2026-08-08/09). Same four sit in
+// the HUD's right-click menu; both drive the same functions.
+// `which`: 0 "Fill: Replace", 1 "Fill: Append", 2 "Fill from UC1".
+void fxlUf1Fill_(int which, const EditingFx& fx)
+{
+    if (which == 0)
+        guardedEditorAction_("Fill: Replace", [&] {
+            fillUf1WithRest_(g_editingMatch, fx.tr, fx.fxIdx, /*replace*/true); });
+    else if (which == 1)
+        guardedEditorAction_("Fill: Append", [&] {
+            fillUf1WithRest_(g_editingMatch, fx.tr, fx.fxIdx, /*replace*/false); });
+    else if (which == 2)
+        guardedEditorAction_("Fill from UC1", [&] {
+            fillUf1FromUc1_(g_editingMatch); });
+}
+// The first line of "EQ Graph on the UF1": what following the global switch
+// comes to right now.
+std::string fxlUf1EqFollowLabel_(bool globalOn)
+{
+    char follow[64];
+    snprintf(follow, sizeof(follow), "Follow global (%s)",
+                  globalOn ? "on" : "off");
+    return follow;
+}
+
 // ---- "Knob travel:" and a push reset value, in a menu -------------------------
 // Probe stepped-info up front so the Min / Max setters can snap to the step
 // grid and the reachable-step-count hint can be shown below the table.
@@ -24675,6 +24930,183 @@ float fxlTravelSnap_(const FxlTravel& t, float v)
 bool fxlShowCentre_(bool bipolar, double defaultNorm)
 {
     return bipolar && std::abs(defaultNorm - 0.5) > 0.01;
+}
+
+// ---- the curve editor ("Advanced…" / "Knob travel…") -------------------------------
+// It works on the target openCurveEditor_ was handed (g_curveEditorTarget): a
+// UC1 slot, a UF8 V-Pot or a UF1 V-Pot.
+// Range 0.01..4.0 so a JSFX param can be dialled right down for ultra-fine control.
+void fxlCurveSetSensitivity_(double sens)
+{
+    if (sens < 0.01) sens = 0.01; else if (sens > 4.0) sens = 4.0;
+    g_curveEditorTarget.setSensitivity(static_cast<float>(sens));
+}
+std::string fxlCurveSteppedText_(int numSteps, double pStep)
+{
+    char info[160];
+    snprintf(info, sizeof(info),
+        "Stepped parameter — %d values (~%.3f per step). "
+        "Curve disabled; Min/Max snap to the step grid.",
+        numSteps, pStep);
+    return info;
+}
+// Where a value stands on the canvas, bottom 0 to top 1: within the slot's
+// [rangeMin..rangeMax] envelope. Without this rescale a tight range (e.g.
+// Min=0, Max=0.5) would paint Linear as a flat-ish shallow line instead of the
+// 45° diagonal users expect.
+float fxlCurveCanvasNorm_(const uf8::KnobTravel& sl, float v)
+{
+    const float kSpan = sl.rangeMax - sl.rangeMin;
+    const bool  kSpanOk = (kSpan > 1e-6f);
+    if (!kSpanOk) return 0.5f;
+    return (v - sl.rangeMin) / kSpan;
+}
+namespace {
+// A place on the canvas as a point of the curve. `t` across, `vNorm` up, both
+// 0..1. v is stored in absolute param-space [0..1] but DISPLAYED normalised
+// within [rangeMin..rangeMax]: the canvas top edge is rangeMax, the bottom edge
+// rangeMin. X is clamped away from 0/1 so the endpoints stay implicit.
+std::pair<float, float> fxlCurvePointAt_(const uf8::KnobTravel& sl, float t, float vNorm)
+{
+    if (t < 0.01f)    t = 0.01f;
+    if (t > 0.99f)    t = 0.99f;
+    if (vNorm < 0.0f) vNorm = 0.0f;
+    if (vNorm > 1.0f) vNorm = 1.0f;
+    const float kSpan = sl.rangeMax - sl.rangeMin;
+    const bool  kSpanOk = (kSpan > 1e-6f);
+    const float v = kSpanOk ? sl.rangeMin + vNorm * kSpan : sl.rangeMin;
+    return {t, v};
+}
+} // namespace
+// A click on empty canvas adds a point there, kept sorted by X.
+void fxlCurveAddPoint_(const uf8::KnobTravel& sl, float t, float vNorm)
+{
+    const auto [pt, pv] = fxlCurvePointAt_(sl, t, vNorm);
+    auto pts = sl.curvePoints;
+    pts.emplace_back(pt, pv);
+    std::sort(pts.begin(), pts.end(),
+              [](const auto& a, const auto& b) {
+                  return a.first < b.first;
+              });
+    g_curveEditorTarget.setCurvePoints(std::move(pts));
+}
+// A point dragged to another place. Sorted by X to keep the piecewise-linear
+// walk monotonic; hands back the index the point has after the sort, to keep
+// dragging coherent.
+int fxlCurveMovePoint_(const uf8::KnobTravel& sl, int idx, float t0, float vNorm)
+{
+    if (idx < 0 || idx >= static_cast<int>(sl.curvePoints.size())) return idx;
+    const auto [t, v] = fxlCurvePointAt_(sl, t0, vNorm);
+    auto pts = sl.curvePoints;
+    pts[idx] = { t, v };
+    std::sort(pts.begin(), pts.end(),
+              [](const auto& a, const auto& b) {
+                  return a.first < b.first;
+              });
+    // After sort, the dragged index may have moved — re-find it by
+    // matching (t, v) to keep dragging coherent.
+    for (size_t i = 0; i < pts.size(); ++i) {
+        if (pts[i].first == t && pts[i].second == v) {
+            idx = static_cast<int>(i);
+            break;
+        }
+    }
+    g_curveEditorTarget.setCurvePoints(std::move(pts));
+    return idx;
+}
+// A right click on a point removes it.
+void fxlCurveRemovePoint_(const uf8::KnobTravel& sl, int idx)
+{
+    if (idx < 0 || idx >= static_cast<int>(sl.curvePoints.size())) return;
+    auto pts = sl.curvePoints;
+    pts.erase(pts.begin() + idx);
+    g_curveEditorTarget.setCurvePoints(std::move(pts));
+}
+// Preset row. Curves are expressed in absolute param-space y (not
+// relative to range envelope), so users tweaking Min/Max afterwards
+// get a sensible result without auto-rescaling the points.
+void fxlCurvePreset_(const uf8::KnobTravel& sl, int which)
+{
+    // Bipolar targets (e.g. Pan) get Log/Exp shapes that mirror around
+    // 0.5 — fine control at the centre and rush to the extremes, or
+    // vice versa — instead of the one-sided unipolar bend. Checked at
+    // click time so a polarity flip in the parent menu takes effect
+    // without re-opening the popup. Frank 2026-05-26.
+    const bool bipolar = g_curveEditorTarget.isBipolar
+                            && g_curveEditorTarget.isBipolar();
+    if (which == kFxlCurveLinear) {
+        g_curveEditorTarget.setCurvePoints({});
+    } else if (which == kFxlCurveLog) {
+        const float a = sl.rangeMin;
+        const float b = sl.rangeMax;
+        std::vector<std::pair<float, float>> pts;
+        if (bipolar) {
+            // Mirrored around 0.5 — gentle ramp near centre, coarse at
+            // the edges. Useful when fine control near the extremes is
+            // less important than feel near the neutral position.
+            const float c = a + (b - a) * 0.5f;
+            pts = {
+                {0.25f, a + (b - a) * 0.30f},
+                {0.50f, c},
+                {0.75f, a + (b - a) * 0.70f},
+            };
+        } else {
+            pts = {
+                {0.25f, a + (b - a) * 0.55f},
+                {0.50f, a + (b - a) * 0.80f},
+                {0.75f, a + (b - a) * 0.93f},
+            };
+        }
+        g_curveEditorTarget.setCurvePoints(std::move(pts));
+    } else if (which == kFxlCurveExp) {
+        const float a = sl.rangeMin;
+        const float b = sl.rangeMax;
+        std::vector<std::pair<float, float>> pts;
+        if (bipolar) {
+            // Mirrored — rushes to the extremes early, leaving fine
+            // control concentrated around 0.5. Pan / mid-range freq
+            // sweeps feel right with this shape.
+            const float c = a + (b - a) * 0.5f;
+            pts = {
+                {0.25f, a + (b - a) * 0.10f},
+                {0.50f, c},
+                {0.75f, a + (b - a) * 0.90f},
+            };
+        } else {
+            pts = {
+                {0.25f, a + (b - a) * 0.07f},
+                {0.50f, a + (b - a) * 0.20f},
+                {0.75f, a + (b - a) * 0.45f},
+            };
+        }
+        g_curveEditorTarget.setCurvePoints(std::move(pts));
+    } else if (which == kFxlCurveResetAll) {
+        g_curveEditorTarget.setCurvePoints({});
+        if (g_curveEditorTarget.supportsSensitivity) {
+            g_curveEditorTarget.setSensitivity(1.0f);
+        }
+    }
+}
+
+// ---- the feel presets' menu ---------------------------------------------------------
+// A slot's line: "3: Smooth" or "3: (empty)".
+std::string fxlFeelSlotLabel_(int i)
+{
+    const auto& presets = feel_presets::get();
+    char lbl[96];
+    if (presets[i].used)
+        snprintf(lbl, sizeof(lbl), "%d: %s",
+                 i + 1, presets[i].name.c_str());
+    else
+        snprintf(lbl, sizeof(lbl), "%d: (empty)",
+                 i + 1);
+    return lbl;
+}
+bool fxlFeelAnyUsed_()
+{
+    bool anyUsed = false;
+    for (const auto& p : feel_presets::get()) if (p.used) { anyUsed = true; break; }
+    return anyUsed;
 }
 
 // ---- a push / step cycle's list ---------------------------------------------------
