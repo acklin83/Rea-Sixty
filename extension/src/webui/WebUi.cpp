@@ -311,6 +311,9 @@ void toggleSettings()
         window::close(window::kSettings);
         return;
     }
+    // In a browser the page cannot be closed from here: with it open, a second
+    // press does nothing (as ORC's 360 key under Linux).
+    if (g_browser && g_server.running() && g_server.pageConnected()) return;
     if (!g_server.running()) {
         g_url = g_server.start(serve, [](const std::string& line) { window::logLine("%s", line.c_str()); });
         if (g_url.empty()) {
