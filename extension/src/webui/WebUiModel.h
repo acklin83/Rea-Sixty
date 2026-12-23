@@ -57,6 +57,11 @@ struct Msg {
     bool        on  = false;
 };
 
+// The id of the list that is folded out on the shown pane ("" = none). One at a
+// time, and none after a change of pane or when the page connects: the shell
+// clears it (WebUiPages.cpp). Form::popup reads and sets it.
+std::string& openPopup();
+
 struct PageModel {
     const char* id;                  // the rail's id of the pane ("about")
     void (*state)(Json& out);        // writes ONE value: the page's data object
@@ -67,5 +72,8 @@ extern const PageModel kAboutModel;
 extern const PageModel kAppearanceModel;
 extern const PageModel kBehaviourModel;
 extern const PageModel kDevicesModel;
+extern const PageModel kSelectionSetsModel;
+extern const PageModel kStickyPotModel;
+extern const PageModel kParameterGroupsModel;
 
 } // namespace uf8::webui

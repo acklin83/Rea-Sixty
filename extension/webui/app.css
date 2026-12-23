@@ -46,7 +46,8 @@ main{min-width:0;overflow-y:auto;padding-bottom:16px}
 /* The cards are dealt into columns by the script (flow in app.js), not by CSS
    columns: WebKit lets a card's shadow and margin run over into the next column,
    which then starts lower than its neighbours. */
-.cols{display:flex;gap:12px;padding:0 20px;align-items:flex-start}
+.pg{display:flex;flex-direction:column;gap:12px;padding:0 20px}
+.cols{display:flex;gap:12px;align-items:flex-start}
 .col{flex:1 1 0;min-width:0;display:flex;flex-direction:column;gap:12px}
 .card{padding:12px 14px 11px;border-radius:10px;
   background:linear-gradient(180deg,var(--c1),var(--c2));border:1px solid var(--bd);box-shadow:var(--sh)}
@@ -84,6 +85,9 @@ main{min-width:0;overflow-y:auto;padding-bottom:16px}
 /* Controls of a pane that is a list (formPage in app.js) */
 .fl{display:flex;align-items:center;gap:8px;min-height:27px;flex-wrap:wrap}
 .fl.row{gap:6px}
+/* Lines of plain text stand closer than lines of controls */
+.fl.tx{min-height:21px}
+.fl.tx.row,.tbl .fl.tx{min-height:27px}
 .txt,.fl .txt{margin:0}
 .fl .note{margin:0 0 2px}
 .lbl{color:var(--fg)}
@@ -130,3 +134,19 @@ main{min-width:0;overflow-y:auto;padding-bottom:16px}
 .step button:last-child{border-radius:0 6px 6px 0}
 .step button:hover{filter:brightness(1.15)}
 .stp .lbl{min-width:84px}
+/* A table in a wide card */
+table.tbl{border-collapse:collapse;margin:8px 0}
+.tbl th{font-weight:600;font-size:12px;color:var(--dim);text-align:left;padding:4px 14px 4px 0;border-bottom:1px solid var(--bd);white-space:nowrap}
+.tbl td{padding:2px 14px 2px 0;border-bottom:1px solid var(--bd2);white-space:nowrap;vertical-align:middle}
+.tbl tr:last-child td{border-bottom:0}
+.tbl .fl{flex-wrap:nowrap}
+.tbl .inp{width:200px;height:24px}
+.tbl .t{color:var(--fg)}
+.dot.acc{background:var(--acc)}
+/* A list folded out under its button */
+.pop{position:relative;display:inline-block}
+.menu{position:absolute;z-index:40;left:0;top:calc(100% + 4px);min-width:240px;padding:8px 6px 6px;border-radius:9px;background:var(--menu);border:1px solid var(--bt-bd);box-shadow:0 12px 28px rgba(0,0,0,.45)}
+.menu h5{margin:0 6px 6px;font-size:12px;font-weight:400;color:var(--dim);white-space:nowrap}
+.mlist{max-height:320px;overflow-y:auto;padding:0 6px}
+.mlist .fl{min-height:24px}
+.menu.rt{left:auto;right:0}

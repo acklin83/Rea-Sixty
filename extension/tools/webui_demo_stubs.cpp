@@ -6,6 +6,10 @@
 #include "reaper_plugin.h"
 #include "reaper_plugin_functions.h"
 
+#include "ParameterGroups.h"
+
+#include <algorithm>
+#include <cstdint>
 #include <cstdio>
 #include <cstring>
 #include <map>
@@ -24,9 +28,27 @@ static void demoSetExtState(const char* section, const char* key, const char* va
 {
     g_ext[std::string(section) + "/" + key] = value ? value : "";
 }
+// A project without tracks and without named track groups.
+static int         demoCountTracks(ReaProject*) { return 0; }
+static MediaTrack* demoGetTrack(ReaProject*, int) { return nullptr; }
+static bool        demoProjectInfoString(ReaProject*, const char* desc, char* value, bool isSet)
+{
+    if (isSet || !value) return false;
+    // Two groups carry a name, so the list of a Selection Set shows both forms.
+    if (std::strcmp(desc, "TRACK_GROUP_NAME:1") == 0) std::strcpy(value, "Drums");
+    if (std::strcmp(desc, "TRACK_GROUP_NAME:3") == 0) std::strcpy(value, "Vocals");
+    return true;
+}
 namespace {
 struct InstallApi {
-    InstallApi() { GetExtState = demoGetExtState; SetExtState = demoSetExtState; }
+    InstallApi()
+    {
+        GetExtState = demoGetExtState;
+        SetExtState = demoSetExtState;
+        CountTracks = demoCountTracks;
+        GetTrack    = demoGetTrack;
+        GetSetProjectInfo_String = demoProjectInfoString;
+    }
 } g_installApi;
 } // namespace
 
@@ -230,3 +252,98 @@ void reasixty_uc1CalSet(int section, int idx, double v) { g_cal[section][idx] = 
 void reasixty_uc1CalResetSection(int section) { for (double& v : g_cal[section]) v = 0.0; }
 int reasixty_uc1CalActiveTest() { return g_calTest; }
 void reasixty_uc1SetCalActiveTest(int enc) { g_calTest = enc; }
+
+// ── Selection Sets (slots 1..8) ──
+// Slots 1 and 2 follow REAPER's groups, the rest are snapshots.
+static bool             g_ssGlobal[9] = {};
+static int              g_ssType[9]   = {0, 1, 1, 0, 0, 0, 0, 0, 0};
+static std::string      g_ssName[9]   = {"", "Drums", "", "", "", "", "", "", ""};
+static std::vector<int> g_ssGroups[9] = {{}, {1, 3}, {}, {}, {}, {}, {}, {}, {}};
+static int              g_ssTracks[9] = {0, 0, 0, 4, 0, 0, 0, 0, 0};
+static uint32_t         g_ssColour[8] = {0xFFFFFF, 0xFFFFFF, 0xFFFFFF, 0xFFFFFF, 0xFFFFFF, 0xFFFFFF, 0xFFFFFF, 0xFFFFFF};
+int reasixty_selsetActive() { return 3; }
+bool reasixty_selsetGlobal(int slot) { return g_ssGlobal[slot]; }
+void reasixty_setSelsetGlobal(int slot, bool global) { g_ssGlobal[slot] = global; }
+int reasixty_selsetType(int slot) { return g_ssType[slot]; }
+void reasixty_setSelsetType(int slot, int type) { g_ssType[slot] = type; }
+const char* reasixty_selsetName(int slot) { return g_ssName[slot].c_str(); }
+void reasixty_setSelsetName(int slot, const char* name) { g_ssName[slot] = name ? name : ""; }
+const std::vector<int>& reasixty_selsetGroups(int slot) { return g_ssGroups[slot]; }
+void reasixty_setSelsetGroupOn(int slot, int group, bool on)
+{
+    std::vector<int>& g = g_ssGroups[slot];
+    g.erase(std::remove(g.begin(), g.end(), group), g.end());
+    if (on) g.push_back(group);
+    std::sort(g.begin(), g.end());
+}
+int reasixty_selsetTrackCount(int slot) { return g_ssTracks[slot]; }
+void reasixty_selsetSaveCurrent(int slot) { g_ssTracks[slot] = 2; }
+void reasixty_selsetClear(int slot) { g_ssTracks[slot] = 0; }
+uint32_t reasixty_selsetColour(int i) { return g_ssColour[i]; }
+void reasixty_setSelsetColour(int i, uint32_t rgb) { g_ssColour[i] = rgb; }
+
+// ── Sticky Pot ──
+// Two pins: one with a second parameter, one without.
+namespace {
+struct DemoPin {
+    std::string guid, track, fx, param, value, macro;
+    double      ratio;
+};
+std::vector<DemoPin> g_pins = {
+    {"{11111111-0000-0000-0000-000000000001}", "Vox Lead", "UADx 1176 Rev A", "Input", "24.0", "Output", -1.0},
+    {"{11111111-0000-0000-0000-000000000002}", "Bass DI", "ReaComp", "Thresh", "-18.0 dB", "", 1.0},
+};
+std::string g_pinArmed;
+DemoPin* demoPin(const char* guid)
+{
+    for (DemoPin& p : g_pins)
+        if (guid && p.guid == guid) return &p;
+    return nullptr;
+}
+} // namespace
+int reasixty_stickyList(std::vector<std::string>& guids, std::vector<std::string>& trackNames,
+                        std::vector<std::string>& fxNames, std::vector<std::string>& paramNames,
+                        std::vector<std::string>& values, std::vector<std::string>& macroNames, std::vector<double>& ratios)
+{
+    for (const DemoPin& p : g_pins) {
+        guids.push_back(p.guid);
+        trackNames.push_back(p.track);
+        fxNames.push_back(p.fx);
+        paramNames.push_back(p.param);
+        values.push_back(p.value);
+        macroNames.push_back(p.macro);
+        ratios.push_back(p.ratio);
+    }
+    return static_cast<int>(g_pins.size());
+}
+DEMO_BOOL(stickyActive, setStickyActive, true)
+void reasixty_stickyClearByGuid(const char* guid)
+{
+    g_pins.erase(std::remove_if(g_pins.begin(), g_pins.end(), [&](const DemoPin& p) { return guid && p.guid == guid; }),
+                 g_pins.end());
+}
+void reasixty_stickyClearMacroByGuid(const char* guid) { if (DemoPin* p = demoPin(guid)) p->macro.clear(); }
+void reasixty_stickySetRatioByGuid(const char* guid, double ratio) { if (DemoPin* p = demoPin(guid)) p->ratio = ratio; }
+void reasixty_stickyArmSecond(const char* guid) { g_pinArmed = guid ? guid : ""; }
+bool reasixty_stickyArmedSecond(std::string& guidOut) { guidOut = g_pinArmed; return !g_pinArmed.empty(); }
+bool reasixty_stickyArmedPairAny() { return false; }
+
+// ── Parameter Groups ──
+static uint32_t g_pgColour[8] = {0xFFFFFF, 0xFFFFFF, 0xFFFFFF, 0xFFFFFF, 0xFFFFFF, 0xFFFFFF, 0xFFFFFF, 0xFFFFFF};
+uint32_t reasixty_paramGroupColour(int i) { return g_pgColour[i]; }
+void reasixty_setParamGroupColour(int i, uint32_t rgb) { g_pgColour[i] = rgb; }
+namespace uf8::param_groups {
+State& state()
+{
+    static State st;
+    return st;
+}
+uint8_t getMaskForTrack(MediaTrack*) { return 0; }
+void addSelectedToGroup(int) {}
+void removeSelectedFromAllGroups() {}
+void clearGroupMembership(int) {}
+void toggleGroupActive(int slot) { state().slots[static_cast<size_t>(slot)].active = !state().slots[static_cast<size_t>(slot)].active; }
+void setGroupName(int slot, const char* name) { state().slots[static_cast<size_t>(slot)].name = name ? name : ""; }
+bool multiSelectAsTempGroup() { return state().multiSelectAsTempGroup; }
+void setMultiSelectAsTempGroup(bool on) { state().multiSelectAsTempGroup = on; }
+} // namespace uf8::param_groups

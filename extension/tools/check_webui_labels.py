@@ -39,6 +39,24 @@ PANES = {
         # The four names of a table's columns (never shown) and a number format.
         {"tick", "test", "input", "suffix", "%+.2f"},
     ),
+    # A pane's own title heads the web page from the rail's table, so it is not
+    # in the pane's files; a table's name, its columns' names and a line's id
+    # are never shown.
+    "selectionsets": (
+        "src/SettingsScreen.cpp", "void SettingsScreen::drawSelectionSets",
+        ["webui/app.js", "src/webui/Model_SelectionSets.cpp"],
+        {"Selection Sets", "selset_tbl", "selset_row_", "slot", "global", "type", "name", "colour", "mid", "save", "clear"},
+    ),
+    "stickypot": (
+        "src/SettingsScreen.cpp", "void SettingsScreen::drawStickyPot",
+        ["webui/app.js", "src/webui/Model_StickyPot.cpp"],
+        {"Sticky Pot", "sticky_tbl", "sticky_row_", "track", "param", "value", "second", "ratio", "unlink", "clear"},
+    ),
+    "parametergroups": (
+        "src/SettingsScreen.cpp", "void SettingsScreen::drawParameterGroups",
+        ["webui/app.js", "src/webui/Model_ParameterGroups.cpp"],
+        {"Parameter Groups", "pg_tbl", "param_group_row_", "slot", "active", "name", "colour", "mid", "add", "clear"},
+    ),
     "behaviour": (
         "src/SettingsScreen_General.cpp", "void SettingsScreen::drawBehaviour",
         ["webui/app.js", "src/webui/Model_Behaviour.cpp"],

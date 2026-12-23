@@ -74,18 +74,24 @@ const toggle = (label, onchange) => {
   return b;
 };
 // Cards in columns: each card goes into the column that is shortest so far, in
-// the page's order. Dealt again when the width, the set of visible cards or the
-// font changes; never by CSS columns (app.css says why).
+// the page's order. A card marked `wide` takes the page's whole width, and the
+// cards after it start a new band of columns. Dealt again when the width, the
+// set of visible cards or the font changes; never by CSS columns (app.css says why).
 function flow(root, cards) {
   const visible = cards.filter(c => c.style.display !== 'none');
   const n = Math.max(1, Math.min(3, Math.floor((root.clientWidth + 12) / 312)));
   const key = n + ':' + visible.map(c => cards.indexOf(c)).join(',');
   if (root.dataset.flow === key) return;
   root.dataset.flow = key;
-  const cols = [];
-  for (let i = 0; i < n; i++) cols.push(el('div', 'col'));
-  root.replaceChildren(...cols);
+  root.replaceChildren();
+  let cols = null;
   for (const c of visible) {
+    if (c.classList.contains('wide')) { root.appendChild(c); cols = null; continue; }
+    if (!cols) {
+      const band = el('div', 'cols'); cols = [];
+      for (let i = 0; i < n; i++) { const col = el('div', 'col'); cols.push(col); band.appendChild(col); }
+      root.appendChild(band);
+    }
     let best = cols[0];
     for (const col of cols) if (col.offsetHeight < best.offsetHeight) best = col;
     best.appendChild(c);
@@ -105,7 +111,7 @@ $('modal').addEventListener('click', e => { if (e.target === $('modal')) $('moda
 PAGES.about = () => {
   const act = id => () => send({ t: 'act', page: 'about', id });
   const cols = { list: [], appendChild(c) { this.list.push(c); } }, u = {};
-  const root = el('div', 'cols');
+  const root = el('div', 'pg');
   const p = (text, cls) => el('p', cls || '', text);
 
   u.commits = p('');
@@ -196,19 +202,43 @@ PAGES.about = () => {
 // the LIST changes (a control appears or goes) and only updated otherwise, so a
 // field keeps its cursor while values come in.
 const tipMark = text => { const t = el('i', 'tip', '?'); t.title = text; return t; };
+// The lists folded out on the shown pane: a click beside one folds it up.
+let popups = [];
+document.addEventListener('mousedown', e => { for (const p of popups) if (p.open && !p.wrap.contains(e.target)) p.close(); });
 function formPage(pageId) {
-  const root = el('div', 'cols');
+  const root = el('div', 'pg');
   const set = (id, v) => send({ t: 'set', page: pageId, id, v });
   let shape = '', cards = [], parts = [];
   const make = it => {
-    const line = el('div', 'fl'); line.style.paddingLeft = (it.indent || 0) * 20 + 'px';
+    const line = el('div', 'fl'); line.style.paddingLeft = (it.indent || 0) * 32 + 'px';   // under the text of a switch
     let update = () => {};
     if (it.k === 'note' || it.k === 'text') {
-      const p = el('p', it.k === 'note' ? 'note' : 'txt'); line.appendChild(p);
+      const p = el('p', it.k === 'note' ? 'note' : 'txt'); line.appendChild(p); line.classList.add('tx');
       update = d => { p.textContent = d.text.trim(); p.style.minWidth = d.w ? d.w + 'px' : ''; };
     } else if (it.k === 'heading') {
       const h = el('h4'); line.appendChild(h); line.classList.add('hd');
       update = d => { h.textContent = d.text; };
+    } else if (it.k === 'marked') {
+      const dot = el('i', 'dot acc'), t = el('span'); line.append(dot, t);
+      update = d => { dot.style.visibility = d.on ? '' : 'hidden'; t.textContent = d.text; };
+    } else if (it.k === 'input') {
+      // Sent as it is typed, as the old window's field.
+      const lab = el('span', 'lbl'), n = el('input', 'inp'); n.type = 'text'; n.spellcheck = false;
+      n.oninput = () => set(it.id, n.value);
+      n.onkeydown = e => { if (e.key === 'Enter') n.blur(); };
+      line.append(lab, n);
+      update = d => { lab.textContent = d.label; lab.style.display = d.label ? '' : 'none'; n.placeholder = d.hint || ''; if (document.activeElement !== n && n.value !== d.v) n.value = d.v; };
+    } else if (it.k === 'popup') {
+      // The extension says whether the list is open and what is in it.
+      const wrap = el('span', 'pop'), b = el('button', 'bt sm'), menu = el('div', 'menu'), head = el('h5'), list = el('div', 'mlist');
+      const me = { wrap, open: false, close: () => set(it.id, false) };
+      b.onclick = () => set(it.id, !me.open);
+      menu.append(head, list); wrap.append(b, menu); line.appendChild(wrap); popups.push(me);
+      line.menu = list;
+      update = d => { me.open = !!d.v; b.textContent = d.label; b.title = d.tip || ''; head.textContent = d.title || ''; head.style.display = d.title ? '' : 'none'; menu.style.display = d.v ? '' : 'none';
+        // Under its button, and from the button's right edge where it would leave the window.
+        if (d.v) { menu.classList.remove('rt'); if (menu.getBoundingClientRect().right > document.documentElement.clientWidth - 8) menu.classList.add('rt'); }
+      };
     } else if (it.k === 'device') {
       const dot = el('i', 'dot'), name = el('b'), st = el('span', 'st'), a = el('span'), sn = el('span', 'sel-ok');
       st.append(a, sn); line.classList.add('dev'); line.append(dot, name, st);
@@ -292,7 +322,7 @@ function formPage(pageId) {
     }
     // `host`: the line the control sits in, which is the one before it for `same`.
     let tip = null;
-    const part = { line, host: line, update: d => { update(d); if (d.tip && !tip) { tip = tipMark(d.tip); part.host.appendChild(tip); } if (tip) tip.title = d.tip || ''; } };
+    const part = { line, host: line, update: d => { update(d); if (it.k === 'popup') return; if (d.tip && !tip) { tip = tipMark(d.tip); part.host.appendChild(tip); } if (tip) tip.title = d.tip || ''; } };
     return part;
   };
   return {
@@ -303,19 +333,33 @@ function formPage(pageId) {
       const form = d.form || [];
       const now = form.map((it, i) => it.k + ':' + (it.id || (it.k === 'section' ? it.title : i)) + ':' + (it.same ? 1 : 0)).join('|');
       if (now !== shape) {
-        shape = now; cards = []; parts = [];
-        let card = null, last = null;
+        shape = now; cards = []; parts = []; popups = [];
+        // `host`: where the next line goes, the card, a table's cell or a list
+        // folded out. `last`: the line before, for a control that shares it.
+        let card = null, host = null, last = null, table = null, tr = null, under = null;
         for (const it of form) {
           if (it.k === 'section') {
-            const h = el('h3', '', it.title); if (it.help) h.appendChild(tipMark(it.help));
-            card = el('div', 'card'); card.appendChild(h); cards.push(card); parts.push(null); last = null;
+            card = el('div', 'card' + (it.wide ? ' wide' : ''));
+            if (it.title) { const h = el('h3', '', it.title); if (it.help) h.appendChild(tipMark(it.help)); card.appendChild(h); }
+            cards.push(card); parts.push(null); host = card; last = null; table = tr = null;
             continue;
           }
-          if (!card) { card = el('div', 'card'); cards.push(card); }
+          if (!card) { card = el('div', 'card'); cards.push(card); host = card; }
+          if (it.k === 'table') {
+            table = el('table', 'tbl');
+            if (it.head.length) { const r = el('tr'); for (const h of it.head) r.appendChild(el('th', '', h)); table.appendChild(r); }
+            card.appendChild(table); parts.push(null); continue;
+          }
+          if (it.k === 'tr') { tr = el('tr'); table.appendChild(tr); parts.push(null); continue; }
+          if (it.k === 'td') { host = el('td'); tr.appendChild(host); last = null; parts.push(null); continue; }
+          if (it.k === 'endtable') { host = card; last = null; table = tr = null; parts.push(null); continue; }
+          if (it.k === 'endpopup') { if (under) { host = under.host; last = under.last; under = null; } parts.push(null); continue; }
           const part = make(it);
           if (it.same && last) { last.classList.add('row'); while (part.line.firstChild) last.appendChild(part.line.firstChild); part.host = last; }
-          else { card.appendChild(part.line); last = part.line; }
+          else { host.appendChild(part.line); last = part.line; }
           parts.push(part);
+          // What follows a popup, up to its end, is its list.
+          if (it.k === 'popup') { under = { host, last }; host = part.line.menu; last = null; }
         }
         delete root.dataset.flow;
       }
@@ -327,6 +371,7 @@ function formPage(pageId) {
 PAGES.appearance = () => formPage('appearance');
 PAGES.behaviour = () => formPage('behaviour');
 PAGES.devices = () => formPage('devices');
+for (const id of ['stickypot', 'parametergroups', 'selectionsets']) PAGES[id] = () => formPage(id);
 
 function render() {
   const sh = state.shell;

@@ -60,6 +60,12 @@ void Json::quote(const std::string& v)
     s_ += '"';
 }
 
+std::string& openPopup()
+{
+    static std::string id;
+    return id;
+}
+
 namespace {
 
 // ── The panes that have moved ─────────────────────────────────────────────────
@@ -68,6 +74,9 @@ const PageModel* const kModels[] = {
     &kDevicesModel,
     &kAppearanceModel,
     &kBehaviourModel,
+    &kSelectionSetsModel,
+    &kStickyPotModel,
+    &kParameterGroupsModel,
     &kAboutModel,
 };
 
@@ -156,7 +165,12 @@ void handleMessage(const std::string& text, Shell& sh)
     m.on   = m.str == "true" || m.str == "1";
 
     if (m.t == "page") {
-        if (modelFor(m.id)) sh.page = m.id;
+        if (modelFor(m.id)) {
+            sh.page = m.id;
+            openPopup().clear();
+        }
+    } else if (m.t == "hello") {
+        openPopup().clear();   // a page that has just connected shows no list folded out
     } else if (m.t == "focus") {
         sh.textFocus = m.on;
     } else if (m.t == "search") {

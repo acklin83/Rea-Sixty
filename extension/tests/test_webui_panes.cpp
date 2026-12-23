@@ -15,6 +15,7 @@
 #include "webui/WebUiPages.h"
 
 #include <cmath>
+#include <cstddef>
 #include <cstdio>
 #include <cstdlib>
 #include <set>
@@ -28,7 +29,7 @@ namespace {
 int g_bad = 0;
 
 struct Item {
-    std::string       k, id;
+    std::string       k, id, text;   // text: what a field holds
     double            v = 0, lo = 0, hi = 0, step = 0;
     bool              on = false;
     std::vector<bool> optionOff;   // radio and combo: one per entry
@@ -69,6 +70,7 @@ std::vector<Item> controls(const Shell& sh, bool* ok, std::vector<std::string>* 
         it.id = str(e, "id");
         if (it.id.empty()) continue;
         it.v    = num(e, "v");
+        it.text = str(e, "v");
         it.on   = str(e, "v") == "true";
         it.lo   = num(e, "min");
         it.hi   = num(e, "max");
@@ -91,6 +93,18 @@ void fail(const std::string& pane, const std::string& id, const char* what)
 {
     std::printf("  FAIL %s / %s: %s\n", pane.c_str(), id.c_str(), what);
     ++g_bad;
+}
+
+// Sends one text and hands back the pane's controls after it. The text is plain
+// letters: the test builds the message by hand.
+std::vector<Item> setText(Shell& sh, const std::string& pane, const std::string& id, const char* text)
+{
+    const std::string msg = std::string(R"({"t":"set","page":")") + pane + R"(","id":")" + id + R"(","v":")" + text + R"("})";
+    uf8::webui::handleMessage(msg, sh);
+    bool ok = false;
+    std::vector<Item> now = controls(sh, &ok);
+    if (!ok) fail(pane, id, "the state after this message is not a form the page can read");
+    return now;
 }
 
 // Sends one value and hands back the pane's controls after it.
@@ -118,18 +132,23 @@ int walk(const std::string& pane)
 
     std::vector<std::string> todo;
     std::set<std::string>    known, twice;
+    // What a control brings out (a switch its dependants, a list its entries) is
+    // gone through right after it, while it is still there: `at` is where the
+    // next new id goes.
+    size_t at = 0;
     auto learn = [&](const std::vector<Item>& list) {
         std::set<std::string> inThisState;
         for (const Item& it : list) {
             if (!inThisState.insert(it.id).second && twice.insert(it.id).second)
                 fail(pane, it.id, "two controls of the pane share this id");
-            if (known.insert(it.id).second) todo.push_back(it.id);
+            if (known.insert(it.id).second) todo.insert(todo.begin() + static_cast<std::ptrdiff_t>(at++), it.id);
         }
     };
     learn(first);
 
     for (size_t n = 0; n < todo.size(); ++n) {
         const std::string id = todo[n];
+        at = n + 1;
         std::vector<Item> list = controls(sh, &ok);
         const Item* p = find(list, id);
         if (!p) continue;   // went with something set since
@@ -142,7 +161,7 @@ int walk(const std::string& pane)
                 fail(pane, id, line);
             }
         };
-        if (it.k == "toggle") {
+        if (it.k == "toggle" || it.k == "popup") {
             for (const bool want : {false, true}) {
                 list = set(sh, pane, id, "set", want ? 1 : 0, true);
                 const Item* q = find(list, id);
@@ -174,6 +193,11 @@ int walk(const std::string& pane)
             list = set(sh, pane, id, "set", 0x123456, false);
             expect(list, 0x123456, "colour");
             list = set(sh, pane, id, "set", it.v, false);
+        } else if (it.k == "input") {
+            list = setText(sh, pane, id, "Typed Name");
+            const Item* q = find(list, id);
+            if (q && q->text != "Typed Name") fail(pane, id, "typed a text, the state says another");
+            list = setText(sh, pane, id, it.text.c_str());
         } else if (it.k == "button") {
             list = set(sh, pane, id, "act", 0, false);
         } else {

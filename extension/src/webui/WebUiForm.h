@@ -33,12 +33,58 @@ class Form {
     Form(const Form&)            = delete;
     Form& operator=(const Form&) = delete;
 
-    // A card with this heading; `help` explains the whole section.
-    void section(const char* title, const char* help = nullptr)
+    // A card with this heading ("" = none); `help` explains the whole section.
+    // `wide`: the card takes the page's whole width (a table), the others are
+    // dealt into columns.
+    void section(const char* title, const char* help = nullptr, bool wide = false)
     {
         if (!out_) return;
-        item("section").kv("title", title).kv("help", help ? help : "").endObj();
+        item("section").kv("title", title).kv("help", help ? help : "").kv("wide", wide).endObj();
     }
+    // A table: tableBegin, then per line row() and per field cell(); the
+    // controls after a cell() stand in it. `head` may be empty.
+    void tableBegin(std::initializer_list<const char*> head = {})
+    {
+        if (!out_) return;
+        item("table").key("head").arr();
+        for (const char* h : head) out_->str(h);
+        out_->endArr().endObj();
+    }
+    void row() { if (out_) item("tr").endObj(); }
+    void cell() { if (out_) item("td").endObj(); }
+    void tableEnd() { if (out_) item("endtable").endObj(); }
+    // A name with a light before it that is on for the one in use.
+    void marked(const std::string& text, bool on)
+    {
+        if (!out_) return;
+        item("marked").kv("text", text).kv("on", on).endObj();
+    }
+    // A line of text to type. `hint` shows while it is empty.
+    void input(const char* id, const char* label, const std::string& v, const char* hint,
+               const std::function<void(const std::string&)>& set, const char* tip = nullptr, int indent = 0)
+    {
+        if (out_) { head("input", id, label, tip, indent).kv("v", v).kv("hint", hint ? hint : "").endObj(); return; }
+        if (mine(id)) set(msg_->str);
+    }
+    // A button that folds a list out under it. Says whether it is open: only
+    // then the caller names the list's controls. popupEnd() follows either way.
+    //     if (f.popup("grp", "Grp 1, 3", "A track in any ticked group…")) { f.toggle(…); }
+    //     f.popupEnd();
+    bool popup(const char* id, const std::string& label, const char* title, const std::string& tip = {},
+               bool same = false)
+    {
+        const bool open = openPopup() == id;
+        if (out_) {
+            head("popup", id, label.c_str(), tip.c_str(), 0).kv("same", same).kv("v", open).kv("title", title ? title : "").endObj();
+            return open;
+        }
+        if (mine(id)) {
+            if (msg_->on) openPopup() = id;
+            else          openPopup().clear();
+        }
+        return open;
+    }
+    void popupEnd() { if (out_) item("endpopup").endObj(); }
     // Grey text under a control (a status, a hint).
     void note(const std::string& text, int indent = 0)
     {
