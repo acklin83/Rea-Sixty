@@ -400,6 +400,8 @@ foreach(pair
         "devices.js|webui_devices_js.h|kWebUiDevicesJs"
         "softkeys.css|webui_softkeys_css.h|kWebUiSoftkeysCss"
         "softkeys.js|webui_softkeys_js.h|kWebUiSoftkeysJs"
+        "fxlearn.css|webui_fxlearn_css.h|kWebUiFxlearnCss"
+        "fxlearn.js|webui_fxlearn_js.h|kWebUiFxlearnJs"
         "archivo.woff2|webui_archivo_woff2.h|kWebUiArchivoWoff2")
     string(REPLACE "|" ";" parts "${pair}")
     list(GET parts 0 webui_file)
@@ -437,6 +439,9 @@ set(REASIXTY_WEBUI_PANES
     src/webui/Model_Bindings.cpp
     src/webui/Model_Bindings_Editor.cpp
     src/webui/Model_Bindings_Layers.cpp
+    src/webui/Model_FxLearn.cpp
+    src/webui/Model_FxLearn_Dialogs.cpp
+    src/webui/Model_FxLearn_Surface.cpp
     src/webui/Model_Appearance.cpp
     src/webui/Model_Behaviour.cpp
     src/webui/Model_Devices.cpp
@@ -1477,6 +1482,7 @@ add_test(NAME webui_server COMMAND test_webui_server)
 # embedded page from the real server, to look at in a browser. Built on request.
 add_executable(webui_demo EXCLUDE_FROM_ALL tools/webui_demo.cpp tools/webui_demo_stubs.cpp
     tools/webui_demo_stubs_layers.cpp
+    tools/webui_demo_stubs_fxlearn.cpp
     src/webui/LocalPageServer.cpp ${REASIXTY_WEBUI_PANES}
     orc/WebSocket.cpp src/LogPath.cpp
     src/Sha256.cpp "${WDL_DIR}/WDL/sha.cpp")
@@ -1490,6 +1496,7 @@ add_dependencies(webui_demo reasixty_webui_gen reasixty_commit_count_gen reasixt
 # them to).
 add_executable(test_webui_panes tests/test_webui_panes.cpp tools/webui_demo_stubs.cpp
     tools/webui_demo_stubs_layers.cpp
+    tools/webui_demo_stubs_fxlearn.cpp
     ${REASIXTY_WEBUI_PANES} src/LogPath.cpp)
 target_include_directories(test_webui_panes PRIVATE src orc "${WDL_DIR}" "${REAPER_SDK_DIR}/sdk"
     ${CMAKE_CURRENT_BINARY_DIR}/generated)

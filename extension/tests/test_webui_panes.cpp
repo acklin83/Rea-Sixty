@@ -112,6 +112,21 @@ std::vector<Item> controls(const Shell& sh, bool* ok, std::vector<std::string>* 
                 for (int j = 0; tiles->enum_item(j); ++j)
                     it.drags.push_back({tiles->enum_item_name(j) ? tiles->enum_item_name(j) : "",
                                         static_cast<int>(num(tiles->enum_item(j), "fam")), str(tiles->enum_item(j), "from") == "true"});
+        // The FX Learn pane's lists (webui/fxlearn.js): the parameter list's rows,
+        // and the installed plug-ins by vendor with the one that is marked.
+        if (it.k == "fxlparams")
+            if (const wdl_json_element* rows = e->get_item_by_name("rows"))
+                for (int j = 0; rows->enum_item(j); ++j) it.slots.push_back(str(rows->enum_item(j), "p"));
+        if (it.k == "fxlpicker")
+            if (const wdl_json_element* vendors = e->get_item_by_name("vendors"))
+                for (int j = 0; vendors->enum_item(j); ++j) {
+                    const wdl_json_element* plugins = vendors->enum_item(j)->get_item_by_name("p");
+                    for (int n = 0; plugins && plugins->enum_item(n); ++n) {
+                        const std::string index = str(plugins->enum_item(n), "i");
+                        it.slots.push_back(index);
+                        if (str(plugins->enum_item(n), "on") == "true") it.selSlot = index;
+                    }
+                }
         // A palette's colours are its entries, every one to choose.
         if (const wdl_json_element* cols = e->get_item_by_name("colors"))
             for (int j = 0; cols->enum_item(j); ++j) it.optionOff.push_back(false);
@@ -250,7 +265,7 @@ int walkShown(Shell& sh, const std::string& pane, const std::string& skip)
             list = set(sh, pane, id, "set", 0x123456, false);
             expect(list, 0x123456, "colour");
             list = set(sh, pane, id, "set", it.v, false);
-        } else if (it.k == "input") {
+        } else if (it.k == "input" || it.k == "fxltext") {
             // As much of it as the field takes.
             std::string typed = "Typed Name";
             if (it.maxLen > 0 && static_cast<int>(typed.size()) > it.maxLen) typed.resize(static_cast<size_t>(it.maxLen));
@@ -339,8 +354,22 @@ int walkShown(Shell& sh, const std::string& pane, const std::string& skip)
             if (q && q->on) fail(pane, id, "closed the menu, the state says it is open");
         } else if (it.k == "dialog") {
             // Opened and closed by buttons, which are gone through as they appear.
-        } else if (it.k == "button" || it.k == "choice" || it.k == "link" || it.k == "confirm") {
+        } else if (it.k == "button" || it.k == "choice" || it.k == "link" || it.k == "confirm" || it.k == "fxlbtn") {
             list = set(sh, pane, id, "act", 0, false);
+        } else if (it.k == "fxlpicker") {
+            // The installed plug-ins: each can be picked, and the one picked is
+            // the one the state then marks.
+            for (const std::string& index : it.slots) {
+                list = setText(sh, pane, id, index.c_str());
+                const Item* q = find(list, id);
+                if (q && q->selSlot != index) fail(pane, id, ("picked plug-in " + index + ", the state marks " + q->selSlot).c_str());
+            }
+        } else if (it.k == "fxlparams") {
+            // The parameter list: a click on a row is taken, whatever it does
+            // (it binds only while a control listens).
+            for (size_t i = 0; i < it.slots.size() && i < 4; ++i) list = setText(sh, pane, id, it.slots[i].c_str());
+        } else if (it.k == "dialog" || it.k == "fxlrow") {
+            // Nothing to press: a dialog's frame, a table row's mark.
         } else {
             fail(pane, id, "a kind of control this test does not know");
         }
@@ -437,6 +466,90 @@ void manualPane()
     std::printf("manual: %d chapters, search and chapter choice checked\n", first.toc);
 }
 
+// The FX Learn pane beyond its first state: the stand-ins' other starts
+// (tools/webui_demo_stubs_fxlearn.cpp) and every dialog, each opened the way
+// its button opens it and gone through.
+void fxLearnPane()
+{
+    const std::string pane = "fxlearn";
+    // The control `id` of the pane as it stands, null if there is none.
+    auto look = [&](Shell& sh, std::vector<Item>& list, const char* id) -> const Item* {
+        bool ok = false;
+        list = controls(sh, &ok);
+        if (!ok) fail(pane, id, "the state is not a form the page can read");
+        return find(list, id);
+    };
+    std::vector<Item> list;
+
+    // The welcome view: no map, so no control of a map's editor.
+    {
+        SetExtState("rea_sixty", "fxl_demo", "welcome", false);
+        Shell sh;
+        sh.page = pane;
+        if (!look(sh, list, "importmap")) fail(pane, "importmap", "the welcome view has no \"Import map\"");
+        for (const Item& it : list)
+            if (it.id.rfind("m:", 0) == 0) fail(pane, it.id, "the welcome view names a control of a map's editor");
+        if (walkShown(sh, pane, "") == 0) fail(pane, "welcome", "the welcome view has no control");
+    }
+    // A map edited from its snapshot, one with nothing to list, and a control that listens.
+    for (const char* start : {"nolive", "cold", "listen", "editor"}) {
+        SetExtState("rea_sixty", "fxl_demo", start, false);
+        Shell sh;
+        sh.page = pane;
+        bool ok = false;
+        controls(sh, &ok);
+        if (std::string(start) == "listen") {
+            // A click on a free row binds it while a control listens: the row then says where.
+            const std::string text = uf8::webui::buildState(sh, "mac");
+            if (text.find("Listening for:") == std::string::npos) fail(pane, "params", "a control listens, the list's state line does not say so");
+            std::vector<Item> now = controls(sh, &ok);
+            std::string paramsId;
+            for (const Item& it : now)
+                if (it.k == "fxlparams") paramsId = it.id;
+            if (paramsId.empty()) fail(pane, "params", "no parameter list");
+            else {
+                setText(sh, pane, paramsId, "0");
+                const std::string after = uf8::webui::buildState(sh, "mac");
+                if (after.find("Listening for:") != std::string::npos) fail(pane, paramsId, "a free row was clicked, the control still listens");
+            }
+        }
+        if (walkShown(sh, pane, "") == 0) fail(pane, start, "a start of the pane without a control");
+    }
+    // Every dialog: open, its frame says so, and what is in it is gone through.
+    struct Dlg {
+        const char* open;    // ExtState rea_sixty / debug_fxl_dialog
+        const char* frame;   // the dialog's id
+        const char* inside;  // a control that is only there while it is open
+    };
+    static const Dlg kDialogs[] = {
+        {"new", "dlg_new", "new_ok"},           {"delete", "dlg_delete", "del_ok"},       {"share", "dlg_share", "share_ok"},
+        {"clash", "dlg_clash", "clash_ok"},     {"gr", "dlg_gr", "gr_close"},             {"alsetup", "dlg_alsetup", "als_run"},
+        {"alpreview", "dlg_alpreview", "al_apply"},
+    };
+    for (const Dlg& d : kDialogs) {
+        // From the editor on the first map, with no dialog left open by the walk before.
+        SetExtState("rea_sixty", "fxl_demo", "editor", false);
+        SetExtState("rea_sixty", "debug_fxl_dialog", "none", false);
+        Shell sh;
+        sh.page = pane;
+        if (look(sh, list, d.inside)) {
+            fail(pane, d.inside, "a dialog's control is named while the dialog is closed");
+            continue;
+        }
+        SetExtState("rea_sixty", "debug_fxl_dialog", d.open, false);
+        const Item* frame = look(sh, list, d.frame);
+        if (!frame || !frame->on) fail(pane, d.frame, "asked to open, the dialog's frame says closed");
+        if (!find(list, d.inside)) fail(pane, d.inside, "the open dialog does not name its controls");
+        int open = 0;
+        for (const Item& it : list)
+            if (it.k == "dialog" && it.on) ++open;
+        if (open != 1) fail(pane, d.frame, "not exactly one dialog is open");
+        walkShown(sh, pane, "");
+    }
+    SetExtState("rea_sixty", "debug_fxl_dialog", "none", false);
+    std::printf("fxlearn: the welcome view, four starts and %d dialogs checked\n", static_cast<int>(sizeof(kDialogs) / sizeof(kDialogs[0])));
+}
+
 } // namespace
 
 int main()
@@ -467,6 +580,19 @@ int main()
         return 1;
     }
     manualPane();
+    fxLearnPane();
+    // ⛔ The state is a WebSocket text message: a byte that is not UTF-8 in it
+    // ends the page's connection (seen in WebKit: the page stays empty). A
+    // name in another encoding, or one cut inside a character, goes out as
+    // U+FFFD instead.
+    {
+        uf8::webui::Json o;
+        o.str("180\xB0 \xC3\xA4 \xE2\x80");
+        if (o.text() != "\"180\xEF\xBF\xBD \xC3\xA4 \xEF\xBF\xBD\xEF\xBF\xBD\"") {
+            std::printf("  FAIL json: a string that is not UTF-8 went into the state as it is\n");
+            ++g_bad;
+        }
+    }
     if (g_bad) {
         std::printf("FAILED: %d\n", g_bad);
         return 1;

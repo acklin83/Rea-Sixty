@@ -36,6 +36,7 @@
 #include "SearchMatch.h"
 #include "webui/BindingsBackend.h"
 #include "webui/BindingsBackend_Layers.h"
+#include "webui/FxLearnBackend.h"
 #include "HttpClient.h"     // in-app "Publish to exchange" upload
 #include "reaper_imgui_functions.h"
 #include "reaper_plugin_functions.h"
@@ -11856,15 +11857,23 @@ bool        g_lastSaveOk = false;
 // was "sticky until next save", so a success stood there for the rest of the
 // session and started reading like current state.
 constexpr double kSaveNoteSeconds = 5.0;
+// The note as it stands right now: g_lastSaveError, emptied once its five
+// seconds are over. Both settings windows ask here, so the clock is not a
+// window's own.
+static bool saveNoteCurrent_()
+{
+    if (g_lastSaveError.empty()) return false;
+    static std::string s_shown;      // the text whose clock is running
+    static std::chrono::steady_clock::time_point s_since;
+    const auto now = std::chrono::steady_clock::now();
+    if (g_lastSaveError != s_shown) { s_shown = g_lastSaveError; s_since = now; }
+    if (std::chrono::duration<double>(now - s_since).count() > kSaveNoteSeconds) { g_lastSaveError.clear(); return false; }
+    return true;
+}
 static void drawSaveNote_(ImGui_Context* ctx, bool leadingSpace)
 {
-    if (g_lastSaveError.empty()) return;
-    static std::string s_shown;      // the text whose clock is running
-    static double      s_since = 0.0;
+    if (!saveNoteCurrent_()) return;
     static int         s_frame = -1;
-    const double now = ImGui_GetTime(ctx);
-    if (g_lastSaveError != s_shown) { s_shown = g_lastSaveError; s_since = now; }
-    if (now - s_since > kSaveNoteSeconds) { g_lastSaveError.clear(); return; }
     const int frame = ImGui_GetFrameCount(ctx);
     if (frame == s_frame) return;    // already said once this frame
     s_frame = frame;
@@ -23145,6 +23154,2110 @@ void drawFxLearnUndoButtons_(ImGui_Context* ctx)
     one("Redo##fxl_redo", canR, -1, "Redo what Undo took back.");
 }
 
+// ---- what FX Learn shows and does, for both settings windows -----------------
+// The ImGui pane (drawFxLearnEditor_ and drawFxLearn below) and the web
+// window's pane (the section "for the web settings window
+// (webui/FxLearnBackend.h)" after drawFxLearn) both go through these, so a rule
+// is here once: what a button does, which lines a list has, what a line says.
+
+// "+ New": an empty form, and the installed plug-ins read once.
+void fxlOpenNewMapForm_()
+{
+    std::memset(g_newMatch,   0, sizeof(g_newMatch));
+    std::memset(g_newDisplay, 0, sizeof(g_newDisplay));
+    g_newPrimaryMode = 1;
+    g_newUf8Mode     = false;
+    g_newError.clear();
+    std::memset(g_pickerFilter, 0, sizeof(g_pickerFilter));
+    g_pickerSelectedIdx = -1;
+    if (g_installedFx.empty()) loadInstalledFx_();
+}
+
+// "Export" / "Import": the whole catalog, through the system's file dialog.
+void fxlExportCatalog_()
+{
+    std::string err;
+    const std::string chosen = reasixty_fxLearnExportViaDialog(&err);
+    if (chosen.empty()) {
+        if (!err.empty()) g_lastSaveOk = false; g_lastSaveError = "Export failed: " + err;
+    } else {
+        g_lastSaveError = "Exported to " + chosen; g_lastSaveOk = true;
+    }
+}
+void fxlImportCatalog_()
+{
+    std::string err;
+    if (reasixty_fxLearnImportViaDialog(&err)) {
+        g_lastSaveOk = false; g_lastSaveError.clear();
+        if (!err.empty()) g_lastSaveOk = false; g_lastSaveError = err;
+    } else if (!err.empty()) {
+        g_lastSaveOk = false; g_lastSaveError = "Import failed: " + err;
+    }
+}
+
+// "Share…": the dialog's fields for the map the editor is on.
+void fxlPrepareShare_()
+{
+    g_shareError.clear();
+    g_shareCc0 = false;
+    // Grab the live plug-in factory name now (v2 original_name), so the
+    // export carries it even when the map was restored from ExtState and
+    // never focus-followed this session. No-op if the plug-in isn't loaded.
+    captureOriginalNameForMatch_(g_editingMatch);
+    // Author is typed once and reused — it is the attribution that
+    // travels with every map this user shares.
+    const char* prevAuthor = GetExtState("ReaSixty", "shareAuthor");
+    snprintf(g_shareAuthor, sizeof(g_shareAuthor), "%s",
+             prevAuthor ? prevAuthor : "");
+    // Vendor: prefill from THIS plug-in's factory name (original_name, just
+    // captured above), which is exactly what the server derives it from — so
+    // the common VST3/CLAP case shows the vendor already ("SSL" for Delta
+    // Control 16) instead of an empty field the user is left wondering about
+    // (Frank 2026-07-21). Parsed per-map, never carried over from the last
+    // share. Stays empty for AU "Vendor: Name" / JSFX names with no trailing
+    // "(Vendor)" — the server derives those from original_name too.
+    std::memset(g_shareVendor, 0, sizeof(g_shareVendor));
+    for (const auto& m : user_plugins::get().maps) {
+        if (m.match != g_editingMatch) continue;
+        const std::string v = tailVendorOf_(
+            m.originalName.empty() ? m.match : m.originalName);
+        if (!v.empty())
+            snprintf(g_shareVendor, sizeof(g_shareVendor), "%s", v.c_str());
+        break;
+    }
+    std::memset(g_shareDesc, 0, sizeof(g_shareDesc));
+}
+
+// "Import map…": one .rea60map through the system's file dialog. Clash: the
+// user has a map for that plug-in, the file's is staged in g_pendingImport and
+// the caller asks. Done: it is in the catalog and the editor is on it.
+enum { kFxlImportNothing = 0, kFxlImportClash, kFxlImportDone };
+int fxlImportSharedMap_()
+{
+    std::string err;
+    uf8::user_plugins::MapShare in;
+    if (reasixty_mapShareImportViaDialog(&in, &err)) {
+        // A map for one of SSL's own strips is never ours to replace. Files
+        // from before plug-in keys carry none; their old name rule never
+        // hands them a built-in (user_plugins::adoptForInstance).
+        if (uf8::lookupBuiltinByKey(in.map.pluginKey)) {
+            g_lastSaveOk = false; g_lastSaveError = "Import refused: \"" + in.map.match
+                            + "\" is a built-in plug-in map.";
+        } else {
+            // One map per plug-in: a file for a plug-in you already mapped
+            // is an overwrite of THAT map, whatever its name.
+            if (const UserPluginMap* ex = user_plugins::lookupOwnedByKey(in.map.pluginKey))
+                in.map.match = ex->match;
+            bool exists = false;
+            for (const auto& m : user_plugins::get().maps) {
+                if (m.match == in.map.match) { exists = true; break; }
+            }
+            if (exists) {
+                g_pendingImport = std::move(in);
+                return kFxlImportClash;
+            }
+            g_editingMatch = in.map.match;
+            SetExtState("ReaSixty", "fxLearnLastMatch",
+                        g_editingMatch.c_str(), true);
+            user_plugins::upsert(std::move(in.map));
+            persistAndReport_();
+            return kFxlImportDone;
+        }
+    } else if (!err.empty()) {
+        g_lastSaveOk = false; g_lastSaveError = "Import failed: " + err;
+    }
+    return kFxlImportNothing;
+}
+
+// Default toggle. One-of-per-primary-mode is enforced inside
+// user_plugins::upsert.
+void fxlToggleDefault_(const UserPluginMap* editing)
+{
+    UserPluginMap copy = *editing;
+    copy.isDefault = !copy.isDefault;
+    user_plugins::upsert(std::move(copy));
+    persistAndReport_();
+}
+
+// The short label: the 12-char colour-bar zone of UF8 and UC1.
+constexpr size_t kFxlShortMax = 12;
+void fxlSetShortLabel_(const UserPluginMap* editing, const char* text)
+{
+    UserPluginMap copy = *editing;
+    copy.displayShort = text;
+    if (copy.displayShort.size() > kFxlShortMax)
+        copy.displayShort.resize(kFxlShortMax);
+    user_plugins::upsert(std::move(copy));
+    persistAndReport_();
+}
+
+// The map picker's closed text and a line of its list.
+std::string fxlMapPickerPreview_(const UserPluginMap* editing)
+{
+    char preview[200];
+    snprintf(preview, sizeof(preview), "  %s  [%s]",
+                  editing->match.c_str(),
+                  modeLabel_(editing->domain, editing->uf8Mode));
+    return preview;
+}
+std::string fxlMapRowLabel_(const UserPluginMap& m)
+{
+    return m.match + "  [" + modeLabel_(m.domain, m.uf8Mode) + "]";
+}
+
+// The map picker's list: every user map under its developer, the developers
+// and the maps under each sorted, and only what `search` leaves (each word of
+// it in the map's name, its short label or the developer). The pointers are
+// into the catalog: good until it changes.
+struct FxlMapPickerRows {
+    std::vector<std::string> devOrder;
+    std::unordered_map<std::string, std::vector<const uf8::UserPluginMap*>> bucket;
+    bool filtering = false;
+};
+FxlMapPickerRows fxlMapPickerRows_(const char* search)
+{
+    FxlMapPickerRows r;
+    const auto filterTokens = searchTokensLower_(search);
+    r.filtering = !filterTokens.empty();
+    // Empty developer string collapses into "Other" so the entry is still
+    // reachable. fxlMasterDeveloperFor_ falls back to the installed-FX list to
+    // recover the vendor for maps whose match string has it stripped (i.e. all
+    // non-SSL maps) — so the list MUST be loaded before the bucket loop, else
+    // only SSL (vendor baked into its match) gets a developer and everything
+    // else collapses to "Other".
+    if (g_installedFx.empty()) loadInstalledFx_();
+    for (const auto& m : uf8::user_plugins::get().maps) {
+        if (m.match.empty()) continue;
+        std::string dev = fxlMasterDeveloperFor_(m.match);
+        if (dev.empty()) dev = "Other";
+        // Additive: each token may match the match-string, the short
+        // name, or the developer — but every token must be present.
+        if (r.filtering
+            && !searchAllTokensCI_(filterTokens,
+                   m.match + ' ' + m.displayShort + ' ' + dev))
+            continue;
+        if (r.bucket.find(dev) == r.bucket.end()) r.devOrder.push_back(dev);
+        r.bucket[dev].push_back(&m);
+    }
+    for (auto& kv : r.bucket) {
+        std::sort(kv.second.begin(), kv.second.end(),
+            [](const uf8::UserPluginMap* a,
+               const uf8::UserPluginMap* b) {
+                return a->match < b->match;
+            });
+    }
+    std::sort(r.devOrder.begin(), r.devOrder.end());
+    return r;
+}
+const char* fxlMapPickerEmpty_(bool filtering)
+{
+    return filtering ? "(no maps match the filter)" : "(no user maps yet)";
+}
+// A pick in the list puts the editor on that map. A listen does not survive it.
+void fxlPickMap_(const std::string& match)
+{
+    if (match != g_editingMatch) {
+        g_editingMatch     = match;
+        g_listeningLinkIdx = -1;
+        g_listeningUf8.clear();
+        SetExtState("ReaSixty",
+            "fxLearnLastMatch",
+            g_editingMatch.c_str(), true);
+    }
+}
+
+// The map's mode as the "Mode:" row names it: 1 CS, 2 BC, 3 UF8 only,
+// 4 = UF1 only (v11): domain None, no UF8 layer, UF1 layer on.
+int fxlPrimaryOf_(const UserPluginMap* editing)
+{
+    return (editing->domain == uf8::Domain::ChannelStrip) ? 1 :
+           (editing->domain == uf8::Domain::BusComp)      ? 2 :
+           (!editing->uf8Mode && editing->uf1Mode)        ? 4 : 3;
+}
+void fxlApplyPrimary_(const UserPluginMap* editing, int newPrimary)
+{
+    if (newPrimary == fxlPrimaryOf_(editing)) return;
+    // All switches are non-destructive: the outgoing domain's
+    // slot bindings stash to csSlotCache / bcSlotCache and the
+    // incoming domain restores from its cache. Flip back any
+    // time to recover. UF8 bank / strip bindings are domain-
+    // independent and stay intact. (Frank 2026-05-24 — the
+    // confirm dialog was a leftover from when slots were
+    // wiped on switch; the cache mechanism makes it unneeded.)
+    UserPluginMap copy = *editing;
+    const uf8::Domain newDom =
+        (newPrimary == 1) ? uf8::Domain::ChannelStrip
+      : (newPrimary == 2) ? uf8::Domain::BusComp
+      :                      uf8::Domain::None;
+    // ⛔ "UF1 ONLY" SWITCHES THE UF1 LAYER ON, SO IT SEEDS IT FIRST, from
+    // the slots it is about to stash — the rule the "UF1 layer" checkbox
+    // (enableUf1Layer) has followed since 2026-08-08. This path flipped
+    // uf1Mode on over an EMPTY layer, and an empty layer that is on means
+    // "show nothing on the UF1" (uf1ExplicitMap_). So CS -> UF1 only -> CS
+    // left a fully learned strip with nothing on the UF1 (Frank 22.09.,
+    // bx 9000 J via AutoLearn, video script says the UF1 maps itself).
+    if (newPrimary == 4 && !copy.uf1Mode) user_plugins::seedUf1FromSlots(copy);
+    // Stash outgoing slots into the matching cache.
+    if (copy.domain == uf8::Domain::ChannelStrip) {
+        copy.csSlotCache = copy.slots;
+    } else if (copy.domain == uf8::Domain::BusComp) {
+        copy.bcSlotCache = copy.slots;
+    }
+    // Restore incoming domain's previously-stashed slots, if any.
+    if (newDom == uf8::Domain::ChannelStrip) {
+        copy.slots = copy.csSlotCache;
+    } else if (newDom == uf8::Domain::BusComp) {
+        copy.slots = copy.bcSlotCache;
+    } else {
+        copy.slots.clear();
+    }
+    copy.domain  = newDom;
+    // domain None needs SOME surface layer or the map is meaningless and
+    // the load filter drops it. "UF8 only" forces UF8; "UF1 only" (4)
+    // forces UF1 and clears UF8 — otherwise the two would both be on and
+    // the mode would read back as UF8-only next frame.
+    if (newPrimary == 4)      { copy.uf8Mode = false; copy.uf1Mode = true; }
+    else if (newDom == uf8::Domain::None) copy.uf8Mode = true;
+    uf8::user_plugins::upsert(std::move(copy));
+    persistAndReport_();
+}
+void fxlSetUf8Layer_(const UserPluginMap* editing, bool on)
+{
+    UserPluginMap copy = *editing;
+    copy.uf8Mode = on;
+    uf8::user_plugins::upsert(std::move(copy));
+    persistAndReport_();
+}
+void fxlSetUf1Layer_(const UserPluginMap* editing, bool on)
+{
+    if (on) {
+        // SEED on enable so the UF1 keeps showing exactly what it
+        // showed a second ago — the sequential layout simply becomes
+        // editable. Enabling into a blank grid would trade a working
+        // layout for an empty one (Frank 2026-08-08).
+        uf8::user_plugins::enableUf1Layer(editing->match);
+    } else {
+        UserPluginMap copy = *editing;
+        copy.uf1Mode = false;
+        uf8::user_plugins::upsert(std::move(copy));
+        persistAndReport_();
+    }
+}
+
+// The header row put the editor on another map: an arm must not survive a map
+// switch (v11).
+void fxlDropListens_()
+{
+    g_listeningLinkIdx = -1;
+    g_listeningUf8.clear();
+    g_listeningUf1.clear();
+}
+
+// ---- CS-Switch / BC-Switch favourite slot (CS and BC maps only) --------------
+// Assign this plug-in to one of the 8 favourite slots that the
+// "Switch to CS N" / "CS Cycle" actions step through. One plug-in ↔ one
+// slot: picking a slot already in use rewrites it to this plug-in and
+// frees the slot this plug-in held. The plug-in name shows next to each
+// taken slot. Frank 2026-06-20. `bc`: the Bus Comp's eight, the exact analog.
+std::string fxlFavLabel_(bool bc)
+{
+    char label[48];
+    snprintf(label, sizeof(label), "%s %s:", bc ? "BC" : "CS", reasixty_sp("Favourite", "Favorite"));
+    return label;
+}
+int fxlFavSlot_(const UserPluginMap* editing, bool bc)
+{
+    return bc ? reasixty_bcFavSlotMatching(editing->match.c_str())
+              : reasixty_csFavSlotMatching(editing->match.c_str());
+}
+std::string fxlFavPreview_(int curSlot)
+{
+    char preview[64];
+    if (curSlot >= 0) snprintf(preview, sizeof(preview), "%d", curSlot + 1);
+    else              snprintf(preview, sizeof(preview), "None");
+    return preview;
+}
+std::string fxlFavOption_(bool bc, int i)
+{
+    std::string a, l;
+    const bool taken = bc ? baseBcFav(i, a, l) : baseCsFav(i, a, l);
+    char item[128];
+    if (taken) {
+        // Show the plug-in SHORT name, not the raw identity that
+        // is stored as the favourite's label (Frank 2026-06-23).
+        std::string disp = l;
+        if (const auto* pb = uc1::lookupBindingsByKey(uf8::pluginKeyForName(a));
+            pb && pb->shortName && *pb->shortName) {
+            disp = pb->shortName;
+        }
+        snprintf(item, sizeof(item), "%d  —  %s", i + 1, disp.c_str());
+    } else {
+        snprintf(item, sizeof(item), "%d  —  (empty)", i + 1);
+    }
+    return item;
+}
+// `slot` -1: "None".
+void fxlSetFavourite_(const UserPluginMap* editing, bool bc, int slot)
+{
+    const char* match = editing->match.c_str();
+    if (slot < 0) {
+        if (bc) favClearBcFavByName(match);
+        else    favClearCsFavByName(match);
+    } else if (bc) {
+        favSetBcFav(slot, match, match);
+    } else {
+        favSetCsFav(slot, match, match);
+    }
+}
+
+// UC1 / UF8 / UF1 mockup picker. Lifted to ExtState so the choice survives
+// REAPER restart. 0 UC1, 1 UF8, 2 = UF1 (v11); -1 = not read yet.
+int g_fxlMockup = -1;
+void fxlSetMockup_(int m)
+{
+    g_fxlMockup = m;
+    char v[2] = { char('0' + m), 0 };
+    SetExtState("ReaSixty", "fxLearnMockup", v, true);
+}
+// The mockup shown for this map: the one picked, coerced to a surface the map
+// actually has. Written as "if the current pick is unavailable, fall to the
+// first available one" so adding UF1 didn't need a new case per combination.
+int fxlMockupFor_(const UserPluginMap* editing)
+{
+    if (g_fxlMockup < 0) {
+        const char* v = GetExtState("ReaSixty", "fxLearnMockup");
+        g_fxlMockup = (v && *v == '1') ? 1 : (v && *v == '2') ? 2 : 0;   // 2 = UF1 (v11)
+    }
+    const bool hasUc1 = (editing->domain != uf8::Domain::None);
+    const bool hasUf8 = editing->uf8Mode;
+    const bool hasUf1 = editing->uf1Mode;          // v11
+    auto haveMockup = [&](int m) {
+        return (m == 0) ? hasUc1 : (m == 1) ? hasUf8 : hasUf1;
+    };
+    if (!haveMockup(g_fxlMockup)) {
+        const int fallback = hasUc1 ? 0 : hasUf8 ? 1 : hasUf1 ? 2 : 0;
+        if (g_fxlMockup != fallback) fxlSetMockup_(fallback);
+    }
+    return g_fxlMockup;
+}
+
+// `editing` again after the catalog changed under it (an upsert).
+void fxlReresolve_(const UserPluginMap*& editing)
+{
+    for (const auto& m : user_plugins::get().maps) {
+        if (m.match == g_editingMatch) { editing = &m; break; }
+    }
+}
+
+// Every FX instance of the map's plug-in (`fxList`, for the instance list) and
+// the one the editor reads from.
+EditingFx fxlResolveInstance_(const UserPluginMap*& editing, std::vector<EditingFxInstance>& fxList)
+{
+    // Reset the FX-selector key when the editing map changes — the old
+    // key (track:fx pair) means nothing for a different map.
+    if (g_fxSelectorScope != editing->match) {
+        g_fxSelectorKey.clear();
+        g_fxSelectorScope = editing->match;
+    }
+    fxList = findEditingFxAll_(editing->match);
+    const EditingFx fx = pickEditingFx_(fxList);
+
+    // Auto-snapshot: when a live FX is available AND we don't have a
+    // persisted param list yet, capture one now so the editor can keep
+    // serving param names even after the FX is removed. Subsequent
+    // sessions / projects without an instance still see the param list.
+    if (fx.ok && editing->paramSnapshot.empty()) {
+        snapshotParamsFor_(editing->match, fx);
+        // upsert above invalidated `editing` — re-resolve so subsequent
+        // code reads from the new (snapshotted) copy.
+        fxlReresolve_(editing);
+    }
+    return fx;
+}
+
+// "Snapshot params": explicit re-capture.
+void fxlSnapshotNow_(const UserPluginMap*& editing, const EditingFx& fx)
+{
+    snapshotParamsFor_(editing->match, fx);
+    fxlReresolve_(editing);
+}
+
+// "AutoLearn…": the setup's answers as the map suggests them. Defaults from
+// the shared plan — the page's tab is "none".
+void fxlSeedAutoLearnSetup_(const UserPluginMap* editing)
+{
+    const AutoLearnPlan pl = autoLearnPlan_(editing, -1);
+    g_autoLearnSetupPrimary =
+        (editing->domain == uf8::Domain::ChannelStrip) ? 1 :
+        (editing->domain == uf8::Domain::BusComp)      ? 2 : 3;
+    g_autoLearnSetupVpots       = pl.vpotBanks;
+    g_autoLearnSetupParamFaders = pl.paramFaders;
+}
+
+// A parameter as a line of a list: "[  12] Output Gain".
+struct FxlParamChoice {
+    int         param = -1;
+    std::string label;
+};
+
+// ---- "GR meter" ---------------------------------------------------------------
+// The list's closed text.
+std::string fxlGrPreview_(const UserPluginMap* editing, const EditingFx& fx)
+{
+    const int curGrParam = editing->metering.grVst3Param;
+    char grPreview[160];
+    if (curGrParam < 0) {
+        snprintf(grPreview, sizeof(grPreview),
+                      "Host standard (GainReduction_dB)");
+    } else {
+        char pname[128] = {0};
+        paramNameFor_(*editing, fx, curGrParam, pname, sizeof(pname));
+        snprintf(grPreview, sizeof(grPreview),
+                      "[%d] %s",
+                      curGrParam,
+                      pname[0] ? pname : "(param)");
+    }
+    return grPreview;
+}
+// The list's lines after "Host standard (GainReduction_dB)".
+std::vector<FxlParamChoice> fxlGrParamRows_(const UserPluginMap* editing, const EditingFx& fx)
+{
+    std::vector<FxlParamChoice> rows;
+    const int paramCount = paramCountFor_(*editing, fx);
+    // Same rule as the parameter picker: REAPER's MIDI-learn
+    // pseudo-params are not the plug-in's meter and never will be, so
+    // they stay out of the list, and the thousand is a cap on ROWS
+    // DRAWN rather than on the index (Frank 2026-09-16). Ask for the
+    // FULL name list while we are at it: the cache is one static keyed
+    // on the count, so two callers asking for different counts would
+    // evict each other every frame.
+    const int kMaxRows = 1024;
+    const auto& grNames = paramNamesFor_(*editing, fx, paramCount);
+    int grShown = 0;
+    for (int p = 0; p < paramCount && grShown < kMaxRows; ++p) {
+        const char* pname = (p < (int)grNames.size())
+                          ? grNames[(size_t)p].c_str() : "";
+        if (isReaperMidiParam_(pname)) continue;
+        ++grShown;
+        char rowLbl[200];
+        snprintf(rowLbl, sizeof(rowLbl), "[%4d] %s", p, pname);
+        rows.push_back({p, rowLbl});
+    }
+    return rows;
+}
+// Live readout — only meaningful when a live FX is present and
+// a manual param is set. Helps verify the override is reading
+// the expected value before the user closes the popup. "" = no line.
+std::string fxlGrPopupLive_(const UserPluginMap* editing, const EditingFx& fx)
+{
+    const int curGrParam = editing->metering.grVst3Param;
+    if (curGrParam >= 0 && fx.ok) {
+        double mn = 0.0, mx = 0.0;
+        const double raw = TrackFX_GetParam(
+            fx.tr, fx.fxIdx, curGrParam, &mn, &mx);
+        const double abs = (raw < 0.0) ? -raw : raw;
+        char liveBuf[96];
+        snprintf(liveBuf, sizeof(liveBuf),
+                      "raw %+.2f  →  |abs| %.2f dB",
+                      raw, abs);
+        return liveBuf;
+    }
+    return {};
+}
+
+// ---- no instance in the project: the insert button ---------------------------------
+// Pick target: first selected track, else first track in project, else master.
+MediaTrack* fxlInsertTarget_(const char** labelOut)
+{
+    MediaTrack* target = GetSelectedTrack(nullptr, 0);
+    const char* targetLabel = "selected track";
+    if (!target) {
+        target = GetTrack(nullptr, 0);
+        targetLabel = "first track";
+    }
+    if (!target) {
+        target = GetMasterTrack(nullptr);
+        targetLabel = "master track";
+    }
+    *labelOut = targetLabel;
+    return target;
+}
+void fxlInsertInstance_(const UserPluginMap* editing, MediaTrack* target)
+{
+    // TrackFX_AddByName matches partial / fuzzy. instantiate=-1
+    // means "always add a new instance".
+    // The factory name when known: the map's name is only a label now
+    // and may carry a " (2)" suffix REAPER would not recognise.
+    const std::string addNm = !editing->originalName.empty()
+                            ? editing->originalName : editing->match;
+    const int idx = TrackFX_AddByName(target, addNm.c_str(),
+                                      /*recFX*/ false,
+                                      /*instantiate*/ -1);
+    if (idx >= 0) {
+        // 3 = show floating window so the user can wiggle controls
+        // and the GetLastTouchedFX poll picks them up.
+        TrackFX_Show(target, idx, 3);
+    } else {
+        g_lastSaveError =
+            "Insert failed — REAPER couldn't find a plug-in matching "
+            "the match string. Edit the match in the master view to "
+            "match an installed plug-in name.";
+    }
+}
+
+// ---- the instance list ---------------------------------------------------------
+// Its closed text: the active instance's label, the first one's on "Auto".
+const char* fxlInstancePreview_(const std::vector<EditingFxInstance>& fxList)
+{
+    const char* preview = nullptr;
+    for (const auto& e : fxList) {
+        if (e.key == g_fxSelectorKey) { preview = e.label.c_str(); break; }
+    }
+    if (!preview) preview = fxList[0].label.c_str();
+    return preview;
+}
+void fxlPickInstance_(const EditingFxInstance& e)
+{
+    g_fxSelectorKey = e.key;
+    // Point the SURFACE here too, not just the editor. Picking an
+    // instance and having the UF1 keep showing a different plug-in
+    // is the bug Frank hit; it also silently broke hardware paging,
+    // which is gated on the device showing the edited map.
+    reasixty_pointSurfaceAtFx(e.tr, e.fxIdx);
+}
+
+// ---- AutoLearn ----------------------------------------------------------------
+// ⇨ RUN: builds the proposals (g_autoLearnSlots, g_autoLearnUf8,
+// g_autoLearnUf8Strips) from the Setup's three answers. The Setup's button,
+// "Create + AutoLearn" and the web window's all call this; showing the Preview
+// afterwards is the caller's.
+void fxlBuildAutoLearn_(const UserPluginMap*& editing, const EditingFx& fx)
+{
+    // Apply domain switch via the same cache-swap logic
+    // applyPrimary uses. UF8-only forces uf8Mode=true; CS/BC
+    // turning on UF8 layers also sets uf8Mode=true so the runtime
+    // accepts the strip bindings.
+    const uf8::Domain newDom =
+        (g_autoLearnSetupPrimary == 1) ? uf8::Domain::ChannelStrip
+      : (g_autoLearnSetupPrimary == 2) ? uf8::Domain::BusComp
+      :                                   uf8::Domain::None;
+    // ⛔ BY VALUE. autoLearnSource_ can hand back a reference into the
+    // map's own paramSnapshot, and the upsert below moves the catalog
+    // out from under it. One source for both panels, same function the
+    // Learn-HUD calls.
+    std::vector<uf8::UserParamInfo> alSrcStore;
+    const std::vector<uf8::UserParamInfo> alSrc =
+        autoLearnSource_(editing, fx, alSrcStore);
+    // ⛔ THE CH<N> PASS IS NOT A QUESTION. On a channel matrix it IS
+    // the layout, on anything else it comes back empty, so it used to be
+    // a checkbox that could not even come up ticked: the plan field
+    // seeding it was never assigned. Half of Frank's Delta 16 (the
+    // faders and Cut/Solo/Sel; the V-Pot pass carries the other half)
+    // stayed unmapped here while the HUD proposed it. Through the shared
+    // plan, so the HUD's tab rule and the page's "no tabs here" are one
+    // decision in one place. Built before the domain switch because
+    // whether it found anything decides whether the map needs a UF8
+    // layer at all.
+    g_autoLearnUf8Strips = autoLearnPlan_(editing, -1).chStrips
+        ? uf8::autolearn::suggestUf8Strips(alSrc, /* faderBankCount */ 2)
+        : std::vector<uf8::autolearn::Uf8StripSuggestion>{};
+    // ⛔ RUN MAY NOT GIVE THE MAP A SURFACE LAYER. It used to turn
+    // uf8Mode on whenever a UF8 pass was merely GOING TO BE OFFERED —
+    // and "Map all params to UF8 Faders" is seeded ON for any map
+    // without a UF8 layer, so pressing Run on a channel strip gave it
+    // one before a single proposal was on screen, and Cancel did not
+    // take it back. Frank's FG-S is a CS map he learned by hand and it
+    // kept turning up on the UF8 (2026-09-16). A proposal is not an
+    // acceptance: the layer now goes on where it is earned, in Apply,
+    // when a UF8 row is actually accepted. Here only "UF8 only" forces
+    // it, because that mode is meaningless without it.
+    const bool wantUf8 = (newDom == uf8::Domain::None)
+                      || editing->uf8Mode;
+    if (editing->domain != newDom || editing->uf8Mode != wantUf8) {
+        UserPluginMap copy = *editing;
+        // Stash outgoing slots.
+        if (copy.domain == uf8::Domain::ChannelStrip)
+            copy.csSlotCache = copy.slots;
+        else if (copy.domain == uf8::Domain::BusComp)
+            copy.bcSlotCache = copy.slots;
+        // Restore incoming slots from cache.
+        if (newDom == uf8::Domain::ChannelStrip)
+            copy.slots = copy.csSlotCache;
+        else if (newDom == uf8::Domain::BusComp)
+            copy.slots = copy.bcSlotCache;
+        else
+            copy.slots.clear();
+        copy.domain  = newDom;
+        copy.uf8Mode = (newDom == uf8::Domain::None) ? true : wantUf8;
+        uf8::user_plugins::upsert(std::move(copy));
+        persistAndReport_();
+        // Re-resolve editing pointer for the just-upserted copy.
+        for (const auto& m : user_plugins::get().maps) {
+            if (m.match == g_editingMatch) { editing = &m; break; }
+        }
+    }
+    // Now build the suggestion vectors against the (possibly new)
+    // domain. UC1 slots only when the new domain isn't UF8-only.
+    // For UC1: expand the engine's hit-list into ONE row per
+    // topology slot so the preview shows every editable slot,
+    // not only the ones AutoLearn matched (Frank 2026-05-24:
+    // "die gehen wir ja eh alle durch, immer alle anzeigen").
+    // Each row carries:
+    //   - engine vst3Param/paramName/conf when matched, else
+    //     vst3Param=-1, conf<0 (rendered as "—" / unmapped)
+    //   - existing customLabel from editing->slots if present
+    if (newDom != uf8::Domain::None) {
+        auto engineHits = uf8::autolearn::suggestSlots(alSrc, newDom);
+        std::unordered_map<int, const uf8::autolearn::Suggestion*>
+            hitByLink;
+        for (const auto& h : engineHits)
+            hitByLink[h.linkIdx] = &h;
+        // Also index existing user-map bindings + customLabels
+        // so rows pre-populate with the current catalog state.
+        std::unordered_map<int, const uf8::UserLinkSlot*>
+            existingByLink;
+        for (const auto& us : editing->slots)
+            existingByLink[us.linkIdx] = &us;
+        // Param-name lookup table for fallback when an existing
+        // binding's vst3Param isn't in the engine hit set.
+        std::unordered_map<int, std::string> paramNameByIdx;
+        for (const auto& pi : editing->paramSnapshot)
+            paramNameByIdx[pi.vst3Param] = pi.name;
+        g_autoLearnSlots.clear();
+        if (const uf8::PluginMap* topo = canonicalTopology_(newDom)) {
+            for (const auto& slot : topo->slots) {
+                if (!slot.name) continue;
+                // SSL 360 Link "Quick Access" slots (QuickAccess1..6)
+                // are wrapper-only params with no UF8/UC1 hardware
+                // control — drop them from the suggestion list so they
+                // don't show as dead, un-mappable rows. Frank
+                // 2026-06-02.
+                if (slot.id &&
+                    std::strncmp(slot.id, "QuickAccess", 11) == 0)
+                    continue;
+                uf8::autolearn::Suggestion row{};
+                row.linkIdx  = slot.linkIdx;
+                row.slotName = slot.name;
+                // Priority: engine hit > existing binding > empty
+                auto it = hitByLink.find(slot.linkIdx);
+                auto eit = existingByLink.find(slot.linkIdx);
+                if (it != hitByLink.end()) {
+                    row.vst3Param  = it->second->vst3Param;
+                    row.paramName  = it->second->paramName;
+                    row.confidence = it->second->confidence;
+                    row.accepted   = true;
+                } else if (eit != existingByLink.end() &&
+                           eit->second->vst3Param >= 0) {
+                    row.vst3Param  = eit->second->vst3Param;
+                    auto pn = paramNameByIdx.find(row.vst3Param);
+                    row.paramName  = (pn != paramNameByIdx.end())
+                        ? pn->second : std::string();
+                    row.confidence = -1.0f;  // existing, not AL
+                    row.accepted   = true;
+                } else {
+                    row.vst3Param  = -1;
+                    row.confidence = -1.0f;
+                    row.accepted   = false;
+                }
+                if (eit != existingByLink.end())
+                    row.customLabel = eit->second->customLabel;
+                g_autoLearnSlots.push_back(std::move(row));
+            }
+        } else {
+            g_autoLearnSlots = std::move(engineHits);
+        }
+    } else {
+        g_autoLearnSlots.clear();
+    }
+    if (g_autoLearnSetupVpots) {
+        g_autoLearnUf8 = uf8::autolearn::suggestUf8Banks(
+            alSrc, /* faderBankCount */ 1);
+    } else {
+        g_autoLearnUf8.clear();
+    }
+    // Generic params → faders. Appended to the same strip list so
+    // it shares the preview table + apply path. Skip any fader
+    // strip the CH<N> pass (above) already claimed so the two
+    // don't fight over the same physical fader.
+    if (g_autoLearnSetupParamFaders) {
+        using StKind = uf8::autolearn::Uf8StripSuggestion::Kind;
+        // ⛔ AND NOT A PARAM THE UC1 PASS IS ALREADY PROPOSING. The two
+        // passes read the same param list and never compared notes, so
+        // running with a CS primary offered the same parameter twice —
+        // once on a UC1 slot, once on a fader — and accepting the preview
+        // wholesale bound it in both places. The fader pass already skips
+        // a fader the CH<N> pass claimed; this is that same courtesy one
+        // level up, on the param instead of the physical control.
+        std::set<int> uc1Params;
+        for (const auto& r : g_autoLearnSlots)
+            if (r.vst3Param >= 0) uc1Params.insert(r.vst3Param);
+        bool takenFader[2][8] = {};   // [faderBank][strip]
+        for (const auto& s : g_autoLearnUf8Strips)
+            if (s.kind == StKind::Fader &&
+                s.faderBank >= 0 && s.faderBank < 2 &&
+                s.strip >= 0 && s.strip < 8)
+                takenFader[s.faderBank][s.strip] = true;
+        auto pf = uf8::autolearn::suggestUf8ParamFaders(
+            alSrc, /* faderBankCount */ 2);
+        for (auto& s : pf) {
+            if (s.faderBank >= 0 && s.faderBank < 2 &&
+                s.strip >= 0 && s.strip < 8 &&
+                takenFader[s.faderBank][s.strip]) continue;
+            if (s.vst3Param >= 0 && uc1Params.count(s.vst3Param)) continue;
+            g_autoLearnUf8Strips.push_back(std::move(s));
+        }
+    }
+}
+
+// The Preview's heading names the map's kind.
+const char* fxlAutoLearnDomain_(const UserPluginMap* editing)
+{
+    return (editing->domain == uf8::Domain::ChannelStrip) ? "Channel Strip" :
+           (editing->domain == uf8::Domain::BusComp)      ? "Bus Comp"      :
+                                                             "UF8-only";
+}
+
+// A row's key in g_alListenRow: the slot rows' is their place in the table,
+// the other two tables' are set apart from it.
+inline int fxlAlRowKey_(int kind, int i)
+{
+    return kind == kAlTblStrip ? 1000 + i : kind == kAlTblVpot ? 2000 + i : i;
+}
+bool fxlAlListening_(int kind, int rowKey)
+{
+    return g_alListenRow == rowKey && g_alListenKind == kind;
+}
+// A row's "Learn": arms a per-row wiggle capture (fxlAutoLearnListenPoll_), or
+// takes the arm back.
+void fxlAlToggleLearn_(int kind, int rowKey)
+{
+    if (fxlAlListening_(kind, rowKey)) {
+        g_alListenRow = -1;       // toggle off
+        return;
+    }
+    g_alListenRow  = rowKey;
+    g_alListenKind = kind;
+    // Baseline the current touch so a stale
+    // prior wiggle doesn't bind instantly.
+    int t = -1, f = -1, p = -1;
+    if (GetLastTouchedFX(&t, &f, &p)) {
+        g_alPrevTr = t; g_alPrevFx = f; g_alPrevParam = p;
+    } else {
+        g_alPrevTr = -1; g_alPrevFx = -1; g_alPrevParam = -1;
+    }
+}
+
+// Per-row wiggle learn. While a row's "Learn" button is armed
+// (g_alListenRow), poll GetLastTouchedFX for a fresh touch on an
+// FX matching this map and bind the moved param into the PREVIEW
+// row. Once per pass while the Preview is shown.
+void fxlAutoLearnListenPoll_(const UserPluginMap* editing)
+{
+    if (g_alListenRow >= 0) {
+        // Resolve the armed row's bindable fields in whichever preview
+        // table it lives in — all three row types share vst3Param /
+        // paramName / confidence / accepted.
+        int*         rowParam = nullptr;
+        std::string* rowName  = nullptr;
+        float*       rowConf  = nullptr;
+        bool*        rowAcc   = nullptr;
+        auto pick = [&](auto& vec) {
+            if (g_alListenRow < static_cast<int>(vec.size())) {
+                auto& r = vec[g_alListenRow];
+                rowParam = &r.vst3Param; rowName = &r.paramName;
+                rowConf  = &r.confidence; rowAcc = &r.accepted;
+            }
+        };
+        if (g_alListenKind == kAlTblStrip)      pick(g_autoLearnUf8Strips);
+        else if (g_alListenKind == kAlTblVpot)  pick(g_autoLearnUf8);
+        else                                    pick(g_autoLearnSlots);
+
+        if (!rowParam) {
+            g_alListenRow = -1;
+        } else {
+            int t = -1, f = -1, p = -1;
+            if (GetLastTouchedFX(&t, &f, &p)) {
+                const bool changed = (t != g_alPrevTr || f != g_alPrevFx
+                                   || p != g_alPrevParam);
+                if (changed) {
+                    MediaTrack* tr = (t == 0) ? GetMasterTrack(nullptr)
+                                   : (t > 0)  ? GetTrack(nullptr, t - 1)
+                                              : nullptr;
+                    char fxName[256] = {};
+                    if (tr && uf8::fxIdentityName(tr, f, fxName, sizeof(fxName))
+                        && fxIsMapNamed_(tr, f, editing->match))
+                    {
+                        *rowParam = p;
+                        rowName->clear();
+                        for (const auto& pi : editing->paramSnapshot)
+                            if (pi.vst3Param == p) { *rowName = pi.name; break; }
+                        if (rowName->empty()) {
+                            char pn[128] = {};
+                            if (TrackFX_GetParamName(tr, f, p, pn, sizeof(pn)))
+                                *rowName = pn;
+                        }
+                        *rowConf = -1.0f;  // user
+                        *rowAcc  = true;
+                        g_alListenRow = -1;   // captured — disarm
+                    }
+                    g_alPrevTr = t; g_alPrevFx = f; g_alPrevParam = p;
+                }
+            }
+        }
+    } else {
+        g_alListenRow = -1;
+    }
+}
+
+// A row's parameter list after "(unmapped)": the snapshot's parameters that
+// `filter` leaves. The pointers are into the map: good until the catalog changes.
+struct FxlAlParamRow {
+    const UserParamInfo* pi = nullptr;
+    std::string          label;   // "[  12] Output Gain"
+};
+std::vector<FxlAlParamRow> fxlAlParamRows_(const UserPluginMap* editing, const char* filter)
+{
+    std::vector<FxlAlParamRow> rows;
+    const auto fltToks = searchTokensLower_(filter);
+    for (const auto& pi : editing->paramSnapshot) {
+        if (!searchAllTokensCI_(fltToks, pi.name)) continue;
+        char lbl[300];
+        snprintf(lbl, sizeof(lbl), "[%4d] %s", pi.vst3Param, pi.name.c_str());
+        rows.push_back({&pi, lbl});
+    }
+    return rows;
+}
+// The closed text of a row's parameter list.
+const char* fxlAlParamPreview_(int vst3Param, const std::string& paramName)
+{
+    return (vst3Param < 0) ? "(unmapped)" : paramName.c_str();
+}
+// A pick in a row's parameter list writes the row's fields. `pi` null:
+// "(unmapped)", which clears the row. A manual pick flips confidence to "User"
+// and auto-accepts: picking a param implicitly opts the row in.
+void fxlAlPickParam_(int& vst3Param, std::string& paramName, float& confidence, bool& accepted,
+                     const UserParamInfo* pi)
+{
+    if (!pi) {
+        vst3Param = -1; paramName.clear();
+        confidence = -1.0f; accepted = false;
+        return;
+    }
+    if (vst3Param != pi->vst3Param) {
+        vst3Param = pi->vst3Param; paramName = pi->name;
+        confidence = -1.0f; accepted = true;
+    }
+}
+
+// Conf — original AutoLearn strength, OR "User" when the row is the user's
+// own pick. Hands back the colour the ImGui pane writes it in.
+int fxlAlConf_(float confidence, char* buf, size_t size)
+{
+    if (confidence < 0.0f) {
+        snprintf(buf, size, "User");
+        return static_cast<int>(0xC0C0FFFFu);
+    }
+    snprintf(buf, size, "%.0f%%", static_cast<double>(confidence) * 100.0);
+    if (confidence >= 0.9f) return static_cast<int>(0x80FF80FFu);
+    if (confidence >= 0.7f) return static_cast<int>(0xFFFF80FFu);
+    return static_cast<int>(0xFF8080FFu);
+}
+
+// Param duplicates among the accepted slot rows — two SSL slots both bound to
+// the same VST3 param, almost always unintended. Unmapped rows
+// (vst3Param < 0) are skipped so the count isn't inflated by every empty row.
+std::unordered_map<int, int> fxlAlParamHits_()
+{
+    std::unordered_map<int, int> paramHits;
+    for (const auto& s : g_autoLearnSlots) {
+        if (!s.accepted) continue;
+        if (s.vst3Param >= 0) ++paramHits[s.vst3Param];
+    }
+    return paramHits;
+}
+int fxlAlConflicts_(const std::unordered_map<int, int>& paramHits)
+{
+    int paramConflicts = 0;
+    for (const auto& [_, n] : paramHits)
+        if (n > 1) ++paramConflicts;
+    return paramConflicts;
+}
+bool fxlAlRowConflict_(const uf8::autolearn::Suggestion& s, std::unordered_map<int, int>& paramHits)
+{
+    return s.accepted &&
+        s.vst3Param >= 0 &&
+        paramHits[s.vst3Param] > 1;
+}
+
+// A slot row's custom display label (ends up on the scribble strip).
+constexpr size_t kFxlSlotLabelMax = 12;
+void fxlAlSetSlotLabel_(uf8::autolearn::Suggestion& s, const char* text)
+{
+    s.customLabel = text;
+    if (s.customLabel.size() > kFxlSlotLabelMax)
+        s.customLabel.resize(kFxlSlotLabelMax);
+}
+
+// Where a UF8 proposal goes, as the Preview's "Position" column names it.
+std::string fxlAlStripPos_(const uf8::autolearn::Uf8StripSuggestion& s)
+{
+    using Kind = uf8::autolearn::Uf8StripSuggestion::Kind;
+    auto kindStr = [](Kind k) {
+        switch (k) {
+            case Kind::Fader: return "Fader";
+            case Kind::Cut:   return "Mute";
+            case Kind::Solo:  return "Solo";
+            case Kind::Sel:   return "Sel";
+        }
+        return "?";
+    };
+    char posBuf[64];
+    snprintf(posBuf, sizeof(posBuf),
+        "Bank %d - %s %d",
+        s.faderBank + 1, kindStr(s.kind), s.strip + 1);
+    return posBuf;
+}
+// "Bank N - V-Pot M" using V-Pot bank (Top-Soft-Key 1..8) for `Bank` and strip
+// (1..8) for the V-Pot index. Fader-bank prefix only appears when AutoLearn
+// populated bank B (≥9-control plug-ins); for normal 1-fader-bank maps the
+// prefix stays hidden — Frank 2026-05-24.
+std::string fxlAlVpotPos_(const uf8::autolearn::Uf8Suggestion& u)
+{
+    char posBuf[64];
+    if (u.faderBank > 0) {
+        snprintf(posBuf, sizeof(posBuf),
+            "FB %c · Bank %d - V-Pot %d",
+            (char)('A' + u.faderBank),
+            u.vpotBank + 1, u.strip + 1);
+    } else {
+        snprintf(posBuf, sizeof(posBuf),
+            "Bank %d - V-Pot %d",
+            u.vpotBank + 1, u.strip + 1);
+    }
+    return posBuf;
+}
+
+// "Apply": the accepted rows go into the map. `editing` is the new copy after.
+void fxlApplyAutoLearn_(const UserPluginMap*& editing)
+{
+    // Write accepted UC1 slot suggestions into the map.
+    UserPluginMap copy = *editing;
+    for (const auto& s : g_autoLearnSlots) {
+        // Skip empty / unchecked rows. customLabel-only edits
+        // without a param binding have nothing to anchor to on
+        // the scribble strip, so we drop them too.
+        if (!s.accepted || s.vst3Param < 0) continue;
+        // ⛔ UPDATE THE SLOT, DO NOT REPLACE IT. A UserLinkSlot carries
+        // `modLayers` (Option / Control / Ctrl+Opt) and `pushSteps`
+        // besides its Normal binding. The old code erased the whole slot
+        // and pushed a fresh, value-initialised one — so accepting a
+        // suggestion for a control you had hand-tuned on a modifier
+        // layer silently threw that layer away, and nothing said so
+        // (Frank 2026-09-03). AutoLearn only ever proposes for the
+        // NORMAL layer, so that is the only thing it is entitled to
+        // write. Touch the three base fields and leave the rest of the
+        // slot exactly as the user built it.
+        auto it = std::find_if(copy.slots.begin(), copy.slots.end(),
+            [&](const UserLinkSlot& us) { return us.linkIdx == s.linkIdx; });
+        if (it == copy.slots.end()) {
+            uf8::UserLinkSlot ns{};
+            ns.linkIdx = s.linkIdx;
+            copy.slots.push_back(std::move(ns));
+            it = copy.slots.end() - 1;
+        }
+        it->vst3Param   = s.vst3Param;
+        it->inverted    = false;
+        it->customLabel = s.customLabel;
+    }
+    // Write accepted UF8 V-Pot bank suggestions.
+    for (const auto& u : g_autoLearnUf8) {
+        if (!u.accepted) continue;
+        const int fb = std::clamp(u.faderBank, 0,
+            uf8::kUserUf8FaderBankCount - 1);
+        const int vb = std::clamp(u.vpotBank, 0,
+            uf8::kUserUf8VpotBankCount - 1);
+        const int st = std::clamp(u.strip, 0, 7);
+        applyAutoLearnVpotSlot_(copy, fb, vb, st, u.vst3Param);
+    }
+    // Write accepted UF8 strip-control suggestions.
+    using StKind = uf8::autolearn::Uf8StripSuggestion::Kind;
+    for (const auto& s : g_autoLearnUf8Strips) {
+        if (!s.accepted) continue;
+        const int fb = std::clamp(s.faderBank, 0,
+            uf8::kUserUf8FaderBankCount - 1);
+        const int st = std::clamp(s.strip, 0, 7);
+        auto& sb = copy.uf8.strips[fb][st];
+        switch (s.kind) {
+            case StKind::Fader:
+                applyAutoLearnFaderSlot_(copy, fb, st, s.vst3Param);
+                break;
+            case StKind::Cut:  sb.cutVst3Param  = s.vst3Param; break;
+            case StKind::Solo: sb.soloVst3Param = s.vst3Param; break;
+            case StKind::Sel:  sb.selVst3Param  = s.vst3Param; break;
+        }
+    }
+    // The UF8 layer is earned HERE, by an accepted UF8 row — not by
+    // the Setup dialog offering one (see the note on wantUf8 in Run).
+    for (const auto& u : g_autoLearnUf8)
+        if (u.accepted) { copy.uf8Mode = true; break; }
+    if (!copy.uf8Mode)
+        for (const auto& sg : g_autoLearnUf8Strips)
+            if (sg.accepted) { copy.uf8Mode = true; break; }
+    uf8::user_plugins::upsert(std::move(copy));
+    persistAndReport_();
+    // Re-resolve editing pointer after upsert.
+    for (const auto& m : user_plugins::get().maps) {
+        if (m.match == g_editingMatch) { editing = &m; break; }
+    }
+
+}
+// "All" / "None".
+void fxlAlAcceptAll_(bool on)
+{
+    for (auto& s : g_autoLearnSlots) s.accepted = on;
+    for (auto& u : g_autoLearnUf8) u.accepted = on;
+    for (auto& s : g_autoLearnUf8Strips) s.accepted = on;
+}
+
+// ---- "GR Cal" / "VU Cal" ----------------------------------------------------------
+// Which of the two tables the map has, and its arrays: 0 = the BC VU motor (6
+// points), 1 = the DYN GR LEDs and the UF8 GR row (5 points).
+struct FxlGrCalTable {
+    bool          isBc  = false;
+    int           which = 1;
+    const double* bp    = nullptr;   // the ticks, in dB
+    int           n     = 0;
+    const double* cur   = nullptr;   // the stored offsets
+    const double* raw   = nullptr;   // the captured readings, < 0 = none
+};
+FxlGrCalTable fxlGrCalTable_(const UserPluginMap* editing)
+{
+    FxlGrCalTable t;
+    t.isBc  = (editing->domain == uf8::Domain::BusComp);
+    t.which = t.isBc ? 0 : 1;
+    t.bp    = t.isBc ? uf8::kBcVuBpDb  : uf8::kLedsBpDb;
+    t.n     = t.isBc ? uf8::kBcVuBpCount : uf8::kLedsBpCount;
+    t.cur   = t.isBc ? editing->metering.grBcVuCalDb
+                     : editing->metering.grLedsCalDb;
+    t.raw   = t.isBc ? editing->metering.grBcVuRawDb
+                     : editing->metering.grLedsRawDb;
+    return t;
+}
+
+// Live reading, smoothed, for the capture buttons. The value
+// the plug-in reports is the INSTANTANEOUS one (the PreSonus
+// interface says the host must not add ballistics), so a single
+// sample at the moment of the click is noise. A short running mean
+// over the passes the pane makes anyway costs nothing and
+// makes the captured point repeatable. -1 = nothing to read.
+double      g_grSmooth = -1.0;
+std::string g_grSmoothMatch;
+void fxlGrSmoothTick_(const UserPluginMap* editing, const EditingFx& fx)
+{
+    double& s_grSmooth = g_grSmooth;
+    std::string& s_grSmoothMatch = g_grSmoothMatch;
+    double liveRaw = -1.0;
+    {
+        bool  haveRaw = false;
+        double rawDb  = 0.0;
+        const int grParam = editing->metering.grVst3Param;
+        if (fx.ok && grParam >= 0) {
+            char fbuf[64] = {0};
+            if (TrackFX_GetFormattedParamValue(fx.tr, fx.fxIdx, grParam,
+                                               fbuf, sizeof(fbuf))
+                && fbuf[0]) rawDb = std::atof(fbuf);
+            else {
+                double mn = 0.0, mx = 0.0;
+                rawDb = TrackFX_GetParam(fx.tr, fx.fxIdx, grParam, &mn, &mx);
+            }
+            haveRaw = true;
+        } else if (fx.ok) {
+            char buf[64] = {0};
+            if (TrackFX_GetNamedConfigParm(fx.tr, fx.fxIdx,
+                    "GainReduction_dB", buf, sizeof(buf))) {
+                rawDb = std::atof(buf);
+                haveRaw = true;
+            }
+        }
+        if (haveRaw) {
+            const double shifted = rawDb + editing->metering.grOffsetDb;
+            liveRaw = (shifted < 0) ? -shifted : shifted;
+            // Restart the mean when the edited map changes, or the
+            // first capture on a new plug-in inherits the old one's.
+            if (s_grSmoothMatch != g_editingMatch || s_grSmooth < 0.0) {
+                s_grSmoothMatch = g_editingMatch;
+                s_grSmooth = liveRaw;
+            } else {
+                s_grSmooth += (liveRaw - s_grSmooth) * 0.15;
+            }
+        } else {
+            s_grSmooth = -1.0;
+        }
+    }
+    (void)liveRaw;
+}
+
+std::string fxlGrCalHead_(double bpDb)
+{
+    char hdrLbl[32];
+    snprintf(hdrLbl, sizeof(hdrLbl), "%g dB", bpDb);
+    return hdrLbl;
+}
+// What "Set" says while the pointer rests on it.
+std::string fxlGrCalSetTip_(double bpDb, double smooth)
+{
+    char tip[240];
+    snprintf(tip, sizeof(tip),
+        "Press while the plug-in's own meter shows "
+        "%g dB.\nIt is reporting %.2f dB right now.",
+        bpDb, smooth);
+    return tip;
+}
+// Where the column sits, measured here or following another column.
+std::string fxlGrCalAt_(double effBp)
+{
+    char stateTxt[48];
+    snprintf(stateTxt, sizeof(stateTxt), "at %.2f", effBp);
+    return stateTxt;
+}
+
+// Live readout — what we read from the plug-in and what the
+// renderer is handed. `isReading`: the line shows numbers.
+//
+// ⛔ IT HAS TO BE THE SAME ARITHMETIC AS THE DEVICE, or it is worse
+// than no readout: the user calibrates against it. It claimed to be
+// "the same path as UC1Surface::readGr" and was not — it skipped
+// grOffsetDb, skipped a learned GR parameter (always reading the
+// host extension), and skipped the device-level UC1 calibration
+// that rides on top. So the Offset slider moved and this line did
+// not, which reads as a dead control (Frank 2026-09-09). Mirrors
+// readGr step for step now: source, +offset, |abs|, per-plug-in
+// cal, then the device table.
+std::string fxlGrCalLive_(const UserPluginMap* editing, const EditingFx& fx, bool* isReading)
+{
+    *isReading = false;
+    const FxlGrCalTable tb = fxlGrCalTable_(editing);
+    const bool    isBc   = tb.isBc;
+    const double* bp     = tb.bp;
+    const int     nCal   = tb.n;
+    const double* curArr = tb.cur;
+    if (fx.ok) {
+        bool  haveRaw = false;
+        double rawDb  = 0.0;
+        const int grParam = editing->metering.grVst3Param;
+        if (grParam >= 0) {
+            char fbuf[64] = {0};
+            if (TrackFX_GetFormattedParamValue(fx.tr, fx.fxIdx, grParam,
+                                               fbuf, sizeof(fbuf))
+                && fbuf[0]) {
+                rawDb = std::atof(fbuf);
+            } else {
+                double mn = 0.0, mx = 0.0;
+                rawDb = TrackFX_GetParam(fx.tr, fx.fxIdx, grParam, &mn, &mx);
+            }
+            haveRaw = true;
+        } else {
+            char buf[64] = {0};
+            if (TrackFX_GetNamedConfigParm(fx.tr, fx.fxIdx,
+                    "GainReduction_dB", buf, sizeof(buf))) {
+                rawDb = std::atof(buf);
+                haveRaw = true;
+            }
+        }
+        if (haveRaw) {
+            const double offDb = editing->metering.grOffsetDb;
+            const double shifted = rawDb + offDb;
+            const double absV  = (shifted < 0) ? -shifted : shifted;
+            // Resolved exactly as the device cache resolves it, both
+            // halves together — the whole point of this line is that it
+            // agrees with the hardware.
+            double effBp[6], effOff[6];
+            uf8::grResolveCalibration(
+                bp,
+                isBc ? editing->metering.grBcVuRawDb
+                     : editing->metering.grLedsRawDb,
+                curArr, nCal, effBp, effOff);
+            const double calV  = uf8::applyGrCalibration(
+                absV, effBp, effOff, nCal);
+            // The device table applies to the BC needle only; the LED /
+            // UF8-row scale has its own, on the other section.
+            double devCal[6];
+            const int devSec = isBc ? 0 : 1;
+            for (int i = 0; i < nCal; ++i)
+                devCal[i] = reasixty_uc1CalEffective(devSec, i);
+            const double outV = uf8::applyGrCalibration(
+                calV, bp, devCal, nCal);   // device table is at the ticks
+            char liveBuf[240];
+            snprintf(liveBuf, sizeof(liveBuf),
+                "Live:  plug-in %+.2f  %s|abs| %.2f  ->  map cal %.2f  "
+                "->  on-device %.2f dB",
+                rawDb,
+                (offDb != 0.0) ? "-> offset " : "-> ",
+                absV, calV, outV);
+            *isReading = true;
+            return liveBuf;
+        } else {
+            // ⛔ NAME THE INSTANCE WE ASKED. "Doesn't expose the host
+            // extension" is a claim about the PLUG-IN, and we are in no
+            // position to make it: the editor reads whichever instance
+            // the selector points at, which is the FIRST match on the
+            // master or any track, not necessarily the one whose window
+            // is open. Frank 2026-09-09 had REAPER's own meter showing
+            // gain reduction in yellow while this line said the plug-in
+            // had none, and the message gave him nothing to go on.
+            char where[256] = {};
+            const int trNo = static_cast<int>(
+                GetMediaTrackInfo_Value(fx.tr, "IP_TRACKNUMBER"));
+            if (trNo > 0) {
+                char trName[128] = {};
+                GetTrackName(fx.tr, trName, sizeof(trName));
+                if (trName[0])
+                    snprintf(where, sizeof(where), "Track %d '%s'",
+                             trNo, trName);
+                else
+                    snprintf(where, sizeof(where), "Track %d", trNo);
+            } else {
+                snprintf(where, sizeof(where), "Master");
+            }
+            char fxName[512] = {};
+            uf8::fxIdentityName(fx.tr, fx.fxIdx, fxName, sizeof(fxName));
+            if (const std::string rn = reasixty_fxUserRename(fx.tr, fx.fxIdx); !rn.empty())
+                snprintf(fxName, sizeof(fxName), "%s", rn.c_str());
+            // An OFFLINE or bypassed FX has no live instance to ask, so
+            // the host extension answers nothing — indistinguishable
+            // from "this plug-in cannot do GR" unless we say so.
+            const char* state =
+                TrackFX_GetOffline(fx.tr, fx.fxIdx)  ? " It is OFFLINE."
+              : !TrackFX_GetEnabled(fx.tr, fx.fxIdx) ? " It is bypassed."
+              :                                        "";
+            char msg[1000];
+            snprintf(msg, sizeof(msg),
+                "Live: no GR reading from %s / FX %d  '%s'.%s "
+                "That instance answers no GainReduction_dB; if the one "
+                "you are watching is elsewhere, pick it in the instance "
+                "selector above.",
+                where, fx.fxIdx + 1, fxName, state);
+            return msg;
+        }
+    }
+    return "Live: insert a matching plug-in to see the reading.";
+}
+
+// ---- the parameter list ---------------------------------------------------------
+// The state line over the list: what listens, or how to start. `lit`: a UC1
+// or UF8 control listens.
+std::string fxlListenHint_(const PluginMap* topo, bool* lit)
+{
+    *lit = false;
+    char hint[256];
+    if (g_listeningLinkIdx >= 0 && topo) {
+        const LinkSlot* listenSlot =
+            findSlotByLinkIdx(*topo, g_listeningLinkIdx);
+        snprintf(hint, sizeof(hint),
+            "Listening for: %s\n"
+            "  - click a parameter below, OR\n"
+            "  - wiggle the control in the plug-in window",
+            listenSlot ? listenSlot->name : "(slot)");
+        *lit = true;
+        return hint;
+    } else if (g_listeningUf8.active()) {
+        const char* kindLbl = "?";
+        switch (g_listeningUf8.kind) {
+            case 0 /*Fader*/:      kindLbl = "Fader";      break;
+            case 1 /*VPot*/:       kindLbl = "V-Pot";      break;
+            case 3 /*SoloBtn*/:    kindLbl = "Solo";       break;
+            case 4 /*CutBtn*/:     kindLbl = "Cut";        break;
+            case 5 /*SelBtn*/:     kindLbl = "Sel";        break;
+            default: break;
+        }
+        snprintf(hint, sizeof(hint),
+            "Listening for UF8 %s strip %d\n"
+            "  - click a parameter below, OR\n"
+            "  - wiggle the control in the plug-in window",
+            kindLbl, g_listeningUf8.strip + 1);
+        *lit = true;
+        return hint;
+    }
+    return "Drag a param onto a slot, or click a slot to start "
+           "listening.";
+}
+
+// A reverse-map: vst3Param -> human-readable label of
+// where it's already bound. Covers BOTH the SSL 360 Link
+// slots (UC1 mockup) AND the UF8 strip-mode bindings (banks
+// + per-strip Fader / Solo / Cut / Sel). Already-bound
+// params render as Disabled in the list (Frank 2026-05-09:
+// greys-out so the user sees what's free to grab) and the
+// suffix tells them where it's currently mapped. `mockup`: the surface shown.
+std::unordered_map<int, std::string> fxlParamUsedBy_(const UserPluginMap* editing, const PluginMap* topo, int mockup)
+{
+    std::unordered_map<int, std::string> usedBy;
+    auto noteUse_ = [&](int vp, std::string lbl) {
+        if (vp < 0) return;
+        auto it = usedBy.find(vp);
+        if (it == usedBy.end()) {
+            usedBy.emplace(vp, std::move(lbl));
+        } else {
+            // Multi-bound param: keep first label, append "+" so
+            // the user knows there's more than one binding.
+            if (it->second.find('+') == std::string::npos)
+                it->second += " (+)";
+        }
+    };
+    // In the UF1 view the list must describe the UF1, not the UC1: it
+    // showed (and DISABLED) every param bound on the UC1 while the user
+    // was mapping the UF1, which both named the wrong device and blocked
+    // params that are free on this surface. The HUD's UF1 list already
+    // marks only UF1 bindings — match it (Frank 2026-08-09).
+    if (mockup == 2) {
+        auto noteUf1_ = [&](const std::vector<uf8::UserUf1Slot>& v,
+                            const char* what) {
+            for (const auto& sl : v) {
+                if (sl.vst3Param < 0 || sl.pos < 0) continue;
+                char buf[64];
+                snprintf(buf, sizeof(buf), "UF1 %s p%d.%d", what,
+                         sl.pos / uf8::kUserUf1PerPage + 1,
+                         sl.pos % uf8::kUserUf1PerPage + 1);
+                noteUse_(sl.vst3Param, buf);
+            }
+        };
+        noteUf1_(editing->uf1.vpots,    "V-Pot");
+        noteUf1_(editing->uf1.softKeys, "Soft-key");
+    } else {
+    // Slot list is empty for UF8-only maps (no schematic).
+    if (topo) {
+        for (const auto& slt : editing->slots) {
+            const LinkSlot* bs = findSlotByLinkIdx(*topo, slt.linkIdx);
+            noteUse_(slt.vst3Param,
+                     bs && bs->name ? bs->name : "(slot)");
+        }
+    }
+    // ⇨ EIN FORMAT FÜR BEIDE LISTEN. Diese Spalte und die des Learn-HUD
+    // beantworten dieselbe Frage, also lesen sie sich gleich:
+    // "V-Pot fb.bank.strip", "Fader fb.strip" (hudBuildUsedBy_,
+    // SettingsScreen.cpp:14028). Vorher stand hier "UF8 Fader fb 1 str 1"
+    // und im HUD "Fader 1.1" — zwei Schreibweisen für eine Sache, an zwei
+    // Fenstern desselben Features (Frank 2026-09-04: "KONSISTENZ").
+    // Wer eine der beiden anfasst, fasst die andere mit an.
+    for (int fb = 0; fb < uf8::kUserUf8FaderBankCount; ++fb) {
+        for (int vb = 0; vb < uf8::kUserUf8VpotBankCount; ++vb) {
+            for (int s = 0; s < 8; ++s) {
+                const auto& bs =
+                    editing->uf8.banks.banks[fb][vb][s];
+                if (bs.vst3Param < 0) continue;
+                char buf[64];
+                snprintf(buf, sizeof(buf), "V-Pot %d.%d.%d",
+                              fb + 1, vb + 1, s + 1);
+                noteUse_(bs.vst3Param, buf);
+            }
+        }
+    }
+    for (int fb = 0; fb < uf8::kUserUf8FaderBankCount; ++fb) {
+        for (int s = 0; s < 8; ++s) {
+            const auto& sb = editing->uf8.strips[fb][s];
+            char buf[64];
+            snprintf(buf, sizeof(buf), "Fader %d.%d", fb + 1, s + 1);
+            noteUse_(sb.faderVst3Param, buf);
+            snprintf(buf, sizeof(buf), "Solo %d.%d",  fb + 1, s + 1);
+            noteUse_(sb.soloVst3Param, buf);
+            snprintf(buf, sizeof(buf), "Cut %d.%d",   fb + 1, s + 1);
+            noteUse_(sb.cutVst3Param,  buf);
+            snprintf(buf, sizeof(buf), "Sel %d.%d",   fb + 1, s + 1);
+            noteUse_(sb.selVst3Param,  buf);
+        }
+    }
+    // UC1 EXT FUNCS (v8, CS mode) — the hidden BACK-menu slots. Stored
+    // in `extFuncs`, DECOUPLED from `slots` (an EXT FUNCS param need not
+    // be on any physical control, UserPluginCatalog.h:505), so they were
+    // missing from this reverse-map and their params showed as free in
+    // the list even when curated (Frank 2026-07-21). Empty array on a
+    // non-CS map, so the guard alone skips it there.
+    for (const auto& e : editing->extFuncs) {
+        if (e.vst3Param < 0) continue;
+        std::string lbl = e.name.empty() ? "EXT FUNCS"
+                                          : ("EXT: " + e.name);
+        noteUse_(e.vst3Param, std::move(lbl));
+    }
+    }   // end of the non-UF1 (UC1 / UF8) reverse-map
+    return usedBy;
+}
+
+// The list's rows, for both windows: every parameter but REAPER's injected
+// MIDI-learn ones that `filter` leaves, a thousand at most. `row(p, name)` is
+// called for each one shown.
+// ⛔ THE CAP COUNTS ROWS, NOT INDICES, and so does the line at the
+// bottom. It used to cap the INDEX at 1024 and then report
+// "showing first 1024 of <TrackFX_GetNumParams>" — a number that
+// includes REAPER's MIDI-learn pseudo-params, which this list hides.
+// Nolly X therefore claimed "first 1024 of 2244" under a list that
+// ended at 160, because 2083 of those 2244 are "MIDI CC …" rows
+// nobody draws (Frank 2026-09-16). Walk them all, show at most a
+// thousand, and count only what the list could actually show.
+template <class F>
+void fxlForEachParamRow_(const UserPluginMap* editing, const EditingFx& fx, const char* filter,
+                         int& shownRows, int& matchingRows, F&& row)
+{
+    const int paramCount = paramCountFor_(*editing, fx);
+    const int kMaxRows = 1024;
+    // Additive, case-insensitive — so "out gain" finds "Output Gain"
+    // and "out" alone still finds it (every token must be present).
+    const auto fltToks = searchTokensLower_(filter);
+    const auto& plNames = paramNamesFor_(*editing, fx, paramCount);
+    char pname[128];
+    shownRows = 0;
+    matchingRows = 0;
+    for (int p = 0; p < paramCount; ++p) {
+        snprintf(pname, sizeof(pname), "%s",
+                 (p < (int)plNames.size()) ? plNames[(size_t)p].c_str()
+                                           : "");
+
+        // Hide REAPER's injected MIDI-learn params (MIDI CC … /
+        // Pitch / Program / Channel Pressure) — never real
+        // controls, just clutter in the picker. (Frank 2026-05-29.)
+        if (isReaperMidiParam_(pname)) continue;
+
+        if (!searchAllTokensCI_(fltToks, pname)) continue;
+
+        // Everything past this point is a row the user could click, so
+        // it counts even when the cap stops us showing it.
+        ++matchingRows;
+        if (shownRows >= kMaxRows) continue;
+        ++shownRows;
+        row(p, static_cast<const char*>(pname));
+    }
+}
+std::string fxlParamRowLabel_(int p, const char* pname)
+{
+    char rowLbl[256];
+    snprintf(rowLbl, sizeof(rowLbl), "  [%4d] %s", p, pname);
+    return rowLbl;
+}
+// What a drag of a row shows. Every row is a drag source, bound ones too: a
+// parameter may sit on several controls.
+std::string fxlParamDragText_(int p, const char* pname)
+{
+    char preview[160];
+    snprintf(preview, sizeof(preview),
+        "param %d  %s", p, pname);
+    return preview;
+}
+// The binding column of a row that is bound already.
+std::string fxlParamWhere_(const std::string& usedBy)
+{
+    char bindBuf[160];
+    snprintf(bindBuf, sizeof(bindBuf),
+        "-> %s", usedBy.c_str());
+    return bindBuf;
+}
+std::string fxlParamOverflow_(int shownRows, int matchingRows)
+{
+    char overflow[96];
+    snprintf(overflow, sizeof(overflow),
+        "(showing first %d of %d parameters — use the filter)",
+        shownRows, matchingRows);
+    return overflow;
+}
+// A click on a row that is bound nowhere yet: binds while a UC1 or UF8
+// control listens. Already-mapped rows do not come here, so listening mode
+// cannot re-bind one by accident.
+void fxlParamRowClick_(int p, const PluginMap* topo)
+{
+    if (g_listeningLinkIdx >= 0 && topo) {
+        bindSlot_(g_listeningLinkIdx, p);
+        autoAdvanceListening_(*topo);
+    } else if (g_listeningUf8.active()) {
+        bindUf8_(g_listeningUf8.kind,
+                 g_listeningUf8.strip,
+                 g_listeningUf8.bank, p,
+                 reasixty_uf8LearnAsToggle());
+        g_listeningUf8.clear();
+    }
+}
+
+// ---- which map the editor is on ---------------------------------------------------
+// Live-follow the focused FX (Frank 2026-06-20, "Learn FX soll
+// immer mit aktivem FX laden"): switch the editor's map + instance to
+// the plug-in you're looking at. Edge-triggered on the resolved
+// (track, fx) changing — manual map / instance selection still sticks
+// between changes instead of snapping back every frame. Once per pass of a
+// pane that shows the editor.
+//
+// GetFocusedFX2 alone is NOT enough: the moment the Settings/ReaImGui
+// window takes focus its "focused FX" bit clears, so opening FX Learn
+// would see nothing. Fall back to GetLastTouchedFX, which persists the
+// last plug-in the user actually interacted with = the "active FX".
+void fxlFollowActiveFx_()
+{
+    MediaTrack* ftr = nullptr;
+    int fxIdx = -1, trIdxKey = -2;   // -1 = master, >=0 track
+    // Accept only FX that resolve to a USER map (the editable kind).
+    // ⇨ AN UNMAPPED PLUG-IN IS STILL THE ACTIVE PLUG-IN. This used to
+    // require a user map, so the editor skipped straight past whatever
+    // you were actually looking at and sat on the last map you had open
+    // — which the user never chose, it was simply still there (Frank
+    // 2026-09-03: "Ich war NIE absichtlich auf FG-Dyn … er soll doch
+    // bitte einfach DAS plugin anzeigen, das aktiv ist, gemappt oder
+    // nicht"). Accept any FX with an identity; the caller decides what
+    // to do with one that has no map.
+    auto tryFx = [&](MediaTrack* tr, int fx, int keyIdx) -> bool {
+        if (!tr || fx < 0) return false;
+        if (!ValidatePtr2(nullptr, tr, "MediaTrack*")) return false;
+        if (fx >= TrackFX_GetCount(tr)) return false;
+        char nm[512] = {0};
+        if (!uf8::fxIdentityName(tr, fx, nm, sizeof(nm))) return false;
+        ftr = tr; fxIdx = fx; trIdxKey = keyIdx; return true;
+    };
+    // 0) The FX the SURFACE is currently driving (rea-sixty's "active
+    //    FX": focused CS/BC domain on the focused track + instance
+    //    cycle). This is what "aktive FX" means here — it's defined even
+    //    with no plug-in window open and no REAPER focus.
+    MediaTrack* actTr = nullptr; int actFx = -1, actKey = -2;
+    {
+        int aTr = -2, aFx = -1;
+        if (reasixty_activeFocusedFx(&aTr, &aFx)) {
+            MediaTrack* tr = (aTr < 0) ? GetMasterTrack(nullptr)
+                                       : GetTrack(nullptr, aTr);
+            if (tr) { actTr = tr; actFx = aFx; actKey = aTr; }
+        }
+    }
+    // ⇨ THE HUD'S TARGET, FIRST AND ALONE (Frank 22.09.: "Learn HUD folgt
+    // sehr schoen dem ausgewaehlten Plugin, Learn FX nicht wirklich").
+    // reasixty_activeFocusedFx IS what the HUD shows (its unmapped
+    // override, then the surface's CS/BC or UF8 target). This page had
+    // its own ranking on top — a remembered REAPER focus pick (16.09.)
+    // and "an open window outranks the surface" (18.09.) — so with any
+    // plug-in window open it sat there while the surface and the HUD
+    // had moved on. Both rules are gone, with Frank's ok. What is left
+    // below only answers when the surface names nothing at all.
+    if (actTr) tryFx(actTr, actFx, actKey);
+    // 1) REAPER's focused FX.
+    if (!ftr) {
+        int trNum = -1, itemNum = -1, fxNum = -1;
+        if (GetFocusedFX2(&trNum, &itemNum, &fxNum) & 1) {
+            MediaTrack* tr = (trNum == 0) ? GetMasterTrack(nullptr)
+                           : (trNum > 0)  ? GetTrack(nullptr, trNum - 1)
+                                          : nullptr;
+            tryFx(tr, fxNum & 0x00FFFFFF, (trNum == 0) ? -1 : trNum - 1);
+        }
+    }
+    // 2) Last-touched FX (persists once a param was moved).
+    if (!ftr) {
+        int t = -1, f = -1, p = -1;
+        if (GetLastTouchedFX(&t, &f, &p)) {
+            MediaTrack* tr = (t == 0) ? GetMasterTrack(nullptr)
+                           : (t > 0)  ? GetTrack(nullptr, t - 1)
+                                      : nullptr;
+            tryFx(tr, f & 0x00FFFFFF, t == 0 ? -1 : t - 1);
+        }
+    }
+    // 3) First OPEN FX window (master, then tracks): opening the Settings
+    //    window clears GetFocusedFX2, and nothing may have been touched.
+    if (!ftr) {
+        MediaTrack* mtr = GetMasterTrack(nullptr);
+        const int mn = mtr ? TrackFX_GetCount(mtr) : 0;
+        for (int i = 0; i < mn && !ftr; ++i)
+            if (TrackFX_GetOpen(mtr, i)) tryFx(mtr, i, -1);
+        const int tc = CountTracks(nullptr);
+        for (int ti = 0; ti < tc && !ftr; ++ti) {
+            MediaTrack* tr = GetTrack(nullptr, ti);
+            const int n = tr ? TrackFX_GetCount(tr) : 0;
+            for (int i = 0; i < n && !ftr; ++i)
+                if (TrackFX_GetOpen(tr, i)) tryFx(tr, i, ti);
+        }
+    }
+    // ⛔ THE GUARD HAS TO ASK WHICH PLUG-IN, NOT ONLY WHICH SLOT. A
+    // CS/BC Switch (favourite, Copy, Cycle) puts a different plug-in at
+    // the SAME track and the SAME fx index, so a position-only guard
+    // never fired and the editor sat on the previous plug-in until the
+    // user focused something else (Frank 2026-09-09: "erst bei
+    // wechsel"). This is the class g_fxIdentityGen exists to warn about.
+    static MediaTrack* s_lastFollowTr = nullptr;
+    static int         s_lastFollowFx = -1;
+    static std::string s_lastFollowId;
+    char followId[512] = {0};
+    if (ftr && fxIdx >= 0)
+        uf8::fxIdentityName(ftr, fxIdx, followId, sizeof(followId));
+    if (ftr && fxIdx >= 0
+        && (ftr != s_lastFollowTr || fxIdx != s_lastFollowFx
+            || s_lastFollowId != followId)) {
+        s_lastFollowTr = ftr;
+        s_lastFollowFx = fxIdx;
+        s_lastFollowId = followId;
+        char fxName[512] = {0};
+        if (uf8::fxIdentityName(ftr, fxIdx, fxName, sizeof(fxName))) {
+            const auto* um = uf8::userMapForFx(ftr, fxIdx);
+            g_activeUnmappedFx.clear();
+            g_activeFactoryFx.clear();
+            g_activeUnmappedTr    = nullptr;
+            g_activeUnmappedFxIdx = -1;
+            if (!um) {
+                // No map OF YOUR OWN: keep the editor where it is, but
+                // say what is in front of you. Silently sitting on an
+                // unrelated map is what made this look broken.
+                char shortNm[512] = {0};
+                TrackFX_GetFXName(ftr, fxIdx, shortNm, sizeof(shortNm));
+                const std::string rn = reasixty_fxUserRename(ftr, fxIdx);
+                const std::string nm = !rn.empty() ? rn
+                                     : shortNm[0] ? std::string(shortNm)
+                                                  : std::string(fxName);
+                // ⛔ userMapForFx ONLY KNOWS USER MAPS. An SSL 4K E
+                // has a built-in one, so it landed here and the banner
+                // announced "no map yet" and offered to map a factory
+                // plug-in — which the Learn-HUD then refuses to arm on
+                // ("Factory map — not editable"). Two answers to one
+                // question (Frank 2026-09-07).
+                if (uf8::lookupBuiltinByKey(uf8::fxPluginKey(ftr, fxIdx))) {
+                    g_activeFactoryFx = nm;
+                } else {
+                    g_activeUnmappedFx    = nm;
+                    g_activeUnmappedTr    = ftr;
+                    g_activeUnmappedFxIdx = fxIdx;
+                }
+            }
+            if (um) {
+                // A map switch ends any listen, as a pick in the list
+                // does: armed on the old map it would otherwise bind the
+                // new plug-in's params into the old slot's position.
+                if (g_editingMatch != um->match) {
+                    g_listeningLinkIdx = -1;
+                    g_listeningUf8.clear();
+                    g_listeningUf1.clear();
+                    g_listeningExt = -1;
+                }
+                g_editingMatch = um->match;
+                // `fxName` IS the live original_name here (fxIdentityName
+                // returns it) and `um` is the owned map — the one moment
+                // the full plug-in name is available to attach. Persists
+                // only on first capture; carries the vendor to the
+                // exchange. Must not deref `um` after this (save()).
+                uf8::user_plugins::captureOriginalName(um->match, fxName);
+                SetExtState("ReaSixty", "fxLearnLastMatch",
+                            g_editingMatch.c_str(), true);
+                char keybuf[32];
+                snprintf(keybuf, sizeof(keybuf), "%d:%d",
+                         trIdxKey, fxIdx);
+                g_fxSelectorKey = keybuf;
+            }
+        }
+    }
+    if (!ftr) {
+        g_activeUnmappedFx.clear(); g_activeFactoryFx.clear();
+        g_activeUnmappedTr = nullptr; g_activeUnmappedFxIdx = -1;
+    }
+}
+
+// ⛔ THE BANNER IS A QUESTION, AND IT HAS TO NOTICE ITS OWN ANSWER. It is
+// written by the follow-detector above, which only re-runs when the
+// FOCUSED FX changes — and mapping a plug-in does not change which FX is
+// focused. So "no map yet", with its button, stayed standing over an
+// editor that was already editing the map it was offering to create
+// (Frank 2026-09-16). Re-ask whenever the catalog has moved: one int
+// compare per pass, one name lookup per catalog change. NOT folded into
+// the detector's key, because that block also switches g_editingMatch —
+// every saved binding bumps the generation, and the editor would jump to
+// the active plug-in's map mid-edit of another one.
+void fxlBannerRecheck_()
+{
+    static int s_bannerGen = -1;
+    const int gen = static_cast<int>(uf8::user_plugins::generation());
+    if (gen != s_bannerGen) {
+        s_bannerGen = gen;
+        if (!g_activeUnmappedFx.empty() && g_activeUnmappedTr
+            && g_activeUnmappedFxIdx >= 0
+            && ValidatePtr2(nullptr, g_activeUnmappedTr, "MediaTrack*")) {
+            char nm[512] = {0};
+            if (uf8::fxIdentityName(g_activeUnmappedTr,
+                                    g_activeUnmappedFxIdx,
+                                    nm, sizeof(nm))
+                && userMapAdopting_(g_activeUnmappedTr, g_activeUnmappedFxIdx)) {
+                g_activeUnmappedFx.clear();
+            }
+        }
+    }
+}
+
+// Restore last-edited map from ExtState when no map is active
+// (fresh Settings-open, or user returned from a deleted map).
+// Fall back to the first catalog entry if the persisted match
+// no longer exists (deletion, rename via Import, etc.). The catalog holds a map.
+void fxlEnsureEditingMatch_()
+{
+    const auto& cat = user_plugins::get();
+    if (g_editingMatch.empty()) {
+        const char* saved = GetExtState("ReaSixty", "fxLearnLastMatch");
+        std::string candidate = (saved && *saved) ? saved : "";
+        bool found = false;
+        for (const auto& m : cat.maps) {
+            if (m.match == candidate) { found = true; break; }
+        }
+        if (!found) candidate = cat.maps.front().match;
+        g_editingMatch = candidate;
+        SetExtState("ReaSixty", "fxLearnLastMatch",
+                    g_editingMatch.c_str(), true);
+    }
+}
+
+// ---- "New User Plug-in Map" ---------------------------------------------------------
+// The installed plug-ins grouped by vendor, alphabetical, as the buckets are
+// prebuilt on load/reload; with a filter only what it leaves, and no vendor
+// without a surviving entry (no empty tree nodes). `fx`: indices into
+// g_installedFx.
+struct FxlPickerVendor {
+    const std::string*  name = nullptr;
+    std::vector<size_t> fx;
+};
+std::vector<FxlPickerVendor> fxlNewPickerRows_(const char* filter, bool* filteringOut)
+{
+    std::vector<FxlPickerVendor> out;
+    // Case-insensitive substring match.
+    // Additive — "fabfilter pro q" matches "FabFilter Pro-Q 4" etc.
+    const auto fltToks = searchTokensLower_(filter);
+    if (g_pickerBuckets.empty() && !g_installedFx.empty())
+        rebuildPickerBuckets_();
+    const bool filtering = !fltToks.empty();
+    *filteringOut = filtering;
+    for (const auto& dev : g_pickerDevOrder) {
+        const auto bit = g_pickerBuckets.find(dev);
+        if (bit == g_pickerBuckets.end()) continue;
+        FxlPickerVendor v;
+        v.name = &dev;
+        for (size_t i : bit->second) {
+            if (filtering
+                && !searchAllTokensCI_(fltToks,
+                                       g_installedFx[i].name))
+                continue;
+            v.fx.push_back(i);
+        }
+        if (filtering && v.fx.empty()) continue;
+        out.push_back(std::move(v));
+    }
+    return out;
+}
+// "Reload": the installed plug-ins read again; what was picked is an index into
+// the old list.
+void fxlNewReload_()
+{
+    loadInstalledFx_();
+    g_pickerSelectedIdx = -1;
+}
+// A click on a plug-in: select + auto-fill match / short label.
+void fxlNewPickInstalled_(size_t i)
+{
+    g_pickerSelectedIdx = int(i);
+    // Auto-fill match (FX name minus "VSTn: " prefix &
+    // trailing " (vendor)") + 4-char display label.
+    std::string m = g_installedFx[i].name;
+    auto colon = m.find(": ");
+    if (colon != std::string::npos && colon < 8)
+        m = m.substr(colon + 2);
+    auto paren = m.rfind(" (");
+    if (paren != std::string::npos) m = m.substr(0, paren);
+    while (!m.empty() && m.front() == ' ') m.erase(m.begin());
+    while (!m.empty() && m.back()  == ' ') m.pop_back();
+    std::strncpy(g_newMatch, m.c_str(),
+                 sizeof(g_newMatch) - 1);
+    g_newMatch[sizeof(g_newMatch) - 1] = '\0';
+    std::string s = deriveShortLabel_(g_installedFx[i].name);
+    std::strncpy(g_newDisplay, s.c_str(), 12);
+    g_newDisplay[12] = '\0';
+}
+// 1 Channel Strip, 2 Bus Comp, 3 UF8 only.
+void fxlNewSetMode_(int mode)
+{
+    g_newPrimaryMode = mode;
+    if (mode == 3) g_newUf8Mode = true;   // UF8-only requires the UF8 layer
+}
+// Shared create-or-fail logic. Returns true on successful create
+// (the dialog closes, editor switched to the new map); else g_newError says
+// why. `alsoAutoLearn` arms the deferred Setup trigger so the next pass runs
+// AutoLearn for the freshly-created map automatically.
+bool fxlNewTryCreate_(bool alsoAutoLearn)
+{
+    g_newError.clear();
+
+    std::string match = g_newMatch;
+    std::string disp  = g_newDisplay;
+    if (disp.size() > 12) disp.resize(12);
+
+    // Trim leading/trailing whitespace from the match. Inner spaces
+    // are preserved on purpose ('Pro-Q 4' is a real FX name).
+    auto trim = [](std::string& s) {
+        while (!s.empty() && (s.front() == ' ' || s.front() == '\t')) s.erase(s.begin());
+        while (!s.empty() && (s.back()  == ' ' || s.back()  == '\t')) s.pop_back();
+    };
+    trim(match);
+
+    if (match.empty()) {
+        g_newError = "Match string is required.";
+        return false;
+    }
+    if (disp.empty()) {
+        g_newError = "Display label is required (1..7 ASCII chars).";
+        return false;
+    }
+    if (g_newPrimaryMode < 1 || g_newPrimaryMode > 3) {
+        g_newError = "Pick a mode.";
+        return false;
+    }
+    for (const auto& existing : user_plugins::get().maps) {
+        if (existing.match == match) {
+            g_newError = "A user map with that match already exists.";
+            return false;
+        }
+    }
+
+    UserPluginMap m;
+    m.match        = match;
+    // Typed, not picked off a live instance: no key yet. The name is the
+    // old substring rule; the first instance it fits hands the map its
+    // key (user_plugins::adoptForInstance), never a built-in one.
+    m.legacyMatch  = match;
+    m.displayShort = disp;
+    m.domain       = (g_newPrimaryMode == 2) ? Domain::BusComp
+                  : (g_newPrimaryMode == 1) ? Domain::ChannelStrip
+                  :                            Domain::None;
+    m.uf8Mode      = (g_newPrimaryMode == 3) ? true : g_newUf8Mode;
+    m.isDefault    = false;
+    user_plugins::upsert(std::move(m));
+    persistAndReport_();
+    if (!g_lastSaveError.empty()) {
+        g_newError = g_lastSaveError;
+        return false;
+    }
+    g_editingMatch     = match;
+    g_listeningLinkIdx = -1;
+    SetExtState("ReaSixty", "fxLearnLastMatch",
+                g_editingMatch.c_str(), true);
+    if (alsoAutoLearn) {
+        // Seed the Setup modal from the just-created map's
+        // domain + UF8 flag. Defer the OpenPopup to the next
+        // frame so the +New modal's close has cleared the
+        // popup stack (ImGui modals are exclusive).
+        g_autoLearnSetupPrimary = g_newPrimaryMode;
+        g_autoLearnSetupVpots   = (g_newPrimaryMode == 3)
+                                  ? true : g_newUf8Mode;
+        // Same rule as autoLearnPlan_: never pre-ticked.
+        g_autoLearnSetupParamFaders = false;
+        g_autoLearnSetupPending = true;
+    }
+    return true;
+}
+// "Match" as typed, without the spaces around it.
+std::string fxlNewMatchTrimmed_()
+{
+    std::string matchCheck = g_newMatch;
+    while (!matchCheck.empty() &&
+           (matchCheck.front() == ' ' || matchCheck.front() == '\t'))
+        matchCheck.erase(matchCheck.begin());
+    while (!matchCheck.empty() &&
+           (matchCheck.back() == ' ' || matchCheck.back() == '\t'))
+        matchCheck.pop_back();
+    return matchCheck;
+}
+// Whether the match string already corresponds to a live FX in the project.
+// When YES, "Create + AutoLearn" can pick up the existing instance for its
+// param snapshot. When NO, the button reads "Insert + AutoLearn" and adds the
+// plug-in to the focused / first track before AutoLearn runs.
+bool fxlNewMatchLive_(const std::string& matchCheck)
+{
+    bool fxLiveInSession = false;
+    if (!matchCheck.empty()) {
+        const int nTracks = CountTracks(nullptr);
+        for (int t = 0; t < nTracks && !fxLiveInSession; ++t) {
+            MediaTrack* tr = GetTrack(nullptr, t);
+            if (!tr) continue;
+            const int nFx = TrackFX_GetCount(tr);
+            for (int i = 0; i < nFx; ++i) {
+                char buf[256];
+                if (uf8::fxIdentityName(tr, i, buf, sizeof(buf)) &&
+                    std::strstr(buf, matchCheck.c_str()))
+                {
+                    fxLiveInSession = true;
+                    break;
+                }
+            }
+        }
+    }
+    return fxLiveInSession;
+}
+// "Insert + AutoLearn": the plug-in goes onto a track first. False: it did
+// not, and g_newError says why.
+bool fxlNewInsertForAutoLearn_(const std::string& matchCheck)
+{
+    bool insertOk = true;
+    // Insert on focused / first selected track. Falls back
+    // to track 0 when no selection. Master track is avoided
+    // (TrackFX_AddByName on master often produces a hidden
+    // monitor-FX rather than a regular track-FX, breaking
+    // the snapshot path).
+    MediaTrack* tr = GetSelectedTrack(nullptr, 0);
+    if (!tr && CountTracks(nullptr) > 0)
+        tr = GetTrack(nullptr, 0);
+    std::string insertName = matchCheck;
+    if (g_pickerSelectedIdx >= 0 &&
+        g_pickerSelectedIdx < (int)g_installedFx.size()) {
+        // Prefer the full FX name picked from the browser
+        // — REAPER's fuzzy matcher is more reliable on
+        // the full "VST3: Pro-C 2 (FabFilter)" string
+        // than on a substring.
+        insertName =
+            g_installedFx[g_pickerSelectedIdx].name;
+    }
+    if (!tr) {
+        g_newError = "Insert failed — no track to host "
+                     "the plug-in. Add a track first.";
+        insertOk = false;
+    } else if (insertName.empty()) {
+        g_newError = "Insert failed — pick a plug-in from "
+                     "the list or fill in a match string.";
+        insertOk = false;
+    } else {
+        const int idx = TrackFX_AddByName(tr,
+            insertName.c_str(), false, -1);
+        if (idx >= 0) {
+            // Float the FX window so the snapshot path
+            // picks it up and the user can wiggle controls.
+            TrackFX_Show(tr, idx, 3);
+            // Selecting the track makes it the focused
+            // track so the editor's snapshot-on-first-
+            // resolve auto-fires for the new map.
+            SetOnlyTrackSelected(tr);
+        } else {
+            g_newError = "Insert failed — REAPER couldn't "
+                         "find a plug-in matching the name.";
+            insertOk = false;
+        }
+    }
+    return insertOk;
+}
+// "Create + AutoLearn" / "Insert + AutoLearn". True: created, the dialog closes.
+bool fxlNewCreateAutoLearn_(const std::string& matchCheck, bool fxLiveInSession)
+{
+    const bool insertOk = fxLiveInSession || fxlNewInsertForAutoLearn_(matchCheck);
+    return insertOk && fxlNewTryCreate_(/*alsoAutoLearn*/ true);
+}
+
+// ---- "Delete learned FX" ---------------------------------------------------------------
+void fxlDeleteConfirmed_()
+{
+    if (!g_pendingDeleteMatch.empty()) {
+        user_plugins::removeByMatch(g_pendingDeleteMatch);
+        // AFTER the removal: the sweep asks which favourites no longer
+        // resolve to a map, so it needs the map already gone.
+        reasixty_pruneDanglingFavourites(/*apply*/ true);
+    }
+    g_pendingDeleteMatch.clear();
+    persistAndReport_();
+}
+
+// ---- "Share Plug-in Mapping" -----------------------------------------------------------
+std::string fxlShareLine_(const UserPluginMap* src)
+{
+    char line[320];
+    snprintf(line, sizeof(line), "%s   [%s]", src->match.c_str(),
+             user_plugins::surfaceScope(*src));
+    return line;
+}
+// "Save file…". True: written, the dialog closes.
+bool fxlShareSaveFile_(const UserPluginMap* src)
+{
+    if (!g_shareCc0) {
+        g_shareError = "Tick the licence box — a mapping cannot be "
+                       "passed on without one.";
+    } else if (g_shareAuthor[0] == '\0') {
+        g_shareError = "Enter a name so the mapping is attributed.";
+    } else {
+        uf8::user_plugins::MapShare share;
+        share.map         = *src;
+        share.vendor      = g_shareVendor;
+        share.author      = g_shareAuthor;
+        share.description = g_shareDesc;
+        share.licence     = "CC0-1.0";
+        share.createdAt   = static_cast<int64_t>(std::time(nullptr));
+
+        std::string err;
+        const std::string chosen =
+            reasixty_mapShareExportViaDialog(share, &err);
+        if (chosen.empty()) {
+            // Empty with no error == user cancelled the file
+            // dialog; leave the popup up so their typing survives.
+            if (!err.empty()) g_shareError = err;
+        } else {
+            SetExtState("ReaSixty", "shareAuthor",
+                        g_shareAuthor, true);
+            g_lastSaveOk = false; g_lastSaveError = "Shared to " + chosen;
+            g_shareError.clear();
+            return true;
+        }
+    }
+    return false;
+}
+// "Publish to exchange": straight to the exchange — same envelope, no file.
+// Needs the device token from the Exchange tab. Shares the CC0 + author
+// validation with Save file.
+void fxlSharePublish_(const UserPluginMap* src)
+{
+    if (!g_shareCc0) {
+        g_shareError = "Tick the licence box — a mapping cannot be "
+                       "passed on without one.";
+    } else if (g_shareAuthor[0] == '\0') {
+        g_shareError = "Enter a name so the mapping is attributed.";
+    } else if (exchangeToken_().empty()) {
+        g_shareError = "Set your device token in the Exchange tab "
+                       "first (Settings → Exchange → Server settings).";
+    } else {
+        uf8::user_plugins::MapShare share;
+        share.map         = *src;
+        share.vendor      = g_shareVendor;
+        share.author      = g_shareAuthor;
+        share.description = g_shareDesc;
+        share.licence     = "CC0-1.0";
+        share.createdAt   = static_cast<int64_t>(std::time(nullptr));
+
+        std::string envelope, err;
+        if (!user_plugins::serializeMapShare(share, envelope, &err)) {
+            g_shareError = "Could not build the mapping: " + err;
+        } else {
+            const std::vector<std::string> headers = {
+                "Authorization: Bearer " + exchangeToken_(),
+                "Content-Type: application/octet-stream",
+            };
+            g_shareError.clear();
+            g_uploadStatus.clear();
+            // replace_mine=1: "update MY map for this plug-in" — the
+            // in-app Publish has no map-picker, so a re-publish updates
+            // the user's existing map instead of 409-ing (identical) or
+            // spawning a duplicate (changed). Server finds which one.
+            g_uploadReq = reasixty::http::begin(
+                "POST", exchangeBaseUrl_() + "/v1/maps?replace_mine=1",
+                headers, envelope);
+            if (!g_uploadReq)
+                g_shareError = "Bad exchange server URL.";
+            SetExtState("ReaSixty", "shareAuthor",   g_shareAuthor, true);
+        }
+    }
+}
+void fxlShareCancel_()
+{
+    g_shareError.clear();
+    g_uploadStatus.clear();
+}
+
+// ---- "Mapping already exists" -------------------------------------------------------
+void fxlClashReplace_()
+{
+    g_editingMatch = g_pendingImport.map.match;
+    SetExtState("ReaSixty", "fxLearnLastMatch",
+                g_editingMatch.c_str(), true);
+    user_plugins::upsert(std::move(g_pendingImport.map));
+    g_pendingImport = user_plugins::MapShare();
+    persistAndReport_();
+}
+void fxlClashKeep_()
+{
+    g_pendingImport = user_plugins::MapShare();
+}
+
 // Render the Editor-View. Pre-condition: g_editingMatch is non-empty and
 // names a map currently in the catalog. Caller is drawFxLearn.
 void drawFxLearnEditor_(ImGui_Context* ctx)
@@ -23193,10 +25306,7 @@ void drawFxLearnEditor_(ImGui_Context* ctx)
         snprintf(btnId, sizeof(btnId),
             "%s##fxl_hdr_default", editing->isDefault ? "*" : "-");
         if (ImGui_Button(ctx, btnId, nullptr, nullptr)) {
-            UserPluginMap copy = *editing;
-            copy.isDefault = !copy.isDefault;
-            user_plugins::upsert(std::move(copy));
-            persistAndReport_();
+            fxlToggleDefault_(editing);
             return;   // re-resolve editing pointer next frame
         }
         if (ImGui_IsItemHovered(ctx, nullptr)) {
@@ -23210,19 +25320,14 @@ void drawFxLearnEditor_(ImGui_Context* ctx)
     // Short-label edit (12-char colour-bar zone — HW-confirmed 2026-08-12 on
     // UF8 + UC1). Persists on every keystroke; mirrors the V-Pot label edit.
     {
-        constexpr size_t kShortMax = 12;               // one number, see below
+        constexpr size_t kShortMax = kFxlShortMax;     // one number, see below
         char shortBuf[kShortMax + 1] = {};
         std::strncpy(shortBuf, editing->displayShort.c_str(), kShortMax);
         ImGui_SetNextItemWidth(ctx, scaleW_(ctx, 128.0));
         if (ImGui_InputTextWithHint(ctx, "##fxl_hdr_short", "Short",
                 shortBuf, sizeof(shortBuf), nullptr, nullptr))
         {
-            UserPluginMap copy = *editing;
-            copy.displayShort = shortBuf;
-            if (copy.displayShort.size() > kShortMax)
-                copy.displayShort.resize(kShortMax);
-            user_plugins::upsert(std::move(copy));
-            persistAndReport_();
+            fxlSetShortLabel_(editing, shortBuf);
             return;   // re-resolve editing pointer next frame
         }
     }
@@ -23232,10 +25337,8 @@ void drawFxLearnEditor_(ImGui_Context* ctx)
     // master view is gone; this picker is the only navigation. Reserve
     // pixel width on the right so the +New / Delete / Export / Import /
     // Share… / Import map… buttons land on the same line.
-    char preview[200];
-    snprintf(preview, sizeof(preview), "  %s  [%s]",
-                  editing->match.c_str(),
-                  modeLabel_(editing->domain, editing->uf8Mode));
+    const std::string previewStr = fxlMapPickerPreview_(editing);
+    const char* const preview = previewStr.c_str();
     {
         const double trailingW = scaleW_(ctx, 460.0);  // 6 action buttons
         double availX = 0, availY = 0;
@@ -23266,48 +25369,12 @@ void drawFxLearnEditor_(ImGui_Context* ctx)
             nullptr, nullptr);
         ImGui_PopItemWidth(ctx);
 
-        const auto filterTokens = searchTokensLower_(mapSearchBuf);
-        const bool filtering = !filterTokens.empty();
+        // The maps by developer, both sorted, and only what the search leaves.
+        FxlMapPickerRows rows = fxlMapPickerRows_(mapSearchBuf);
+        const bool filtering = rows.filtering;
 
-        // Bucket every user map by developer. Empty developer string
-        // collapses into "Other" so the entry is still reachable.
-        // fxlMasterDeveloperFor_ falls back to the installed-FX list to
-        // recover the vendor for maps whose match string has it stripped
-        // (i.e. all non-SSL maps) — so the list MUST be loaded before the
-        // bucket loop, else only SSL (vendor baked into its match) gets a
-        // developer and everything else collapses to "Other".
-        if (g_installedFx.empty()) loadInstalledFx_();
-        std::unordered_map<std::string, std::vector<const uf8::UserPluginMap*>>
-            bucket;
-        std::vector<std::string> devOrder;  // first-seen order for stable UX
-        for (const auto& m : uf8::user_plugins::get().maps) {
-            if (m.match.empty()) continue;
-            std::string dev = fxlMasterDeveloperFor_(m.match);
-            if (dev.empty()) dev = "Other";
-            // Additive: each token may match the match-string, the short
-            // name, or the developer — but every token must be present.
-            if (filtering
-                && !searchAllTokensCI_(filterTokens,
-                       m.match + ' ' + m.displayShort + ' ' + dev))
-                continue;
-            if (bucket.find(dev) == bucket.end()) devOrder.push_back(dev);
-            bucket[dev].push_back(&m);
-        }
-        for (auto& kv : bucket) {
-            std::sort(kv.second.begin(), kv.second.end(),
-                [](const uf8::UserPluginMap* a,
-                   const uf8::UserPluginMap* b) {
-                    return a->match < b->match;
-                });
-        }
-        std::sort(devOrder.begin(), devOrder.end());
-
-        if (devOrder.empty()) {
-            ImGui_TextDisabled(ctx, filtering
-                ? "(no maps match the filter)"
-                : "(no user maps yet)");
-        }
-        for (const auto& dev : devOrder) {
+        if (rows.devOrder.empty()) ImGui_TextDisabled(ctx, fxlMapPickerEmpty_(filtering));
+        for (const auto& dev : rows.devOrder) {
             int treeFlags = ImGui_TreeNodeFlags_SpanAvailWidth;
             if (filtering) {
                 int cond = ImGui_Cond_Always;
@@ -23316,27 +25383,13 @@ void drawFxLearnEditor_(ImGui_Context* ctx)
                 treeFlags |= ImGui_TreeNodeFlags_DefaultOpen;
             }
             if (ImGui_TreeNode(ctx, dev.c_str(), &treeFlags)) {
-                for (const auto* m : bucket[dev]) {
-                    char rowLbl[260];
-                    snprintf(rowLbl, sizeof(rowLbl),
-                        "%s  [%s]##fxl_mp_%s",
-                        m->match.c_str(),
-                        modeLabel_(m->domain, m->uf8Mode),
-                        m->match.c_str());
+                for (const auto* m : rows.bucket[dev]) {
+                    const std::string rowLbl = fxlMapRowLabel_(*m) + "##fxl_mp_" + m->match;
                     bool sel = (m->match == g_editingMatch);
                     int  sf  = 0;
-                    if (ImGui_Selectable(ctx, rowLbl, &sel, &sf,
+                    if (ImGui_Selectable(ctx, rowLbl.c_str(), &sel, &sf,
                                          nullptr, nullptr))
-                    {
-                        if (m->match != g_editingMatch) {
-                            g_editingMatch     = m->match;
-                            g_listeningLinkIdx = -1;
-                            g_listeningUf8.clear();
-                            SetExtState("ReaSixty",
-                                "fxLearnLastMatch",
-                                g_editingMatch.c_str(), true);
-                        }
-                    }
+                        fxlPickMap_(m->match);
                 }
                 ImGui_TreePop(ctx);
             }
@@ -23350,14 +25403,7 @@ void drawFxLearnEditor_(ImGui_Context* ctx)
     // catalog management stays one click away from any open map.
     ImGui_SameLine(ctx, nullptr, nullptr);
     if (ImGui_Button(ctx, "+ New##fxl_hdr_new", nullptr, nullptr)) {
-        std::memset(g_newMatch,   0, sizeof(g_newMatch));
-        std::memset(g_newDisplay, 0, sizeof(g_newDisplay));
-        g_newPrimaryMode = 1;
-        g_newUf8Mode     = false;
-        g_newError.clear();
-        std::memset(g_pickerFilter, 0, sizeof(g_pickerFilter));
-        g_pickerSelectedIdx = -1;
-        if (g_installedFx.empty()) loadInstalledFx_();
+        fxlOpenNewMapForm_();
         ImGui_OpenPopup(ctx, "New User Plug-in Map###fxl_new_popup", nullptr);
     }
     ImGui_SameLine(ctx, nullptr, nullptr);
@@ -23366,58 +25412,15 @@ void drawFxLearnEditor_(ImGui_Context* ctx)
         g_pendingDeleteOpen  = true;
     }
     ImGui_SameLine(ctx, nullptr, nullptr);
-    if (ImGui_Button(ctx, "Export##fxl_hdr_export", nullptr, nullptr)) {
-        std::string err;
-        const std::string chosen = reasixty_fxLearnExportViaDialog(&err);
-        if (chosen.empty()) {
-            if (!err.empty()) g_lastSaveOk = false; g_lastSaveError = "Export failed: " + err;
-        } else {
-            g_lastSaveError = "Exported to " + chosen; g_lastSaveOk = true;
-        }
-    }
+    if (ImGui_Button(ctx, "Export##fxl_hdr_export", nullptr, nullptr)) fxlExportCatalog_();
     ImGui_SameLine(ctx, nullptr, nullptr);
-    if (ImGui_Button(ctx, "Import##fxl_hdr_import", nullptr, nullptr)) {
-        std::string err;
-        if (reasixty_fxLearnImportViaDialog(&err)) {
-            g_lastSaveOk = false; g_lastSaveError.clear();
-            if (!err.empty()) g_lastSaveOk = false; g_lastSaveError = err;
-        } else if (!err.empty()) {
-            g_lastSaveOk = false; g_lastSaveError = "Import failed: " + err;
-        }
-    }
+    if (ImGui_Button(ctx, "Import##fxl_hdr_import", nullptr, nullptr)) fxlImportCatalog_();
     // ---- Single-mapping sharing --------------------------------------
     // Export/Import above move the WHOLE catalog (backup). These two move
     // ONE map, which is what you hand to another user.
     ImGui_SameLine(ctx, nullptr, nullptr);
     if (ImGui_Button(ctx, "Share…##fxl_hdr_share", nullptr, nullptr)) {
-        g_shareError.clear();
-        g_shareCc0 = false;
-        // Grab the live plug-in factory name now (v2 original_name), so the
-        // export carries it even when the map was restored from ExtState and
-        // never focus-followed this session. No-op if the plug-in isn't loaded.
-        captureOriginalNameForMatch_(g_editingMatch);
-        // Author is typed once and reused — it is the attribution that
-        // travels with every map this user shares.
-        const char* prevAuthor = GetExtState("ReaSixty", "shareAuthor");
-        snprintf(g_shareAuthor, sizeof(g_shareAuthor), "%s",
-                 prevAuthor ? prevAuthor : "");
-        // Vendor: prefill from THIS plug-in's factory name (original_name, just
-        // captured above), which is exactly what the server derives it from — so
-        // the common VST3/CLAP case shows the vendor already ("SSL" for Delta
-        // Control 16) instead of an empty field the user is left wondering about
-        // (Frank 2026-07-21). Parsed per-map, never carried over from the last
-        // share. Stays empty for AU "Vendor: Name" / JSFX names with no trailing
-        // "(Vendor)" — the server derives those from original_name too.
-        std::memset(g_shareVendor, 0, sizeof(g_shareVendor));
-        for (const auto& m : user_plugins::get().maps) {
-            if (m.match != g_editingMatch) continue;
-            const std::string v = tailVendorOf_(
-                m.originalName.empty() ? m.match : m.originalName);
-            if (!v.empty())
-                snprintf(g_shareVendor, sizeof(g_shareVendor), "%s", v.c_str());
-            break;
-        }
-        std::memset(g_shareDesc, 0, sizeof(g_shareDesc));
+        fxlPrepareShare_();
         g_shareOpen = true;
     }
     if (ImGui_IsItemHovered(ctx, nullptr)) {
@@ -23427,39 +25430,9 @@ void drawFxLearnEditor_(ImGui_Context* ctx)
     }
     ImGui_SameLine(ctx, nullptr, nullptr);
     if (ImGui_Button(ctx, "Import map…##fxl_hdr_getshared", nullptr, nullptr)) {
-        std::string err;
-        uf8::user_plugins::MapShare in;
-        if (reasixty_mapShareImportViaDialog(&in, &err)) {
-            // A map for one of SSL's own strips is never ours to replace. Files
-            // from before plug-in keys carry none; their old name rule never
-            // hands them a built-in (user_plugins::adoptForInstance).
-            if (uf8::lookupBuiltinByKey(in.map.pluginKey)) {
-                g_lastSaveOk = false; g_lastSaveError = "Import refused: \"" + in.map.match
-                                + "\" is a built-in plug-in map.";
-            } else {
-                // One map per plug-in: a file for a plug-in you already mapped
-                // is an overwrite of THAT map, whatever its name.
-                if (const UserPluginMap* ex = user_plugins::lookupOwnedByKey(in.map.pluginKey))
-                    in.map.match = ex->match;
-                bool exists = false;
-                for (const auto& m : user_plugins::get().maps) {
-                    if (m.match == in.map.match) { exists = true; break; }
-                }
-                if (exists) {
-                    g_pendingImport     = std::move(in);
-                    g_pendingImportOpen = true;
-                } else {
-                    g_editingMatch = in.map.match;
-                    SetExtState("ReaSixty", "fxLearnLastMatch",
-                                g_editingMatch.c_str(), true);
-                    user_plugins::upsert(std::move(in.map));
-                    persistAndReport_();
-                    return;   // re-resolve editing pointer next frame
-                }
-            }
-        } else if (!err.empty()) {
-            g_lastSaveOk = false; g_lastSaveError = "Import failed: " + err;
-        }
+        const int got = fxlImportSharedMap_();
+        if (got == kFxlImportClash) g_pendingImportOpen = true;
+        if (got == kFxlImportDone) return;   // re-resolve editing pointer next frame
     }
     if (ImGui_IsItemHovered(ctx, nullptr)) {
         ImGui_SetTooltip(ctx,
@@ -23474,9 +25447,7 @@ void drawFxLearnEditor_(ImGui_Context* ctx)
     // — otherwise the rest of the editor below would render against
     // the old pointer.
     if (editing->match != g_editingMatch) {
-        g_listeningLinkIdx = -1;
-        g_listeningUf8.clear();
-        g_listeningUf1.clear();   // an arm must not survive a map switch (v11)
+        fxlDropListens_();
         return;
     }
 
@@ -23490,59 +25461,12 @@ void drawFxLearnEditor_(ImGui_Context* ctx)
         // 4 = UF1 only (v11): domain None, no UF8 layer, UF1 layer on. Without
         // this the mode was unreachable — the data model and the load filter
         // accept a UF1-only map, but nothing could create one (Frank 2026-08-08).
-        const int curPrimary =
-            (editing->domain == uf8::Domain::ChannelStrip) ? 1 :
-            (editing->domain == uf8::Domain::BusComp)      ? 2 :
-            (!editing->uf8Mode && editing->uf1Mode)        ? 4 : 3;
+        const int curPrimary = fxlPrimaryOf_(editing);
 
         ImGui_Text(ctx, "Mode:");
         ImGui_SameLine(ctx, nullptr, nullptr);
-        auto applyPrimary = [&](int newPrimary) {
-            if (newPrimary == curPrimary) return;
-            // All switches are non-destructive: the outgoing domain's
-            // slot bindings stash to csSlotCache / bcSlotCache and the
-            // incoming domain restores from its cache. Flip back any
-            // time to recover. UF8 bank / strip bindings are domain-
-            // independent and stay intact. (Frank 2026-05-24 — the
-            // confirm dialog was a leftover from when slots were
-            // wiped on switch; the cache mechanism makes it unneeded.)
-            UserPluginMap copy = *editing;
-            const uf8::Domain newDom =
-                (newPrimary == 1) ? uf8::Domain::ChannelStrip
-              : (newPrimary == 2) ? uf8::Domain::BusComp
-              :                      uf8::Domain::None;
-            // ⛔ "UF1 ONLY" SWITCHES THE UF1 LAYER ON, SO IT SEEDS IT FIRST, from
-            // the slots it is about to stash — the rule the "UF1 layer" checkbox
-            // (enableUf1Layer) has followed since 2026-08-08. This path flipped
-            // uf1Mode on over an EMPTY layer, and an empty layer that is on means
-            // "show nothing on the UF1" (uf1ExplicitMap_). So CS -> UF1 only -> CS
-            // left a fully learned strip with nothing on the UF1 (Frank 22.09.,
-            // bx 9000 J via AutoLearn, video script says the UF1 maps itself).
-            if (newPrimary == 4 && !copy.uf1Mode) user_plugins::seedUf1FromSlots(copy);
-            // Stash outgoing slots into the matching cache.
-            if (copy.domain == uf8::Domain::ChannelStrip) {
-                copy.csSlotCache = copy.slots;
-            } else if (copy.domain == uf8::Domain::BusComp) {
-                copy.bcSlotCache = copy.slots;
-            }
-            // Restore incoming domain's previously-stashed slots, if any.
-            if (newDom == uf8::Domain::ChannelStrip) {
-                copy.slots = copy.csSlotCache;
-            } else if (newDom == uf8::Domain::BusComp) {
-                copy.slots = copy.bcSlotCache;
-            } else {
-                copy.slots.clear();
-            }
-            copy.domain  = newDom;
-            // domain None needs SOME surface layer or the map is meaningless and
-            // the load filter drops it. "UF8 only" forces UF8; "UF1 only" (4)
-            // forces UF1 and clears UF8 — otherwise the two would both be on and
-            // the mode would read back as UF8-only next frame.
-            if (newPrimary == 4)      { copy.uf8Mode = false; copy.uf1Mode = true; }
-            else if (newDom == uf8::Domain::None) copy.uf8Mode = true;
-            uf8::user_plugins::upsert(std::move(copy));
-            persistAndReport_();
-        };
+        // All switches are non-destructive (fxlApplyPrimary_), so none asks first.
+        auto applyPrimary = [&](int newPrimary) { fxlApplyPrimary_(editing, newPrimary); };
         if (ImGui_RadioButton(ctx, "CS##fxl_mode_cs",   curPrimary == 1)) applyPrimary(1);
         ImGui_SameLine(ctx, nullptr, nullptr);
         if (ImGui_RadioButton(ctx, "BC##fxl_mode_bc",   curPrimary == 2)) applyPrimary(2);
@@ -23558,12 +25482,8 @@ void drawFxLearnEditor_(ImGui_Context* ctx)
             ImGui_TextDisabled(ctx, "UF8 layer: on (required)");
         } else {
             bool uf8Now = editing->uf8Mode;
-            if (ImGui_Checkbox(ctx, "UF8 layer##fxl_mode_uf8layer", &uf8Now)) {
-                UserPluginMap copy = *editing;
-                copy.uf8Mode = uf8Now;
-                uf8::user_plugins::upsert(std::move(copy));
-                persistAndReport_();
-            }
+            if (ImGui_Checkbox(ctx, "UF8 layer##fxl_mode_uf8layer", &uf8Now))
+                fxlSetUf8Layer_(editing, uf8Now);
         }
         // UF1 layer (v11). Off = the UF1 keeps filling itself from the UC1
         // mapping (the shipped behaviour); on = this plug-in gets its own UF1
@@ -23576,20 +25496,8 @@ void drawFxLearnEditor_(ImGui_Context* ctx)
             ImGui_TextDisabled(ctx, "UF1 layer: on (required)");
         } else {
             bool uf1Now = editing->uf1Mode;
-            if (ImGui_Checkbox(ctx, "UF1 layer##fxl_mode_uf1layer", &uf1Now)) {
-                if (uf1Now) {
-                    // SEED on enable so the UF1 keeps showing exactly what it
-                    // showed a second ago — the sequential layout simply becomes
-                    // editable. Enabling into a blank grid would trade a working
-                    // layout for an empty one (Frank 2026-08-08).
-                    uf8::user_plugins::enableUf1Layer(editing->match);
-                } else {
-                    UserPluginMap copy = *editing;
-                    copy.uf1Mode = false;
-                    uf8::user_plugins::upsert(std::move(copy));
-                    persistAndReport_();
-                }
-            }
+            if (ImGui_Checkbox(ctx, "UF1 layer##fxl_mode_uf1layer", &uf1Now))
+                fxlSetUf1Layer_(editing, uf1Now);
             if (ImGui_IsItemHovered(ctx, nullptr))
                 ImGui_SetTooltip(ctx,
                     "Own UF1 mapping for this plug-in, started from the layout the\n"
@@ -23597,99 +25505,31 @@ void drawFxLearnEditor_(ImGui_Context* ctx)
         }
     }
 
-    // ---- CS-Switch favourite slot (CS maps only) ------------------------
+    // ---- CS-Switch / BC-Switch favourite slot (CS and BC maps only) ------
     // Assign this plug-in to one of the 8 favourite slots that the
-    // "Switch to CS N" / "CS Cycle" actions step through. One plug-in ↔ one
-    // slot: picking a slot already in use rewrites it to this plug-in and
-    // frees the slot this plug-in held. The plug-in name shows next to each
-    // taken slot. Frank 2026-06-20.
-    if (editing->domain == uf8::Domain::ChannelStrip) {
-        const char* favWord = reasixty_sp("Favourite", "Favorite");
-        const int curSlot = reasixty_csFavSlotMatching(editing->match.c_str());
-
-        char preview[64];
-        if (curSlot >= 0) snprintf(preview, sizeof(preview), "%d", curSlot + 1);
-        else              snprintf(preview, sizeof(preview), "None");
-
-        char label[48];
-        snprintf(label, sizeof(label), "CS %s:", favWord);
-        ImGui_Text(ctx, label);
+    // "Switch to CS N" / "CS Cycle" actions step through (fxlFavOption_,
+    // fxlSetFavourite_). The Bus Comp's is the exact analog, so it is one list
+    // for both: a map is a Channel Strip or a Bus Comp, never both.
+    for (const bool bc : {false, true}) {
+        if (editing->domain != (bc ? uf8::Domain::BusComp : uf8::Domain::ChannelStrip)) continue;
+        const int curSlot = fxlFavSlot_(editing, bc);
+        ImGui_Text(ctx, fxlFavLabel_(bc).c_str());
         ImGui_SameLine(ctx, nullptr, nullptr);
         ImGui_SetNextItemWidth(ctx, scaleW_(ctx, 220.0));
-        if (ImGui_BeginCombo(ctx, "##fxl_cs_fav", preview, nullptr)) {
+        if (ImGui_BeginCombo(ctx, bc ? "##fxl_bc_fav" : "##fxl_cs_fav",
+                             fxlFavPreview_(curSlot).c_str(), nullptr)) {
             bool selNone = (curSlot < 0);
-            if (ImGui_Selectable(ctx, "None##fxl_cs_fav_none", &selNone,
-                                 nullptr, nullptr, nullptr)) {
-                favClearCsFavByName(editing->match.c_str());
+            if (ImGui_Selectable(ctx, bc ? "None##fxl_bc_fav_none" : "None##fxl_cs_fav_none",
+                                 &selNone, nullptr, nullptr, nullptr)) {
+                fxlSetFavourite_(editing, bc, -1);
             }
             for (int i = 0; i < 8; ++i) {
-                std::string a, l;
-                const bool taken = baseCsFav(i, a, l);
                 char item[128];
-                if (taken) {
-                    // Show the plug-in SHORT name, not the raw identity that
-                    // is stored as the favourite's label (Frank 2026-06-23).
-                    std::string disp = l;
-                    if (const auto* pb = uc1::lookupBindingsByKey(uf8::pluginKeyForName(a));
-                        pb && pb->shortName && *pb->shortName) {
-                        disp = pb->shortName;
-                    }
-                    snprintf(item, sizeof(item), "%d  —  %s##fxl_cs_fav_%d",
-                             i + 1, disp.c_str(), i);
-                } else {
-                    snprintf(item, sizeof(item), "%d  —  (empty)##fxl_cs_fav_%d",
-                             i + 1, i);
-                }
+                snprintf(item, sizeof(item), "%s##fxl_%s_fav_%d",
+                         fxlFavOption_(bc, i).c_str(), bc ? "bc" : "cs", i);
                 bool sel = (curSlot == i);
                 if (ImGui_Selectable(ctx, item, &sel, nullptr, nullptr, nullptr)) {
-                    favSetCsFav(i, editing->match.c_str(),
-                                editing->match.c_str());
-                }
-            }
-            ImGui_EndCombo(ctx);
-        }
-    }
-
-    // ---- BC-Switch favourite slot (BC maps only) — exact analog of CS above --
-    if (editing->domain == uf8::Domain::BusComp) {
-        const char* favWord = reasixty_sp("Favourite", "Favorite");
-        const int curSlot = reasixty_bcFavSlotMatching(editing->match.c_str());
-
-        char preview[64];
-        if (curSlot >= 0) snprintf(preview, sizeof(preview), "%d", curSlot + 1);
-        else              snprintf(preview, sizeof(preview), "None");
-
-        char label[48];
-        snprintf(label, sizeof(label), "BC %s:", favWord);
-        ImGui_Text(ctx, label);
-        ImGui_SameLine(ctx, nullptr, nullptr);
-        ImGui_SetNextItemWidth(ctx, scaleW_(ctx, 220.0));
-        if (ImGui_BeginCombo(ctx, "##fxl_bc_fav", preview, nullptr)) {
-            bool selNone = (curSlot < 0);
-            if (ImGui_Selectable(ctx, "None##fxl_bc_fav_none", &selNone,
-                                 nullptr, nullptr, nullptr)) {
-                favClearBcFavByName(editing->match.c_str());
-            }
-            for (int i = 0; i < 8; ++i) {
-                std::string a, l;
-                const bool taken = baseBcFav(i, a, l);
-                char item[128];
-                if (taken) {
-                    std::string disp = l;
-                    if (const auto* pb = uc1::lookupBindingsByKey(uf8::pluginKeyForName(a));
-                        pb && pb->shortName && *pb->shortName) {
-                        disp = pb->shortName;
-                    }
-                    snprintf(item, sizeof(item), "%d  —  %s##fxl_bc_fav_%d",
-                             i + 1, disp.c_str(), i);
-                } else {
-                    snprintf(item, sizeof(item), "%d  —  (empty)##fxl_bc_fav_%d",
-                             i + 1, i);
-                }
-                bool sel = (curSlot == i);
-                if (ImGui_Selectable(ctx, item, &sel, nullptr, nullptr, nullptr)) {
-                    favSetBcFav(i, editing->match.c_str(),
-                                editing->match.c_str());
+                    fxlSetFavourite_(editing, bc, i);
                 }
             }
             ImGui_EndCombo(ctx);
@@ -23698,56 +25538,33 @@ void drawFxLearnEditor_(ImGui_Context* ctx)
 
     // UC1 / UF8 mockup picker. Lifted to ExtState so the choice survives
     // REAPER restart.
-    static int s_mockup = -1;
-    if (s_mockup < 0) {
-        const char* v = GetExtState("ReaSixty", "fxLearnMockup");
-        s_mockup = (v && *v == '1') ? 1 : (v && *v == '2') ? 2 : 0;   // 2 = UF1 (v11)
-    }
-
-    // Coerce mockup to the map's available surfaces:
+    // Which surfaces the map has:
     //   UF8-only      → only UF8 mockup
     //   CS / BC w/o UF8 layer → only UC1 mockup
     //   CS+UF8 / BC+UF8 → both
     const bool hasUc1 = (editing->domain != uf8::Domain::None);
     const bool hasUf8 = editing->uf8Mode;
     const bool hasUf1 = editing->uf1Mode;          // v11
-    // Coerce to a surface this map actually has. Written as "if the current
-    // pick is unavailable, fall to the first available one" so adding UF1
-    // didn't need a new case per combination.
-    auto haveMockup = [&](int m) {
-        return (m == 0) ? hasUc1 : (m == 1) ? hasUf8 : hasUf1;
-    };
-    if (!haveMockup(s_mockup)) {
-        const int fallback = hasUc1 ? 0 : hasUf8 ? 1 : hasUf1 ? 2 : 0;
-        if (s_mockup != fallback) {
-            s_mockup = fallback;
-            char v[2] = { char('0' + fallback), 0 };
-            SetExtState("ReaSixty", "fxLearnMockup", v, true);
-        }
-    }
+    // The one shown, coerced to a surface this map actually has.
+    fxlMockupFor_(editing);
+    int& s_mockup = g_fxlMockup;
 
     ImGui_SameLine(ctx, nullptr, nullptr);
     ImGui_TextDisabled(ctx, "  Mockup:");
     if (hasUc1) {
         ImGui_SameLine(ctx, nullptr, nullptr);
-        if (ImGui_RadioButton(ctx, "UC1##fxl_mock_uc1", s_mockup == 0)) {
-            s_mockup = 0;
-            SetExtState("ReaSixty", "fxLearnMockup", "0", true);
-        }
+        if (ImGui_RadioButton(ctx, "UC1##fxl_mock_uc1", s_mockup == 0))
+            fxlSetMockup_(0);
     }
     if (hasUf8) {
         ImGui_SameLine(ctx, nullptr, nullptr);
-        if (ImGui_RadioButton(ctx, "UF8##fxl_mock_uf8", s_mockup == 1)) {
-            s_mockup = 1;
-            SetExtState("ReaSixty", "fxLearnMockup", "1", true);
-        }
+        if (ImGui_RadioButton(ctx, "UF8##fxl_mock_uf8", s_mockup == 1))
+            fxlSetMockup_(1);
     }
     if (hasUf1) {
         ImGui_SameLine(ctx, nullptr, nullptr);
-        if (ImGui_RadioButton(ctx, "UF1##fxl_mock_uf1", s_mockup == 2)) {
-            s_mockup = 2;
-            SetExtState("ReaSixty", "fxLearnMockup", "2", true);
-        }
+        if (ImGui_RadioButton(ctx, "UF1##fxl_mock_uf1", s_mockup == 2))
+            fxlSetMockup_(2);
     }
     // On the same line, so the panes below keep their height (learnings #31).
     ImGui_SameLine(ctx, nullptr, nullptr);
@@ -23763,42 +25580,19 @@ void drawFxLearnEditor_(ImGui_Context* ctx)
     // directly; g_uf8EditingBank kept for legacy code paths that haven't
     // been swept yet (left intentionally as the seed for the live read).
 
-    // Reset the FX-selector key when the editing map changes — the old
-    // key (track:fx pair) means nothing for a different map.
-    if (g_fxSelectorScope != editing->match) {
-        g_fxSelectorKey.clear();
-        g_fxSelectorScope = editing->match;
-    }
-
-    // Enumerate every FX-instance whose name contains the match — fed to
-    // the plugin-selector combo and to pickEditingFx_.
-    const auto fxList = findEditingFxAll_(editing->match);
-    const EditingFx fx = pickEditingFx_(fxList);
-
-    // Auto-snapshot: when a live FX is available AND we don't have a
-    // persisted param list yet, capture one now so the editor can keep
-    // serving param names even after the FX is removed. Subsequent
-    // sessions / projects without an instance still see the param list.
-    if (fx.ok && editing->paramSnapshot.empty()) {
-        snapshotParamsFor_(editing->match, fx);
-        // upsert above invalidated `editing` — re-resolve so subsequent
-        // code reads from the new (snapshotted) copy.
-        for (const auto& m : user_plugins::get().maps) {
-            if (m.match == g_editingMatch) { editing = &m; break; }
-        }
-    }
+    // Every instance of the map's plug-in, the one the editor reads from, and
+    // a first snapshot where the map has none yet (fxlResolveInstance_).
+    std::vector<EditingFxInstance> fxListStore;
+    const EditingFx fx = fxlResolveInstance_(editing, fxListStore);
+    const auto& fxList = fxListStore;
 
     // "Snapshot params" button — explicit re-capture (covers plug-in
     // updates that changed the param ordering). Disabled-style hint
     // when no live FX is available; only callable in fx.ok scope.
     if (fx.ok) {
         ImGui_SameLine(ctx, nullptr, nullptr);
-        if (ImGui_Button(ctx, "Snapshot params##fxl_snap", nullptr, nullptr)) {
-            snapshotParamsFor_(editing->match, fx);
-            for (const auto& m : user_plugins::get().maps) {
-                if (m.match == g_editingMatch) { editing = &m; break; }
-            }
-        }
+        if (ImGui_Button(ctx, "Snapshot params##fxl_snap", nullptr, nullptr))
+            fxlSnapshotNow_(editing, fx);
         if (editing->snapshotTakenAt > 0) {
             ImGui_SameLine(ctx, nullptr, nullptr);
             char info[64];
@@ -23811,15 +25605,7 @@ void drawFxLearnEditor_(ImGui_Context* ctx)
         if (!editing->paramSnapshot.empty()) {
             ImGui_SameLine(ctx, nullptr, nullptr);
             if (ImGui_Button(ctx, "AutoLearn…##fxl_auto", nullptr, nullptr)) {
-                // Defaults from the shared plan — the page's tab is "none".
-                {
-                    const AutoLearnPlan pl = autoLearnPlan_(editing, -1);
-                    g_autoLearnSetupPrimary =
-                        (editing->domain == uf8::Domain::ChannelStrip) ? 1 :
-                        (editing->domain == uf8::Domain::BusComp)      ? 2 : 3;
-                    g_autoLearnSetupVpots       = pl.vpotBanks;
-                    g_autoLearnSetupParamFaders = pl.paramFaders;
-                }
+                fxlSeedAutoLearnSetup_(editing);
                 g_autoLearnSetupOpen   = true;
                 ImGui_OpenPopup(ctx, "AutoLearn Setup##fxl_alsetup", nullptr);
             }
@@ -23848,14 +25634,7 @@ void drawFxLearnEditor_(ImGui_Context* ctx)
         ImGui_TextColored(ctx, 0xC0C0FFFF, banner);
         // AutoLearn also works from snapshot alone.
         if (ImGui_Button(ctx, "AutoLearn…##fxl_auto_snap", nullptr, nullptr)) {
-            {
-                const AutoLearnPlan pl = autoLearnPlan_(editing, -1);
-                g_autoLearnSetupPrimary =
-                    (editing->domain == uf8::Domain::ChannelStrip) ? 1 :
-                    (editing->domain == uf8::Domain::BusComp)      ? 2 : 3;
-                g_autoLearnSetupVpots       = pl.vpotBanks;
-                g_autoLearnSetupParamFaders = pl.paramFaders;
-            }
+            fxlSeedAutoLearnSetup_(editing);
             g_autoLearnSetupOpen   = true;
             ImGui_OpenPopup(ctx, "AutoLearn Setup##fxl_alsetup", nullptr);
         }
@@ -23880,22 +25659,10 @@ void drawFxLearnEditor_(ImGui_Context* ctx)
         ImGui_Separator(ctx);
 
         const int curGrParam = editing->metering.grVst3Param;
-        char grPreview[160];
-        if (curGrParam < 0) {
-            snprintf(grPreview, sizeof(grPreview),
-                          "Host standard (GainReduction_dB)");
-        } else {
-            char pname[128] = {0};
-            paramNameFor_(*editing, fx, curGrParam, pname, sizeof(pname));
-            snprintf(grPreview, sizeof(grPreview),
-                          "[%d] %s",
-                          curGrParam,
-                          pname[0] ? pname : "(param)");
-        }
         ImGui_SetNextItemWidth(ctx, scaleW_(ctx, 280.0));
         int grComboFlags = ImGui_ComboFlags_HeightLargest;
         if (ImGui_BeginCombo(ctx, "##fxl_gr_combo",
-                              grPreview, &grComboFlags)) {
+                              fxlGrPreview_(editing, fx).c_str(), &grComboFlags)) {
             // The default row first. It used to say "(none)", which reads as
             // "nothing is set, this is broken" for what is in fact the normal
             // case: almost every compressor answers the host extension and
@@ -23909,30 +25676,15 @@ void drawFxLearnEditor_(ImGui_Context* ctx)
                     clearGrMeter_();
                 }
             }
-            const int paramCount = paramCountFor_(*editing, fx);
-            // Same rule as the parameter picker: REAPER's MIDI-learn
-            // pseudo-params are not the plug-in's meter and never will be, so
-            // they stay out of the list, and the thousand is a cap on ROWS
-            // DRAWN rather than on the index (Frank 2026-09-16). Ask for the
-            // FULL name list while we are at it: the cache is one static keyed
-            // on the count, so two callers asking for different counts would
-            // evict each other every frame.
-            const int kMaxRows = 1024;
-            const auto& grNames = paramNamesFor_(*editing, fx, paramCount);
-            int grShown = 0;
-            for (int p = 0; p < paramCount && grShown < kMaxRows; ++p) {
-                const char* pname = (p < (int)grNames.size())
-                                  ? grNames[(size_t)p].c_str() : "";
-                if (isReaperMidiParam_(pname)) continue;
-                ++grShown;
+            for (const FxlParamChoice& r : fxlGrParamRows_(editing, fx)) {
                 char rowLbl[200];
                 snprintf(rowLbl, sizeof(rowLbl),
-                              "[%4d] %s##fxl_gr_p_%d", p, pname, p);
-                bool sel = (p == curGrParam);
+                              "%s##fxl_gr_p_%d", r.label.c_str(), r.param);
+                bool sel = (r.param == curGrParam);
                 int sf = 0;
                 if (ImGui_Selectable(ctx, rowLbl, &sel, &sf,
                                       nullptr, nullptr)) {
-                    bindGrMeter_(p);
+                    bindGrMeter_(r.param);
                 }
             }
             ImGui_EndCombo(ctx);
@@ -23967,17 +25719,8 @@ void drawFxLearnEditor_(ImGui_Context* ctx)
         // Live readout — only meaningful when a live FX is present and
         // a manual param is set. Helps verify the override is reading
         // the expected value before the user closes the popup.
-        if (curGrParam >= 0 && fx.ok) {
-            double mn = 0.0, mx = 0.0;
-            const double raw = TrackFX_GetParam(
-                fx.tr, fx.fxIdx, curGrParam, &mn, &mx);
-            const double abs = (raw < 0.0) ? -raw : raw;
-            char liveBuf[96];
-            snprintf(liveBuf, sizeof(liveBuf),
-                          "raw %+.2f  →  |abs| %.2f dB",
-                          raw, abs);
-            ImGui_TextColored(ctx, 0xFFC080FF, liveBuf);
-        }
+        if (const std::string live = fxlGrPopupLive_(editing, fx); !live.empty())
+            ImGui_TextColored(ctx, 0xFFC080FF, live.c_str());
 
         ImGui_Separator(ctx);
         if (ImGui_Button(ctx, "Close##fxl_gr_close",
@@ -24008,51 +25751,20 @@ void drawFxLearnEditor_(ImGui_Context* ctx)
         // Pick target: first selected track, else first track in project,
         // else master. Surface the choice in the button label so the user
         // doesn't have to guess where it landed.
-        MediaTrack* target = GetSelectedTrack(nullptr, 0);
-        const char* targetLabel = "selected track";
-        if (!target) {
-            target = GetTrack(nullptr, 0);
-            targetLabel = "first track";
-        }
-        if (!target) {
-            target = GetMasterTrack(nullptr);
-            targetLabel = "master track";
-        }
+        const char* targetLabel = "";
+        MediaTrack* target = fxlInsertTarget_(&targetLabel);
 
         char insLabel[160];
         snprintf(insLabel, sizeof(insLabel),
             "Insert '%s' on %s##fxl_ins",
             editing->match.c_str(), targetLabel);
-        if (target && ImGui_Button(ctx, insLabel, nullptr, nullptr)) {
-            // TrackFX_AddByName matches partial / fuzzy. instantiate=-1
-            // means "always add a new instance".
-            // The factory name when known: the map's name is only a label now
-            // and may carry a " (2)" suffix REAPER would not recognise.
-            const std::string addNm = !editing->originalName.empty()
-                                    ? editing->originalName : editing->match;
-            const int idx = TrackFX_AddByName(target, addNm.c_str(),
-                                              /*recFX*/ false,
-                                              /*instantiate*/ -1);
-            if (idx >= 0) {
-                // 3 = show floating window so the user can wiggle controls
-                // and the GetLastTouchedFX poll picks them up.
-                TrackFX_Show(target, idx, 3);
-            } else {
-                g_lastSaveError =
-                    "Insert failed — REAPER couldn't find a plug-in matching "
-                    "the match string. Edit the match in the master view to "
-                    "match an installed plug-in name.";
-            }
-        }
+        if (target && ImGui_Button(ctx, insLabel, nullptr, nullptr))
+            fxlInsertInstance_(editing, target);
     } else if (!fxList.empty()) {
         // Plugin-selector combo. Preview shows the active instance's
         // label; opening the combo lists all matches across master + tracks.
         // Auto-pick row at the top falls back to first-match behaviour.
-        const char* preview = nullptr;
-        for (const auto& e : fxList) {
-            if (e.key == g_fxSelectorKey) { preview = e.label.c_str(); break; }
-        }
-        if (!preview) preview = fxList[0].label.c_str();
+        const char* preview = fxlInstancePreview_(fxList);
 
         ImGui_Text(ctx, "  Instance:");
         ImGui_SameLine(ctx, nullptr, nullptr);
@@ -24072,14 +25784,8 @@ void drawFxLearnEditor_(ImGui_Context* ctx)
                 char rowId[700];
                 snprintf(rowId, sizeof(rowId), "%s##fxl_inst_%s",
                               e.label.c_str(), e.key.c_str());
-                if (ImGui_Selectable(ctx, rowId, &sel, &sf, nullptr, nullptr)) {
-                    g_fxSelectorKey = e.key;
-                    // Point the SURFACE here too, not just the editor. Picking an
-                    // instance and having the UF1 keep showing a different plug-in
-                    // is the bug Frank hit; it also silently broke hardware paging,
-                    // which is gated on the device showing the edited map.
-                    reasixty_pointSurfaceAtFx(e.tr, e.fxIdx);
-                }
+                if (ImGui_Selectable(ctx, rowId, &sel, &sf, nullptr, nullptr))
+                    fxlPickInstance_(e);
             }
             ImGui_EndCombo(ctx);
         }
@@ -24103,180 +25809,7 @@ void drawFxLearnEditor_(ImGui_Context* ctx)
     // "voellig ueberfluessig"). "AutoLearn..." im Editor behaelt es, dort
     // ist der Modus eine echte Wahl.
     auto runAutoLearnSetup = [&]() {
-            // Apply domain switch via the same cache-swap logic
-            // applyPrimary uses. UF8-only forces uf8Mode=true; CS/BC
-            // turning on UF8 layers also sets uf8Mode=true so the runtime
-            // accepts the strip bindings.
-            const uf8::Domain newDom =
-                (g_autoLearnSetupPrimary == 1) ? uf8::Domain::ChannelStrip
-              : (g_autoLearnSetupPrimary == 2) ? uf8::Domain::BusComp
-              :                                   uf8::Domain::None;
-            // ⛔ BY VALUE. autoLearnSource_ can hand back a reference into the
-            // map's own paramSnapshot, and the upsert below moves the catalog
-            // out from under it. One source for both panels, same function the
-            // Learn-HUD calls.
-            std::vector<uf8::UserParamInfo> alSrcStore;
-            const std::vector<uf8::UserParamInfo> alSrc =
-                autoLearnSource_(editing, fx, alSrcStore);
-            // ⛔ THE CH<N> PASS IS NOT A QUESTION. On a channel matrix it IS
-            // the layout, on anything else it comes back empty, so it used to be
-            // a checkbox that could not even come up ticked: the plan field
-            // seeding it was never assigned. Half of Frank's Delta 16 (the
-            // faders and Cut/Solo/Sel; the V-Pot pass carries the other half)
-            // stayed unmapped here while the HUD proposed it. Through the shared
-            // plan, so the HUD's tab rule and the page's "no tabs here" are one
-            // decision in one place. Built before the domain switch because
-            // whether it found anything decides whether the map needs a UF8
-            // layer at all.
-            g_autoLearnUf8Strips = autoLearnPlan_(editing, -1).chStrips
-                ? uf8::autolearn::suggestUf8Strips(alSrc, /* faderBankCount */ 2)
-                : std::vector<uf8::autolearn::Uf8StripSuggestion>{};
-            // ⛔ RUN MAY NOT GIVE THE MAP A SURFACE LAYER. It used to turn
-            // uf8Mode on whenever a UF8 pass was merely GOING TO BE OFFERED —
-            // and "Map all params to UF8 Faders" is seeded ON for any map
-            // without a UF8 layer, so pressing Run on a channel strip gave it
-            // one before a single proposal was on screen, and Cancel did not
-            // take it back. Frank's FG-S is a CS map he learned by hand and it
-            // kept turning up on the UF8 (2026-09-16). A proposal is not an
-            // acceptance: the layer now goes on where it is earned, in Apply,
-            // when a UF8 row is actually accepted. Here only "UF8 only" forces
-            // it, because that mode is meaningless without it.
-            const bool wantUf8 = (newDom == uf8::Domain::None)
-                              || editing->uf8Mode;
-            if (editing->domain != newDom || editing->uf8Mode != wantUf8) {
-                UserPluginMap copy = *editing;
-                // Stash outgoing slots.
-                if (copy.domain == uf8::Domain::ChannelStrip)
-                    copy.csSlotCache = copy.slots;
-                else if (copy.domain == uf8::Domain::BusComp)
-                    copy.bcSlotCache = copy.slots;
-                // Restore incoming slots from cache.
-                if (newDom == uf8::Domain::ChannelStrip)
-                    copy.slots = copy.csSlotCache;
-                else if (newDom == uf8::Domain::BusComp)
-                    copy.slots = copy.bcSlotCache;
-                else
-                    copy.slots.clear();
-                copy.domain  = newDom;
-                copy.uf8Mode = (newDom == uf8::Domain::None) ? true : wantUf8;
-                uf8::user_plugins::upsert(std::move(copy));
-                persistAndReport_();
-                // Re-resolve editing pointer for the just-upserted copy.
-                for (const auto& m : user_plugins::get().maps) {
-                    if (m.match == g_editingMatch) { editing = &m; break; }
-                }
-            }
-            // Now build the suggestion vectors against the (possibly new)
-            // domain. UC1 slots only when the new domain isn't UF8-only.
-            // For UC1: expand the engine's hit-list into ONE row per
-            // topology slot so the preview shows every editable slot,
-            // not only the ones AutoLearn matched (Frank 2026-05-24:
-            // "die gehen wir ja eh alle durch, immer alle anzeigen").
-            // Each row carries:
-            //   - engine vst3Param/paramName/conf when matched, else
-            //     vst3Param=-1, conf<0 (rendered as "—" / unmapped)
-            //   - existing customLabel from editing->slots if present
-            if (newDom != uf8::Domain::None) {
-                auto engineHits = uf8::autolearn::suggestSlots(alSrc, newDom);
-                std::unordered_map<int, const uf8::autolearn::Suggestion*>
-                    hitByLink;
-                for (const auto& h : engineHits)
-                    hitByLink[h.linkIdx] = &h;
-                // Also index existing user-map bindings + customLabels
-                // so rows pre-populate with the current catalog state.
-                std::unordered_map<int, const uf8::UserLinkSlot*>
-                    existingByLink;
-                for (const auto& us : editing->slots)
-                    existingByLink[us.linkIdx] = &us;
-                // Param-name lookup table for fallback when an existing
-                // binding's vst3Param isn't in the engine hit set.
-                std::unordered_map<int, std::string> paramNameByIdx;
-                for (const auto& pi : editing->paramSnapshot)
-                    paramNameByIdx[pi.vst3Param] = pi.name;
-                g_autoLearnSlots.clear();
-                if (const uf8::PluginMap* topo = canonicalTopology_(newDom)) {
-                    for (const auto& slot : topo->slots) {
-                        if (!slot.name) continue;
-                        // SSL 360 Link "Quick Access" slots (QuickAccess1..6)
-                        // are wrapper-only params with no UF8/UC1 hardware
-                        // control — drop them from the suggestion list so they
-                        // don't show as dead, un-mappable rows. Frank
-                        // 2026-06-02.
-                        if (slot.id &&
-                            std::strncmp(slot.id, "QuickAccess", 11) == 0)
-                            continue;
-                        uf8::autolearn::Suggestion row{};
-                        row.linkIdx  = slot.linkIdx;
-                        row.slotName = slot.name;
-                        // Priority: engine hit > existing binding > empty
-                        auto it = hitByLink.find(slot.linkIdx);
-                        auto eit = existingByLink.find(slot.linkIdx);
-                        if (it != hitByLink.end()) {
-                            row.vst3Param  = it->second->vst3Param;
-                            row.paramName  = it->second->paramName;
-                            row.confidence = it->second->confidence;
-                            row.accepted   = true;
-                        } else if (eit != existingByLink.end() &&
-                                   eit->second->vst3Param >= 0) {
-                            row.vst3Param  = eit->second->vst3Param;
-                            auto pn = paramNameByIdx.find(row.vst3Param);
-                            row.paramName  = (pn != paramNameByIdx.end())
-                                ? pn->second : std::string();
-                            row.confidence = -1.0f;  // existing, not AL
-                            row.accepted   = true;
-                        } else {
-                            row.vst3Param  = -1;
-                            row.confidence = -1.0f;
-                            row.accepted   = false;
-                        }
-                        if (eit != existingByLink.end())
-                            row.customLabel = eit->second->customLabel;
-                        g_autoLearnSlots.push_back(std::move(row));
-                    }
-                } else {
-                    g_autoLearnSlots = std::move(engineHits);
-                }
-            } else {
-                g_autoLearnSlots.clear();
-            }
-            if (g_autoLearnSetupVpots) {
-                g_autoLearnUf8 = uf8::autolearn::suggestUf8Banks(
-                    alSrc, /* faderBankCount */ 1);
-            } else {
-                g_autoLearnUf8.clear();
-            }
-            // Generic params → faders. Appended to the same strip list so
-            // it shares the preview table + apply path. Skip any fader
-            // strip the CH<N> pass (above) already claimed so the two
-            // don't fight over the same physical fader.
-            if (g_autoLearnSetupParamFaders) {
-                using StKind = uf8::autolearn::Uf8StripSuggestion::Kind;
-                // ⛔ AND NOT A PARAM THE UC1 PASS IS ALREADY PROPOSING. The two
-                // passes read the same param list and never compared notes, so
-                // running with a CS primary offered the same parameter twice —
-                // once on a UC1 slot, once on a fader — and accepting the preview
-                // wholesale bound it in both places. The fader pass already skips
-                // a fader the CH<N> pass claimed; this is that same courtesy one
-                // level up, on the param instead of the physical control.
-                std::set<int> uc1Params;
-                for (const auto& r : g_autoLearnSlots)
-                    if (r.vst3Param >= 0) uc1Params.insert(r.vst3Param);
-                bool takenFader[2][8] = {};   // [faderBank][strip]
-                for (const auto& s : g_autoLearnUf8Strips)
-                    if (s.kind == StKind::Fader &&
-                        s.faderBank >= 0 && s.faderBank < 2 &&
-                        s.strip >= 0 && s.strip < 8)
-                        takenFader[s.faderBank][s.strip] = true;
-                auto pf = uf8::autolearn::suggestUf8ParamFaders(
-                    alSrc, /* faderBankCount */ 2);
-                for (auto& s : pf) {
-                    if (s.faderBank >= 0 && s.faderBank < 2 &&
-                        s.strip >= 0 && s.strip < 8 &&
-                        takenFader[s.faderBank][s.strip]) continue;
-                    if (s.vst3Param >= 0 && uc1Params.count(s.vst3Param)) continue;
-                    g_autoLearnUf8Strips.push_back(std::move(s));
-                }
-            }
+            fxlBuildAutoLearn_(editing, fx);
             g_autoLearnSetupOpen     = false;
             g_autoLearnPreviewPending = true;   // fires on next frame
     };
@@ -24356,10 +25889,7 @@ void drawFxLearnEditor_(ImGui_Context* ctx)
         // CS, BC, UF8, or any combination. Each section count appears
         // on its own line; empty sections collapse so the layout
         // doesn't reflow per domain.
-        const char* domainHdr =
-            (editing->domain == uf8::Domain::ChannelStrip) ? "Channel Strip" :
-            (editing->domain == uf8::Domain::BusComp)      ? "Bus Comp"      :
-                                                              "UF8-only";
+        const char* domainHdr = fxlAutoLearnDomain_(editing);
         char hdr[160];
         snprintf(hdr, sizeof(hdr),
             "AutoLearn results — %s map", domainHdr);
@@ -24377,60 +25907,7 @@ void drawFxLearnEditor_(ImGui_Context* ctx)
         // FX matching this map and bind the moved param into the PREVIEW
         // row. Mirrors the editor's click-and-turn poll; baseline was
         // snapshotted when the button armed so a stale touch can't bind.
-        if (g_alListenRow >= 0) {
-            // Resolve the armed row's bindable fields in whichever preview
-            // table it lives in — all three row types share vst3Param /
-            // paramName / confidence / accepted.
-            int*         rowParam = nullptr;
-            std::string* rowName  = nullptr;
-            float*       rowConf  = nullptr;
-            bool*        rowAcc   = nullptr;
-            auto pick = [&](auto& vec) {
-                if (g_alListenRow < static_cast<int>(vec.size())) {
-                    auto& r = vec[g_alListenRow];
-                    rowParam = &r.vst3Param; rowName = &r.paramName;
-                    rowConf  = &r.confidence; rowAcc = &r.accepted;
-                }
-            };
-            if (g_alListenKind == kAlTblStrip)      pick(g_autoLearnUf8Strips);
-            else if (g_alListenKind == kAlTblVpot)  pick(g_autoLearnUf8);
-            else                                    pick(g_autoLearnSlots);
-
-            if (!rowParam) {
-                g_alListenRow = -1;
-            } else {
-                int t = -1, f = -1, p = -1;
-                if (GetLastTouchedFX(&t, &f, &p)) {
-                    const bool changed = (t != g_alPrevTr || f != g_alPrevFx
-                                       || p != g_alPrevParam);
-                    if (changed) {
-                        MediaTrack* tr = (t == 0) ? GetMasterTrack(nullptr)
-                                       : (t > 0)  ? GetTrack(nullptr, t - 1)
-                                                  : nullptr;
-                        char fxName[256] = {};
-                        if (tr && uf8::fxIdentityName(tr, f, fxName, sizeof(fxName))
-                            && fxIsMapNamed_(tr, f, editing->match))
-                        {
-                            *rowParam = p;
-                            rowName->clear();
-                            for (const auto& pi : editing->paramSnapshot)
-                                if (pi.vst3Param == p) { *rowName = pi.name; break; }
-                            if (rowName->empty()) {
-                                char pn[128] = {};
-                                if (TrackFX_GetParamName(tr, f, p, pn, sizeof(pn)))
-                                    *rowName = pn;
-                            }
-                            *rowConf = -1.0f;  // user
-                            *rowAcc  = true;
-                            g_alListenRow = -1;   // captured — disarm
-                        }
-                        g_alPrevTr = t; g_alPrevFx = f; g_alPrevParam = p;
-                    }
-                }
-            }
-        } else {
-            g_alListenRow = -1;
-        }
+        fxlAutoLearnListenPoll_(editing);
 
         // Column-width budget shared by ALL three tables so the Param
         // column ends up the same width regardless of section. Conf and
@@ -24456,8 +25933,7 @@ void drawFxLearnEditor_(ImGui_Context* ctx)
             snprintf(comboId, sizeof(comboId), "##al_%s_param_%d", tag, rowKey);
             int comboFlags = ImGui_ComboFlags_HeightLargest;
             ImGui_SetNextItemWidth(ctx, -1.0);
-            const char* preview = (vst3Param < 0) ? "(unmapped)"
-                                                   : paramName.c_str();
+            const char* preview = fxlAlParamPreview_(vst3Param, paramName);
             // Pin the popup width so it doesn't shrink as the search
             // narrows the visible list — min.x == max.x freezes the
             // width (same fix the action picker uses). Frank 2026-06-03.
@@ -24478,28 +25954,21 @@ void drawFxLearnEditor_(ImGui_Context* ctx)
                 ImGui_InputTextWithHint(ctx, "##al_pf", "filter…",
                                         s_flt, sizeof(s_flt), nullptr, nullptr);
                 ImGui_PopItemWidth(ctx);
-                const auto fltToks = searchTokensLower_(s_flt);
                 {
                     bool sel = (vst3Param < 0); int sf = 0;
                     char clr[64];
                     snprintf(clr, sizeof(clr), "(unmapped)##al_%s_clr_%d", tag, rowKey);
-                    if (ImGui_Selectable(ctx, clr, &sel, &sf, nullptr, nullptr)) {
-                        vst3Param = -1; paramName.clear();
-                        confidence = -1.0f; accepted = false;
-                    }
+                    if (ImGui_Selectable(ctx, clr, &sel, &sf, nullptr, nullptr))
+                        fxlAlPickParam_(vst3Param, paramName, confidence, accepted, nullptr);
                 }
-                for (const auto& pi : editing->paramSnapshot) {
-                    if (!searchAllTokensCI_(fltToks, pi.name)) continue;
+                for (const FxlAlParamRow& row : fxlAlParamRows_(editing, s_flt)) {
+                    const auto& pi = *row.pi;
                     bool sel = (vst3Param == pi.vst3Param); int sf = 0;
                     char rid[300];
-                    snprintf(rid, sizeof(rid), "[%4d] %s##al_%s_opt_%d_%d",
-                             pi.vst3Param, pi.name.c_str(), tag, rowKey, pi.vst3Param);
-                    if (ImGui_Selectable(ctx, rid, &sel, &sf, nullptr, nullptr)) {
-                        if (vst3Param != pi.vst3Param) {
-                            vst3Param = pi.vst3Param; paramName = pi.name;
-                            confidence = -1.0f; accepted = true;
-                        }
-                    }
+                    snprintf(rid, sizeof(rid), "%s##al_%s_opt_%d_%d",
+                             row.label.c_str(), tag, rowKey, pi.vst3Param);
+                    if (ImGui_Selectable(ctx, rid, &sel, &sf, nullptr, nullptr))
+                        fxlAlPickParam_(vst3Param, paramName, confidence, accepted, &pi);
                 }
                 ImGui_EndCombo(ctx);
             }
@@ -24508,8 +25977,7 @@ void drawFxLearnEditor_(ImGui_Context* ctx)
         // Shared Learn cell — arms a per-row wiggle capture (see the drain
         // above). `kind` routes the captured param to the right table.
         auto alLearnCell = [&](const char* tag, int kind, int rowKey) {
-            const bool listening = (g_alListenRow == rowKey
-                                    && g_alListenKind == kind);
+            const bool listening = fxlAlListening_(kind, rowKey);
             char lid[64];
             snprintf(lid, sizeof(lid),
                      listening ? "wiggle…##al_%s_lrn_%d"
@@ -24521,20 +25989,7 @@ void drawFxLearnEditor_(ImGui_Context* ctx)
                 ImGui_PushStyleColor(ctx, ImGui_Col_ButtonActive,  0x55AAFFFF);
                 pushed = 3;
             }
-            if (ImGui_Button(ctx, lid, nullptr, nullptr)) {
-                if (listening) {
-                    g_alListenRow = -1;
-                } else {
-                    g_alListenRow  = rowKey;
-                    g_alListenKind = kind;
-                    int t = -1, f = -1, p = -1;
-                    if (GetLastTouchedFX(&t, &f, &p)) {
-                        g_alPrevTr = t; g_alPrevFx = f; g_alPrevParam = p;
-                    } else {
-                        g_alPrevTr = -1; g_alPrevFx = -1; g_alPrevParam = -1;
-                    }
-                }
-            }
+            if (ImGui_Button(ctx, lid, nullptr, nullptr)) fxlAlToggleLearn_(kind, rowKey);
             if (pushed) ImGui_PopStyleColor(ctx, &pushed);
         };
 
@@ -24556,16 +26011,8 @@ void drawFxLearnEditor_(ImGui_Context* ctx)
             // two SSL slots both bound to the same VST3 param, almost
             // always unintended. Unmapped rows (vst3Param < 0) are
             // skipped so the count isn't inflated by every empty row.
-            std::unordered_map<int, int> slotHits;
-            std::unordered_map<int, int> paramHits;
-            for (const auto& s : g_autoLearnSlots) {
-                if (!s.accepted) continue;
-                ++slotHits[s.linkIdx];
-                if (s.vst3Param >= 0) ++paramHits[s.vst3Param];
-            }
-            int paramConflicts = 0;
-            for (const auto& [_, n] : paramHits)
-                if (n > 1) ++paramConflicts;
+            std::unordered_map<int, int> paramHits = fxlAlParamHits_();
+            const int paramConflicts = fxlAlConflicts_(paramHits);
             if (paramConflicts > 0) {
                 char warn[200];
                 snprintf(warn, sizeof(warn),
@@ -24598,9 +26045,7 @@ void drawFxLearnEditor_(ImGui_Context* ctx)
                     // Conflict tint — translucent red row bg when this
                     // row's bound param is also bound by another
                     // accepted row.
-                    const bool rowConflict = s.accepted &&
-                        s.vst3Param >= 0 &&
-                        paramHits[s.vst3Param] > 1;
+                    const bool rowConflict = fxlAlRowConflict_(s, paramHits);
                     if (rowConflict) {
                         // Translucent red row bg (RGBA 0xRRGGBBAA).
                         int rowBgTarget = ImGui_TableBgTarget_RowBg0;
@@ -24640,7 +26085,7 @@ void drawFxLearnEditor_(ImGui_Context* ctx)
                         // rendered EMPTY instead of showing what fits (Frank
                         // 2026-08-12: "nicht einfach alles ausgeblendet …
                         // einfach nur so viele Zeichen schlucken wie möglich").
-                        constexpr size_t kSlotLabelMax = 12;
+                        constexpr size_t kSlotLabelMax = kFxlSlotLabelMax;
                         char editBuf[kSlotLabelMax + 1] = {0};
                         std::strncpy(editBuf, s.customLabel.c_str(), kSlotLabelMax);
                         char inpId[48];
@@ -24651,11 +26096,7 @@ void drawFxLearnEditor_(ImGui_Context* ctx)
                                 s.slotName.c_str(),
                                 editBuf, sizeof(editBuf),
                                 nullptr, nullptr))
-                        {
-                            s.customLabel = editBuf;
-                            if (s.customLabel.size() > kSlotLabelMax)
-                                s.customLabel.resize(kSlotLabelMax);
-                        }
+                            fxlAlSetSlotLabel_(s, editBuf);
                     }
 
                     // Param dropdown — every snapshotted param + an
@@ -24668,9 +26109,7 @@ void drawFxLearnEditor_(ImGui_Context* ctx)
                                  "##al_param_%d", static_cast<int>(i));
                         int comboFlags = ImGui_ComboFlags_HeightLargest;
                         ImGui_SetNextItemWidth(ctx, -1.0);
-                        const char* paramPreview = (s.vst3Param < 0)
-                            ? "(unmapped)"
-                            : s.paramName.c_str();
+                        const char* paramPreview = fxlAlParamPreview_(s.vst3Param, s.paramName);
                         // Pin the popup width so it doesn't shrink as the
                         // search narrows the list (Frank 2026-06-03).
                         const double kAlParamComboW = scaleW_(ctx, 320.0);
@@ -24699,9 +26138,6 @@ void drawFxLearnEditor_(ImGui_Context* ctx)
                                 s_paramFilter, sizeof(s_paramFilter),
                                 nullptr, nullptr);
                             ImGui_PopItemWidth(ctx);
-                            const auto fltToks =
-                                searchTokensLower_(s_paramFilter);
-
                             // (unmapped) entry first — clears the row.
                             {
                                 bool sel = (s.vst3Param < 0);
@@ -24712,40 +26148,25 @@ void drawFxLearnEditor_(ImGui_Context* ctx)
                                     static_cast<int>(i));
                                 if (ImGui_Selectable(ctx, clrId, &sel,
                                         &sf, nullptr, nullptr))
-                                {
-                                    s.vst3Param = -1;
-                                    s.paramName.clear();
-                                    s.confidence = -1.0f;
-                                    s.accepted = false;
-                                }
+                                    fxlAlPickParam_(s.vst3Param, s.paramName, s.confidence, s.accepted, nullptr);
                             }
 
-                            for (const auto& pi :
-                                 editing->paramSnapshot)
+                            for (const FxlAlParamRow& row : fxlAlParamRows_(editing, s_paramFilter))
                             {
-                                if (!searchAllTokensCI_(fltToks, pi.name))
-                                    continue;
+                                const auto& pi = *row.pi;
                                 bool sel = (s.vst3Param == pi.vst3Param);
                                 int sf = 0;
                                 char rowId[300];
                                 snprintf(rowId, sizeof(rowId),
-                                    "[%4d] %s##al_paramopt_%d_%d",
-                                    pi.vst3Param, pi.name.c_str(),
+                                    "%s##al_paramopt_%d_%d",
+                                    row.label.c_str(),
                                     static_cast<int>(i), pi.vst3Param);
+                                // Picking a param implicitly opts the row in
+                                // so the user doesn't have to also tick the
+                                // checkbox (fxlAlPickParam_).
                                 if (ImGui_Selectable(ctx, rowId, &sel,
                                         &sf, nullptr, nullptr))
-                                {
-                                    if (s.vst3Param != pi.vst3Param) {
-                                        s.vst3Param  = pi.vst3Param;
-                                        s.paramName  = pi.name;
-                                        s.confidence = -1.0f; // user
-                                        // Auto-accept: picking a param
-                                        // implicitly opts the row in
-                                        // so the user doesn't have to
-                                        // also tick the checkbox.
-                                        s.accepted   = true;
-                                    }
-                                }
+                                    fxlAlPickParam_(s.vst3Param, s.paramName, s.confidence, s.accepted, &pi);
                             }
                             ImGui_EndCombo(ctx);
                         }
@@ -24754,18 +26175,10 @@ void drawFxLearnEditor_(ImGui_Context* ctx)
                     // Conf — original AutoLearn strength, OR "User"
                     // when either dropdown above was manually changed.
                     ImGui_TableNextColumn(ctx);
-                    if (s.confidence < 0.0f) {
-                        ImGui_TextColored(ctx, 0xC0C0FFFF, "User");
-                    } else {
+                    {
                         char confBuf[16];
-                        snprintf(confBuf, sizeof(confBuf), "%.0f%%",
-                                 static_cast<double>(s.confidence) * 100.0);
-                        if (s.confidence >= 0.9f)
-                            ImGui_TextColored(ctx, 0x80FF80FF, confBuf);
-                        else if (s.confidence >= 0.7f)
-                            ImGui_TextColored(ctx, 0xFFFF80FF, confBuf);
-                        else
-                            ImGui_TextColored(ctx, 0xFF8080FF, confBuf);
+                        const int confCol = fxlAlConf_(s.confidence, confBuf, sizeof(confBuf));
+                        ImGui_TextColored(ctx, confCol, confBuf);
                     }
 
                     // Learn — wiggle a control on the live plug-in to bind
@@ -24774,8 +26187,8 @@ void drawFxLearnEditor_(ImGui_Context* ctx)
                     // a live FX instance (Quick Learn floats one).
                     ImGui_TableNextColumn(ctx);
                     {
-                        const bool listening = (g_alListenRow ==
-                                                static_cast<int>(i));
+                        // The slot rows' key is their place in the table.
+                        const bool listening = fxlAlListening_(kAlTblSlot, static_cast<int>(i));
                         char lrnId[48];
                         snprintf(lrnId, sizeof(lrnId),
                                  listening ? "wiggle…##al_learn_%d"
@@ -24791,24 +26204,8 @@ void drawFxLearnEditor_(ImGui_Context* ctx)
                                                  0x55AAFFFF);
                             pushed = 3;
                         }
-                        if (ImGui_Button(ctx, lrnId, nullptr, nullptr)) {
-                            if (listening) {
-                                g_alListenRow = -1;       // toggle off
-                            } else {
-                                g_alListenRow = static_cast<int>(i);
-                                g_alListenKind = kAlTblSlot;
-                                // Baseline the current touch so a stale
-                                // prior wiggle doesn't bind instantly.
-                                int t = -1, f = -1, p = -1;
-                                if (GetLastTouchedFX(&t, &f, &p)) {
-                                    g_alPrevTr = t; g_alPrevFx = f;
-                                    g_alPrevParam = p;
-                                } else {
-                                    g_alPrevTr = -1; g_alPrevFx = -1;
-                                    g_alPrevParam = -1;
-                                }
-                            }
-                        }
+                        if (ImGui_Button(ctx, lrnId, nullptr, nullptr))
+                            fxlAlToggleLearn_(kAlTblSlot, static_cast<int>(i));
                         if (pushed) ImGui_PopStyleColor(ctx, &pushed);
                     }
                 }
@@ -24841,16 +26238,6 @@ void drawFxLearnEditor_(ImGui_Context* ctx)
                 ImGui_TableSetupColumn(ctx, "Learn",    &wF5, &iW, nullptr);
                 ImGui_TableHeadersRow(ctx);
 
-                using Kind = uf8::autolearn::Uf8StripSuggestion::Kind;
-                auto kindStr = [](Kind k) {
-                    switch (k) {
-                        case Kind::Fader: return "Fader";
-                        case Kind::Cut:   return "Mute";
-                        case Kind::Solo:  return "Solo";
-                        case Kind::Sel:   return "Sel";
-                    }
-                    return "?";
-                };
                 for (size_t i = 0; i < g_autoLearnUf8Strips.size(); ++i) {
                     auto& s = g_autoLearnUf8Strips[i];
                     ImGui_TableNextRow(ctx, nullptr, nullptr);
@@ -24862,34 +26249,22 @@ void drawFxLearnEditor_(ImGui_Context* ctx)
                     ImGui_Checkbox(ctx, cbId, &s.accepted);
 
                     ImGui_TableNextColumn(ctx);
-                    char posBuf[64];
-                    snprintf(posBuf, sizeof(posBuf),
-                        "Bank %d - %s %d",
-                        s.faderBank + 1, kindStr(s.kind), s.strip + 1);
-                    ImGui_Text(ctx, posBuf);
+                    ImGui_Text(ctx, fxlAlStripPos_(s).c_str());
 
                     ImGui_TableNextColumn(ctx);
-                    alParamCombo("strip", 1000 + static_cast<int>(i),
+                    alParamCombo("strip", fxlAlRowKey_(kAlTblStrip, static_cast<int>(i)),
                                  s.vst3Param, s.paramName,
                                  s.confidence, s.accepted);
 
                     ImGui_TableNextColumn(ctx);
-                    if (s.confidence < 0.0f) {
-                        ImGui_TextColored(ctx, 0xC0C0FFFF, "User");
-                    } else {
+                    {
                         char confBuf[16];
-                        snprintf(confBuf, sizeof(confBuf), "%.0f%%",
-                                 static_cast<double>(s.confidence) * 100.0);
-                        if (s.confidence >= 0.9f)
-                            ImGui_TextColored(ctx, 0x80FF80FF, confBuf);
-                        else if (s.confidence >= 0.7f)
-                            ImGui_TextColored(ctx, 0xFFFF80FF, confBuf);
-                        else
-                            ImGui_TextColored(ctx, 0xFF8080FF, confBuf);
+                        const int confCol = fxlAlConf_(s.confidence, confBuf, sizeof(confBuf));
+                        ImGui_TextColored(ctx, confCol, confBuf);
                     }
 
                     ImGui_TableNextColumn(ctx);
-                    alLearnCell("strip", kAlTblStrip, 1000 + static_cast<int>(i));
+                    alLearnCell("strip", kAlTblStrip, fxlAlRowKey_(kAlTblStrip, static_cast<int>(i)));
                 }
                 ImGui_EndTable(ctx);
             }
@@ -24936,41 +26311,22 @@ void drawFxLearnEditor_(ImGui_Context* ctx)
                     // (≥9-control plug-ins); for normal 1-fader-bank
                     // maps the prefix stays hidden — Frank 2026-05-24.
                     ImGui_TableNextColumn(ctx);
-                    char posBuf[64];
-                    if (u.faderBank > 0) {
-                        snprintf(posBuf, sizeof(posBuf),
-                            "FB %c · Bank %d - V-Pot %d",
-                            (char)('A' + u.faderBank),
-                            u.vpotBank + 1, u.strip + 1);
-                    } else {
-                        snprintf(posBuf, sizeof(posBuf),
-                            "Bank %d - V-Pot %d",
-                            u.vpotBank + 1, u.strip + 1);
-                    }
-                    ImGui_Text(ctx, posBuf);
+                    ImGui_Text(ctx, fxlAlVpotPos_(u).c_str());
 
                     ImGui_TableNextColumn(ctx);
-                    alParamCombo("vpot", 2000 + static_cast<int>(i),
+                    alParamCombo("vpot", fxlAlRowKey_(kAlTblVpot, static_cast<int>(i)),
                                  u.vst3Param, u.paramName,
                                  u.confidence, u.accepted);
 
                     ImGui_TableNextColumn(ctx);
-                    if (u.confidence < 0.0f) {
-                        ImGui_TextColored(ctx, 0xC0C0FFFF, "User");
-                    } else {
+                    {
                         char confBuf[16];
-                        snprintf(confBuf, sizeof(confBuf), "%.0f%%",
-                                 static_cast<double>(u.confidence) * 100.0);
-                        if (u.confidence >= 0.9f)
-                            ImGui_TextColored(ctx, 0x80FF80FF, confBuf);
-                        else if (u.confidence >= 0.7f)
-                            ImGui_TextColored(ctx, 0xFFFF80FF, confBuf);
-                        else
-                            ImGui_TextColored(ctx, 0xFF8080FF, confBuf);
+                        const int confCol = fxlAlConf_(u.confidence, confBuf, sizeof(confBuf));
+                        ImGui_TextColored(ctx, confCol, confBuf);
                     }
 
                     ImGui_TableNextColumn(ctx);
-                    alLearnCell("vpot", kAlTblVpot, 2000 + static_cast<int>(i));
+                    alLearnCell("vpot", kAlTblVpot, fxlAlRowKey_(kAlTblVpot, static_cast<int>(i)));
                 }
                 ImGui_EndTable(ctx);
             }
@@ -24983,75 +26339,7 @@ void drawFxLearnEditor_(ImGui_Context* ctx)
 
         // Apply / Cancel buttons.
         if (ImGui_Button(ctx, "Apply##al_apply", nullptr, nullptr)) {
-            // Write accepted UC1 slot suggestions into the map.
-            UserPluginMap copy = *editing;
-            for (const auto& s : g_autoLearnSlots) {
-                // Skip empty / unchecked rows. customLabel-only edits
-                // without a param binding have nothing to anchor to on
-                // the scribble strip, so we drop them too.
-                if (!s.accepted || s.vst3Param < 0) continue;
-                // ⛔ UPDATE THE SLOT, DO NOT REPLACE IT. A UserLinkSlot carries
-                // `modLayers` (Option / Control / Ctrl+Opt) and `pushSteps`
-                // besides its Normal binding. The old code erased the whole slot
-                // and pushed a fresh, value-initialised one — so accepting a
-                // suggestion for a control you had hand-tuned on a modifier
-                // layer silently threw that layer away, and nothing said so
-                // (Frank 2026-09-03). AutoLearn only ever proposes for the
-                // NORMAL layer, so that is the only thing it is entitled to
-                // write. Touch the three base fields and leave the rest of the
-                // slot exactly as the user built it.
-                auto it = std::find_if(copy.slots.begin(), copy.slots.end(),
-                    [&](const UserLinkSlot& us) { return us.linkIdx == s.linkIdx; });
-                if (it == copy.slots.end()) {
-                    uf8::UserLinkSlot ns{};
-                    ns.linkIdx = s.linkIdx;
-                    copy.slots.push_back(std::move(ns));
-                    it = copy.slots.end() - 1;
-                }
-                it->vst3Param   = s.vst3Param;
-                it->inverted    = false;
-                it->customLabel = s.customLabel;
-            }
-            // Write accepted UF8 V-Pot bank suggestions.
-            for (const auto& u : g_autoLearnUf8) {
-                if (!u.accepted) continue;
-                const int fb = std::clamp(u.faderBank, 0,
-                    uf8::kUserUf8FaderBankCount - 1);
-                const int vb = std::clamp(u.vpotBank, 0,
-                    uf8::kUserUf8VpotBankCount - 1);
-                const int st = std::clamp(u.strip, 0, 7);
-                applyAutoLearnVpotSlot_(copy, fb, vb, st, u.vst3Param);
-            }
-            // Write accepted UF8 strip-control suggestions.
-            using StKind = uf8::autolearn::Uf8StripSuggestion::Kind;
-            for (const auto& s : g_autoLearnUf8Strips) {
-                if (!s.accepted) continue;
-                const int fb = std::clamp(s.faderBank, 0,
-                    uf8::kUserUf8FaderBankCount - 1);
-                const int st = std::clamp(s.strip, 0, 7);
-                auto& sb = copy.uf8.strips[fb][st];
-                switch (s.kind) {
-                    case StKind::Fader:
-                        applyAutoLearnFaderSlot_(copy, fb, st, s.vst3Param);
-                        break;
-                    case StKind::Cut:  sb.cutVst3Param  = s.vst3Param; break;
-                    case StKind::Solo: sb.soloVst3Param = s.vst3Param; break;
-                    case StKind::Sel:  sb.selVst3Param  = s.vst3Param; break;
-                }
-            }
-            // The UF8 layer is earned HERE, by an accepted UF8 row — not by
-            // the Setup dialog offering one (see the note on wantUf8 in Run).
-            for (const auto& u : g_autoLearnUf8)
-                if (u.accepted) { copy.uf8Mode = true; break; }
-            if (!copy.uf8Mode)
-                for (const auto& sg : g_autoLearnUf8Strips)
-                    if (sg.accepted) { copy.uf8Mode = true; break; }
-            uf8::user_plugins::upsert(std::move(copy));
-            persistAndReport_();
-            // Re-resolve editing pointer after upsert.
-            for (const auto& m : user_plugins::get().maps) {
-                if (m.match == g_editingMatch) { editing = &m; break; }
-            }
+            fxlApplyAutoLearn_(editing);
             g_autoLearnOpen = false;
             ImGui_CloseCurrentPopup(ctx);
         }
@@ -25062,17 +26350,9 @@ void drawFxLearnEditor_(ImGui_Context* ctx)
         }
         ImGui_SameLine(ctx, nullptr, nullptr);
         // Select All / Deselect All helpers.
-        if (ImGui_SmallButton(ctx, "All##al_all")) {
-            for (auto& s : g_autoLearnSlots) s.accepted = true;
-            for (auto& u : g_autoLearnUf8) u.accepted = true;
-            for (auto& s : g_autoLearnUf8Strips) s.accepted = true;
-        }
+        if (ImGui_SmallButton(ctx, "All##al_all")) fxlAlAcceptAll_(true);
         ImGui_SameLine(ctx, nullptr, nullptr);
-        if (ImGui_SmallButton(ctx, "None##al_none")) {
-            for (auto& s : g_autoLearnSlots) s.accepted = false;
-            for (auto& u : g_autoLearnUf8) u.accepted = false;
-            for (auto& s : g_autoLearnUf8Strips) s.accepted = false;
-        }
+        if (ImGui_SmallButton(ctx, "None##al_none")) fxlAlAcceptAll_(false);
 
         ImGui_EndPopup(ctx);
     }
@@ -25616,15 +26896,14 @@ void drawFxLearnEditor_(ImGui_Context* ctx)
             ImGui_Separator(ctx);
             ImGui_Spacing(ctx);
 
-            const bool isBc =
-                (editing->domain == uf8::Domain::BusComp);
-            const int     which  = isBc ? 0 : 1;
-            const double* bp     = isBc ? uf8::kBcVuBpDb  : uf8::kLedsBpDb;
-            const int     nCal   = isBc ? uf8::kBcVuBpCount : uf8::kLedsBpCount;
-            const double* curArr = isBc ? editing->metering.grBcVuCalDb
-                                        : editing->metering.grLedsCalDb;
-            const double* rawArr = isBc ? editing->metering.grBcVuRawDb
-                                        : editing->metering.grLedsRawDb;
+            // Which of the two tables the map has, and its arrays.
+            const FxlGrCalTable tb = fxlGrCalTable_(editing);
+            const bool    isBc   = tb.isBc;
+            const int     which  = tb.which;
+            const double* bp     = tb.bp;
+            const int     nCal   = tb.n;
+            const double* curArr = tb.cur;
+            const double* rawArr = tb.raw;
             const char*   title  = isBc
                 ? "VU Cal — BC mechanical needle ticks"
                 : "GR Cal — DYN LEDs + UF8 GR row segments";
@@ -25648,46 +26927,8 @@ void drawFxLearnEditor_(ImGui_Context* ctx)
             // sample at the moment of the click is noise. A short running mean
             // over the frames the editor is drawing anyway costs nothing and
             // makes the captured point repeatable. -1 = nothing to read.
-            static double s_grSmooth = -1.0;
-            static std::string s_grSmoothMatch;
-            double liveRaw = -1.0;
-            {
-                bool  haveRaw = false;
-                double rawDb  = 0.0;
-                const int grParam = editing->metering.grVst3Param;
-                if (fx.ok && grParam >= 0) {
-                    char fbuf[64] = {0};
-                    if (TrackFX_GetFormattedParamValue(fx.tr, fx.fxIdx, grParam,
-                                                       fbuf, sizeof(fbuf))
-                        && fbuf[0]) rawDb = std::atof(fbuf);
-                    else {
-                        double mn = 0.0, mx = 0.0;
-                        rawDb = TrackFX_GetParam(fx.tr, fx.fxIdx, grParam, &mn, &mx);
-                    }
-                    haveRaw = true;
-                } else if (fx.ok) {
-                    char buf[64] = {0};
-                    if (TrackFX_GetNamedConfigParm(fx.tr, fx.fxIdx,
-                            "GainReduction_dB", buf, sizeof(buf))) {
-                        rawDb = std::atof(buf);
-                        haveRaw = true;
-                    }
-                }
-                if (haveRaw) {
-                    const double shifted = rawDb + editing->metering.grOffsetDb;
-                    liveRaw = (shifted < 0) ? -shifted : shifted;
-                    // Restart the mean when the edited map changes, or the
-                    // first capture on a new plug-in inherits the old one's.
-                    if (s_grSmoothMatch != g_editingMatch || s_grSmooth < 0.0) {
-                        s_grSmoothMatch = g_editingMatch;
-                        s_grSmooth = liveRaw;
-                    } else {
-                        s_grSmooth += (liveRaw - s_grSmooth) * 0.15;
-                    }
-                } else {
-                    s_grSmooth = -1.0;
-                }
-            }
+            fxlGrSmoothTick_(editing, fx);
+            const double s_grSmooth = g_grSmooth;
 
             ImGui_Spacing(ctx);
 
@@ -25716,11 +26957,9 @@ void drawFxLearnEditor_(ImGui_Context* ctx)
                                      nullptr, nullptr, nullptr))
                 {
                     for (int i = 0; i < nCal; ++i) {
-                        char hdrLbl[32];
-                        snprintf(hdrLbl, sizeof(hdrLbl), "%g dB", bp[i]);
                         int    wf = wFixed;
                         double cw = colW;
-                        ImGui_TableSetupColumn(ctx, hdrLbl, &wf, &cw, nullptr);
+                        ImGui_TableSetupColumn(ctx, fxlGrCalHead_(bp[i]).c_str(), &wf, &cw, nullptr);
                     }
                     ImGui_TableHeadersRow(ctx);
 
@@ -25737,14 +26976,8 @@ void drawFxLearnEditor_(ImGui_Context* ctx)
                             double bw = colW - scaleW_(ctx, 8.0), bh = 0.0;
                             if (ImGui_Button(ctx, capId, &bw, &bh))
                                 captureGrCal_(which, i, s_grSmooth);
-                            if (ImGui_IsItemHovered(ctx, nullptr)) {
-                                char tip[240];
-                                snprintf(tip, sizeof(tip),
-                                    "Press while the plug-in's own meter shows "
-                                    "%g dB.\nIt is reporting %.2f dB right now.",
-                                    bp[i], s_grSmooth);
-                                ImGui_SetTooltip(ctx, tip);
-                            }
+                            if (ImGui_IsItemHovered(ctx, nullptr))
+                                ImGui_SetTooltip(ctx, fxlGrCalSetTip_(bp[i], s_grSmooth).c_str());
                         } else {
                             ImGui_TextDisabled(ctx, "Set");
                         }
@@ -25755,9 +26988,7 @@ void drawFxLearnEditor_(ImGui_Context* ctx)
                     ImGui_TableNextRow(ctx, nullptr, nullptr);
                     for (int i = 0; i < nCal; ++i) {
                         ImGui_TableSetColumnIndex(ctx, i);
-                        char stateTxt[48];
-                        snprintf(stateTxt, sizeof(stateTxt), "at %.2f", effBp[i]);
-                        ImGui_TextDisabled(ctx, stateTxt);
+                        ImGui_TextDisabled(ctx, fxlGrCalAt_(effBp[i]).c_str());
                     }
 
                     // Row 3: measured columns get their forget button, derived
@@ -25805,106 +27036,11 @@ void drawFxLearnEditor_(ImGui_Context* ctx)
             // not, which reads as a dead control (Frank 2026-09-09). Mirrors
             // readGr step for step now: source, +offset, |abs|, per-plug-in
             // cal, then the device table.
-            if (fx.ok) {
-                bool  haveRaw = false;
-                double rawDb  = 0.0;
-                const int grParam = editing->metering.grVst3Param;
-                if (grParam >= 0) {
-                    char fbuf[64] = {0};
-                    if (TrackFX_GetFormattedParamValue(fx.tr, fx.fxIdx, grParam,
-                                                       fbuf, sizeof(fbuf))
-                        && fbuf[0]) {
-                        rawDb = std::atof(fbuf);
-                    } else {
-                        double mn = 0.0, mx = 0.0;
-                        rawDb = TrackFX_GetParam(fx.tr, fx.fxIdx, grParam, &mn, &mx);
-                    }
-                    haveRaw = true;
-                } else {
-                    char buf[64] = {0};
-                    if (TrackFX_GetNamedConfigParm(fx.tr, fx.fxIdx,
-                            "GainReduction_dB", buf, sizeof(buf))) {
-                        rawDb = std::atof(buf);
-                        haveRaw = true;
-                    }
-                }
-                if (haveRaw) {
-                    const double offDb = editing->metering.grOffsetDb;
-                    const double shifted = rawDb + offDb;
-                    const double absV  = (shifted < 0) ? -shifted : shifted;
-                    // Resolved exactly as the device cache resolves it, both
-                    // halves together — the whole point of this line is that it
-                    // agrees with the hardware.
-                    double effBp[6], effOff[6];
-                    uf8::grResolveCalibration(
-                        bp,
-                        isBc ? editing->metering.grBcVuRawDb
-                             : editing->metering.grLedsRawDb,
-                        curArr, nCal, effBp, effOff);
-                    const double calV  = uf8::applyGrCalibration(
-                        absV, effBp, effOff, nCal);
-                    // The device table applies to the BC needle only; the LED /
-                    // UF8-row scale has its own, on the other section.
-                    double devCal[6];
-                    const int devSec = isBc ? 0 : 1;
-                    for (int i = 0; i < nCal; ++i)
-                        devCal[i] = reasixty_uc1CalEffective(devSec, i);
-                    const double outV = uf8::applyGrCalibration(
-                        calV, bp, devCal, nCal);   // device table is at the ticks
-                    char liveBuf[240];
-                    snprintf(liveBuf, sizeof(liveBuf),
-                        "Live:  plug-in %+.2f  %s|abs| %.2f  ->  map cal %.2f  "
-                        "->  on-device %.2f dB",
-                        rawDb,
-                        (offDb != 0.0) ? "-> offset " : "-> ",
-                        absV, calV, outV);
-                    ImGui_TextColored(ctx, 0xFFC080FF, liveBuf);
-                } else {
-                    // ⛔ NAME THE INSTANCE WE ASKED. "Doesn't expose the host
-                    // extension" is a claim about the PLUG-IN, and we are in no
-                    // position to make it: the editor reads whichever instance
-                    // the selector points at, which is the FIRST match on the
-                    // master or any track, not necessarily the one whose window
-                    // is open. Frank 2026-09-09 had REAPER's own meter showing
-                    // gain reduction in yellow while this line said the plug-in
-                    // had none, and the message gave him nothing to go on.
-                    char where[256] = {};
-                    const int trNo = static_cast<int>(
-                        GetMediaTrackInfo_Value(fx.tr, "IP_TRACKNUMBER"));
-                    if (trNo > 0) {
-                        char trName[128] = {};
-                        GetTrackName(fx.tr, trName, sizeof(trName));
-                        if (trName[0])
-                            snprintf(where, sizeof(where), "Track %d '%s'",
-                                     trNo, trName);
-                        else
-                            snprintf(where, sizeof(where), "Track %d", trNo);
-                    } else {
-                        snprintf(where, sizeof(where), "Master");
-                    }
-                    char fxName[512] = {};
-                    uf8::fxIdentityName(fx.tr, fx.fxIdx, fxName, sizeof(fxName));
-                    if (const std::string rn = reasixty_fxUserRename(fx.tr, fx.fxIdx); !rn.empty())
-                        snprintf(fxName, sizeof(fxName), "%s", rn.c_str());
-                    // An OFFLINE or bypassed FX has no live instance to ask, so
-                    // the host extension answers nothing — indistinguishable
-                    // from "this plug-in cannot do GR" unless we say so.
-                    const char* state =
-                        TrackFX_GetOffline(fx.tr, fx.fxIdx)  ? " It is OFFLINE."
-                      : !TrackFX_GetEnabled(fx.tr, fx.fxIdx) ? " It is bypassed."
-                      :                                        "";
-                    char msg[1000];
-                    snprintf(msg, sizeof(msg),
-                        "Live: no GR reading from %s / FX %d  '%s'.%s "
-                        "That instance answers no GainReduction_dB; if the one "
-                        "you are watching is elsewhere, pick it in the instance "
-                        "selector above.",
-                        where, fx.fxIdx + 1, fxName, state);
-                    ImGui_TextDisabled(ctx, msg);
-                }
-            } else {
-                ImGui_TextDisabled(ctx,
-                    "Live: insert a matching plug-in to see the reading.");
+            {
+                bool liveIsReading = false;
+                const std::string liveLine = fxlGrCalLive_(editing, fx, &liveIsReading);
+                if (liveIsReading) ImGui_TextColored(ctx, 0xFFC080FF, liveLine.c_str());
+                else               ImGui_TextDisabled(ctx, liveLine.c_str());
             }
         }
 
@@ -25929,7 +27065,6 @@ void drawFxLearnEditor_(ImGui_Context* ctx)
         if (!haveParamSource) {
             ImGui_TextDisabled(ctx, "Insert a matching FX to list its params.");
         } else {
-            char hint[256];
             if (!fx.ok) {
                 ImGui_TextColored(ctx, 0xC0C0FFFF,
                     "Param list from stored snapshot — drag to bind.");
@@ -25937,35 +27072,12 @@ void drawFxLearnEditor_(ImGui_Context* ctx)
                     "Wiggle listen needs a live FX.");
                 ImGui_Spacing(ctx);
             }
-            if (g_listeningLinkIdx >= 0 && topo) {
-                const LinkSlot* listenSlot =
-                    findSlotByLinkIdx(*topo, g_listeningLinkIdx);
-                snprintf(hint, sizeof(hint),
-                    "Listening for: %s\n"
-                    "  - click a parameter below, OR\n"
-                    "  - wiggle the control in the plug-in window",
-                    listenSlot ? listenSlot->name : "(slot)");
-                ImGui_TextColored(ctx, 0xFFE040FF, hint);
-            } else if (g_listeningUf8.active()) {
-                const char* kindLbl = "?";
-                switch (g_listeningUf8.kind) {
-                    case 0 /*Fader*/:      kindLbl = "Fader";      break;
-                    case 1 /*VPot*/:       kindLbl = "V-Pot";      break;
-                    case 3 /*SoloBtn*/:    kindLbl = "Solo";       break;
-                    case 4 /*CutBtn*/:     kindLbl = "Cut";        break;
-                    case 5 /*SelBtn*/:     kindLbl = "Sel";        break;
-                    default: break;
-                }
-                snprintf(hint, sizeof(hint),
-                    "Listening for UF8 %s strip %d\n"
-                    "  - click a parameter below, OR\n"
-                    "  - wiggle the control in the plug-in window",
-                    kindLbl, g_listeningUf8.strip + 1);
-                ImGui_TextColored(ctx, 0xFFE040FF, hint);
-            } else {
-                ImGui_TextDisabled(ctx,
-                    "Drag a param onto a slot, or click a slot to start "
-                    "listening.");
+            {
+                // Lit while a UC1 or UF8 control listens.
+                bool hintLit = false;
+                const std::string hint = fxlListenHint_(topo, &hintLit);
+                if (hintLit) ImGui_TextColored(ctx, 0xFFE040FF, hint.c_str());
+                else         ImGui_TextDisabled(ctx, hint.c_str());
             }
             ImGui_Spacing(ctx);
 
@@ -25990,108 +27102,7 @@ void drawFxLearnEditor_(ImGui_Context* ctx)
             // params render as Disabled in the list (Frank 2026-05-09:
             // greys-out so the user sees what's free to grab) and the
             // suffix tells them where it's currently mapped.
-            std::unordered_map<int, std::string> usedBy;
-            auto noteUse_ = [&](int vp, std::string lbl) {
-                if (vp < 0) return;
-                auto it = usedBy.find(vp);
-                if (it == usedBy.end()) {
-                    usedBy.emplace(vp, std::move(lbl));
-                } else {
-                    // Multi-bound param: keep first label, append "+" so
-                    // the user knows there's more than one binding.
-                    if (it->second.find('+') == std::string::npos)
-                        it->second += " (+)";
-                }
-            };
-            // In the UF1 view the list must describe the UF1, not the UC1: it
-            // showed (and DISABLED) every param bound on the UC1 while the user
-            // was mapping the UF1, which both named the wrong device and blocked
-            // params that are free on this surface. The HUD's UF1 list already
-            // marks only UF1 bindings — match it (Frank 2026-08-09).
-            if (s_mockup == 2) {
-                auto noteUf1_ = [&](const std::vector<uf8::UserUf1Slot>& v,
-                                    const char* what) {
-                    for (const auto& sl : v) {
-                        if (sl.vst3Param < 0 || sl.pos < 0) continue;
-                        char buf[64];
-                        snprintf(buf, sizeof(buf), "UF1 %s p%d.%d", what,
-                                 sl.pos / uf8::kUserUf1PerPage + 1,
-                                 sl.pos % uf8::kUserUf1PerPage + 1);
-                        noteUse_(sl.vst3Param, buf);
-                    }
-                };
-                noteUf1_(editing->uf1.vpots,    "V-Pot");
-                noteUf1_(editing->uf1.softKeys, "Soft-key");
-            } else {
-            // Slot list is empty for UF8-only maps (no schematic).
-            if (topo) {
-                for (const auto& slt : editing->slots) {
-                    const LinkSlot* bs = findSlotByLinkIdx(*topo, slt.linkIdx);
-                    noteUse_(slt.vst3Param,
-                             bs && bs->name ? bs->name : "(slot)");
-                }
-            }
-            // ⇨ EIN FORMAT FÜR BEIDE LISTEN. Diese Spalte und die des Learn-HUD
-            // beantworten dieselbe Frage, also lesen sie sich gleich:
-            // "V-Pot fb.bank.strip", "Fader fb.strip" (hudBuildUsedBy_,
-            // SettingsScreen.cpp:14028). Vorher stand hier "UF8 Fader fb 1 str 1"
-            // und im HUD "Fader 1.1" — zwei Schreibweisen für eine Sache, an zwei
-            // Fenstern desselben Features (Frank 2026-09-04: "KONSISTENZ").
-            // Wer eine der beiden anfasst, fasst die andere mit an.
-            for (int fb = 0; fb < uf8::kUserUf8FaderBankCount; ++fb) {
-                for (int vb = 0; vb < uf8::kUserUf8VpotBankCount; ++vb) {
-                    for (int s = 0; s < 8; ++s) {
-                        const auto& bs =
-                            editing->uf8.banks.banks[fb][vb][s];
-                        if (bs.vst3Param < 0) continue;
-                        char buf[64];
-                        snprintf(buf, sizeof(buf), "V-Pot %d.%d.%d",
-                                      fb + 1, vb + 1, s + 1);
-                        noteUse_(bs.vst3Param, buf);
-                    }
-                }
-            }
-            for (int fb = 0; fb < uf8::kUserUf8FaderBankCount; ++fb) {
-                for (int s = 0; s < 8; ++s) {
-                    const auto& sb = editing->uf8.strips[fb][s];
-                    char buf[64];
-                    snprintf(buf, sizeof(buf), "Fader %d.%d", fb + 1, s + 1);
-                    noteUse_(sb.faderVst3Param, buf);
-                    snprintf(buf, sizeof(buf), "Solo %d.%d",  fb + 1, s + 1);
-                    noteUse_(sb.soloVst3Param, buf);
-                    snprintf(buf, sizeof(buf), "Cut %d.%d",   fb + 1, s + 1);
-                    noteUse_(sb.cutVst3Param,  buf);
-                    snprintf(buf, sizeof(buf), "Sel %d.%d",   fb + 1, s + 1);
-                    noteUse_(sb.selVst3Param,  buf);
-                }
-            }
-            // UC1 EXT FUNCS (v8, CS mode) — the hidden BACK-menu slots. Stored
-            // in `extFuncs`, DECOUPLED from `slots` (an EXT FUNCS param need not
-            // be on any physical control, UserPluginCatalog.h:505), so they were
-            // missing from this reverse-map and their params showed as free in
-            // the list even when curated (Frank 2026-07-21). Empty array on a
-            // non-CS map, so the guard alone skips it there.
-            for (const auto& e : editing->extFuncs) {
-                if (e.vst3Param < 0) continue;
-                std::string lbl = e.name.empty() ? "EXT FUNCS"
-                                                  : ("EXT: " + e.name);
-                noteUse_(e.vst3Param, std::move(lbl));
-            }
-            }   // end of the non-UF1 (UC1 / UF8) reverse-map
-
-            const int paramCount = paramCountFor_(*editing, fx);
-            // ⛔ THE CAP COUNTS ROWS, NOT INDICES, and so does the line at the
-            // bottom. It used to cap the INDEX at 1024 and then report
-            // "showing first 1024 of <TrackFX_GetNumParams>" — a number that
-            // includes REAPER's MIDI-learn pseudo-params, which this list hides.
-            // Nolly X therefore claimed "first 1024 of 2244" under a list that
-            // ended at 160, because 2083 of those 2244 are "MIDI CC …" rows
-            // nobody draws (Frank 2026-09-16). Walk them all, draw at most a
-            // thousand, and count only what the list could actually show.
-            const int kMaxRows = 1024;
-            // Additive, case-insensitive — so "out gain" finds "Output Gain"
-            // and "out" alone still finds it (every token must be present).
-            const auto fltToks = searchTokensLower_(g_paramFilter);
+            const std::unordered_map<int, std::string> usedBy = fxlParamUsedBy_(editing, topo, s_mockup);
 
             // ⇨ THE HEAD STAYS, THE ROWS SCROLL (Frank 27.09.2026: search
             // fields "immer sichtbar, nicht wegscrollen lassen"). The hint and
@@ -26103,27 +27114,8 @@ void drawFxLearnEditor_(ImGui_Context* ctx)
             const bool rowsOpen = ImGui_BeginChild(ctx, "fxl_param_rows", &rowsW, &rowsH,
                                                    &rowsChildFlags, nullptr);
             if (rowsOpen) {
-                const auto& plNames = paramNamesFor_(*editing, fx, paramCount);
-                char pname[128];
                 int shownRows = 0, matchingRows = 0;
-                for (int p = 0; p < paramCount; ++p) {
-                    snprintf(pname, sizeof(pname), "%s",
-                             (p < (int)plNames.size()) ? plNames[(size_t)p].c_str()
-                                                       : "");
-
-                    // Hide REAPER's injected MIDI-learn params (MIDI CC … /
-                    // Pitch / Program / Channel Pressure) — never real
-                    // controls, just clutter in the picker. (Frank 2026-05-29.)
-                    if (isReaperMidiParam_(pname)) continue;
-
-                    if (!searchAllTokensCI_(fltToks, pname)) continue;
-
-                    // Everything past this point is a row the user could click, so
-                    // it counts even when the cap stops us drawing it.
-                    ++matchingRows;
-                    if (shownRows >= kMaxRows) continue;
-                    ++shownRows;
-
+                fxlForEachParamRow_(editing, fx, g_paramFilter, shownRows, matchingRows, [&](int p, const char* pname) {
                     auto it = usedBy.find(p);
                     const bool isBound = (it != usedBy.end());
 
@@ -26139,8 +27131,8 @@ void drawFxLearnEditor_(ImGui_Context* ctx)
                     // 2026-05-22.
                     char rowLbl[256];
                     snprintf(rowLbl, sizeof(rowLbl),
-                        "  [%4d] %s##fxl_param_%d",
-                        p, pname, p);
+                        "%s##fxl_param_%d",
+                        fxlParamRowLabel_(p, pname).c_str(), p);
 
                     // One line per DRAWN row, not per candidate: enough to name the row
                     // that throws, without the volume that made the pane unusable.
@@ -26171,45 +27163,24 @@ void drawFxLearnEditor_(ImGui_Context* ctx)
                             snprintf(payload, sizeof(payload), "%d", p);
                             ImGui_SetDragDropPayload(ctx, "FXL_PARAM", payload,
                                                      nullptr);
-                            char preview[160];
-                            snprintf(preview, sizeof(preview),
-                                "param %d  %s", p, pname);
-                            ImGui_Text(ctx, preview);
+                            ImGui_Text(ctx, fxlParamDragText_(p, pname).c_str());
                             ImGui_EndDragDropSource(ctx);
                         }
                     }
-                    if (rowClicked && !isBound) {
-                        if (g_listeningLinkIdx >= 0 && topo) {
-                            bindSlot_(g_listeningLinkIdx, p);
-                            autoAdvanceListening_(*topo);
-                        } else if (g_listeningUf8.active()) {
-                            bindUf8_(g_listeningUf8.kind,
-                                     g_listeningUf8.strip,
-                                     g_listeningUf8.bank, p,
-                                     reasixty_uf8LearnAsToggle());
-                            g_listeningUf8.clear();
-                        }
-                    }
+                    if (rowClicked && !isBound) fxlParamRowClick_(p, topo);
 
                     // Aligned binding column for already-bound rows.
                     if (isBound) {
                         double arrowX = scaleW_(ctx, 240.0);
                         ImGui_SameLine(ctx, &arrowX, nullptr);
-                        char bindBuf[160];
-                        snprintf(bindBuf, sizeof(bindBuf),
-                            "-> %s", it->second.c_str());
-                        ImGui_TextDisabled(ctx, bindBuf);
+                        ImGui_TextDisabled(ctx, fxlParamWhere_(it->second).c_str());
                     }
 
-                }
+                });
 
                 if (matchingRows > shownRows) {
                     ImGui_Spacing(ctx);
-                    char overflow[96];
-                    snprintf(overflow, sizeof(overflow),
-                        "(showing first %d of %d parameters — use the filter)",
-                        shownRows, matchingRows);
-                    ImGui_TextDisabled(ctx, overflow);
+                    ImGui_TextDisabled(ctx, fxlParamOverflow_(shownRows, matchingRows).c_str());
                 }
             }
             // ⛔ Unconditional, like every EndChild here (learnings #31).
@@ -26290,47 +27261,18 @@ void SettingsScreen::drawFxLearn(ImGui_Context* ctx)
         ImGui_Spacing(ctx);
 
         if (ImGui_Button(ctx, "+ New##fxl_new_welcome", nullptr, nullptr)) {
-            std::memset(g_newMatch,   0, sizeof(g_newMatch));
-            std::memset(g_newDisplay, 0, sizeof(g_newDisplay));
-            g_newPrimaryMode = 1;
-            g_newUf8Mode     = false;
-            g_newError.clear();
-            std::memset(g_pickerFilter, 0, sizeof(g_pickerFilter));
-            g_pickerSelectedIdx = -1;
-            if (g_installedFx.empty()) loadInstalledFx_();
+            fxlOpenNewMapForm_();
             ImGui_OpenPopup(ctx, "New User Plug-in Map###fxl_new_popup", nullptr);
         }
         ImGui_SameLine(ctx, nullptr, nullptr);
-        if (ImGui_Button(ctx, "Import…##fxl_import_welcome", nullptr, nullptr)) {
-            std::string err;
-            if (reasixty_fxLearnImportViaDialog(&err)) {
-                g_lastSaveOk = false; g_lastSaveError.clear();
-                if (!err.empty()) g_lastSaveOk = false; g_lastSaveError = err;
-            } else if (!err.empty()) {
-                g_lastSaveOk = false; g_lastSaveError = "Import failed: " + err;
-            }
-        }
+        if (ImGui_Button(ctx, "Import…##fxl_import_welcome", nullptr, nullptr)) fxlImportCatalog_();
         // Landing someone else's single mapping — the likely first move for a
         // new user. No clash check needed: the catalog is empty here.
         ImGui_SameLine(ctx, nullptr, nullptr);
         if (ImGui_Button(ctx, "Import map…##fxl_getshared_welcome",
                          nullptr, nullptr)) {
-            std::string err;
-            uf8::user_plugins::MapShare in;
-            if (reasixty_mapShareImportViaDialog(&in, &err)) {
-                if (uf8::lookupBuiltinByKey(in.map.pluginKey)) {
-                    g_lastSaveOk = false; g_lastSaveError = "Import refused: \"" + in.map.match
-                                    + "\" is a built-in plug-in map.";
-                } else {
-                    g_editingMatch = in.map.match;
-                    SetExtState("ReaSixty", "fxLearnLastMatch",
-                                g_editingMatch.c_str(), true);
-                    user_plugins::upsert(std::move(in.map));
-                    persistAndReport_();
-                }
-            } else if (!err.empty()) {
-                g_lastSaveOk = false; g_lastSaveError = "Import failed: " + err;
-            }
+            // The same as the header's button. With no map yet it finds no clash.
+            if (fxlImportSharedMap_() == kFxlImportClash) g_pendingImportOpen = true;
         }
         // Also here: deleting the last map lands on this page.
         if (user_plugins::canUndo()) {
@@ -26349,164 +27291,7 @@ void SettingsScreen::drawFxLearn(ImGui_Context* ctx)
         // window takes focus its "focused FX" bit clears, so opening FX Learn
         // would see nothing. Fall back to GetLastTouchedFX, which persists the
         // last plug-in the user actually interacted with = the "active FX".
-        {
-            MediaTrack* ftr = nullptr;
-            int fxIdx = -1, trIdxKey = -2;   // -1 = master, >=0 track
-            // Accept only FX that resolve to a USER map (the editable kind).
-            // ⇨ AN UNMAPPED PLUG-IN IS STILL THE ACTIVE PLUG-IN. This used to
-            // require a user map, so the editor skipped straight past whatever
-            // you were actually looking at and sat on the last map you had open
-            // — which the user never chose, it was simply still there (Frank
-            // 2026-09-03: "Ich war NIE absichtlich auf FG-Dyn … er soll doch
-            // bitte einfach DAS plugin anzeigen, das aktiv ist, gemappt oder
-            // nicht"). Accept any FX with an identity; the caller decides what
-            // to do with one that has no map.
-            auto tryFx = [&](MediaTrack* tr, int fx, int keyIdx) -> bool {
-                if (!tr || fx < 0) return false;
-                if (!ValidatePtr2(nullptr, tr, "MediaTrack*")) return false;
-                if (fx >= TrackFX_GetCount(tr)) return false;
-                char nm[512] = {0};
-                if (!uf8::fxIdentityName(tr, fx, nm, sizeof(nm))) return false;
-                ftr = tr; fxIdx = fx; trIdxKey = keyIdx; return true;
-            };
-            // 0) The FX the SURFACE is currently driving (rea-sixty's "active
-            //    FX": focused CS/BC domain on the focused track + instance
-            //    cycle). This is what "aktive FX" means here — it's defined even
-            //    with no plug-in window open and no REAPER focus.
-            MediaTrack* actTr = nullptr; int actFx = -1, actKey = -2;
-            {
-                int aTr = -2, aFx = -1;
-                if (reasixty_activeFocusedFx(&aTr, &aFx)) {
-                    MediaTrack* tr = (aTr < 0) ? GetMasterTrack(nullptr)
-                                               : GetTrack(nullptr, aTr);
-                    if (tr) { actTr = tr; actFx = aFx; actKey = aTr; }
-                }
-            }
-            // ⇨ THE HUD'S TARGET, FIRST AND ALONE (Frank 22.09.: "Learn HUD folgt
-            // sehr schoen dem ausgewaehlten Plugin, Learn FX nicht wirklich").
-            // reasixty_activeFocusedFx IS what the HUD shows (its unmapped
-            // override, then the surface's CS/BC or UF8 target). This page had
-            // its own ranking on top — a remembered REAPER focus pick (16.09.)
-            // and "an open window outranks the surface" (18.09.) — so with any
-            // plug-in window open it sat there while the surface and the HUD
-            // had moved on. Both rules are gone, with Frank's ok. What is left
-            // below only answers when the surface names nothing at all.
-            if (actTr) tryFx(actTr, actFx, actKey);
-            // 1) REAPER's focused FX.
-            if (!ftr) {
-                int trNum = -1, itemNum = -1, fxNum = -1;
-                if (GetFocusedFX2(&trNum, &itemNum, &fxNum) & 1) {
-                    MediaTrack* tr = (trNum == 0) ? GetMasterTrack(nullptr)
-                                   : (trNum > 0)  ? GetTrack(nullptr, trNum - 1)
-                                                  : nullptr;
-                    tryFx(tr, fxNum & 0x00FFFFFF, (trNum == 0) ? -1 : trNum - 1);
-                }
-            }
-            // 2) Last-touched FX (persists once a param was moved).
-            if (!ftr) {
-                int t = -1, f = -1, p = -1;
-                if (GetLastTouchedFX(&t, &f, &p)) {
-                    MediaTrack* tr = (t == 0) ? GetMasterTrack(nullptr)
-                                   : (t > 0)  ? GetTrack(nullptr, t - 1)
-                                              : nullptr;
-                    tryFx(tr, f & 0x00FFFFFF, t == 0 ? -1 : t - 1);
-                }
-            }
-            // 3) First OPEN FX window (master, then tracks): opening the Settings
-            //    window clears GetFocusedFX2, and nothing may have been touched.
-            if (!ftr) {
-                MediaTrack* mtr = GetMasterTrack(nullptr);
-                const int mn = mtr ? TrackFX_GetCount(mtr) : 0;
-                for (int i = 0; i < mn && !ftr; ++i)
-                    if (TrackFX_GetOpen(mtr, i)) tryFx(mtr, i, -1);
-                const int tc = CountTracks(nullptr);
-                for (int ti = 0; ti < tc && !ftr; ++ti) {
-                    MediaTrack* tr = GetTrack(nullptr, ti);
-                    const int n = tr ? TrackFX_GetCount(tr) : 0;
-                    for (int i = 0; i < n && !ftr; ++i)
-                        if (TrackFX_GetOpen(tr, i)) tryFx(tr, i, ti);
-                }
-            }
-            // ⛔ THE GUARD HAS TO ASK WHICH PLUG-IN, NOT ONLY WHICH SLOT. A
-            // CS/BC Switch (favourite, Copy, Cycle) puts a different plug-in at
-            // the SAME track and the SAME fx index, so a position-only guard
-            // never fired and the editor sat on the previous plug-in until the
-            // user focused something else (Frank 2026-09-09: "erst bei
-            // wechsel"). This is the class g_fxIdentityGen exists to warn about.
-            static MediaTrack* s_lastFollowTr = nullptr;
-            static int         s_lastFollowFx = -1;
-            static std::string s_lastFollowId;
-            char followId[512] = {0};
-            if (ftr && fxIdx >= 0)
-                uf8::fxIdentityName(ftr, fxIdx, followId, sizeof(followId));
-            if (ftr && fxIdx >= 0
-                && (ftr != s_lastFollowTr || fxIdx != s_lastFollowFx
-                    || s_lastFollowId != followId)) {
-                s_lastFollowTr = ftr;
-                s_lastFollowFx = fxIdx;
-                s_lastFollowId = followId;
-                char fxName[512] = {0};
-                if (uf8::fxIdentityName(ftr, fxIdx, fxName, sizeof(fxName))) {
-                    const auto* um = uf8::userMapForFx(ftr, fxIdx);
-                    g_activeUnmappedFx.clear();
-                    g_activeFactoryFx.clear();
-                    g_activeUnmappedTr    = nullptr;
-                    g_activeUnmappedFxIdx = -1;
-                    if (!um) {
-                        // No map OF YOUR OWN: keep the editor where it is, but
-                        // say what is in front of you. Silently sitting on an
-                        // unrelated map is what made this look broken.
-                        char shortNm[512] = {0};
-                        TrackFX_GetFXName(ftr, fxIdx, shortNm, sizeof(shortNm));
-                        const std::string rn = reasixty_fxUserRename(ftr, fxIdx);
-                        const std::string nm = !rn.empty() ? rn
-                                             : shortNm[0] ? std::string(shortNm)
-                                                          : std::string(fxName);
-                        // ⛔ userMapForFx ONLY KNOWS USER MAPS. An SSL 4K E
-                        // has a built-in one, so it landed here and the banner
-                        // announced "no map yet" and offered to map a factory
-                        // plug-in — which the Learn-HUD then refuses to arm on
-                        // ("Factory map — not editable"). Two answers to one
-                        // question (Frank 2026-09-07).
-                        if (uf8::lookupBuiltinByKey(uf8::fxPluginKey(ftr, fxIdx))) {
-                            g_activeFactoryFx = nm;
-                        } else {
-                            g_activeUnmappedFx    = nm;
-                            g_activeUnmappedTr    = ftr;
-                            g_activeUnmappedFxIdx = fxIdx;
-                        }
-                    }
-                    if (um) {
-                        // A map switch ends any listen, as a pick in the list
-                        // does: armed on the old map it would otherwise bind the
-                        // new plug-in's params into the old slot's position.
-                        if (g_editingMatch != um->match) {
-                            g_listeningLinkIdx = -1;
-                            g_listeningUf8.clear();
-                            g_listeningUf1.clear();
-                            g_listeningExt = -1;
-                        }
-                        g_editingMatch = um->match;
-                        // `fxName` IS the live original_name here (fxIdentityName
-                        // returns it) and `um` is the owned map — the one moment
-                        // the full plug-in name is available to attach. Persists
-                        // only on first capture; carries the vendor to the
-                        // exchange. Must not deref `um` after this (save()).
-                        uf8::user_plugins::captureOriginalName(um->match, fxName);
-                        SetExtState("ReaSixty", "fxLearnLastMatch",
-                                    g_editingMatch.c_str(), true);
-                        char keybuf[32];
-                        snprintf(keybuf, sizeof(keybuf), "%d:%d",
-                                 trIdxKey, fxIdx);
-                        g_fxSelectorKey = keybuf;
-                    }
-                }
-            }
-            if (!ftr) {
-                g_activeUnmappedFx.clear(); g_activeFactoryFx.clear();
-                g_activeUnmappedTr = nullptr; g_activeUnmappedFxIdx = -1;
-            }
-        }
+        fxlFollowActiveFx_();
 
             // The banner: what is actually in front of you, and one click to map
         // it. Sits above the editor so it cannot be missed, and only when the
@@ -26530,24 +27315,7 @@ void SettingsScreen::drawFxLearn(ImGui_Context* ctx)
         // the detector's key, because that block also switches g_editingMatch —
         // every saved binding bumps the generation, and the editor would jump to
         // the active plug-in's map mid-edit of another one.
-        {
-            static int s_bannerGen = -1;
-            const int gen = static_cast<int>(uf8::user_plugins::generation());
-            if (gen != s_bannerGen) {
-                s_bannerGen = gen;
-                if (!g_activeUnmappedFx.empty() && g_activeUnmappedTr
-                    && g_activeUnmappedFxIdx >= 0
-                    && ValidatePtr2(nullptr, g_activeUnmappedTr, "MediaTrack*")) {
-                    char nm[512] = {0};
-                    if (uf8::fxIdentityName(g_activeUnmappedTr,
-                                            g_activeUnmappedFxIdx,
-                                            nm, sizeof(nm))
-                        && userMapAdopting_(g_activeUnmappedTr, g_activeUnmappedFxIdx)) {
-                        g_activeUnmappedFx.clear();
-                    }
-                }
-            }
-        }
+        fxlBannerRecheck_();
         if (!g_activeUnmappedFx.empty()) {
             ImGui_TextColored(ctx, 0x66CCFFFF,
                 ("Active plug-in: " + g_activeUnmappedFx
@@ -26567,18 +27335,7 @@ void SettingsScreen::drawFxLearn(ImGui_Context* ctx)
         // (fresh Settings-open, or user returned from a deleted map).
         // Fall back to the first catalog entry if the persisted match
         // no longer exists (deletion, rename via Import, etc.).
-        if (g_editingMatch.empty()) {
-            const char* saved = GetExtState("ReaSixty", "fxLearnLastMatch");
-            std::string candidate = (saved && *saved) ? saved : "";
-            bool found = false;
-            for (const auto& m : cat.maps) {
-                if (m.match == candidate) { found = true; break; }
-            }
-            if (!found) candidate = cat.maps.front().match;
-            g_editingMatch = candidate;
-            SetExtState("ReaSixty", "fxLearnLastMatch",
-                        g_editingMatch.c_str(), true);
-        }
+        fxlEnsureEditingMatch_();
         drawFxLearnEditor_(ctx);
     }
 
@@ -26623,19 +27380,12 @@ void SettingsScreen::drawFxLearn(ImGui_Context* ctx)
                       g_installedFx.size());
         ImGui_TextDisabled(ctx, counter);
         ImGui_SameLine(ctx, nullptr, nullptr);
-        if (ImGui_Button(ctx, "Reload##fxl_picker_reload", nullptr, nullptr)) {
-            loadInstalledFx_();
-            g_pickerSelectedIdx = -1;
-        }
+        if (ImGui_Button(ctx, "Reload##fxl_picker_reload", nullptr, nullptr)) fxlNewReload_();
 
         ImGui_InputTextWithHint(ctx, "##fxl_picker_filter",
             "type to filter — e.g. 'fabfilter pro-q'",
             g_pickerFilter, static_cast<int>(sizeof(g_pickerFilter)),
             nullptr, nullptr);
-
-        // Filterable list. Case-insensitive substring match.
-        // Additive — "fabfilter pro q" matches "FabFilter Pro-Q 4" etc.
-        const auto fltToks = searchTokensLower_(g_pickerFilter);
 
         // Lowercased haystacks computed lazily once per render — fine for
         // a few thousand entries; if it ever shows up in profiles we can
@@ -26645,10 +27395,7 @@ void SettingsScreen::drawFxLearn(ImGui_Context* ctx)
         if (ImGui_BeginChild(ctx, "fxl_picker_list", &childW, &childH,
                              &childFlags, &winFlags)) {
             // Grouped by vendor, alphabetical — same scheme as the main
-            // FX-Learn map dropdown. Buckets are prebuilt on load/reload.
-            if (g_pickerBuckets.empty() && !g_installedFx.empty())
-                rebuildPickerBuckets_();
-
+            // FX-Learn map dropdown (fxlNewPickerRows_).
             // Per-row click handler: select + auto-fill match / short label.
             auto pickRow = [&](size_t i) {
                 bool selected = (int(i) == g_pickerSelectedIdx);
@@ -26657,57 +27404,19 @@ void SettingsScreen::drawFxLearn(ImGui_Context* ctx)
                 snprintf(rowId, sizeof(rowId), "%s##fxl_pick_%zu",
                               g_installedFx[i].name.c_str(), i);
                 if (ImGui_Selectable(ctx, rowId, &selected, &selFlags,
-                                     nullptr, nullptr)) {
-                    g_pickerSelectedIdx = int(i);
-                    // Auto-fill match (FX name minus "VSTn: " prefix &
-                    // trailing " (vendor)") + 4-char display label.
-                    std::string m = g_installedFx[i].name;
-                    auto colon = m.find(": ");
-                    if (colon != std::string::npos && colon < 8)
-                        m = m.substr(colon + 2);
-                    auto paren = m.rfind(" (");
-                    if (paren != std::string::npos) m = m.substr(0, paren);
-                    while (!m.empty() && m.front() == ' ') m.erase(m.begin());
-                    while (!m.empty() && m.back()  == ' ') m.pop_back();
-                    std::strncpy(g_newMatch, m.c_str(),
-                                 sizeof(g_newMatch) - 1);
-                    g_newMatch[sizeof(g_newMatch) - 1] = '\0';
-                    std::string s = deriveShortLabel_(g_installedFx[i].name);
-                    std::strncpy(g_newDisplay, s.c_str(), 12);
-                    g_newDisplay[12] = '\0';
-                }
+                                     nullptr, nullptr))
+                    fxlNewPickInstalled_(i);
             };
 
-            const bool filtering = !fltToks.empty();
-            for (const auto& dev : g_pickerDevOrder) {
-                const auto bit = g_pickerBuckets.find(dev);
-                if (bit == g_pickerBuckets.end()) continue;
-
-                // When filtering, pre-scan so vendors with no surviving
-                // entry are skipped entirely (no empty tree nodes).
-                if (filtering) {
-                    bool any = false;
-                    for (size_t i : bit->second) {
-                        if (searchAllTokensCI_(fltToks, g_installedFx[i].name)) {
-                            any = true; break;
-                        }
-                    }
-                    if (!any) continue;
-                }
-
+            bool filtering = false;
+            for (const FxlPickerVendor& v : fxlNewPickerRows_(g_pickerFilter, &filtering)) {
                 int treeFlags = ImGui_TreeNodeFlags_SpanAvailWidth;
                 if (filtering) {
                     int cond = ImGui_Cond_Always;
                     ImGui_SetNextItemOpen(ctx, true, &cond);
                 }
-                if (ImGui_TreeNode(ctx, dev.c_str(), &treeFlags)) {
-                    for (size_t i : bit->second) {
-                        if (filtering
-                            && !searchAllTokensCI_(fltToks,
-                                                   g_installedFx[i].name))
-                            continue;
-                        pickRow(i);
-                    }
+                if (ImGui_TreeNode(ctx, v.name->c_str(), &treeFlags)) {
+                    for (size_t i : v.fx) pickRow(i);
                     ImGui_TreePop(ctx);
                 }
             }
@@ -26737,18 +27446,15 @@ void SettingsScreen::drawFxLearn(ImGui_Context* ctx)
         ImGui_SameLine(ctx, nullptr, nullptr);
         if (ImGui_RadioButton(ctx, "Channel Strip##fxl_new_cs",
                               g_newPrimaryMode == 1))
-            g_newPrimaryMode = 1;
+            fxlNewSetMode_(1);
         ImGui_SameLine(ctx, nullptr, nullptr);
         if (ImGui_RadioButton(ctx, "Bus Comp##fxl_new_bc",
                               g_newPrimaryMode == 2))
-            g_newPrimaryMode = 2;
+            fxlNewSetMode_(2);
         ImGui_SameLine(ctx, nullptr, nullptr);
         if (ImGui_RadioButton(ctx, "UF8 only##fxl_new_uf8only",
                               g_newPrimaryMode == 3))
-        {
-            g_newPrimaryMode = 3;
-            g_newUf8Mode     = true;   // UF8-only requires the UF8 layer
-        }
+            fxlNewSetMode_(3);         // UF8-only requires the UF8 layer
 
         // UF8 strip-layer checkbox. Only meaningful when the primary mode
         // is CS or BC — UF8-only locks it on (handled above).
@@ -26774,74 +27480,7 @@ void SettingsScreen::drawFxLearn(ImGui_Context* ctx)
         // arms the deferred Setup-modal trigger so the next frame opens
         // AutoLearn for the freshly-created map automatically.
         auto tryCreate = [&](bool alsoAutoLearn) {
-            g_newError.clear();
-
-            std::string match = g_newMatch;
-            std::string disp  = g_newDisplay;
-            if (disp.size() > 12) disp.resize(12);
-
-            // Trim leading/trailing whitespace from the match. Inner spaces
-            // are preserved on purpose ('Pro-Q 4' is a real FX name).
-            auto trim = [](std::string& s) {
-                while (!s.empty() && (s.front() == ' ' || s.front() == '\t')) s.erase(s.begin());
-                while (!s.empty() && (s.back()  == ' ' || s.back()  == '\t')) s.pop_back();
-            };
-            trim(match);
-
-            if (match.empty()) {
-                g_newError = "Match string is required.";
-                return;
-            }
-            if (disp.empty()) {
-                g_newError = "Display label is required (1..7 ASCII chars).";
-                return;
-            }
-            if (g_newPrimaryMode < 1 || g_newPrimaryMode > 3) {
-                g_newError = "Pick a mode.";
-                return;
-            }
-            for (const auto& existing : user_plugins::get().maps) {
-                if (existing.match == match) {
-                    g_newError = "A user map with that match already exists.";
-                    return;
-                }
-            }
-
-            UserPluginMap m;
-            m.match        = match;
-            // Typed, not picked off a live instance: no key yet. The name is the
-            // old substring rule; the first instance it fits hands the map its
-            // key (user_plugins::adoptForInstance), never a built-in one.
-            m.legacyMatch  = match;
-            m.displayShort = disp;
-            m.domain       = (g_newPrimaryMode == 2) ? Domain::BusComp
-                          : (g_newPrimaryMode == 1) ? Domain::ChannelStrip
-                          :                            Domain::None;
-            m.uf8Mode      = (g_newPrimaryMode == 3) ? true : g_newUf8Mode;
-            m.isDefault    = false;
-            user_plugins::upsert(std::move(m));
-            persistAndReport_();
-            if (!g_lastSaveError.empty()) {
-                g_newError = g_lastSaveError;
-                return;
-            }
-            g_editingMatch     = match;
-            g_listeningLinkIdx = -1;
-            SetExtState("ReaSixty", "fxLearnLastMatch",
-                        g_editingMatch.c_str(), true);
-            if (alsoAutoLearn) {
-                // Seed the Setup modal from the just-created map's
-                // domain + UF8 flag. Defer the OpenPopup to the next
-                // frame so the +New modal's close has cleared the
-                // popup stack (ImGui modals are exclusive).
-                g_autoLearnSetupPrimary = g_newPrimaryMode;
-                g_autoLearnSetupVpots   = (g_newPrimaryMode == 3)
-                                          ? true : g_newUf8Mode;
-                // Same rule as autoLearnPlan_: never pre-ticked.
-                g_autoLearnSetupParamFaders = false;
-                g_autoLearnSetupPending = true;
-            }
-            ImGui_CloseCurrentPopup(ctx);
+            if (fxlNewTryCreate_(alsoAutoLearn)) ImGui_CloseCurrentPopup(ctx);
         };
 
         // Check whether the user's match string already corresponds to
@@ -26850,32 +27489,8 @@ void SettingsScreen::drawFxLearn(ImGui_Context* ctx)
         // NO, we relabel the button "Insert + AutoLearn" and add the
         // plug-in to the focused / first track before AutoLearn runs.
         // Match against the cleaned (trimmed) version of g_newMatch.
-        std::string matchCheck = g_newMatch;
-        while (!matchCheck.empty() &&
-               (matchCheck.front() == ' ' || matchCheck.front() == '\t'))
-            matchCheck.erase(matchCheck.begin());
-        while (!matchCheck.empty() &&
-               (matchCheck.back() == ' ' || matchCheck.back() == '\t'))
-            matchCheck.pop_back();
-
-        bool fxLiveInSession = false;
-        if (!matchCheck.empty()) {
-            const int nTracks = CountTracks(nullptr);
-            for (int t = 0; t < nTracks && !fxLiveInSession; ++t) {
-                MediaTrack* tr = GetTrack(nullptr, t);
-                if (!tr) continue;
-                const int nFx = TrackFX_GetCount(tr);
-                for (int i = 0; i < nFx; ++i) {
-                    char buf[256];
-                    if (uf8::fxIdentityName(tr, i, buf, sizeof(buf)) &&
-                        std::strstr(buf, matchCheck.c_str()))
-                    {
-                        fxLiveInSession = true;
-                        break;
-                    }
-                }
-            }
-        }
+        const std::string matchCheck = fxlNewMatchTrimmed_();
+        const bool fxLiveInSession = fxlNewMatchLive_(matchCheck);
 
         if (ImGui_Button(ctx, "Create##fxl_new_ok", nullptr, nullptr)) {
             tryCreate(/*alsoAutoLearn*/ false);
@@ -26885,53 +27500,8 @@ void SettingsScreen::drawFxLearn(ImGui_Context* ctx)
             ? "Create + AutoLearn##fxl_new_ok_al"
             : "Insert + AutoLearn##fxl_new_ok_al";
         if (ImGui_Button(ctx, alLabel, nullptr, nullptr)) {
-            bool insertOk = true;
-            if (!fxLiveInSession) {
-                // Insert on focused / first selected track. Falls back
-                // to track 0 when no selection. Master track is avoided
-                // (TrackFX_AddByName on master often produces a hidden
-                // monitor-FX rather than a regular track-FX, breaking
-                // the snapshot path).
-                MediaTrack* tr = GetSelectedTrack(nullptr, 0);
-                if (!tr && CountTracks(nullptr) > 0)
-                    tr = GetTrack(nullptr, 0);
-                std::string insertName = matchCheck;
-                if (g_pickerSelectedIdx >= 0 &&
-                    g_pickerSelectedIdx < (int)g_installedFx.size()) {
-                    // Prefer the full FX name picked from the browser
-                    // — REAPER's fuzzy matcher is more reliable on
-                    // the full "VST3: Pro-C 2 (FabFilter)" string
-                    // than on a substring.
-                    insertName =
-                        g_installedFx[g_pickerSelectedIdx].name;
-                }
-                if (!tr) {
-                    g_newError = "Insert failed — no track to host "
-                                 "the plug-in. Add a track first.";
-                    insertOk = false;
-                } else if (insertName.empty()) {
-                    g_newError = "Insert failed — pick a plug-in from "
-                                 "the list or fill in a match string.";
-                    insertOk = false;
-                } else {
-                    const int idx = TrackFX_AddByName(tr,
-                        insertName.c_str(), false, -1);
-                    if (idx >= 0) {
-                        // Float the FX window so the snapshot path
-                        // picks it up and the user can wiggle controls.
-                        TrackFX_Show(tr, idx, 3);
-                        // Selecting the track makes it the focused
-                        // track so the editor's snapshot-on-first-
-                        // resolve auto-fires for the new map.
-                        SetOnlyTrackSelected(tr);
-                    } else {
-                        g_newError = "Insert failed — REAPER couldn't "
-                                     "find a plug-in matching the name.";
-                        insertOk = false;
-                    }
-                }
-            }
-            if (insertOk) tryCreate(/*alsoAutoLearn*/ true);
+            // Not in the project yet: it is inserted first.
+            if (fxlNewCreateAutoLearn_(matchCheck, fxLiveInSession)) ImGui_CloseCurrentPopup(ctx);
         }
         ImGui_SameLine(ctx, nullptr, nullptr);
         if (ImGui_Button(ctx, "Cancel##fxl_new_cancel", nullptr, nullptr)) {
@@ -26975,14 +27545,7 @@ void SettingsScreen::drawFxLearn(ImGui_Context* ctx)
         ImGui_Spacing(ctx);
 
         if (ImGui_Button(ctx, "Delete##fxl_del_ok", nullptr, nullptr)) {
-            if (!g_pendingDeleteMatch.empty()) {
-                user_plugins::removeByMatch(g_pendingDeleteMatch);
-                // AFTER the removal: the sweep asks which favourites no longer
-                // resolve to a map, so it needs the map already gone.
-                reasixty_pruneDanglingFavourites(/*apply*/ true);
-            }
-            g_pendingDeleteMatch.clear();
-            persistAndReport_();
+            fxlDeleteConfirmed_();
             ImGui_CloseCurrentPopup(ctx);
         }
         ImGui_SameLine(ctx, nullptr, nullptr);
@@ -27015,10 +27578,7 @@ void SettingsScreen::drawFxLearn(ImGui_Context* ctx)
                 ImGui_CloseCurrentPopup(ctx);
         } else {
             pumpUpload_();
-            char line[320];
-            snprintf(line, sizeof(line), "%s   [%s]", src->match.c_str(),
-                     user_plugins::surfaceScope(*src));
-            ImGui_Text(ctx, line);
+            ImGui_Text(ctx, fxlShareLine_(src).c_str());
             ImGui_Spacing(ctx);
 
             int inFlags = 0;
@@ -27046,35 +27606,7 @@ void SettingsScreen::drawFxLearn(ImGui_Context* ctx)
                 ImGui_TextColored(ctx, 0xCC4444FF, g_shareError.c_str());
 
             if (ImGui_Button(ctx, "Save file…##fxl_share_ok", nullptr, nullptr)) {
-                if (!g_shareCc0) {
-                    g_shareError = "Tick the licence box — a mapping cannot be "
-                                   "passed on without one.";
-                } else if (g_shareAuthor[0] == '\0') {
-                    g_shareError = "Enter a name so the mapping is attributed.";
-                } else {
-                    uf8::user_plugins::MapShare share;
-                    share.map         = *src;
-                    share.vendor      = g_shareVendor;
-                    share.author      = g_shareAuthor;
-                    share.description = g_shareDesc;
-                    share.licence     = "CC0-1.0";
-                    share.createdAt   = static_cast<int64_t>(std::time(nullptr));
-
-                    std::string err;
-                    const std::string chosen =
-                        reasixty_mapShareExportViaDialog(share, &err);
-                    if (chosen.empty()) {
-                        // Empty with no error == user cancelled the file
-                        // dialog; leave the popup up so their typing survives.
-                        if (!err.empty()) g_shareError = err;
-                    } else {
-                        SetExtState("ReaSixty", "shareAuthor",
-                                    g_shareAuthor, true);
-                        g_lastSaveOk = false; g_lastSaveError = "Shared to " + chosen;
-                        g_shareError.clear();
-                        ImGui_CloseCurrentPopup(ctx);
-                    }
-                }
+                if (fxlShareSaveFile_(src)) ImGui_CloseCurrentPopup(ctx);
             }
             // Publish straight to the exchange — same envelope, no file. Needs
             // the device token from the Exchange tab. Shares the CC0 + author
@@ -27084,50 +27616,11 @@ void SettingsScreen::drawFxLearn(ImGui_Context* ctx)
             if (ImGui_Button(ctx, uploading ? "Publishing…##fxl_share_pub"
                                             : "Publish to exchange##fxl_share_pub",
                              nullptr, nullptr) && !uploading) {
-                if (!g_shareCc0) {
-                    g_shareError = "Tick the licence box — a mapping cannot be "
-                                   "passed on without one.";
-                } else if (g_shareAuthor[0] == '\0') {
-                    g_shareError = "Enter a name so the mapping is attributed.";
-                } else if (exchangeToken_().empty()) {
-                    g_shareError = "Set your device token in the Exchange tab "
-                                   "first (Settings → Exchange → Server settings).";
-                } else {
-                    uf8::user_plugins::MapShare share;
-                    share.map         = *src;
-                    share.vendor      = g_shareVendor;
-                    share.author      = g_shareAuthor;
-                    share.description = g_shareDesc;
-                    share.licence     = "CC0-1.0";
-                    share.createdAt   = static_cast<int64_t>(std::time(nullptr));
-
-                    std::string envelope, err;
-                    if (!user_plugins::serializeMapShare(share, envelope, &err)) {
-                        g_shareError = "Could not build the mapping: " + err;
-                    } else {
-                        const std::vector<std::string> headers = {
-                            "Authorization: Bearer " + exchangeToken_(),
-                            "Content-Type: application/octet-stream",
-                        };
-                        g_shareError.clear();
-                        g_uploadStatus.clear();
-                        // replace_mine=1: "update MY map for this plug-in" — the
-                        // in-app Publish has no map-picker, so a re-publish updates
-                        // the user's existing map instead of 409-ing (identical) or
-                        // spawning a duplicate (changed). Server finds which one.
-                        g_uploadReq = reasixty::http::begin(
-                            "POST", exchangeBaseUrl_() + "/v1/maps?replace_mine=1",
-                            headers, envelope);
-                        if (!g_uploadReq)
-                            g_shareError = "Bad exchange server URL.";
-                        SetExtState("ReaSixty", "shareAuthor",   g_shareAuthor, true);
-                    }
-                }
+                fxlSharePublish_(src);
             }
             ImGui_SameLine(ctx, nullptr, nullptr);
             if (ImGui_Button(ctx, "Cancel##fxl_share_cancel", nullptr, nullptr)) {
-                g_shareError.clear();
-                g_uploadStatus.clear();
+                fxlShareCancel_();
                 ImGui_CloseCurrentPopup(ctx);
             }
 
@@ -27167,23 +27660,722 @@ void SettingsScreen::drawFxLearn(ImGui_Context* ctx)
         ImGui_Spacing(ctx);
 
         if (ImGui_Button(ctx, "Replace##fxl_getshared_ok", nullptr, nullptr)) {
-            g_editingMatch = g_pendingImport.map.match;
-            SetExtState("ReaSixty", "fxLearnLastMatch",
-                        g_editingMatch.c_str(), true);
-            user_plugins::upsert(std::move(g_pendingImport.map));
-            g_pendingImport = user_plugins::MapShare();
-            persistAndReport_();
+            fxlClashReplace_();
             ImGui_CloseCurrentPopup(ctx);
         }
         ImGui_SameLine(ctx, nullptr, nullptr);
         if (ImGui_Button(ctx, "Keep mine##fxl_getshared_cancel",
                          nullptr, nullptr)) {
-            g_pendingImport = user_plugins::MapShare();
+            fxlClashKeep_();
             ImGui_CloseCurrentPopup(ctx);
         }
         ImGui_EndPopup(ctx);
     }
 }
+
+// ---- for the web settings window (webui/FxLearnBackend.h) --------------------
+// The FX Learn pane's state as plain values, and what the page may ask for. The
+// state is the ImGui pane's own (the globals above), and every rule is one of
+// the fxl…_ functions before drawFxLearnEditor_, which the ImGui pane calls
+// too: nothing is decided here.
+//
+// ⇨ NOT HERE YET, with the surface views: the editor's click-and-turn polls
+// (UC1, EXT FUNCS, UF8, UF1 in drawFxLearnEditor_), ESC ending a listen, the
+// modifier tap that changes the edit layer. They run in the ImGui pane only;
+// what arms a listen from the web window has to bring them here (shownTick).
+namespace fxlweb {
+
+namespace {
+
+static_assert(kShortMaxBytes == static_cast<int>(kFxlShortMax), "webui/FxLearnBackend.h names the short label's length for the page");
+static_assert(kSlotLabelMaxBytes == static_cast<int>(kFxlSlotLabelMax), "webui/FxLearnBackend.h names a preview row's label length");
+static_assert(kMatchMaxBytes == static_cast<int>(sizeof(g_newMatch)) - 1, "webui/FxLearnBackend.h names the match field's length");
+static_assert(kShareFieldMaxBytes == static_cast<int>(sizeof(g_shareVendor)) - 1
+                  && kShareFieldMaxBytes == static_cast<int>(sizeof(g_shareAuthor)) - 1,
+              "webui/FxLearnBackend.h names the share dialog's field lengths");
+static_assert(kShareDescMaxBytes == static_cast<int>(sizeof(g_shareDesc)) - 1, "webui/FxLearnBackend.h names the description's length");
+static_assert(kAlSlots == static_cast<int>(kAlTblSlot) && kAlStrips == static_cast<int>(kAlTblStrip)
+                  && kAlVpots == static_cast<int>(kAlTblVpot),
+              "webui/FxLearnBackend.h numbers the preview's tables as the ImGui pane does");
+
+// The instances of the map's plug-in and the one the editor reads from, as
+// the ImGui editor resolves them at the top of every pass
+// (fxlResolveInstance_). Scanned once per state and when the map the editor is
+// on is another: the scan walks every FX of the project.
+std::vector<EditingFxInstance> g_fxList;
+EditingFx   g_fx;
+std::string g_fxFor;            // the map they were scanned for, "" = scan again
+bool        g_scanned = false;  // shownTick scanned: the shown() after it need not
+// The web window shows the AutoLearn preview: its rows' wiggle is polled.
+bool        g_previewShown = false;
+
+const UserPluginMap* editingMap()
+{
+    for (const auto& m : user_plugins::get().maps)
+        if (m.match == g_editingMatch) return &m;
+    return nullptr;
+}
+
+// The map the editor is on, settled as drawFxLearn settles it before the
+// editor draws: a map that is gone drops the editor back (drawFxLearnEditor_),
+// and with none the last one edited or the first comes up. Null: the catalog
+// is empty. `rescan`: look for the instances again.
+const UserPluginMap* resolve(bool rescan = false)
+{
+    if (user_plugins::get().maps.empty()) return nullptr;
+    if (!g_editingMatch.empty() && !editingMap()) {
+        g_editingMatch.clear();
+        fxlDropListens_();
+    }
+    fxlEnsureEditingMatch_();
+    const UserPluginMap* editing = editingMap();
+    if (!editing) return nullptr;
+    if (rescan || g_fxFor != editing->match) {
+        g_fx    = fxlResolveInstance_(editing, g_fxList);   // may take the first snapshot: `editing` is the new copy then
+        g_fxFor = editing->match;
+    }
+    return editing;
+}
+
+// What the page typed, as a field of `maxBytes` takes it: no control
+// characters (a line break only where the field has several lines), and cut
+// between two characters, never inside one: half a UTF-8 character in the
+// state would end the page's connection.
+std::string fieldText(const std::string& text, size_t maxBytes, bool lines = false)
+{
+    std::string out;
+    for (const char ch : text) {
+        const auto c = static_cast<unsigned char>(ch);
+        if ((c >= 0x20 && c != 0x7F) || (lines && ch == '\n')) out += ch;
+    }
+    if (out.size() > maxBytes) {
+        size_t cut = maxBytes;
+        while (cut > 0 && (static_cast<unsigned char>(out[cut]) & 0xC0) == 0x80) --cut;
+        out.resize(cut);
+    }
+    return out;
+}
+// Into one of the ImGui pane's text buffers of `size` bytes.
+void copyTo(char* buf, size_t size, const std::string& text, bool lines = false)
+{
+    snprintf(buf, size, "%s", fieldText(text, size - 1, lines).c_str());
+}
+
+// The colour fxlAlConf_ hands back, as the page's four levels.
+int confLevel(int colour)
+{
+    switch (static_cast<unsigned>(colour)) {
+        case 0x80FF80FFu: return 1;
+        case 0xFFFF80FFu: return 2;
+        case 0xFF8080FFu: return 3;
+        default:          return 0;   // "User"
+    }
+}
+
+template <class Row>
+AutoLearnRow previewRow(const Row& r, int kind, int i)
+{
+    AutoLearnRow out;
+    out.accepted  = r.accepted;
+    out.param     = r.vst3Param;
+    out.paramText = fxlAlParamPreview_(r.vst3Param, r.paramName);
+    char conf[16];
+    out.confLevel = confLevel(fxlAlConf_(r.confidence, conf, sizeof(conf)));
+    out.conf      = conf;
+    out.listening = fxlAlListening_(kind, fxlAlRowKey_(kind, i));
+    return out;
+}
+
+} // namespace
+
+void shownTick()
+{
+    g_scanned = false;
+    if (user_plugins::get().maps.empty()) return;   // the welcome view follows nothing
+    fxlFollowActiveFx_();
+    fxlBannerRecheck_();
+    const UserPluginMap* editing = resolve(/*rescan*/ true);
+    if (!editing) return;
+    g_scanned = true;
+    pumpUpload_();
+    fxlGrSmoothTick_(editing, g_fx);
+    if (g_previewShown) fxlAutoLearnListenPoll_(editing);
+}
+
+Shown shown()
+{
+    Shown v;
+    v.layerOption  = reasixty_fxLayerOptionEnable();
+    v.layerControl = reasixty_fxLayerControlEnable();
+    v.layerCtrlOpt = reasixty_fxLayerCtrlOptEnable();
+    v.canUndo      = user_plugins::canUndo();
+    v.canRedo      = user_plugins::canRedo();
+    if (saveNoteCurrent_()) {
+        v.note   = g_lastSaveError;
+        v.noteOk = g_lastSaveOk;
+    }
+    const bool scanned = g_scanned;
+    g_scanned = false;
+    const UserPluginMap* editing = resolve(/*rescan*/ !scanned);
+    if (!editing) {
+        v.welcome = true;
+        return v;
+    }
+    v.factoryFx     = g_activeFactoryFx;
+    v.unmappedFx    = g_activeUnmappedFx;
+    v.match         = editing->match;
+    v.isDefault     = editing->isDefault;
+    v.shortLabel    = editing->displayShort;
+    v.pickerPreview = fxlMapPickerPreview_(editing);
+    v.mode          = fxlPrimaryOf_(editing);
+    v.uf8Layer      = editing->uf8Mode;
+    v.uf1Layer      = editing->uf1Mode;
+    v.hasUc1        = (editing->domain != uf8::Domain::None);
+    v.hasUf8        = editing->uf8Mode;
+    v.hasUf1        = editing->uf1Mode;
+    v.mockup        = fxlMockupFor_(editing);
+    v.live           = g_fx.ok;
+    v.snapshotTaken  = editing->snapshotTakenAt > 0;
+    v.snapshotParams = static_cast<int>(editing->paramSnapshot.size());
+    v.grSet          = (editing->metering.grVst3Param >= 0);
+    for (const EditingFxInstance& e : g_fxList) v.instances.push_back({e.key, e.label});
+    v.instanceKey = g_fxSelectorKey;
+    if (!g_fxList.empty()) {
+        v.instancePreview = fxlInstancePreview_(g_fxList);
+    } else {
+        const char* label = "";
+        if (fxlInsertTarget_(&label)) v.insertTarget = label;
+    }
+    v.noTopology = !canonicalTopology_(editing->domain) && editing->domain != uf8::Domain::None;
+    return v;
+}
+
+void setLayerOption(bool on) { reasixty_setFxLayerOptionEnable(on); }
+void setLayerControl(bool on) { reasixty_setFxLayerControlEnable(on); }
+void setLayerCtrlOpt(bool on) { reasixty_setFxLayerCtrlOptEnable(on); }
+
+// Undo puts a whole new catalog in place. The ImGui pane defers it to the top
+// of its next frame because it holds pointers into the old one; nothing here
+// does, so it is carried out at once, through the same function.
+void undo()
+{
+    if (!user_plugins::canUndo()) return;
+    g_fxlUndoReq = +1;
+    applyFxLearnUndoReq_();
+    g_fxFor.clear();
+}
+void redo()
+{
+    if (!user_plugins::canRedo()) return;
+    g_fxlUndoReq = -1;
+    applyFxLearnUndoReq_();
+    g_fxFor.clear();
+}
+
+void exportCatalog() { fxlExportCatalog_(); }
+void importCatalog()
+{
+    fxlImportCatalog_();
+    g_fxFor.clear();
+}
+bool importSharedMap()
+{
+    const int got = fxlImportSharedMap_();
+    g_fxFor.clear();
+    return got == kFxlImportClash;
+}
+
+void mapActivePlugin()
+{
+    if (g_activeUnmappedFx.empty()) return;
+    mapActiveUnmappedFx_();
+    g_fxFor.clear();
+}
+void toggleDefault()
+{
+    if (const UserPluginMap* editing = resolve()) fxlToggleDefault_(editing);
+}
+void setShortLabel(const std::string& text)
+{
+    if (const UserPluginMap* editing = resolve()) fxlSetShortLabel_(editing, fieldText(text, kFxlShortMax).c_str());
+}
+
+MapPicker mapPicker(const std::string& filter)
+{
+    MapPicker p;
+    FxlMapPickerRows rows = fxlMapPickerRows_(filter.c_str());
+    p.filtering = rows.filtering;
+    for (const std::string& dev : rows.devOrder) {
+        MapGroup g;
+        g.developer = dev;
+        for (const UserPluginMap* m : rows.bucket[dev]) {
+            g.maps.push_back({fxlMapRowLabel_(*m), static_cast<int>(p.matches.size()), m->match == g_editingMatch});
+            p.matches.push_back(m->match);
+        }
+        p.groups.push_back(std::move(g));
+    }
+    if (p.groups.empty()) p.emptyText = fxlMapPickerEmpty_(p.filtering);
+    return p;
+}
+void pickMap(const std::string& match)
+{
+    if (match == g_editingMatch) return;
+    for (const auto& m : user_plugins::get().maps) {
+        if (m.match != match) continue;
+        fxlPickMap_(m.match);
+        // As the ImGui editor does when its header row changed the map.
+        fxlDropListens_();
+        return;
+    }
+}
+
+void setMode(int mode)
+{
+    const UserPluginMap* editing = resolve();
+    if (editing && mode >= 1 && mode <= 4) fxlApplyPrimary_(editing, mode);
+}
+// "UF8 only" needs its UF8 layer and "UF1 only" its UF1 layer: there the
+// ImGui pane shows no switch.
+void setUf8Layer(bool on)
+{
+    const UserPluginMap* editing = resolve();
+    if (editing && fxlPrimaryOf_(editing) != 3) fxlSetUf8Layer_(editing, on);
+}
+void setUf1Layer(bool on)
+{
+    const UserPluginMap* editing = resolve();
+    if (editing && fxlPrimaryOf_(editing) != 4) fxlSetUf1Layer_(editing, on);
+}
+
+Favourite favourite()
+{
+    Favourite f;
+    const UserPluginMap* editing = resolve();
+    if (!editing) return f;
+    if (editing->domain == uf8::Domain::ChannelStrip)  f.kind = 1;
+    else if (editing->domain == uf8::Domain::BusComp)  f.kind = 2;
+    else                                               return f;
+    const bool bc = f.kind == 2;
+    f.label   = fxlFavLabel_(bc);
+    f.slot    = fxlFavSlot_(editing, bc);
+    f.preview = fxlFavPreview_(f.slot);
+    for (int i = 0; i < 8; ++i) f.options.push_back(fxlFavOption_(bc, i));
+    return f;
+}
+void setFavourite(int slot)
+{
+    const UserPluginMap* editing = resolve();
+    if (!editing || slot < -1 || slot > 7) return;
+    if (editing->domain == uf8::Domain::ChannelStrip)  fxlSetFavourite_(editing, /*bc*/ false, slot);
+    else if (editing->domain == uf8::Domain::BusComp)  fxlSetFavourite_(editing, /*bc*/ true, slot);
+}
+
+void setMockup(int surface)
+{
+    const UserPluginMap* editing = resolve();
+    if (!editing) return;
+    // Only a surface the map has, as the ImGui pane offers them.
+    const bool has = surface == 0 ? (editing->domain != uf8::Domain::None)
+                   : surface == 1 ? editing->uf8Mode
+                   : surface == 2 ? editing->uf1Mode : false;
+    if (has) fxlSetMockup_(surface);
+}
+
+void snapshotParams()
+{
+    const UserPluginMap* editing = resolve();
+    if (editing && g_fx.ok) fxlSnapshotNow_(editing, g_fx);
+}
+void insertInstance()
+{
+    const UserPluginMap* editing = resolve();
+    if (!editing || !g_fxList.empty()) return;
+    const char* label = "";
+    if (MediaTrack* target = fxlInsertTarget_(&label)) fxlInsertInstance_(editing, target);
+    g_fxFor.clear();
+}
+void pickInstance(const std::string& key)
+{
+    if (!resolve()) return;
+    if (key.empty()) {
+        g_fxSelectorKey.clear();   // "Auto (first match)"
+    } else {
+        for (const EditingFxInstance& e : g_fxList)
+            if (e.key == key) { fxlPickInstance_(e); break; }
+    }
+    g_fxFor.clear();
+}
+
+GrMeter grMeter()
+{
+    GrMeter g;
+    const UserPluginMap* editing = resolve();
+    if (!editing) return g;
+    g.preview  = fxlGrPreview_(editing, g_fx);
+    g.param    = editing->metering.grVst3Param;
+    g.offsetDb = editing->metering.grOffsetDb;
+    g.live     = fxlGrPopupLive_(editing, g_fx);
+    return g;
+}
+std::vector<Choice> grParamChoices()
+{
+    std::vector<Choice> out;
+    const UserPluginMap* editing = resolve();
+    if (!editing) return out;
+    const int cur = editing->metering.grVst3Param;
+    for (const FxlParamChoice& r : fxlGrParamRows_(editing, g_fx)) out.push_back({r.label, r.param, r.param == cur});
+    return out;
+}
+void setGrParam(int param)
+{
+    const UserPluginMap* editing = resolve();
+    if (!editing) return;
+    if (param < 0) {
+        clearGrMeter_();
+        return;
+    }
+    // Only a parameter the list offers.
+    for (const FxlParamChoice& r : fxlGrParamRows_(editing, g_fx))
+        if (r.param == param) { bindGrMeter_(param); return; }
+}
+void setGrOffset(double db)
+{
+    if (!resolve()) return;
+    setGrOffset_(std::clamp(db, kGrOffsetMin, kGrOffsetMax));
+}
+
+GrCal grCal()
+{
+    GrCal c;
+    const UserPluginMap* editing = resolve();
+    if (!editing) return c;
+    const FxlGrCalTable tb = fxlGrCalTable_(editing);
+    // What each tick sits at now, measured or derived, as the ImGui table resolves it.
+    double effBp[6], effOff[6];
+    uf8::grResolveCalibration(tb.bp, tb.raw, tb.cur, tb.n, effBp, effOff);
+    c.busComp = tb.isBc;
+    c.reading = g_grSmooth >= 0.0;
+    for (int i = 0; i < tb.n; ++i) {
+        GrCalColumn col;
+        col.head     = fxlGrCalHead_(tb.bp[i]);
+        col.captured = (tb.raw[i] >= 0.0);
+        col.at       = fxlGrCalAt_(effBp[i]);
+        if (c.reading) col.setTip = fxlGrCalSetTip_(tb.bp[i], g_grSmooth);
+        c.columns.push_back(std::move(col));
+    }
+    c.live = fxlGrCalLive_(editing, g_fx, &c.liveIsReading);
+    return c;
+}
+void grCalSet(int column)
+{
+    const UserPluginMap* editing = resolve();
+    // Only a reading that was taken for this map.
+    if (!editing || g_grSmooth < 0.0 || g_grSmoothMatch != editing->match) return;
+    captureGrCal_(fxlGrCalTable_(editing).which, column, g_grSmooth);
+}
+void grCalForget(int column)
+{
+    if (const UserPluginMap* editing = resolve()) clearGrCapture_(fxlGrCalTable_(editing).which, column);
+}
+void grCalReset()
+{
+    if (const UserPluginMap* editing = resolve()) resetGrCal_(fxlGrCalTable_(editing).which);
+}
+
+ParamList paramList()
+{
+    ParamList l;
+    const UserPluginMap* editing = resolve();
+    if (!editing) return l;
+    l.hasSource = g_fx.ok || !editing->paramSnapshot.empty();
+    if (!l.hasSource) return l;
+    l.fromSnapshot = !g_fx.ok;
+    const PluginMap* topo = canonicalTopology_(editing->domain);
+    l.hint   = fxlListenHint_(topo, &l.listening);
+    l.filter = g_paramFilter;
+    const std::unordered_map<int, std::string> usedBy = fxlParamUsedBy_(editing, topo, fxlMockupFor_(editing));
+    int shownRows = 0, matchingRows = 0;
+    fxlForEachParamRow_(editing, g_fx, g_paramFilter, shownRows, matchingRows, [&](int p, const char* pname) {
+        ParamRow r;
+        r.param = p;
+        r.label = fxlParamRowLabel_(p, pname);
+        if (const auto it = usedBy.find(p); it != usedBy.end()) r.where = fxlParamWhere_(it->second);
+        r.dragText = fxlParamDragText_(p, pname);
+        l.rows.push_back(std::move(r));
+    });
+    if (matchingRows > shownRows) l.overflow = fxlParamOverflow_(shownRows, matchingRows);
+    return l;
+}
+void setParamFilter(const std::string& text) { copyTo(g_paramFilter, sizeof(g_paramFilter), text); }
+void clickParam(int param)
+{
+    const UserPluginMap* editing = resolve();
+    if (!editing) return;
+    const PluginMap* topo = canonicalTopology_(editing->domain);
+    // Only a row the list has, and one that is bound nowhere on the shown
+    // surface: the ImGui list binds no other on a click.
+    const std::unordered_map<int, std::string> usedBy = fxlParamUsedBy_(editing, topo, fxlMockupFor_(editing));
+    if (usedBy.count(param)) return;
+    bool listed = false;
+    int shownRows = 0, matchingRows = 0;
+    fxlForEachParamRow_(editing, g_fx, g_paramFilter, shownRows, matchingRows, [&](int p, const char*) {
+        if (p == param) listed = true;
+    });
+    if (listed) fxlParamRowClick_(param, topo);
+}
+
+void newMapOpen() { fxlOpenNewMapForm_(); }
+NewMap newMap()
+{
+    NewMap n;
+    n.installed = static_cast<int>(g_installedFx.size());
+    n.filter    = g_pickerFilter;
+    for (const FxlPickerVendor& v : fxlNewPickerRows_(g_pickerFilter, &n.filtering)) {
+        NewMapVendor out;
+        out.name = *v.name;
+        for (size_t i : v.fx) out.plugins.push_back({static_cast<int>(i), g_installedFx[i].name, static_cast<int>(i) == g_pickerSelectedIdx});
+        n.vendors.push_back(std::move(out));
+    }
+    n.match           = g_newMatch;
+    n.shortLabel      = g_newDisplay;
+    n.mode            = g_newPrimaryMode;
+    n.uf8Layer        = g_newUf8Mode;
+    n.error           = g_newError;
+    n.pluginInProject = fxlNewMatchLive_(fxlNewMatchTrimmed_());
+    return n;
+}
+void newMapReload() { fxlNewReload_(); }
+void newMapSetFilter(const std::string& text) { copyTo(g_pickerFilter, sizeof(g_pickerFilter), text); }
+void newMapPick(int index)
+{
+    if (index >= 0 && index < static_cast<int>(g_installedFx.size())) fxlNewPickInstalled_(static_cast<size_t>(index));
+}
+void newMapSetMatch(const std::string& text) { copyTo(g_newMatch, sizeof(g_newMatch), text); }
+// The ImGui field takes 12 characters into a buffer with room to spare.
+void newMapSetShort(const std::string& text) { copyTo(g_newDisplay, static_cast<size_t>(kShortMaxBytes) + 1, text); }
+void newMapSetMode(int mode)
+{
+    if (mode >= 1 && mode <= 3) fxlNewSetMode_(mode);
+}
+void newMapSetUf8Layer(bool on)
+{
+    if (g_newPrimaryMode != 3) g_newUf8Mode = on;   // "UF8 only" has it on, and no switch
+}
+int newMapCreate(bool alsoAutoLearn)
+{
+    if (!alsoAutoLearn) {
+        if (!fxlNewTryCreate_(false)) return 0;
+        g_fxFor.clear();
+        return 1;
+    }
+    const std::string matchCheck = fxlNewMatchTrimmed_();
+    if (!fxlNewCreateAutoLearn_(matchCheck, fxlNewMatchLive_(matchCheck))) return 0;
+    // ⇨ WHAT THE ImGui PANE DOES ON ITS NEXT PASSES, AT ONCE. There the create
+    // arms g_autoLearnSetupPending, and the editor's next pass resolves the new
+    // map's instance (taking its first snapshot) and runs the Setup with the
+    // answers of this dialog, no window. The arm is taken back, so an ImGui
+    // pane that is open too does not show the proposals a second time.
+    g_autoLearnSetupPending = false;
+    g_fxFor.clear();
+    const UserPluginMap* editing = resolve(/*rescan*/ true);
+    if (!editing) return 1;
+    fxlBuildAutoLearn_(editing, g_fx);
+    g_previewShown = true;
+    return 2;
+}
+
+void deleteAsk()
+{
+    if (const UserPluginMap* editing = resolve()) g_pendingDeleteMatch = editing->match;
+}
+std::string deleteMatch() { return g_pendingDeleteMatch; }
+void        deleteConfirm()
+{
+    fxlDeleteConfirmed_();
+    g_fxFor.clear();
+}
+void deleteCancel() { g_pendingDeleteMatch.clear(); }
+
+void shareOpen()
+{
+    if (resolve()) fxlPrepareShare_();
+}
+Share share()
+{
+    Share s;
+    const UserPluginMap* src = editingMap();
+    if (!src) {
+        s.none = true;
+        return s;
+    }
+    s.line        = fxlShareLine_(src);
+    s.vendor      = g_shareVendor;
+    s.author      = g_shareAuthor;
+    s.description = g_shareDesc;
+    s.cc0         = g_shareCc0;
+    s.error       = g_shareError;
+    s.uploading   = g_uploadReq != 0;
+    s.status      = g_uploadStatus;
+    s.statusColor = g_uploadColor;
+    return s;
+}
+void shareSetVendor(const std::string& text) { copyTo(g_shareVendor, sizeof(g_shareVendor), text); }
+void shareSetAuthor(const std::string& text) { copyTo(g_shareAuthor, sizeof(g_shareAuthor), text); }
+void shareSetDescription(const std::string& text) { copyTo(g_shareDesc, sizeof(g_shareDesc), text, /*lines*/ true); }
+void shareSetCc0(bool on) { g_shareCc0 = on; }
+bool shareSaveFile()
+{
+    const UserPluginMap* src = editingMap();
+    return src && fxlShareSaveFile_(src);
+}
+void sharePublish()
+{
+    const UserPluginMap* src = editingMap();
+    // One upload at a time: while one runs the button does nothing.
+    if (src && !g_uploadReq) fxlSharePublish_(src);
+}
+void shareCancel() { fxlShareCancel_(); }
+
+Clash clash()
+{
+    Clash c;
+    c.match       = g_pendingImport.map.match;
+    c.author      = g_pendingImport.author;
+    c.description = g_pendingImport.description;
+    return c;
+}
+void clashReplace()
+{
+    if (g_pendingImport.map.match.empty()) return;   // nothing staged
+    fxlClashReplace_();
+    g_fxFor.clear();
+}
+void clashKeep() { fxlClashKeep_(); }
+
+void autoLearnOpen()
+{
+    if (const UserPluginMap* editing = resolve()) fxlSeedAutoLearnSetup_(editing);
+}
+AutoLearnSetup autoLearnSetup()
+{
+    AutoLearnSetup s;
+    s.primary     = g_autoLearnSetupPrimary;
+    s.vpotBanks   = g_autoLearnSetupVpots;
+    s.paramFaders = g_autoLearnSetupParamFaders;
+    return s;
+}
+void autoLearnSetPrimary(int primary)
+{
+    if (primary >= 1 && primary <= 3) g_autoLearnSetupPrimary = primary;
+}
+void autoLearnSetVpotBanks(bool on) { g_autoLearnSetupVpots = on; }
+void autoLearnSetParamFaders(bool on) { g_autoLearnSetupParamFaders = on; }
+void autoLearnRun()
+{
+    const UserPluginMap* editing = resolve();
+    if (!editing) return;
+    fxlBuildAutoLearn_(editing, g_fx);
+    g_previewShown = true;
+}
+
+AutoLearnPreview autoLearnPreview()
+{
+    AutoLearnPreview p;
+    const UserPluginMap* editing = resolve();
+    if (!editing) return p;
+    p.domain = fxlAutoLearnDomain_(editing);
+    std::unordered_map<int, int> paramHits = fxlAlParamHits_();
+    p.conflicts = fxlAlConflicts_(paramHits);
+    for (size_t i = 0; i < g_autoLearnSlots.size(); ++i) {
+        const auto&  s   = g_autoLearnSlots[i];
+        AutoLearnRow row = previewRow(s, kAlTblSlot, static_cast<int>(i));
+        row.name     = s.slotName;
+        row.label    = s.customLabel;
+        row.conflict = fxlAlRowConflict_(s, paramHits);
+        p.rows[kAlSlots].push_back(std::move(row));
+    }
+    for (size_t i = 0; i < g_autoLearnUf8Strips.size(); ++i) {
+        AutoLearnRow row = previewRow(g_autoLearnUf8Strips[i], kAlTblStrip, static_cast<int>(i));
+        row.name = fxlAlStripPos_(g_autoLearnUf8Strips[i]);
+        p.rows[kAlStrips].push_back(std::move(row));
+    }
+    for (size_t i = 0; i < g_autoLearnUf8.size(); ++i) {
+        AutoLearnRow row = previewRow(g_autoLearnUf8[i], kAlTblVpot, static_cast<int>(i));
+        row.name = fxlAlVpotPos_(g_autoLearnUf8[i]);
+        p.rows[kAlVpots].push_back(std::move(row));
+    }
+    return p;
+}
+std::vector<Choice> autoLearnParamChoices(const std::string& filter)
+{
+    std::vector<Choice> out;
+    const UserPluginMap* editing = resolve();
+    if (!editing) return out;
+    for (const FxlAlParamRow& r : fxlAlParamRows_(editing, filter.c_str())) out.push_back({r.label, r.pi->vst3Param, false});
+    return out;
+}
+
+namespace {
+// One row of one of the preview's tables: its fields that a pick writes.
+template <class F>
+void withPreviewRow(int table, int row, F&& fn)
+{
+    if (row < 0) return;
+    const size_t i = static_cast<size_t>(row);
+    if (table == kAlSlots && i < g_autoLearnSlots.size()) {
+        auto& r = g_autoLearnSlots[i];
+        fn(r.vst3Param, r.paramName, r.confidence, r.accepted);
+    } else if (table == kAlStrips && i < g_autoLearnUf8Strips.size()) {
+        auto& r = g_autoLearnUf8Strips[i];
+        fn(r.vst3Param, r.paramName, r.confidence, r.accepted);
+    } else if (table == kAlVpots && i < g_autoLearnUf8.size()) {
+        auto& r = g_autoLearnUf8[i];
+        fn(r.vst3Param, r.paramName, r.confidence, r.accepted);
+    }
+}
+} // namespace
+
+void autoLearnSetAccepted(int table, int row, bool on)
+{
+    withPreviewRow(table, row, [on](int&, std::string&, float&, bool& accepted) { accepted = on; });
+}
+void autoLearnSetLabel(int row, const std::string& text)
+{
+    if (row >= 0 && static_cast<size_t>(row) < g_autoLearnSlots.size())
+        fxlAlSetSlotLabel_(g_autoLearnSlots[static_cast<size_t>(row)], fieldText(text, kFxlSlotLabelMax).c_str());
+}
+void autoLearnSetParam(int table, int row, int param)
+{
+    const UserPluginMap* editing = resolve();
+    if (!editing) return;
+    // The parameter as the map's snapshot has it; none for "(unmapped)".
+    const UserParamInfo* pi = nullptr;
+    if (param >= 0) {
+        for (const auto& e : editing->paramSnapshot)
+            if (e.vst3Param == param) { pi = &e; break; }
+        if (!pi) return;
+    }
+    withPreviewRow(table, row, [pi](int& vst3Param, std::string& paramName, float& confidence, bool& accepted) {
+        fxlAlPickParam_(vst3Param, paramName, confidence, accepted, pi);
+    });
+}
+void autoLearnToggleLearn(int table, int row)
+{
+    bool there = false;
+    withPreviewRow(table, row, [&](int&, std::string&, float&, bool&) { there = true; });
+    if (there) fxlAlToggleLearn_(table, fxlAlRowKey_(table, row));
+}
+void autoLearnAcceptAll(bool on) { fxlAlAcceptAll_(on); }
+void autoLearnApply()
+{
+    g_previewShown = false;
+    const UserPluginMap* editing = resolve();
+    if (editing) fxlApplyAutoLearn_(editing);
+}
+void autoLearnCancel() { g_previewShown = false; }
+
+} // namespace fxlweb
+// ---- end of the web settings window's FX Learn (webui/FxLearnBackend.h) -------
 
 // ---- Modes ---------------------------------------------------------------
 // Per-Selection-Mode tweaks. Each section enables behaviour that only

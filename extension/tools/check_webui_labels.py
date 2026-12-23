@@ -23,6 +23,27 @@ ROOT = Path(__file__).resolve().parent.parent
 # The files of the Bindings pane's web page.
 BINDINGS_PAGE = ["webui/app.js", "webui/devices.js", "src/webui/Model_Bindings.cpp",
                  "src/webui/Model_Bindings_Editor.cpp", "src/webui/Model_Bindings_Layers.cpp"]
+FXLEARN_PAGE = ["webui/app.js", "webui/fxlearn.js", "src/webui/Model_FxLearn.cpp", "src/webui/Model_FxLearn_Dialogs.cpp"]
+# ⇨ NOT MOVED YET: what drawFxLearnEditor_ draws around the surface views (the
+# UC1's "Layer:" row with its "Unbind all?" dialog, the off-face list, EXT
+# FUNCS). They come with the surface views (src/webui/Model_FxLearn_Surface.cpp);
+# whoever moves them takes their texts out of this set, and the check holds
+# them from then on.
+FXLEARN_SURFACE_LATER = {
+    "Layer:", "Normal", "Ctrl+Opt", "Copy from Normal",
+    "(hold Option on the keyboard)", "(hold Control on the keyboard)", "(hold Control+Option on the keyboard)",
+    "Unbind all", "Unbind all?", "Empty this UC1 layer of the plug-in.", "Empty the UC1", "layer of this plug-in?",
+    "This empties the Option, Control and Ctrl+Opt layers too.",
+    "Also mapped — off-face (no UC1 knob)",
+    "SSL Link slots with no control on the face (Fader, Pan, QA, Comp Mix, SAT…). Real bindings — Clear a stray one here.",
+    "(slot)", "(bound)", "Clear",
+    "UC1 EXT FUNCS — hidden BACK-menu (CS mode)",
+    "Name + param per slot; empty slots are skipped on the surface. Carousel shows up to 11 chars of the name.",
+    "Move a parameter on the plug-in to bind it here (click to cancel)",
+    "Click, then move a parameter on the plug-in to bind it here",
+    "(none)", "→UF1", "Put this parameter on the next free UF1 V-Pot (creates the UF1 layer if needed)",
+    "Insert a matching FX (or build the param snapshot) to assign params.",
+}
 
 # pane: (source file, function, files of the web page, literals that are not text)
 PANES = {
@@ -201,6 +222,29 @@ PANES = {
     ),
     "bindings_cc_control": (
         "src/SettingsScreen_MidiCc.cpp", "bool drawControlEditor_", BINDINGS_PAGE,
+        set(),
+    ),
+    # FX Learn: the pane with its dialogs, the editor, and the two buttons Undo
+    # and Redo. A text with a rule of its own (a list's lines, the state line,
+    # the GR readout) is built by a function both windows call
+    # (SettingsScreen.cpp, "what FX Learn shows and does, for both settings
+    # windows") and reaches the page through webui/FxLearnBackend.h, so it is
+    # in neither draw function any more.
+    "fxlearn": (
+        "src/SettingsScreen.cpp", "void SettingsScreen::drawFxLearn",
+        FXLEARN_PAGE,
+        # The id of the old dialog's list box, never shown.
+        {"fxl_picker_list"},
+    ),
+    "fxlearn_editor": (
+        "src/SettingsScreen.cpp", "void drawFxLearnEditor_(ImGui_Context* ctx)\n",
+        FXLEARN_PAGE,
+        # Ids of the old pane's boxes and of what is dragged, and a number format.
+        {"%+.2f", "ucl", "FXL_UCCELL", "fxl_slots", "fxl_params", "fxl_param_rows", "FXL_PARAM"} | FXLEARN_SURFACE_LATER,
+    ),
+    "fxlearn_undo": (
+        "src/SettingsScreen.cpp", "void drawFxLearnUndoButtons_",
+        FXLEARN_PAGE,
         set(),
     ),
 }

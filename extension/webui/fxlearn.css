@@ -1,0 +1,34 @@
+/* Rea-Sixty settings: the FX Learn pane's own kinds of control (fxlearn.js). */
+/* A kind that takes its line's whole width */
+.fl.fxl-blk{display:block;min-height:0}
+/* A button that waits for something (a row's Learn while it listens) */
+.bt.lit{background:var(--acc);border-color:var(--acc);color:var(--acc-fg);font-weight:600}
+/* A state line of several lines keeps them */
+.fl .txt.tone3{white-space:pre-line}
+
+/* A list that folds out and is followed by choices on its line (the favourite
+   before "Mockup:") keeps to the ImGui pane's width, the rest is the choices' */
+.fl.row>.pop.fld:has(~.seg){flex:0 1 220px}
+
+/* The parameter list: the rows scroll, what is above them stays */
+.fxl-params{max-height:calc(100vh - 330px);min-height:160px;overflow-y:auto;margin-top:6px;padding-top:6px;border-top:1px solid var(--bd2)}
+.fxl-pr{display:flex;gap:10px;width:100%;padding:2px 6px;border-radius:5px;white-space:pre;font-variant-numeric:tabular-nums}
+.fxl-pr:hover{background:var(--hov)}
+.fxl-pr .n{flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis}
+.fxl-pr .w{flex:none;color:var(--dim)}
+.fxl-pr.bound{color:var(--dim)}
+
+/* A dialog taller than the window scrolls inside itself */
+.modal .dbody{max-height:calc(100vh - 120px);overflow-y:auto;padding-right:2px}
+/* "New User Plug-in Map": the plug-ins by vendor, in a box */
+.modal .card:has(.fxl-pick){width:min(640px,calc(100vw - 40px))}
+.fxl-pick{height:240px;overflow-y:auto;padding:4px 8px;border:1px solid var(--bd);border-radius:7px;background:var(--in)}
+.fxl-pick .mi{padding:2px 8px}
+/* "Share Plug-in Mapping": the description takes several lines */
+.modal .card:has(.fxl-ta){width:min(560px,calc(100vw - 40px))}
+.fxl-ta{display:block;height:64px;padding:6px 9px;resize:none}
+/* "AutoLearn Preview": five columns, and a row whose parameter is taken twice */
+.modal .card:has(.fxl-mark){width:min(760px,calc(100vw - 40px))}
+.fl.fxl-mark{flex-wrap:nowrap}
+tr.fxl-clash td{background:rgba(204,68,68,.28)}
+.modal .tbl .pop.fld>.sel{min-width:150px}
