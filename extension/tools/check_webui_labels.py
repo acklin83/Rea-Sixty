@@ -33,6 +33,12 @@ PANES = {
         # "Vanilla": the web window has Dark and Light only (Frank 23.12.2026).
         {"rea_sixty", "settings_reopen_last_tab", "Vanilla"},
     ),
+    "devices": (
+        "src/SettingsScreen_General.cpp", "void SettingsScreen::drawDevices",
+        ["webui/app.js", "src/webui/Model_Devices.cpp"],
+        # The four names of a table's columns (never shown) and a number format.
+        {"tick", "test", "input", "suffix", "%+.2f"},
+    ),
     "behaviour": (
         "src/SettingsScreen_General.cpp", "void SettingsScreen::drawBehaviour",
         ["webui/app.js", "src/webui/Model_Behaviour.cpp"],

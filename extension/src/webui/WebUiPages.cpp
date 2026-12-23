@@ -65,6 +65,7 @@ namespace {
 // ── The panes that have moved ─────────────────────────────────────────────────
 
 const PageModel* const kModels[] = {
+    &kDevicesModel,
     &kAppearanceModel,
     &kBehaviourModel,
     &kAboutModel,

@@ -387,6 +387,17 @@ foreach(pair
 endforeach()
 add_custom_target(reasixty_webui_gen ALL DEPENDS ${REASIXTY_WEBUI_HEADERS})
 
+# The panes of the web settings window: the shell and one model per pane. Listed
+# ONCE; the extension, webui_demo and test_webui_panes all take this list, so a
+# pane that moves is added here and nowhere else.
+set(REASIXTY_WEBUI_PANES
+    src/webui/WebUiPages.cpp
+    src/webui/Model_About.cpp
+    src/webui/Model_Appearance.cpp
+    src/webui/Model_Behaviour.cpp
+    src/webui/Model_Devices.cpp
+)
+
 add_library(reaper_uf8 MODULE
     src/main.cpp
     # Per-platform location of our diagnostic logs (/tmp vs %TEMP%)
@@ -499,10 +510,7 @@ add_library(reaper_uf8 MODULE
     orc/WebSocket.cpp
     "${WDL_DIR}/WDL/sha.cpp"
     src/webui/WebUi.cpp
-    src/webui/WebUiPages.cpp
-    src/webui/Model_About.cpp
-    src/webui/Model_Appearance.cpp
-    src/webui/Model_Behaviour.cpp
+    ${REASIXTY_WEBUI_PANES}
     src/webui/WebUiWindow_win.cpp
     src/webui/WebUiWindow_linux.cpp
 )
@@ -1386,8 +1394,7 @@ add_test(NAME webui_server COMMAND test_webui_server)
 # The web settings window's page without REAPER (tools/webui_demo.cpp): the real
 # embedded page from the real server, to look at in a browser. Built on request.
 add_executable(webui_demo EXCLUDE_FROM_ALL tools/webui_demo.cpp tools/webui_demo_stubs.cpp
-    src/webui/LocalPageServer.cpp src/webui/WebUiPages.cpp
-    src/webui/Model_About.cpp src/webui/Model_Appearance.cpp src/webui/Model_Behaviour.cpp
+    src/webui/LocalPageServer.cpp ${REASIXTY_WEBUI_PANES}
     orc/WebSocket.cpp src/LogPath.cpp
     src/Sha256.cpp "${WDL_DIR}/WDL/sha.cpp")
 target_include_directories(webui_demo PRIVATE src orc "${WDL_DIR}" "${REAPER_SDK_DIR}/sdk"
@@ -1395,9 +1402,20 @@ target_include_directories(webui_demo PRIVATE src orc "${WDL_DIR}" "${REAPER_SDK
 target_compile_definitions(webui_demo PRIVATE WDL_NO_DEFINE_MINMAX)
 target_link_libraries(webui_demo PRIVATE Threads::Threads)
 add_dependencies(webui_demo reasixty_webui_gen reasixty_commit_count_gen)
+# The panes that are a list of controls, clicked through without REAPER: the real
+# models against the same stand-ins (tests/test_webui_panes.cpp says what it holds
+# them to).
+add_executable(test_webui_panes tests/test_webui_panes.cpp tools/webui_demo_stubs.cpp
+    ${REASIXTY_WEBUI_PANES} src/LogPath.cpp)
+target_include_directories(test_webui_panes PRIVATE src orc "${WDL_DIR}" "${REAPER_SDK_DIR}/sdk"
+    ${CMAKE_CURRENT_BINARY_DIR}/generated)
+target_compile_definitions(test_webui_panes PRIVATE WDL_NO_DEFINE_MINMAX)
+add_dependencies(test_webui_panes reasixty_commit_count_gen)
+add_test(NAME webui_panes COMMAND test_webui_panes)
 
 foreach(t test_orc_keys test_orc_handover test_orc_phones test_orc_websocket
-          test_rme_osc test_rme_input test_rme_softkeys test_rme_face test_webui_server)
+          test_rme_osc test_rme_input test_rme_softkeys test_rme_face test_webui_server
+          test_webui_panes)
     orc_windows_settings(${t})
 endforeach()
 if(WIN32)

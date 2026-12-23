@@ -205,7 +205,32 @@ function formPage(pageId) {
     let update = () => {};
     if (it.k === 'note' || it.k === 'text') {
       const p = el('p', it.k === 'note' ? 'note' : 'txt'); line.appendChild(p);
-      update = d => { p.textContent = d.text.trim(); };
+      update = d => { p.textContent = d.text.trim(); p.style.minWidth = d.w ? d.w + 'px' : ''; };
+    } else if (it.k === 'heading') {
+      const h = el('h4'); line.appendChild(h); line.classList.add('hd');
+      update = d => { h.textContent = d.text; };
+    } else if (it.k === 'device') {
+      const dot = el('i', 'dot'), name = el('b'), st = el('span', 'st'), a = el('span'), sn = el('span', 'sel-ok');
+      st.append(a, sn); line.classList.add('dev'); line.append(dot, name, st);
+      update = d => { dot.classList.toggle('off', !d.on); name.textContent = d.name; a.textContent = d.text; sn.textContent = d.serial || ''; };
+    } else if (it.k === 'stepper') {
+      // The field and a step down and up. The step is taken from the value the
+      // extension last sent, so what is typed and not yet entered is not lost.
+      const lab = el('span', 'lbl'), box = el('span', 'step'), n = el('input'), dn = el('button', '', '\u2212'), up = el('button', '', '+'), unit = el('span', 'unit');
+      n.type = 'text'; n.inputMode = 'decimal';
+      let cur = 0, step = 1, dec = 0, sign = false;
+      const show = v => (sign && v >= 0 ? '+' : '') + v.toFixed(dec);
+      n.onchange = () => { const v = parseFloat(n.value.replace(',', '.')); if (!isNaN(v)) set(it.id, v); };
+      n.onkeydown = e => { if (e.key === 'Enter') n.blur(); };
+      dn.onclick = () => set(it.id, +(cur - step).toFixed(6));
+      up.onclick = () => set(it.id, +(cur + step).toFixed(6));
+      box.append(n, dn, up); line.classList.add('stp'); line.append(lab, box, unit);
+      update = d => {
+        cur = d.v; step = d.step; dec = d.dec; sign = d.sign;
+        lab.textContent = d.label; lab.style.display = d.label ? '' : 'none';
+        unit.textContent = d.unit || ''; unit.style.display = d.unit ? '' : 'none';
+        if (document.activeElement !== n) n.value = show(d.v);
+      };
     } else if (it.k === 'toggle') {
       const b = toggle('', on => set(it.id, on)); line.appendChild(b);
       update = d => { b.lastChild.textContent = d.label; b.set(d.v); };
@@ -218,24 +243,26 @@ function formPage(pageId) {
       line.append(c, lab);
       update = d => { lab.textContent = d.label; const hex = '#' + d.v.toString(16).padStart(6, '0'); if (c.value !== hex) c.value = hex; };
     } else if (it.k === 'slider') {
-      const lab = el('span', 'lbl'), r = el('input'), n = el('input', 'num'); r.type = 'range'; n.type = 'text'; n.inputMode = 'decimal';
+      const lab = el('span', 'lbl'), r = el('input'), n = el('input'); r.type = 'range'; n.type = 'text'; n.inputMode = 'decimal';
       let dec = 0;
       r.oninput = () => { n.value = (+r.value).toFixed(dec); set(it.id, +r.value); };
       n.onchange = () => { const v = parseFloat(n.value.replace(',', '.')); if (!isNaN(v)) set(it.id, v); };
       n.onkeydown = e => { if (e.key === 'Enter') n.blur(); };
-      line.classList.add('sl'); line.append(lab, r, n);
+      const box = el('span', 'nf'), unit = el('em');
+      box.append(n, unit); line.classList.add('sl'); line.append(lab, r, box);
       update = d => {
+        unit.textContent = d.unit || ''; unit.style.display = d.unit ? '' : 'none';
         dec = d.dec; lab.textContent = d.label; r.min = d.min; r.max = d.max; r.step = dec ? Math.pow(10, -dec) : 1;
         if (document.activeElement !== r) r.value = d.v;
         if (document.activeElement !== n) n.value = d.v.toFixed(dec);
       };
     } else if (it.k === 'number') {
-      const lab = el('span', 'lbl'), n = el('input', 'num'); n.type = 'text'; n.inputMode = 'decimal';
+      const lab = el('span', 'lbl'), n = el('input'); n.type = 'text'; n.inputMode = 'decimal';
       let dec = 0;
       n.onchange = () => { const v = parseFloat(n.value.replace(',', '.')); if (!isNaN(v)) set(it.id, v); };
       n.onkeydown = e => { if (e.key === 'Enter') n.blur(); };
-      const unit = el('span', 'unit');
-      line.append(n, unit, lab);
+      const box = el('span', 'nf'), unit = el('em');
+      box.append(n, unit); line.append(box, lab);
       update = d => { dec = d.dec; lab.textContent = d.label; unit.textContent = d.unit || ''; unit.style.display = d.unit ? '' : 'none'; if (document.activeElement !== n) n.value = d.v.toFixed(dec); };
     } else if (it.k === 'radio') {
       const lab = el('span', 'lbl'), seg = el('span', 'seg'); line.append(lab, seg);
@@ -263,8 +290,10 @@ function formPage(pageId) {
         if (document.activeElement !== sel) sel.selectedIndex = d.v;
       };
     }
+    // `host`: the line the control sits in, which is the one before it for `same`.
     let tip = null;
-    return { line, update: d => { update(d); if (d.tip && !tip) { tip = tipMark(d.tip); line.appendChild(tip); } if (tip) tip.title = d.tip || ''; } };
+    const part = { line, host: line, update: d => { update(d); if (d.tip && !tip) { tip = tipMark(d.tip); part.host.appendChild(tip); } if (tip) tip.title = d.tip || ''; } };
+    return part;
   };
   return {
     root,
@@ -284,7 +313,7 @@ function formPage(pageId) {
           }
           if (!card) { card = el('div', 'card'); cards.push(card); }
           const part = make(it);
-          if (it.same && last) { last.classList.add('row'); while (part.line.firstChild) last.appendChild(part.line.firstChild); }
+          if (it.same && last) { last.classList.add('row'); while (part.line.firstChild) last.appendChild(part.line.firstChild); part.host = last; }
           else { card.appendChild(part.line); last = part.line; }
           parts.push(part);
         }
@@ -297,6 +326,7 @@ function formPage(pageId) {
 }
 PAGES.appearance = () => formPage('appearance');
 PAGES.behaviour = () => formPage('behaviour');
+PAGES.devices = () => formPage('devices');
 
 function render() {
   const sh = state.shell;

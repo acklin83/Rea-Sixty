@@ -1,0 +1,220 @@
+// The panes of the web settings window that are a list of controls
+// (src/webui/WebUiForm.h), clicked through without REAPER: the real models
+// against the stand-ins of tools/webui_demo_stubs.cpp.
+//
+// What it holds every such pane to:
+//   - its state is JSON the page can read, after every message;
+//   - no two controls of a pane share an id (the first would take the other's
+//     messages, and the second could never be set);
+//   - what the page sets comes back in the next state: a switch on and off, every
+//     entry of a list, both ends of a slider, a typed number as it was shown.
+//
+// A switch is left ON, so the controls that only show while it is on are found
+// and gone through too.
+#include "JsonTree.h"
+#include "webui/WebUiPages.h"
+
+#include <cmath>
+#include <cstdio>
+#include <cstdlib>
+#include <set>
+#include <string>
+#include <vector>
+
+using uf8::webui::Shell;
+
+namespace {
+
+int g_bad = 0;
+
+struct Item {
+    std::string       k, id;
+    double            v = 0, lo = 0, hi = 0, step = 0;
+    bool              on = false;
+    std::vector<bool> optionOff;   // radio and combo: one per entry
+};
+
+std::string str(const wdl_json_element* o, const char* k)
+{
+    const wdl_json_element* e = o ? o->get_item_by_name(k) : nullptr;
+    const char* s = e ? e->get_string_value(true) : nullptr;
+    return s ? s : "";
+}
+double num(const wdl_json_element* o, const char* k) { return atof(str(o, k).c_str()); }
+
+// The shown pane's controls. `ok` false: the state did not parse, or has no form.
+std::vector<Item> controls(const Shell& sh, bool* ok, std::vector<std::string>* built = nullptr)
+{
+    std::vector<Item> out;
+    const std::string text = uf8::webui::buildState(sh, "mac");
+    wdl_json_parser p;
+    wdl_json_element* root = p.parse(text.c_str(), static_cast<int>(text.size()));
+    JsonTreeGuard guard{p, root};
+    *ok = false;
+    if (!root || !root->is_object()) return out;
+    if (built) {
+        const wdl_json_element* shell = root->get_item_by_name("shell");
+        const wdl_json_element* rail  = shell ? shell->get_item_by_name("rail") : nullptr;
+        for (int i = 0; rail && rail->enum_item(i); ++i)
+            if (str(rail->enum_item(i), "built") == "true") built->push_back(str(rail->enum_item(i), "id"));
+    }
+    const wdl_json_element* data = root->get_item_by_name("data");
+    const wdl_json_element* form = data ? data->get_item_by_name("form") : nullptr;
+    if (!form || !form->is_array()) return out;
+    *ok = true;
+    for (int i = 0; form->enum_item(i); ++i) {
+        const wdl_json_element* e = form->enum_item(i);
+        Item it;
+        it.k  = str(e, "k");
+        it.id = str(e, "id");
+        if (it.id.empty()) continue;
+        it.v    = num(e, "v");
+        it.on   = str(e, "v") == "true";
+        it.lo   = num(e, "min");
+        it.hi   = num(e, "max");
+        it.step = num(e, "step");
+        if (const wdl_json_element* opts = e->get_item_by_name("options"))
+            for (int j = 0; opts->enum_item(j); ++j) it.optionOff.push_back(str(opts->enum_item(j), "off") == "true");
+        out.push_back(it);
+    }
+    return out;
+}
+
+const Item* find(const std::vector<Item>& list, const std::string& id)
+{
+    for (const Item& it : list)
+        if (it.id == id) return &it;
+    return nullptr;
+}
+
+void fail(const std::string& pane, const std::string& id, const char* what)
+{
+    std::printf("  FAIL %s / %s: %s\n", pane.c_str(), id.c_str(), what);
+    ++g_bad;
+}
+
+// Sends one value and hands back the pane's controls after it.
+std::vector<Item> set(Shell& sh, const std::string& pane, const std::string& id, const char* t, double v, bool asBool)
+{
+    char msg[256];
+    if (asBool) snprintf(msg, sizeof(msg), R"({"t":"%s","page":"%s","id":"%s","v":%s})", t, pane.c_str(), id.c_str(), v != 0 ? "true" : "false");
+    else        snprintf(msg, sizeof(msg), R"({"t":"%s","page":"%s","id":"%s","v":%.9g})", t, pane.c_str(), id.c_str(), v);
+    uf8::webui::handleMessage(msg, sh);
+    bool ok = false;
+    std::vector<Item> now = controls(sh, &ok);
+    if (!ok) fail(pane, id, "the state after this message is not a form the page can read");
+    return now;
+}
+
+bool about(double a, double b) { return std::fabs(a - b) < 1e-6; }
+
+int walk(const std::string& pane)
+{
+    Shell sh;
+    sh.page = pane;
+    bool ok = false;
+    std::vector<Item> first = controls(sh, &ok);
+    if (!ok) return -1;   // not a list of controls (About)
+
+    std::vector<std::string> todo;
+    std::set<std::string>    known, twice;
+    auto learn = [&](const std::vector<Item>& list) {
+        std::set<std::string> inThisState;
+        for (const Item& it : list) {
+            if (!inThisState.insert(it.id).second && twice.insert(it.id).second)
+                fail(pane, it.id, "two controls of the pane share this id");
+            if (known.insert(it.id).second) todo.push_back(it.id);
+        }
+    };
+    learn(first);
+
+    for (size_t n = 0; n < todo.size(); ++n) {
+        const std::string id = todo[n];
+        std::vector<Item> list = controls(sh, &ok);
+        const Item* p = find(list, id);
+        if (!p) continue;   // went with something set since
+        const Item it = *p;
+        auto expect = [&](const std::vector<Item>& now, double want, const char* what) {
+            const Item* q = find(now, id);
+            if (q && !about(q->v, want)) {
+                char line[160];
+                snprintf(line, sizeof(line), "%s: set %.9g, the state says %.9g", what, want, q->v);
+                fail(pane, id, line);
+            }
+        };
+        if (it.k == "toggle") {
+            for (const bool want : {false, true}) {
+                list = set(sh, pane, id, "set", want ? 1 : 0, true);
+                const Item* q = find(list, id);
+                if (q && q->on != want) fail(pane, id, want ? "switched on, the state says off" : "switched off, the state says on");
+            }
+        } else if (it.k == "radio" || it.k == "combo") {
+            for (size_t i = 0; i < it.optionOff.size(); ++i) {
+                if (it.optionOff[i]) continue;
+                list = set(sh, pane, id, "set", static_cast<double>(i), false);
+                expect(list, static_cast<double>(i), "entry");
+            }
+            const size_t was = static_cast<size_t>(it.v);
+            if (was < it.optionOff.size() && !it.optionOff[was]) list = set(sh, pane, id, "set", it.v, false);
+        } else if (it.k == "slider") {
+            list = set(sh, pane, id, "set", it.lo, false);
+            expect(list, it.lo, "lower end");
+            list = set(sh, pane, id, "set", it.hi, false);
+            expect(list, it.hi, "upper end");
+            list = set(sh, pane, id, "set", it.v, false);
+        } else if (it.k == "number") {
+            list = set(sh, pane, id, "set", it.v, false);
+            expect(list, it.v, "the value as shown");
+        } else if (it.k == "stepper") {
+            list = set(sh, pane, id, "set", it.v + it.step, false);
+            expect(list, it.v + it.step, "one step up");
+            list = set(sh, pane, id, "set", it.v, false);
+            expect(list, it.v, "back");
+        } else if (it.k == "color") {
+            list = set(sh, pane, id, "set", 0x123456, false);
+            expect(list, 0x123456, "colour");
+            list = set(sh, pane, id, "set", it.v, false);
+        } else if (it.k == "button") {
+            list = set(sh, pane, id, "act", 0, false);
+        } else {
+            fail(pane, id, "a kind of control this test does not know");
+        }
+        learn(list);
+    }
+    return static_cast<int>(todo.size());
+}
+
+} // namespace
+
+int main()
+{
+    Shell sh;
+    bool ok = false;
+    std::vector<std::string> built;
+    controls(sh, &ok, &built);
+    if (built.empty()) {
+        std::printf("FAIL: the rail lists no pane that has moved\n");
+        return 1;
+    }
+    int panes = 0;
+    for (const std::string& pane : built) {
+        const int n = walk(pane);
+        if (n < 0) continue;
+        ++panes;
+        std::printf("%s: %d controls gone through\n", pane.c_str(), n);
+        if (n == 0) {
+            std::printf("  FAIL %s: a pane without a control\n", pane.c_str());
+            ++g_bad;
+        }
+    }
+    if (panes == 0) {
+        std::printf("FAIL: no pane is a list of controls\n");
+        return 1;
+    }
+    if (g_bad) {
+        std::printf("FAILED: %d\n", g_bad);
+        return 1;
+    }
+    std::printf("OK: %d panes\n", panes);
+    return 0;
+}

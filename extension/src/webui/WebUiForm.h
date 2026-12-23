@@ -45,11 +45,25 @@ class Form {
         if (!out_) return;
         item("note").kv("text", text).kv("indent", indent).endObj();
     }
-    // Plain text. `same`: on the line of the control before it.
-    void text(const std::string& text, int indent = 0, bool same = false)
+    // Plain text. `same`: on the line of the control before it. `width`: the
+    // least it takes in px, so the texts of several lines form a column.
+    void text(const std::string& text, int indent = 0, bool same = false, int width = 0)
     {
         if (!out_) return;
-        item("text").kv("text", text).kv("indent", indent).kv("same", same).endObj();
+        item("text").kv("text", text).kv("indent", indent).kv("same", same).kv("w", width).endObj();
+    }
+    // A heading inside a card.
+    void heading(const char* title)
+    {
+        if (!out_) return;
+        item("heading").kv("text", title).endObj();
+    }
+    // One surface: a light (on = connected), its name, its state in words and,
+    // where known, its serial number. Its buttons follow with `same`.
+    void device(const char* name, bool on, const char* status, const std::string& serial)
+    {
+        if (!out_) return;
+        item("device").kv("name", name).kv("on", on).kv("text", status).kv("serial", serial).endObj();
     }
     void toggle(const char* id, const char* label, bool v, const std::function<void(bool)>& set,
                 const char* tip = nullptr, int indent = 0)
@@ -65,10 +79,12 @@ class Form {
     }
     // A slider with its value field. `decimals` 0 = whole numbers.
     void slider(const char* id, const char* label, double v, double lo, double hi, int decimals,
-                const std::function<void(double)>& set, const char* tip = nullptr, int indent = 0)
+                const std::function<void(double)>& set, const char* tip = nullptr, int indent = 0,
+                const char* unit = nullptr)
     {
         if (out_) {
-            head("slider", id, label, tip, indent).kv("v", v).kv("min", lo).kv("max", hi).kv("dec", decimals).endObj();
+            head("slider", id, label, tip, indent).kv("v", v).kv("min", lo).kv("max", hi).kv("dec", decimals)
+                .kv("unit", unit ? unit : "").endObj();
             return;
         }
         if (!mine(id)) return;
@@ -83,6 +99,19 @@ class Form {
     {
         if (out_) {
             head("number", id, label, tip, indent).kv("v", v).kv("dec", decimals).kv("unit", unit ? unit : "").endObj();
+            return;
+        }
+        if (mine(id)) set(msg_->num);
+    }
+    // A number with a step down and a step up beside its field. `sign`: shown
+    // with its sign ("+0.50"). `same`: on the line of the control before it.
+    void stepper(const char* id, const char* label, double v, double step, int decimals, bool sign,
+                 const std::function<void(double)>& set, const char* unit = nullptr, bool same = false,
+                 const char* tip = nullptr, int indent = 0)
+    {
+        if (out_) {
+            head("stepper", id, label, tip, indent).kv("same", same).kv("v", v).kv("step", step).kv("dec", decimals)
+                .kv("sign", sign).kv("unit", unit ? unit : "").endObj();
             return;
         }
         if (mine(id)) set(msg_->num);

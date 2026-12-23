@@ -111,7 +111,7 @@ void settingsSearchForWeb(const char* query, void (*hit)(const char*, const char
 
 // ── Behaviour ──
 bool reasixty_settingsShowsDevice(int) { return true; }
-bool reasixty_rmeAvailable() { return false; }
+bool reasixty_rmeAvailable() { return true; }
 DEMO_BOOL(tcpFollowsSelection, setTcpFollowsSelection, true)
 DEMO_INT(visibilityFollow, setVisibilityFollow, 0)
 DEMO_BOOL(pinnedSurvivesBanking, setPinnedSurvivesBanking, false)
@@ -176,3 +176,57 @@ namespace bindings {
 int getQuickLayer() { return 0; }
 } // namespace bindings
 } // namespace uf8
+
+// ── Devices ──
+// Two UF8s and a UC1 here, the UF1 known and unplugged: every line of the pane shows.
+bool reasixty_uf8Connected() { return true; }
+bool reasixty_uc1Connected() { return true; }
+bool reasixty_uf1Connected() { return false; }
+bool reasixty_uf8RightConnected() { return true; }
+const char* reasixty_uf8Serial() { return "UF8-000001"; }
+const char* reasixty_uf8RightSerial() { return "UF8-000002"; }
+const char* reasixty_uc1Serial() { return "UC1-000001"; }
+const char* reasixty_uf1Serial() { return ""; }
+DEMO_BOOL(uf8SecondUnit, setUf8SecondUnit, true)
+void reasixty_identifyUf8Unit(int) {}
+void reasixty_swapUf8Units() {}
+void reasixty_identifyUc1() {}
+DEMO_BOOL(uf1TakeFromOrc, setUf1TakeFromOrc, true)
+static int g_seenMask = 0b111;
+int reasixty_devicesSeenMask() { return g_seenMask; }
+DEMO_BOOL(showAbsentDeviceSettings, setShowAbsentDeviceSettings, false)
+void reasixty_forgetAbsentDevices() { g_seenMask = 0b011; }
+DEMO_INT(brightnessLevel, setBrightnessLevel, 4)
+DEMO_INT(scribbleBrightnessLevel, setScribbleBrightnessLevel, 4)
+DEMO_BOOL(sleepEnabled, setSleepEnabled, true)
+DEMO_INT(sleepMinutes, setSleepMinutes, 15)
+DEMO_BOOL(grAnyFx, setGrAnyFx, true)
+DEMO_BOOL(grCombineUf8, setGrCombineUf8, false)
+DEMO_BOOL(grCombineUc1, setGrCombineUc1, false)
+DEMO_INT(uf1BcGrLeds, setUf1BcGrLeds, 8)
+DEMO_INT(uf1BcGrSteps, setUf1BcGrSteps, 4)
+static double g_meterFall[3] = {26.5, 26.5, 26.5};
+double reasixty_meterFall(int id) { return (id >= 0 && id < 3) ? g_meterFall[id] : 0.0; }
+void reasixty_setMeterFall(int id, double v) { if (id >= 0 && id < 3) g_meterFall[id] = v; }
+void reasixty_copyMeter(int from, int to) { reasixty_setMeterFall(to, reasixty_meterFall(from)); }
+DEMO_BOOL(shiftFineMode, setShiftFineMode, false)
+DEMO_BOOL(jsfxGridFine, setJsfxGridFine, true)
+DEMO_DOUBLE(knobSpeedUf8, setKnobSpeedUf8, 1.0)
+DEMO_DOUBLE(fineFactorUf8, setFineFactorUf8, 0.25)
+DEMO_DOUBLE(knobSpeedUc1, setKnobSpeedUc1, 1.0)
+DEMO_DOUBLE(fineFactorUc1, setFineFactorUc1, 0.25)
+DEMO_DOUBLE(knobSpeedUf1, setKnobSpeedUf1, 1.0)
+DEMO_DOUBLE(fineFactorUf1, setFineFactorUf1, 0.25)
+DEMO_DOUBLE(notchZone, setNotchZone, 0.02)
+DEMO_DOUBLE(notchFineStep, setNotchFineStep, 0.5)
+DEMO_DOUBLE(notchHold, setNotchHold, 0.01)
+static const double kCalTicks[2][6] = {{0, 4, 8, 12, 16, 20}, {3, 6, 10, 14, 20, 0}};
+static double g_cal[2][6] = {};
+static int    g_calTest = -1;
+int reasixty_uc1CalCount(int section) { return section == 0 ? 6 : 5; }
+double reasixty_uc1CalTickDb(int section, int idx) { return kCalTicks[section][idx]; }
+double reasixty_uc1CalGet(int section, int idx) { return g_cal[section][idx]; }
+void reasixty_uc1CalSet(int section, int idx, double v) { g_cal[section][idx] = v; }
+void reasixty_uc1CalResetSection(int section) { for (double& v : g_cal[section]) v = 0.0; }
+int reasixty_uc1CalActiveTest() { return g_calTest; }
+void reasixty_uc1SetCalActiveTest(int enc) { g_calTest = enc; }
