@@ -22,6 +22,8 @@
 #include "webui_archivo_woff2.h"
 #include "webui_devices_css.h"
 #include "webui_devices_js.h"
+#include "webui_softkeys_css.h"
+#include "webui_softkeys_js.h"
 #include "webui_index_html.h"
 
 #include <chrono>
@@ -42,6 +44,8 @@ static bool serve(const std::string& name, Asset& a)
     if (name == "app.js")        { a = {"text/javascript; charset=utf-8", b::kWebUiAppJsBytes, b::kWebUiAppJsSize}; return true; }
     if (name == "devices.css")   { a = {"text/css; charset=utf-8", b::kWebUiDevicesCssBytes, b::kWebUiDevicesCssSize}; return true; }
     if (name == "devices.js")    { a = {"text/javascript; charset=utf-8", b::kWebUiDevicesJsBytes, b::kWebUiDevicesJsSize}; return true; }
+    if (name == "softkeys.css")  { a = {"text/css; charset=utf-8", b::kWebUiSoftkeysCssBytes, b::kWebUiSoftkeysCssSize}; return true; }
+    if (name == "softkeys.js")   { a = {"text/javascript; charset=utf-8", b::kWebUiSoftkeysJsBytes, b::kWebUiSoftkeysJsSize}; return true; }
     if (name == "archivo.woff2") { a = {"font/woff2", b::kWebUiArchivoWoff2Bytes, b::kWebUiArchivoWoff2Size}; return true; }
     return false;
 }

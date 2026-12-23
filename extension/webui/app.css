@@ -234,3 +234,19 @@ th .txt{font-weight:600}
 .fold[open]>summary,.fold>summary:hover{color:var(--fg)}
 .fbody{padding:2px 0 6px 14px}
 .fl.hd .tip{margin-left:6px}
+.fl.float{min-height:0;height:0;margin:0;padding:0}
+.menu.ctx{position:fixed;z-index:70;min-width:200px;padding:6px;top:0;left:0}
+.clist .fl{min-height:0;display:block}
+.clist .fl.ch{margin:0}
+.clist .note{padding:4px 8px;margin:0;color:var(--dim);white-space:nowrap}
+.sep{height:1px;margin:5px 4px;background:var(--bt-bd)}
+.mi:disabled{color:var(--dim);opacity:.55;pointer-events:none}
+.mi.sub{position:relative;display:flex;justify-content:space-between;gap:18px;overflow:visible;cursor:default}
+.mi.sub::after{content:'\25B8';color:var(--dim)}
+.mi.sub>.menu{display:none;position:absolute;left:calc(100% - 2px);top:-7px;min-width:180px;padding:6px;z-index:71}
+.mi.sub:hover>.menu{display:block}
+.mi.sub>.menu.lt{left:auto;right:calc(100% - 2px)}
+.mi.sub.off{color:var(--dim);opacity:.55}
+.mi.sub.off>.menu{display:none!important}
+.modal .dbody .fl{margin-top:8px}
+.bt:disabled{opacity:.45;pointer-events:none}

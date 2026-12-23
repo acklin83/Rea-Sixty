@@ -214,6 +214,57 @@ class Form {
         return open;
     }
     void popupEnd() { if (out_) item("endpopup").endObj(); }
+
+    // ── A menu at the pointer (a right click) ──
+    // Says whether it is open: only then the caller names its entries. What
+    // opens it is the pane's own (a right click the page reports sets
+    // openPopup() to `id`); the page closes it with a click beside it or Esc.
+    //     if (f.menu("ctx")) { f.menuItem("copy", "Copy binding", …); f.separator(); … }
+    //     f.menuEnd();
+    bool menu(const char* id)
+    {
+        const bool open = openPopup() == id;
+        if (out_) { item("ctx").kv("id", id).kv("v", open).endObj(); return open; }
+        if (mine(id) && !msg_->on) openPopup().clear();
+        return open;
+    }
+    void menuEnd() { if (out_) item("endctx").endObj(); }
+    // An entry of a menu. A pick closes the menu, unless the pick opened
+    // something else (a dialog). `checked`: the one in use, with a tick.
+    void menuItem(const char* id, const std::string& label, const std::function<void()>& pick, bool enabled = true,
+                  bool checked = false)
+    {
+        if (out_) { head("choice", id, label.c_str(), nullptr, 0).kv("v", checked).kv("off", !enabled).endObj(); return; }
+        if (!mine(id) || !enabled) return;
+        const std::string was = openPopup();
+        pick();
+        if (openPopup() == was) openPopup().clear();
+    }
+    // A line between two groups of entries.
+    void separator() { if (out_) item("sep").endObj(); }
+    // A menu inside a menu: its entries follow, up to subEnd(). Hands back
+    // `enabled`; one that is not is shown and does not open, and the caller
+    // names no entries for it.
+    bool subBegin(const std::string& label, bool enabled = true)
+    {
+        if (out_) item("sub").kv("text", label).kv("off", !enabled).endObj();
+        return enabled;
+    }
+    void subEnd() { if (out_) item("endsub").endObj(); }
+
+    // ── A dialog in front of the pane ──
+    // Says whether it is open: only then the caller names what is in it (text,
+    // a field, its buttons). What opens it sets openPopup() to `id`; a button
+    // in it closes it (closeDialog()), and nothing else does.
+    //     if (f.dialog("clearbank", "Clear bank?")) { f.text(…); f.button("ok", "Clear", …); f.button("no", "Cancel", [] { openPopup().clear(); }, true); }
+    //     f.dialogEnd();
+    bool dialog(const char* id, const char* title)
+    {
+        const bool open = openPopup() == id;
+        if (out_) item("dialog").kv("id", id).kv("v", open).kv("title", title).endObj();
+        return open;
+    }
+    void dialogEnd() { if (out_) item("enddialog").endObj(); }
     // Grey text under a control (a status, a hint). `same`: on the line of the
     // control before it.
     void note(const std::string& text, int indent = 0, bool same = false)
@@ -352,11 +403,12 @@ class Form {
         if (i >= 0 && i < static_cast<int>(options.size()) && !options[static_cast<size_t>(i)].off) set(i);
     }
     // `same`: on the line of the control before it.
+    // `enabled`: one that is not is shown and cannot be pressed.
     void button(const char* id, const char* label, const std::function<void()>& press, bool same = false,
-                const char* tip = nullptr, int indent = 0)
+                const char* tip = nullptr, int indent = 0, bool enabled = true)
     {
-        if (out_) { head("button", id, label, tip, indent).kv("same", same).endObj(); return; }
-        if (mine(id)) press();
+        if (out_) { head("button", id, label, tip, indent).kv("same", same).kv("off", !enabled).endObj(); return; }
+        if (mine(id) && enabled) press();
     }
 
   private:

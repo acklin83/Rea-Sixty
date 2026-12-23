@@ -283,7 +283,23 @@ PAGES.manual = () => {
 const tipMark = text => { const t = el('i', 'tip', '?'); t.title = text; return t; };
 // The lists folded out on the shown pane: a click beside one folds it up.
 let popups = [];
+// Kinds of control drawn by a file of its own (softkeys.js): Kinds[kind] =
+// (item, line, { page, set(id, v), act(v) }) => update(item). It puts its
+// elements into `line` and hands back what brings them up to date with a new
+// state. act(v) sends a text to the control's own handler (Form::custom).
+const Kinds = {};
 document.addEventListener('mousedown', e => { for (const p of popups) if (p.open && !p.wrap.contains(e.target)) p.close(); });
+document.addEventListener('keydown', e => { if (e.key === 'Escape') for (const p of popups) if (p.open && p.esc) p.close(); });
+// Where the last right click was: the menu the extension then opens goes there.
+let ctxAt = { x: 0, y: 0 };
+document.addEventListener('contextmenu', e => { ctxAt = { x: e.clientX, y: e.clientY }; }, true);
+// Keeps what is fixed at (x, y) inside the window.
+function placeAt(n, x, y) {
+  n.style.left = x + 'px'; n.style.top = y + 'px';
+  const r = n.getBoundingClientRect(), w = document.documentElement.clientWidth, h = document.documentElement.clientHeight;
+  if (r.right > w - 6) n.style.left = Math.max(6, w - 6 - r.width) + 'px';
+  if (r.bottom > h - 6) n.style.top = Math.max(6, h - 6 - r.height) + 'px';
+}
 function formPage(pageId) {
   const root = el('div', 'pg');
   const set = (id, v) => send({ t: 'set', page: pageId, id, v });
@@ -314,7 +330,10 @@ function formPage(pageId) {
   const make = it => {
     const line = el('div', 'fl'); line.style.paddingLeft = (it.indent || 0) * 32 + 'px';   // under the text of a switch
     let update = () => {};
-    if (it.k === 'note' || it.k === 'text' || it.k === 'warn' || it.k === 'toned') {
+    if (Kinds[it.k]) {
+      // A kind of control drawn by a file of its own (see Kinds above).
+      update = Kinds[it.k](it, line, { page: pageId, set, act: v => send({ t: 'act', page: pageId, id: it.id, v }) }) || update;
+    } else if (it.k === 'note' || it.k === 'text' || it.k === 'warn' || it.k === 'toned') {
       const p = el('p', it.k === 'note' ? 'note' : it.k === 'warn' ? 'txt warn' : it.k === 'toned' ? 'txt tone' + it.tone : 'txt'); line.appendChild(p); line.classList.add('tx');
       update = d => { p.textContent = d.text.trim(); p.style.minWidth = d.w ? d.w + 'px' : ''; };
     } else if (it.k === 'heading') {
@@ -368,7 +387,8 @@ function formPage(pageId) {
       // control looks like comes with the state.
       const s = Surface.make(it.dev, {
         pick: slot => send({ t: 'act', page: pageId, id: it.id, v: slot }),
-        menu: () => {},
+        // A right click: the extension opens the menu for that control.
+        menu: slot => send({ t: 'act', page: pageId, id: it.id, v: 'ctx:' + slot }),
       });
       line.classList.add('surf'); line.appendChild(s.root);
       update = d => s.update(d);
@@ -377,7 +397,37 @@ function formPage(pageId) {
       update = d => { b.textContent = d.label; b.title = d.hover || ''; };
     } else if (it.k === 'choice') {
       const b = el('button', 'mi'); b.onclick = () => send({ t: 'act', page: pageId, id: it.id }); line.appendChild(b); line.classList.add('ch');
-      update = d => { b.textContent = d.label; b.classList.toggle('on', !!d.v); b.title = d.hover || ''; };
+      update = d => { b.textContent = d.label; b.classList.toggle('on', !!d.v); b.title = d.hover || ''; b.disabled = !!d.off; };
+    } else if (it.k === 'sep') {
+      line.className = 'sep';
+    } else if (it.k === 'ctx') {
+      // A menu at the pointer: the extension says whether it is open and what is in it.
+      const menu = el('div', 'menu ctx'), list = el('div', 'clist');
+      const me = { wrap: menu, open: false, esc: true, close: () => set(it.id, false) };
+      menu.appendChild(list); line.appendChild(menu); line.classList.add('float'); popups.push(me);
+      line.menu = list;
+      menu.addEventListener('contextmenu', e => e.preventDefault());
+      update = d => { const was = me.open; me.open = !!d.v; menu.style.display = d.v ? '' : 'none'; if (d.v && !was) placeAt(menu, ctxAt.x, ctxAt.y); };
+    } else if (it.k === 'sub') {
+      // A menu inside a menu: it opens beside its line while the pointer is on it.
+      const b = el('div', 'mi sub'), lab = el('span'), menu = el('div', 'menu'), list = el('div', 'clist');
+      menu.appendChild(list); b.append(lab, menu); line.appendChild(b); line.classList.add('ch');
+      line.menu = list;
+      b.addEventListener('mouseenter', () => {
+        // To the right of its line, or to the left where it would leave the window; and not below the window.
+        menu.classList.remove('lt'); menu.style.top = '';
+        const r = menu.getBoundingClientRect();
+        if (r.right > document.documentElement.clientWidth - 6) menu.classList.add('lt');
+        const over = r.bottom - (document.documentElement.clientHeight - 6);
+        if (over > 0) menu.style.top = (-4 - over) + 'px';
+      });
+      update = d => { lab.textContent = d.text; b.classList.toggle('off', !!d.off); };
+    } else if (it.k === 'dialog') {
+      // A dialog in front of the pane; only a button in it closes it.
+      const bg = el('div', 'modal'), c = el('div', 'card'), h = el('h3'), body = el('div', 'dbody');
+      c.append(h, body); bg.appendChild(c); line.appendChild(bg); line.classList.add('float');
+      line.menu = body;
+      update = d => { h.textContent = d.title; bg.classList.toggle('on', !!d.v); };
     } else if (it.k === 'keycapture') {
       // A row records a key combination: the next key that goes down is handed
       // to the extension as the browser names it, and does nothing else. The
@@ -422,7 +472,7 @@ function formPage(pageId) {
       update = d => { b.lastChild.textContent = d.label; b.set(d.v); };
     } else if (it.k === 'button') {
       const b = btn('', '', () => send({ t: 'act', page: pageId, id: it.id })); line.appendChild(b);
-      update = d => { b.textContent = d.label; };
+      update = d => { b.textContent = d.label; b.disabled = !!d.off; };
     } else if (it.k === 'color') {
       const lab = el('span', 'lbl'), c = el('input', 'sw'); c.type = 'color';
       c.oninput = () => set(it.id, parseInt(c.value.slice(1), 16));
@@ -509,7 +559,8 @@ function formPage(pageId) {
         shape = now; cards = []; parts = []; popups = [];
         // `host`: where the next line goes, the card, a table's cell or a list
         // folded out. `last`: the line before, for a control that shares it.
-        let card = null, host = null, last = null, table = null, tr = null, under = null;
+        let card = null, host = null, last = null, table = null, tr = null;
+        const unders = [];
         const folds = [];
         for (const it of form) {
           if (it.k === 'section') {
@@ -543,13 +594,16 @@ function formPage(pageId) {
             continue;
           }
           if (it.k === 'endfold') { const f = folds.pop(); if (f) { host = f.host; last = f.last; } parts.push(null); continue; }
-          if (it.k === 'endpopup') { if (under) { host = under.host; last = under.last; under = null; } parts.push(null); continue; }
+          if (it.k === 'endpopup' || it.k === 'endctx' || it.k === 'endsub' || it.k === 'enddialog') {
+            const u = unders.pop(); if (u) { host = u.host; last = u.last; } parts.push(null); continue;
+          }
           const part = make(it);
           if (it.same && last) { last.classList.add('row'); while (part.line.firstChild) last.appendChild(part.line.firstChild); part.host = last; }
           else { host.appendChild(part.line); last = part.line; }
           parts.push(part);
-          // What follows a popup, up to its end, is its list.
-          if (it.k === 'popup') { under = { host, last }; host = part.line.menu; last = null; }
+          // What follows a list that folds out (a popup, a menu, a menu inside
+          // it, a dialog), up to its end, is what is in it.
+          if (it.k === 'popup' || it.k === 'ctx' || it.k === 'sub' || it.k === 'dialog') { unders.push({ host, last }); host = part.line.menu; last = null; }
         }
         delete root.dataset.flow;
       }
