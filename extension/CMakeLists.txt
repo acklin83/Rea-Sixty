@@ -436,6 +436,7 @@ set(REASIXTY_WEBUI_PANES
     src/webui/Model_About.cpp
     src/webui/Model_Manual.cpp
     src/webui/Model_Exchange.cpp
+    src/webui/Model_Hud.cpp
     src/webui/Model_Bindings.cpp
     src/webui/Model_Bindings_Editor.cpp
     src/webui/Model_Bindings_Layers.cpp

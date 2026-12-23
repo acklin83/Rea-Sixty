@@ -19,10 +19,13 @@ struct Shell {
     std::string page  = "about";   // the pane the page shows
     std::string query;             // the rail's search field
     bool        textFocus = false; // a field of the page has the keyboard
+    bool        hud = false;       // the Learn-HUD's window is open: its state rides along
 };
 
 // The whole state for the page: the shell (rail, search hits, theme) and the
-// shown pane's data. `platform`: "mac", "windows", "linux".
+// shown pane's data, and under "hud" the Learn-HUD's while its window is open
+// (every page gets the whole state and takes its part). `platform`: "mac",
+// "windows", "linux".
 std::string buildState(const Shell& sh, const char* platform);
 // One message of the page.
 void handleMessage(const std::string& text, Shell& sh);

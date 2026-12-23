@@ -51720,6 +51720,13 @@ custom_action_register_t g_actionWebSettings{
     0, "REASIXTY_WEB_SETTINGS", "Rea-Sixty: Settings (web, in progress)", nullptr,
 };
 int g_cmdWebSettings = 0;
+// The Learn-HUD as a web window (stage 5 of the same plan). In progress: the
+// action is there for everyone and does nothing without ExtState web_wip = 1;
+// the Lua HUD stays the HUD until this one is complete.
+custom_action_register_t g_actionWebHud{
+    0, "REASIXTY_WEB_HUD", "Rea-Sixty: Learn-HUD (web, in progress)", nullptr,
+};
+int g_cmdWebHud = 0;
 custom_action_register_t g_actionVcaSpillSelected{
     0, "REASIXTY_VCA_SPILL_SELECTED", "Rea-Sixty: VCA spill (selected track)", nullptr,
 };
@@ -52334,6 +52341,7 @@ bool hookCommand2(KbdSectionInfo* /*sec*/, int command,
     if (command == g_cmdMidiInProbe)    { midiInProbeStart_(); return true; }
     if (g_cmdWebStage0 && command == g_cmdWebStage0) { uf8::webspike::toggle(); return true; }
     if (g_cmdWebSettings && command == g_cmdWebSettings) { uf8::webui::toggleSettings(); return true; }
+    if (g_cmdWebHud && command == g_cmdWebHud) { uf8::webui::toggleHud(); return true; }
     if (command == g_cmdBrightnessDown) { brightnessDown(); return true; }
     if (command == g_cmdToggleMixer)    { g_mixerToggleRequest.store(true); return true; }
     if (command == g_cmdRestart)        { g_restartRequest.store(true); return true; }
@@ -62109,6 +62117,7 @@ extern "C" REAPER_PLUGIN_DLL_EXPORT int REAPER_PLUGIN_ENTRYPOINT(
     g_cmdBankFollowsSel    = plugin_register("custom_action", &g_actionBankFollowsSel);
     g_cmdMidiInProbe       = plugin_register("custom_action", &g_actionMidiInProbe);
     g_cmdWebSettings       = plugin_register("custom_action", &g_actionWebSettings);
+    g_cmdWebHud            = plugin_register("custom_action", &g_actionWebHud);
     // Its own switch, rea_sixty/web_stage0: dev_probes would also put the UF1
     // screen probe into About on the machine it is set on.
     if (const char* dp = GetExtState("rea_sixty", "web_stage0");

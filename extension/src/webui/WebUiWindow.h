@@ -9,7 +9,7 @@
 
 namespace uf8::webui::window {
 
-enum { kSettings = 0, kWindows = 1 };
+enum { kSettings = 0, kHud = 1, kWindows = 2 };
 
 // "mac", "windows", "linux".
 const char* platName();

@@ -262,3 +262,7 @@ th .txt{font-weight:600}
 /* A list's line with a tick before the entry to pick (a mode that is shown on the device, and its name) */
 .mlist .fl.row{flex-wrap:nowrap}
 .mlist .fl.row>.mi{width:auto;flex:1;text-align:left}
+/* The Learn-HUD's window: the page without the rail */
+body.hudview .bd{grid-template-columns:minmax(0,1fr)}
+body.hudview .rail{display:none}
+body.hudview #main{padding-top:12px}

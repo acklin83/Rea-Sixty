@@ -149,6 +149,9 @@ const PageModel* modelFor(const std::string& id)
 {
     for (const PageModel* m : kModels)
         if (id == m->id) return m;
+    // The Learn-HUD's window: not a pane, so not in the rail, but its page's
+    // messages find their model here.
+    if (id == kHudModel.id) return &kHudModel;
     if (wipShown())
         for (const PageModel* m : kWipModels)
             if (id == m->id) return m;
@@ -214,6 +217,10 @@ std::string buildState(const Shell& sh, const char* platform)
     o.key("data");
     if (const PageModel* m = modelFor(sh.page)) m->state(o);
     else                                       o.obj().endObj();
+    if (sh.hud) {
+        o.key("hud");
+        kHudModel.state(o);
+    }
     o.endObj();
     return o.text();
 }
@@ -233,7 +240,7 @@ void handleMessage(const std::string& text, Shell& sh)
     m.on   = m.str == "true" || m.str == "1";
 
     if (m.t == "page") {
-        if (modelFor(m.id)) {
+        if (m.id != kHudModel.id && modelFor(m.id)) {
             sh.page = m.id;
             openPopup().clear();
         }

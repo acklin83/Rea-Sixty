@@ -82,6 +82,7 @@ extern const PageModel kDevicesModel;
 extern const PageModel kBindingsModel;
 extern const PageModel kExchangeModel;
 extern const PageModel kFxLearnModel;
+extern const PageModel kHudModel;   // not a pane: the Learn-HUD's own window (Model_Hud.cpp)
 extern const PageModel kManualModel;
 extern const PageModel kModesModel;
 extern const PageModel kFavouritesModel;

@@ -8,9 +8,13 @@ const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls)
 // ── The line to the extension ────────────────────────────────────────────────
 let ws = null, state = null;
 const send = o => { if (ws && ws.readyState === 1) ws.send(JSON.stringify(o)); };
+// Whose window this page is in: the settings window, or the Learn-HUD's ("hud").
+// The extension sends one state to every page; each takes its part.
+const VIEW = new URLSearchParams(location.search).get('view') === 'hud' ? 'hud' : 'settings';
+if (VIEW === 'hud') document.body.classList.add('hudview');
 function connect() {
   ws = new WebSocket(location.origin.replace(/^http/, 'ws') + location.pathname + 'ws');
-  ws.onopen = () => { send({ t: 'hello' }); fieldHasKeys = null; syncFocus(); };
+  ws.onopen = () => { send({ t: 'hello' }); send({ t: 'alive', view: VIEW }); fieldHasKeys = null; syncFocus(); };
   ws.onmessage = e => { const m = JSON.parse(e.data); if (m.t === 'state') { state = m; render(); } };
   ws.onclose = () => setTimeout(connect, 500);
 }
@@ -649,6 +653,12 @@ function render() {
   document.documentElement.dataset.theme = sh.theme;
   // Appearance, Font Size: the ImGui window draws 12, 14 or 18 px; the page scales alike.
   document.body.style.zoom = [12 / 14, 1, 18 / 14][sh.font] || 1;
+  if (VIEW === 'hud') {
+    // The Learn-HUD's window: no rail and no heading, the one page is all of it.
+    if (!page) { page = formPage('hud'); const main = $('main'); main.textContent = ''; if (page.head) main.appendChild(page.head); main.appendChild(page.root); }
+    if (state.hud) page.update(state.hud);
+    return;
+  }
   renderRail(sh);
   if (built !== sh.page) {
     built = sh.page;
@@ -670,3 +680,6 @@ window.addEventListener('resize', () => { if (page && page.cards) flow(page.root
 if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => { if (page && page.reflow) page.reflow(); });
 
 connect();
+// The extension knows a window of its own is open; a page in a browser it only
+// knows by this sign of life.
+setInterval(() => { if (ws && ws.readyState === 1) send({ t: 'alive', view: VIEW }); }, 2000);

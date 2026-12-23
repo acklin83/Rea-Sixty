@@ -47,6 +47,15 @@ bool            g_timerOn = false;
 bool            g_hooksOn = false;
 bool            g_browser = false;   // Linux: the page is in a browser, not in a window of ours
 std::chrono::steady_clock::time_point g_lastPage;
+// When each window's page last said it is there (it says so every two seconds).
+// In a browser this is all we know of a page: nobody tells us a tab closed.
+std::chrono::steady_clock::time_point g_seen[window::kWindows];
+const char* const kViews[window::kWindows] = {"settings", "hud"};
+bool pageThere(int id)
+{
+    return g_seen[id].time_since_epoch().count() != 0
+        && std::chrono::steady_clock::now() - g_seen[id] < std::chrono::seconds(6);
+}
 std::mutex      g_logMx;
 
 void tick();
@@ -111,6 +120,8 @@ bool serve(const std::string& name, Asset& a)
 void stopAll()
 {
     g_shell.textFocus = false;
+    g_shell.hud = false;
+    for (auto& t : g_seen) t = {};
     g_browser = false;
     hooks(false);
     timer(false);
@@ -120,8 +131,20 @@ void stopAll()
 
 void tick()
 {
-    for (const std::string& msg : g_server.takeMessages()) handleMessage(msg, g_shell);
+    for (const std::string& msg : g_server.takeMessages()) {
+        // A page's sign of life, with the window it is the page of.
+        if (msg.find("\"t\":\"alive\"") != std::string::npos) {
+            for (int i = 0; i < window::kWindows; ++i)
+                if (msg.find(std::string("\"view\":\"") + kViews[i] + "\"") != std::string::npos)
+                    g_seen[i] = std::chrono::steady_clock::now();
+            continue;
+        }
+        handleMessage(msg, g_shell);
+    }
     if (!g_server.running()) return;
+    // The HUD's state rides along while its page is there (a window of ours, or
+    // under Linux a browser's).
+    g_shell.hud = window::visible(window::kHud) || (g_browser && pageThere(window::kHud));
     g_server.publish(buildState(g_shell, window::platName()));
 
     // In a browser nobody tells us the tab closed: nothing listens once no page
@@ -169,33 +192,50 @@ void closed(int)
 
 // ── The action ────────────────────────────────────────────────────────────────
 
-void toggleSettings()
+namespace {
+
+// Opens window `id` on its view of the page, or closes it when it is open.
+void toggleWindow(int id, const char* title, int width, int height)
 {
-    if (window::visible(window::kSettings)) {
-        window::close(window::kSettings);
+    if (window::visible(id)) {
+        window::close(id);
         return;
     }
     // In a browser the page cannot be closed from here: with it open, a second
     // press does nothing (as ORC's 360 key under Linux).
-    if (g_browser && g_server.running() && g_server.pageConnected()) return;
+    if (g_browser && g_server.running() && pageThere(id)) return;
     if (!g_server.running()) {
         g_url = g_server.start(serve, [](const std::string& line) { window::logLine("%s", line.c_str()); });
         if (g_url.empty()) {
-            window::logLine("web settings: no server, the window stays closed");
+            window::logLine("web window: no server, the window stays closed");
             return;
         }
     }
-    g_shell.query.clear();
+    if (id == window::kSettings) g_shell.query.clear();
+    else                         g_shell.hud = true;
     g_shell.textFocus = false;
     // The page has its state the moment it connects.
     g_server.publish(buildState(g_shell, window::platName()));
-    // The theme rides in the address, so the first thing drawn has its colour.
-    const std::string url = g_url + (reasixty_theme() == 2 ? "?theme=light" : "?theme=dark");
-    const bool own = window::open(window::kSettings, url, "Rea-Sixty", 1240, 860);
+    // The theme rides in the address, so the first thing drawn has its colour;
+    // so does the view, which says whose window the page is in.
+    const std::string url = g_url + (reasixty_theme() == 2 ? "?theme=light" : "?theme=dark") + "&view=" + kViews[id];
+    const bool own = window::open(id, url, title, width, height);
     g_browser = !own;
     g_lastPage = std::chrono::steady_clock::now();
     timer(true);
     hooks(own);
+}
+
+} // namespace
+
+void toggleSettings() { toggleWindow(window::kSettings, "Rea-Sixty", 1240, 860); }
+
+// 920 x 720: the size the Lua HUD opens at (rea_sixty_assignment_hud_imgui.lua).
+void toggleHud()
+{
+    const char* wip = GetExtState ? GetExtState("rea_sixty", "web_wip") : nullptr;
+    if (!wip || *wip != '1') return;
+    toggleWindow(window::kHud, "Rea-Sixty Learn-HUD", 920, 720);
 }
 
 void shutdown()

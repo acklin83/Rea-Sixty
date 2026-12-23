@@ -13,6 +13,9 @@ namespace uf8::webui {
 
 // Main thread. Opens the web settings window, or closes it when it is open.
 void toggleSettings();
+// Main thread. The same for the Learn-HUD's window (Model_Hud.cpp). In progress:
+// it does nothing without ExtState rea_sixty / web_wip = 1.
+void toggleHud();
 // REAPER is unloading the extension.
 void shutdown();
 

@@ -59,7 +59,10 @@ int main(int argc, char** argv)
     const int seconds = argc > 1 ? std::atoi(argv[1]) : 600;
     const std::string platform = argc > 2 ? argv[2] : "mac";
     uf8::webui::Shell shell;
-    if (argc > 3) shell.page = argv[3];
+    // "hud": the Learn-HUD's window. Its state rides along, and the page shows it
+    // when the address ends in "&view=hud" (after "?theme=dark").
+    if (argc > 3 && std::string(argv[3]) == "hud") shell.hud = true;
+    else if (argc > 3) shell.page = argv[3];
     for (int i = 4; i < argc; ++i) {
         const std::string kv = argv[i];
         const size_t eq = kv.find('=');
