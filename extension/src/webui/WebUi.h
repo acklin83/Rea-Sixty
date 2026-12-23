@@ -16,6 +16,9 @@ void toggleSettings();
 // Main thread. The same for the Learn-HUD's window (Model_Hud.cpp). In progress:
 // it does nothing without ExtState rea_sixty / web_wip = 1.
 void toggleHud();
+// The web settings window is open (in a browser: its page is there). Any thread:
+// it is a copy the main thread keeps, for the 360 key's LED.
+bool settingsOpen();
 // REAPER is unloading the extension.
 void shutdown();
 

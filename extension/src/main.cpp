@@ -51186,7 +51186,16 @@ void onTimerBody_()
     // button handlers set the flag; only this site is allowed to call
     // toggle() because ImGui_CreateContext is main-thread-only.
     if (g_mixerToggleRequest.exchange(false)) {
-        g_mixerWindow.toggle();
+        // ⇨ THE SWITCH-OVER TO THE WEB WINDOW, PREPARED (BAUPLAN stage 7).
+        // With ExtState rea_sixty / web_default = 1 the 360 key and "Open /
+        // Close Rea-Sixty Settings" open the web settings window. Off as
+        // shipped: WebView2 in REAPER's process has not been measured under
+        // Windows yet, and until it is the ImGui window stays the settings
+        // window. An ImGui window that is open is closed first either way, so
+        // the key never leaves two settings windows behind.
+        const char* webDefault = GetExtState ? GetExtState("rea_sixty", "web_default") : nullptr;
+        if (webDefault && *webDefault == '1' && !g_mixerWindow.isOpen()) uf8::webui::toggleSettings();
+        else                                                             g_mixerWindow.toggle();
     }
 
     // Plug-in GUI request flags — all main-thread because TrackFX_Show
@@ -51548,7 +51557,9 @@ void onTimerBody_()
         logEscapingException_("MixerWindow::onRunTick", nullptr);
         g_throwCameFromImGuiFrame = true; throw;
     }
-    const bool nowVisible = g_mixerWindow.isOpen();
+    // Either settings window counts: a layer that follows "settings visible"
+    // follows the web window too.
+    const bool nowVisible = g_mixerWindow.isOpen() || uf8::webui::settingsOpen();
     if (nowVisible != s_lastMixerVisible) {
         uf8::bindings::onMixerVisibilityChanged(nowVisible);
         s_lastMixerVisible = nowVisible;
@@ -59062,7 +59073,7 @@ void registerBindingHandlers()
         // pins Btn360 bright — Frank 2026-05-06. Returning the actual
         // window-visible state lets the LED track open/closed
         // honestly.
-        [](int /*param*/) -> bool { return g_mixerWindow.isOpen(); },
+        [](int /*param*/) -> bool { return g_mixerWindow.isOpen() || uf8::webui::settingsOpen(); },
         "Open / Close Rea-Sixty Settings", false
     });
 

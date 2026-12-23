@@ -21,6 +21,7 @@
 #include "webui_fxlearn_js.h"
 #include "webui_index_html.h"      // …kWebUiIndexHtml…
 
+#include <atomic>
 #include <chrono>
 #include <cmath>
 #include <cstdarg>
@@ -51,6 +52,7 @@ std::chrono::steady_clock::time_point g_lastPage;
 // In a browser this is all we know of a page: nobody tells us a tab closed.
 std::chrono::steady_clock::time_point g_seen[window::kWindows];
 const char* const kViews[window::kWindows] = {"settings", "hud"};
+std::atomic<bool> g_settingsOpen{false};   // settingsOpen(), kept by the main thread
 bool pageThere(int id)
 {
     return g_seen[id].time_since_epoch().count() != 0
@@ -121,6 +123,7 @@ void stopAll()
 {
     g_shell.textFocus = false;
     g_shell.hud = false;
+    g_settingsOpen.store(false);
     for (auto& t : g_seen) t = {};
     g_browser = false;
     hooks(false);
@@ -145,6 +148,7 @@ void tick()
     // The HUD's state rides along while its page is there (a window of ours, or
     // under Linux a browser's).
     g_shell.hud = window::visible(window::kHud) || (g_browser && pageThere(window::kHud));
+    g_settingsOpen.store(window::visible(window::kSettings) || (g_browser && pageThere(window::kSettings)));
     g_server.publish(buildState(g_shell, window::platName()));
 
     // In a browser nobody tells us the tab closed: nothing listens once no page
@@ -180,9 +184,10 @@ void logLine(const char* fmt, ...)
     }
 }
 
-void closed(int)
+void closed(int id)
 {
     g_shell.textFocus = false;
+    if (id == kSettings) g_settingsOpen.store(false);
     for (int i = 0; i < kWindows; ++i)
         if (visible(i)) return;
     stopAll();
@@ -220,6 +225,7 @@ void toggleWindow(int id, const char* title, int width, int height)
     // so does the view, which says whose window the page is in.
     const std::string url = g_url + (reasixty_theme() == 2 ? "?theme=light" : "?theme=dark") + "&view=" + kViews[id];
     const bool own = window::open(id, url, title, width, height);
+    if (id == window::kSettings && own) g_settingsOpen.store(true);
     g_browser = !own;
     g_lastPage = std::chrono::steady_clock::now();
     timer(true);
@@ -229,6 +235,8 @@ void toggleWindow(int id, const char* title, int width, int height)
 } // namespace
 
 void toggleSettings() { toggleWindow(window::kSettings, "Rea-Sixty", 1240, 860); }
+
+bool settingsOpen() { return g_settingsOpen.load(); }
 
 // 920 x 720: the size the Lua HUD opens at (rea_sixty_assignment_hud_imgui.lua).
 void toggleHud()
