@@ -41,6 +41,16 @@ struct Item {
     std::set<std::string>    lockedSlots;            // the ones that cannot be picked,
     std::string              selSlot;                // and the one marked as picked
     std::vector<bool> optionOff;   // radio and combo: one per entry
+    int               maxLen = 0;  // a field: the most characters it takes, 0 = any
+    std::vector<bool> cellOn;      // a row of cells: one per cell, the picked one true
+    // A surface: the controls that drag, by slot, with their family and whether
+    // one can be picked up.
+    struct Drag {
+        std::string slot;
+        int         fam = 0;
+        bool        from = false;
+    };
+    std::vector<Drag> drags;
 };
 
 std::string str(const wdl_json_element* o, const char* k)
@@ -94,6 +104,14 @@ std::vector<Item> controls(const Shell& sh, bool* ok, std::vector<std::string>* 
                 if (str(tiles->enum_item(j), "locked") == "true") it.lockedSlots.insert(slot);
                 if (str(tiles->enum_item(j), "sel") == "true") it.selSlot = slot;
             }
+        it.maxLen = static_cast<int>(num(e, "max"));
+        if (const wdl_json_element* cells = e->get_item_by_name("cells"))
+            for (int j = 0; cells->enum_item(j); ++j) it.cellOn.push_back(str(cells->enum_item(j), "on") == "true");
+        if (const wdl_json_element* drag = e->get_item_by_name("drag"))
+            if (const wdl_json_element* tiles = drag->get_item_by_name("tiles"))
+                for (int j = 0; tiles->enum_item(j); ++j)
+                    it.drags.push_back({tiles->enum_item_name(j) ? tiles->enum_item_name(j) : "",
+                                        static_cast<int>(num(tiles->enum_item(j), "fam")), str(tiles->enum_item(j), "from") == "true"});
         // A palette's colours are its entries, every one to choose.
         if (const wdl_json_element* cols = e->get_item_by_name("colors"))
             for (int j = 0; cols->enum_item(j); ++j) it.optionOff.push_back(false);
@@ -169,9 +187,13 @@ int walkShown(Shell& sh, const std::string& pane, const std::string& skip)
     visit = [&](const std::string& id) {
         std::vector<Item> list = controls(sh, &ok);
         const Item* p = find(list, id);
-        if (!p) return;   // went with something set since
+        // Went with something set since, before its turn came: it is new again
+        // when it shows again (a row's own tick, after another row was picked).
+        if (!p) { known.erase(id); return; }
         const Item it = *p;
         ++count;
+        // WEBUI_PANES_LIST=1: every control as it is gone through, to see what a pane's walk reaches.
+        if (std::getenv("WEBUI_PANES_LIST")) std::printf("    %s %s %s\n", pane.c_str(), it.k.c_str(), id.c_str());
         auto expect = [&](const std::vector<Item>& now, double want, const char* what) {
             const Item* q = find(now, id);
             if (q && !about(q->v, want)) {
@@ -185,6 +207,21 @@ int walkShown(Shell& sh, const std::string& pane, const std::string& skip)
                 list = set(sh, pane, id, "set", want ? 1 : 0, true);
                 const Item* q = find(list, id);
                 if (q && q->on != want) fail(pane, id, want ? "switched on, the state says off" : "switched off, the state says on");
+            }
+            // A list that is folded out: its entries one by one, the list opened
+            // anew for each, because picking one may fold it up again.
+            if (it.k == "popup") {
+                std::set<std::string> tried;
+                for (;;) {
+                    list = set(sh, pane, id, "set", 1, true);
+                    std::string entry;
+                    for (const Item& m : list)
+                        if (m.id != skip && !known.count(m.id) && !tried.count(m.id)) { entry = m.id; break; }
+                    if (entry.empty()) break;
+                    tried.insert(entry);
+                    known.insert(entry);
+                    visit(entry);
+                }
             }
         } else if (it.k == "radio" || it.k == "combo" || it.k == "palette") {
             for (size_t i = 0; i < it.optionOff.size(); ++i) {
@@ -214,7 +251,10 @@ int walkShown(Shell& sh, const std::string& pane, const std::string& skip)
             expect(list, 0x123456, "colour");
             list = set(sh, pane, id, "set", it.v, false);
         } else if (it.k == "input") {
-            list = setText(sh, pane, id, "Typed Name");
+            // As much of it as the field takes.
+            std::string typed = "Typed Name";
+            if (it.maxLen > 0 && static_cast<int>(typed.size()) > it.maxLen) typed.resize(static_cast<size_t>(it.maxLen));
+            list = setText(sh, pane, id, typed.c_str());
             const Item* q = find(list, id);
             if (it.secret) {
                 // ⛔ A password must not come back to the page, only that one is set.
@@ -224,7 +264,7 @@ int walkShown(Shell& sh, const std::string& pane, const std::string& skip)
                 q = find(list, id);
                 if (q && q->has) fail(pane, id, "emptied the password, the state says one is set");
             } else {
-                if (q && q->text != "Typed Name") fail(pane, id, "typed a text, the state says another");
+                if (q && q->text != typed) fail(pane, id, "typed a text, the state says another");
                 list = setText(sh, pane, id, it.text.c_str());
             }
         } else if (it.k == "surface") {
@@ -237,11 +277,68 @@ int walkShown(Shell& sh, const std::string& pane, const std::string& skip)
                 const Item* q = find(list, id);
                 if (q && q->selSlot != slot) fail(pane, id, ("picked " + slot + ", the state marks " + q->selSlot).c_str());
                 learn(list);
+                // Its menu: a right click opens it, and every entry is gone
+                // through, the menu opened anew for each (a pick closes it).
+                std::set<std::string> tried;
+                for (;;) {
+                    list = setText(sh, pane, id, ("ctx:" + slot).c_str());
+                    std::string entry;
+                    for (const Item& m : list)
+                        if (m.k == "choice" && !known.count(m.id) && !tried.count(m.id)) { entry = m.id; break; }
+                    if (entry.empty()) break;
+                    tried.insert(entry);
+                    known.insert(entry);
+                    visit(entry);
+                }
+                // What the menu left open is closed again.
+                for (const Item& m : controls(sh, &ok))
+                    if (m.k == "ctx" && m.on) set(sh, pane, m.id, "set", 0, true);
+            }
+            // A control that can be picked up, dropped on each other one of its
+            // family: the state stays readable, and the target is the one picked.
+            for (const Item::Drag& a : it.drags) {
+                if (!a.from) continue;
+                for (const Item::Drag& b : it.drags) {
+                    if (b.slot == a.slot || b.fam != a.fam) continue;
+                    list = setText(sh, pane, id, ("drop:" + a.slot + ":" + b.slot + ":").c_str());
+                    const Item* q = find(list, id);
+                    if (q && q->selSlot != b.slot) fail(pane, id, ("dropped " + a.slot + " on " + b.slot + ", the state marks " + q->selSlot).c_str());
+                }
+            }
+            // A drop outside a family does nothing.
+            if (it.drags.size() > 1 && !it.selSlot.empty()) {
+                list = setText(sh, pane, id, it.selSlot.c_str());
+                for (const std::string& slot : it.slots) {
+                    bool drags = false;
+                    for (const Item::Drag& d : it.drags) drags = drags || d.slot == slot;
+                    if (drags || it.lockedSlots.count(slot) || slot == it.selSlot) continue;
+                    list = setText(sh, pane, id, ("drop:" + it.drags.front().slot + ":" + slot + ":").c_str());
+                    const Item* q = find(list, id);
+                    if (q && q->selSlot != it.selSlot) fail(pane, id, ("a drop on " + slot + ", which takes none, moved the pick").c_str());
+                    break;
+                }
             }
         } else if (it.k == "keycapture") {
             // A row records a key: the key the page hands over ends the recording.
             list = setText(sh, pane, id, "a\\nKeyA\\ncs");
             if (find(list, id)) fail(pane, id, "a key was handed over, the pane still records");
+        } else if (it.k == "cells") {
+            // A row of cells: each can be picked, and the one picked is the one
+            // the state then marks. What a pick shows is gone through while it is.
+            for (size_t i = 0; i < it.cellOn.size(); ++i) {
+                list = set(sh, pane, id, "act", static_cast<double>(i), false);
+                const Item* q = find(list, id);
+                if (q && (i >= q->cellOn.size() || !q->cellOn[i])) fail(pane, id, "picked a cell, the state marks another");
+                learn(list);
+            }
+        } else if (it.k == "ctx") {
+            // A menu: what opens it goes through its entries (the surface's right
+            // click above). Closing it from the page must leave it closed.
+            list = set(sh, pane, id, "set", 0, true);
+            const Item* q = find(list, id);
+            if (q && q->on) fail(pane, id, "closed the menu, the state says it is open");
+        } else if (it.k == "dialog") {
+            // Opened and closed by buttons, which are gone through as they appear.
         } else if (it.k == "button" || it.k == "choice" || it.k == "link" || it.k == "confirm") {
             list = set(sh, pane, id, "act", 0, false);
         } else {

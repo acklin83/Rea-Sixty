@@ -9,7 +9,10 @@
 //
 //   window.Surface.make(dev, handlers) -> { root, foot, update(data) }
 //     dev:      'uf8' | 'uc1' | 'uf1'
-//     handlers: { pick(slot), menu(slot, clientX, clientY) }   left click, right click
+//     handlers: { pick(slot), menu(slot, kind), drop(from, to, mods) }
+//               left click; right click (kind 'key' or 'knob': a dial has its
+//               own answer); a control dragged onto another (mods: a letter per
+//               modifier held at the drop, m meta, a alt)
 //     root:     the element to put in the page; as wide as its container
 //     foot:     UF8 and UF1 only (null for the UC1): the line "FOOT SWITCHES" with
 //               its two tiles. It sits in root, under the drawing; the page may
@@ -20,6 +23,13 @@
 // spells it (src/Bindings.cpp, kNames). The extension resolves encoder mode,
 // view and jog mode itself. A slot that data.tiles does not carry, or carries
 // with locked, is drawn as not bindable and takes no click.
+//
+// Dragging: data.drag.tiles names the controls that take part, each with its
+// family (fam), whether it can be picked up (from) and the two hints (move,
+// copy); data.drag.copyMod is the modifier that copies ('meta' or 'alt'). A
+// control dragged over one of its family marks it; the drop is reported and
+// the extension decides what it does. A UF8 soft-key is also grabbed by the
+// display under it, where its name is.
 //
 // ── Slots ───────────────────────────────────────────────────────────────────
 // UF8
@@ -215,7 +225,9 @@
       const n = i + 1;
       D.key(x, 40, 46, 26, 'top_soft_' + n, { face: n, fs: 13 });
       D.ln(x, 54, x, 100);
-      lcd.uf8.push(D.disp(x - 56, 100, 112, 135, 'sc').appendChild(el('span')));
+      const sc = D.disp(x - 56, 100, 112, 135, 'sc');
+      if (D.grabs) D.grabs(sc, 'top_soft_' + n);
+      lcd.uf8.push(sc.appendChild(el('span')));
       D.ln(x, 236, x, 280);
       D.knob(x, 312, 60, null, { cls: 'arc', deco: 1 }); D.lab(x, 357, n);
       if (i < 7) D.ln(x + 72, 285, x + 72, 815);
@@ -344,14 +356,81 @@
       node.addEventListener('click', () => { if (p.open && handlers.pick) handlers.pick(slot); });
       node.addEventListener('contextmenu', e => {
         e.preventDefault();
-        if (p.open && !o.nomenu && handlers.menu) handlers.menu(slot, e.clientX, e.clientY);
+        if (p.open && !o.nomenu && handlers.menu) handlers.menu(slot, kind);
       });
+      // Keys drag and take drops; a dial is no part of it.
+      if (kind === 'key') node.addEventListener('mousedown', e => grab(e, slot));
       parts.push(p);
+    }
+
+    // ── Dragging one control onto another ──
+    // What the extension said takes part (update), and the drag under way.
+    let dragTiles = {}, copyMod = 'meta', drag = null;
+    const tip = el('div', 'sfc-drag');
+    const slotAt = e => {
+      const n = document.elementFromPoint(e.clientX, e.clientY);
+      const hit = n && n.closest && n.closest('[data-slot],[data-grab]');
+      return hit && root.contains(hit) && !hit.classList.contains('vp') ? (hit.dataset.slot || hit.dataset.grab) : null;
+    };
+    const mark = slot => {
+      if (drag.over === slot) return;
+      drag.over = slot;
+      for (const p of parts) if (p.kind === 'key') p.node.classList.toggle('drop', !!slot && p.slot === slot);
+    };
+    const hint = e => {
+      const t = dragTiles[drag.from];
+      tip.textContent = (e[copyMod + 'Key'] ? t.copy : t.move) || '';
+      tip.style.left = (e.clientX + 14) + 'px'; tip.style.top = (e.clientY + 16) + 'px';
+    };
+    function grab(e, slot) {
+      const t = dragTiles[slot];
+      if (e.button !== 0 || !t || !t.from) return;
+      drag = { from: slot, x: e.clientX, y: e.clientY, moving: false, over: null, last: e };
+      document.addEventListener('mousemove', onMove, true);
+      document.addEventListener('mouseup', onUp, true);
+      document.addEventListener('keydown', onKey, true);
+      document.addEventListener('keyup', onKey, true);
+    }
+    function onMove(e) {
+      const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
+      if (!drag.moving && dx * dx + dy * dy > 36) { drag.moving = true; document.body.appendChild(tip); root.classList.add('dragging'); }
+      if (!drag.moving) return;
+      e.preventDefault();
+      drag.last = e;
+      const over = slotAt(e), a = dragTiles[drag.from], b = over && dragTiles[over];
+      mark(b && over !== drag.from && b.fam === a.fam ? over : null);
+      hint(e);
+    }
+    // The modifier that copies goes down or up while the pointer rests: the hint follows.
+    function onKey(e) {
+      if (!drag.moving) return;
+      hint({ clientX: drag.last.clientX, clientY: drag.last.clientY, metaKey: e.metaKey, altKey: e.altKey });
+    }
+    function onUp(e) {
+      const d = drag, over = drag.over;
+      mark(null); drag = null;
+      document.removeEventListener('mousemove', onMove, true);
+      document.removeEventListener('mouseup', onUp, true);
+      document.removeEventListener('keydown', onKey, true);
+      document.removeEventListener('keyup', onKey, true);
+      tip.remove(); root.classList.remove('dragging');
+      if (!d.moving) return;
+      // The click that ends a drag picks nothing.
+      const eat = c => { c.stopPropagation(); c.preventDefault(); };
+      root.addEventListener('click', eat, true);
+      setTimeout(() => root.removeEventListener('click', eat, true), 0);
+      if (over && handlers.drop) handlers.drop(d.from, over, (e.metaKey ? 'm' : '') + (e.altKey ? 'a' : ''));
+    }
+    // An element that grabs for a slot without being its key (a display).
+    function grabs(node, slot) {
+      node.dataset.grab = slot;
+      node.addEventListener('mousedown', e => grab(e, slot));
     }
     const tile = (label, slot) => { const b = el('button', 'kb big', label); b.type = 'button'; reg(b, 'key', slot, {}); return b; };
 
     const lcd = { uf8: [], soft: [], bank: null, small: null, seg: null, lines: [] };
     const D = drawer(spec.W, spec.H, reg);
+    D.grabs = grabs;
     spec.draw(D, lcd);
     const root = el('div', 'sfc dvx'), dv = el('div', 'dv ' + spec.cls);
     dv.style.setProperty('--w', spec.W);
@@ -411,6 +490,8 @@
     function update(data) {
       const tiles = (data && data.tiles) || {};
       for (const p of parts) show(p, tiles[p.slot]);
+      dragTiles = (data && data.drag && data.drag.tiles) || {};
+      copyMod = data && data.drag && data.drag.copyMod === 'alt' ? 'alt' : 'meta';
       const l = data && data.lcd && data.lcd[dev];
       if (!l) return;
       if (dev === 'uf8') lcd.uf8.forEach((n, i) => text(n, l[i]));

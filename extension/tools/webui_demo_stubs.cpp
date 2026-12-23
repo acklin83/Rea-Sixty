@@ -811,18 +811,27 @@ Tile demoTile(const char* slot, bool bound, const char* tip = "")
     return t;
 }
 } // namespace
+// For webui_demo_stubs_layers.cpp, which stands in for the parts around the key
+// editor: the picked control and the open device are this file's.
+std::string& demoSelection() { return demoB().sel; }
+int          demoDevice() { return demoB().v.device; }
+bool         demoOnCcLayer();   // there: the edited UF8 layer is a MIDI CC layer
 void shownTick() {}
 Shown shown()
 {
     DemoBindings& d = demoB();
-    // The device to open with, as the extension remembers it (webui_demo's bindings_device_tab=2).
+    // The device to open with, as the extension remembers it (webui_demo's bindings_device_tab=2),
+    // and the control picked at the start (bindings_demo_pick=uf1_jog).
     static bool s_read = false;
     if (!s_read) {
         s_read = true;
         const char* tab = demoGetExtState("rea_sixty", "bindings_device_tab");
         if (tab && *tab >= '0' && *tab <= '2') d.v.device = *tab - '0';
+        const char* pick = demoGetExtState("rea_sixty", "bindings_demo_pick");
+        if (pick && *pick) d.sel = pick;
     }
     Shown v = d.v;
+    v.ccLayer = demoOnCcLayer();
     v.tiles.clear();
     if (v.device == 0) {
         const char* const bound[] = {"flip", "pan", "fine", "btn_360", "nav", "nudge", "auto_read", "auto_write", "bank_left", "bank_right",
@@ -964,7 +973,9 @@ Editor& demoEditor(const std::string& control)
         e.shortSlots.push_back(demoSlot(control, 0, m));
         e.longSlots.push_back(demoSlot(control, 1, m));
     }
-    if (control.find("encoder") != std::string::npos) {
+    // A user jog mode's turn: a rotation, and the way back to the wheel's page.
+    e.backToJog = control.rfind("uf1_jog_user", 0) == 0;
+    if (control.find("encoder") != std::string::npos || e.backToJog) {
         e.longNotice     = 1;
         e.longNoticeText = "Long-press doesn't apply to encoder rotation.";
     } else {
@@ -989,7 +1000,8 @@ Editor& demoEditor(const std::string& control)
     for (Slot& s : e.longSlots) refresh(s);
     return g_editors.emplace(control, e).first->second;
 }
-Editor* current() { return demoB().sel.empty() ? nullptr : &demoEditor(demoB().sel); }
+// No editor on a MIDI CC layer of the UF8: its own stands in the pane.
+Editor* current() { return (demoB().sel.empty() || (demoB().v.device == 0 && demoOnCcLayer())) ? nullptr : &demoEditor(demoB().sel); }
 Slot* slotAt(const SlotAddr& at)
 {
     Editor* e = current();
