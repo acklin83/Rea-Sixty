@@ -34,6 +34,7 @@
 #include "UserPluginCatalog.h"
 #include "FavouriteNames.h"
 #include "SearchMatch.h"
+#include "webui/BindingsBackend.h"
 #include "HttpClient.h"     // in-app "Publish to exchange" upload
 #include "reaper_imgui_functions.h"
 #include "reaper_plugin_functions.h"
@@ -1765,6 +1766,147 @@ static bool tileLeavesLayer_(ButtonId id, int activeLayer)
     return to >= 0 && to != activeLayer;
 }
 
+// ⇨ WHAT THE SCRIBBLE STRIP OVER UF8 SOFT-KEY `i` SHOWS in the schematic, for the
+// engaged (layer, Quick, sub-bank) and the modifier set the pane is editing
+// (g_slotEditModIdx). One rule for the ImGui schematic and the web settings
+// window's (the section "for the web settings window" at the end of this file).
+static std::string uf8SoftKeyScribble_(int activeLayer, int editQuick, int editSubBank, int i)
+{
+    static constexpr ButtonId kStripTsk[8] = {
+        ButtonId::TopSoftKey1, ButtonId::TopSoftKey2,
+        ButtonId::TopSoftKey3, ButtonId::TopSoftKey4,
+        ButtonId::TopSoftKey5, ButtonId::TopSoftKey6,
+        ButtonId::TopSoftKey7, ButtonId::TopSoftKey8,
+    };
+    const int sslBank   = reasixty_softkeyCurrentBank();
+    const int sslDomain = reasixty_focusedDomain();
+    const char* const* sslLabels =
+        reasixty_softkeyStockLabels(sslDomain, sslBank);
+    const int activeUserBank = reasixty_activeUserBank();
+    std::string scribble;
+    const bool editIsSslCsBc = (activeLayer == 0 && editQuick <= 1);
+    // A DYNAMIC Sub-Bank computes all 8 keys from the focused track, so the
+    // stored slot labels below are dead text. Showing them made this panel
+    // lie about what the hardware would display (Frank 2026-08-18) — worse
+    // than showing nothing, because the labels look plausible. Name the kind
+    // instead; the live labels need track context this panel does not have.
+    bool editDynOwnsSet = false;
+    const auto editDynKind =
+        (!editIsSslCsBc && editQuick >= 0 && editQuick <= 2
+         && editSubBank >= 0 && editSubBank <= 5)
+            ? uf8::bindings::getSubBankDynamicFor(activeLayer, editQuick,
+                                                  editSubBank,
+                                                  g_slotEditModIdx,
+                                                  &editDynOwnsSet)
+            : uf8::bindings::DynamicBankKind::None;
+    // ⛔ AND THE ASSIGNED KEY IN THE HELD SET WINS HERE TOO. The surface has
+    // obeyed that since 1a602ba; this panel did not, so a sub-bank switched
+    // to a dynamic kind drew the kind's name on all eight keys while the
+    // hardware went on firing whatever the old bank had left on Shift. Frank
+    // read "HUE" across the row, pressed, and got a favourite — and the
+    // panel was the reason he could not see why (2026-08-27).
+    const bool editSetOwnsKey =
+        editDynKind != uf8::bindings::DynamicBankKind::None
+        && !editDynOwnsSet
+        && uf8::bindings::setOwnsDynamicKey(
+               uf8::bindings::getUserQuickSlot(activeLayer, editQuick,
+                                               editSubBank, i),
+               g_slotEditModIdx);
+    if (editDynKind != uf8::bindings::DynamicBankKind::None
+        && !editSetOwnsKey) {
+        scribble = dynKindShort_(editDynKind);
+    } else if (!editIsSslCsBc
+        && editQuick >= 0 && editQuick <= 2
+        && editSubBank >= 0 && editSubBank <= 5) {
+        const auto slot = uf8::bindings::getUserQuickSlot(
+            activeLayer, editQuick, editSubBank, i);
+        // Preview the LAYER the picker is on, and resolve it the way the
+        // surface does: the modifier layer's own label, else (Plain only)
+        // the key's name, else the action. An empty modifier layer previews
+        // blank, because that is what the hardware will show.
+        const auto& sp = slot.shortPress[g_slotEditModIdx];
+        const bool plainLayer = (g_slotEditModIdx == 0);
+        if (!sp.label.empty()) {
+            scribble = sp.label;
+        } else if (plainLayer && !slot.label.empty()) {
+            scribble = slot.label;
+        } else if (sp.type != uf8::bindings::ActionType::Noop
+                   || !sp.action.empty()) {
+            scribble = uf8::bindings::softKeyFallbackLabel(sp);
+        }
+    } else if (editIsSslCsBc) {
+        // SSL CS (Q1) / BC (Q2) preview — derive the param labels from
+        // the EDIT domain + EDIT sub-bank (page), not the live focused
+        // domain / bank. So switching Q1/Q2 + V-POT/Soft 1-5 in the
+        // editor previews every CS/BC page, not just the live one
+        // (Frank 2026-06-23: "funktioniert nur bei CS Bank Page 1").
+        const int editDomain = (editQuick == 1) ? 1 : 0;   // Q2=BC
+        const char* const* el =
+            reasixty_softkeyStockLabels(editDomain, editSubBank);
+        const char* stock = (el && el[i]) ? el[i] : "";
+        if (stock && *stock && g_slotEditModIdx == 0) {
+            // SSL-occupied slot on PLAIN: per-binding override wins, else
+            // the stock parameter name. This is the plug-in's own key.
+            const auto bd =
+                uf8::bindings::getBinding(activeLayer, kStripTsk[i]);
+            const auto& sp = bd.shortPress[
+                static_cast<int>(uf8::bindings::Modifier::Plain)];
+            scribble = !sp.label.empty() ? sp.label : std::string(stock);
+        } else {
+            // ⇨ Occupied OR free, once a modifier set is picked this is a
+            // user slot and the preview has to say so. It showed the stock
+            // SSL name on every set, so choosing Shift changed nothing on
+            // screen and the whole feature looked absent (Frank 2026-08-25:
+            // "bei SSL Banks weiterhin kein Shift möglich"). The device and
+            // the dispatcher were already set-aware; this panel was the last
+            // one reading Plain outright.
+            // The user's own action at (L0, editQuick, editSubBank, i),
+            // which is what the runtime dispatches here (2026-06-23 for the
+            // free slots, 2026-08-25 for the modifier sets on every slot).
+            const auto slot = uf8::bindings::getUserQuickSlot(
+                0, editQuick, editSubBank, i);
+            // Free SSL slots carry the modifier sets too, so preview the
+            // one the picker is on, like the user-Quick branch above.
+            const auto& sp = slot.shortPress[g_slotEditModIdx];
+            if (!sp.label.empty()) {
+                scribble = sp.label;
+            } else if (g_slotEditModIdx == 0 && !slot.label.empty()) {
+                scribble = slot.label;
+            } else if (sp.type != uf8::bindings::ActionType::Noop
+                       || !sp.action.empty()) {
+                scribble = uf8::bindings::softKeyFallbackLabel(sp);
+            }
+        }
+    } else {
+        const auto bd =
+            uf8::bindings::getBinding(activeLayer, kStripTsk[i]);
+        const auto& sp = bd.shortPress[
+            static_cast<int>(uf8::bindings::Modifier::Plain)];
+        const bool isSslSoftkey =
+            sp.type == uf8::bindings::ActionType::Builtin &&
+            sp.action == "ssl_softkey";
+        // Resolution order mirrors pushZonesForVisibleSlots:
+        //   1. Per-binding user label (Plain slot)
+        //   2. Active user bank slot label (overrides plug-in)
+        //   3. SSL plug-in's softkey label for live (domain, bank)
+        //      — only when the binding is ssl_softkey, so an
+        //      unrelated action doesn't borrow an SSL label.
+        if (!sp.label.empty()) {
+            scribble = sp.label;
+        } else if (activeUserBank >= 0) {
+            if (const char* ub =
+                    reasixty_userBankSlotLabel(activeUserBank, i)) {
+                scribble = ub;
+            }
+        } else if (isSslSoftkey
+                   && sslLabels && sslLabels[i] && *sslLabels[i]) {
+            scribble = sslLabels[i];
+        }
+    }
+    if (scribble.size() > 12) scribble.resize(12);
+    return scribble;
+}
+
 void drawUf8Vector(ImGui_Context* ctx, ButtonId& sel,
                    int editQuick, int editSubBank)
 {
@@ -2035,98 +2177,7 @@ void drawUf8Vector(ImGui_Context* ctx, ButtonId& sel,
             if (s_keyDragging && keyDragOver == i && i != s_keyDragFrom)
                 rect_(c, sx + 6, 12, kStripW - 12, 22, 0, 0xFFD040FF, 3.5);
         }
-        if (editDynKind != uf8::bindings::DynamicBankKind::None
-            && !editSetOwnsKey) {
-            scribble = dynKindShort_(editDynKind);
-        } else if (!editIsSslCsBc
-            && editQuick >= 0 && editQuick <= 2
-            && editSubBank >= 0 && editSubBank <= 5) {
-            const auto slot = uf8::bindings::getUserQuickSlot(
-                activeLayer, editQuick, editSubBank, i);
-            // Preview the LAYER the picker is on, and resolve it the way the
-            // surface does: the modifier layer's own label, else (Plain only)
-            // the key's name, else the action. An empty modifier layer previews
-            // blank, because that is what the hardware will show.
-            const auto& sp = slot.shortPress[g_slotEditModIdx];
-            const bool plainLayer = (g_slotEditModIdx == 0);
-            if (!sp.label.empty()) {
-                scribble = sp.label;
-            } else if (plainLayer && !slot.label.empty()) {
-                scribble = slot.label;
-            } else if (sp.type != uf8::bindings::ActionType::Noop
-                       || !sp.action.empty()) {
-                scribble = uf8::bindings::softKeyFallbackLabel(sp);
-            }
-        } else if (editIsSslCsBc) {
-            // SSL CS (Q1) / BC (Q2) preview — derive the param labels from
-            // the EDIT domain + EDIT sub-bank (page), not the live focused
-            // domain / bank. So switching Q1/Q2 + V-POT/Soft 1-5 in the
-            // editor previews every CS/BC page, not just the live one
-            // (Frank 2026-06-23: "funktioniert nur bei CS Bank Page 1").
-            const int editDomain = (editQuick == 1) ? 1 : 0;   // Q2=BC
-            const char* const* el =
-                reasixty_softkeyStockLabels(editDomain, editSubBank);
-            const char* stock = (el && el[i]) ? el[i] : "";
-            if (stock && *stock && g_slotEditModIdx == 0) {
-                // SSL-occupied slot on PLAIN: per-binding override wins, else
-                // the stock parameter name. This is the plug-in's own key.
-                const auto bd =
-                    uf8::bindings::getBinding(activeLayer, kStripTsk[i]);
-                const auto& sp = bd.shortPress[
-                    static_cast<int>(uf8::bindings::Modifier::Plain)];
-                scribble = !sp.label.empty() ? sp.label : std::string(stock);
-            } else {
-                // ⇨ Occupied OR free, once a modifier set is picked this is a
-                // user slot and the preview has to say so. It showed the stock
-                // SSL name on every set, so choosing Shift changed nothing on
-                // screen and the whole feature looked absent (Frank 2026-08-25:
-                // "bei SSL Banks weiterhin kein Shift möglich"). The device and
-                // the dispatcher were already set-aware; this panel was the last
-                // one reading Plain outright.
-                // The user's own action at (L0, editQuick, editSubBank, i),
-                // which is what the runtime dispatches here (2026-06-23 for the
-                // free slots, 2026-08-25 for the modifier sets on every slot).
-                const auto slot = uf8::bindings::getUserQuickSlot(
-                    0, editQuick, editSubBank, i);
-                // Free SSL slots carry the modifier sets too, so preview the
-                // one the picker is on, like the user-Quick branch above.
-                const auto& sp = slot.shortPress[g_slotEditModIdx];
-                if (!sp.label.empty()) {
-                    scribble = sp.label;
-                } else if (g_slotEditModIdx == 0 && !slot.label.empty()) {
-                    scribble = slot.label;
-                } else if (sp.type != uf8::bindings::ActionType::Noop
-                           || !sp.action.empty()) {
-                    scribble = uf8::bindings::softKeyFallbackLabel(sp);
-                }
-            }
-        } else {
-            const auto bd =
-                uf8::bindings::getBinding(activeLayer, kStripTsk[i]);
-            const auto& sp = bd.shortPress[
-                static_cast<int>(uf8::bindings::Modifier::Plain)];
-            const bool isSslSoftkey =
-                sp.type == uf8::bindings::ActionType::Builtin &&
-                sp.action == "ssl_softkey";
-            // Resolution order mirrors pushZonesForVisibleSlots:
-            //   1. Per-binding user label (Plain slot)
-            //   2. Active user bank slot label (overrides plug-in)
-            //   3. SSL plug-in's softkey label for live (domain, bank)
-            //      — only when the binding is ssl_softkey, so an
-            //      unrelated action doesn't borrow an SSL label.
-            if (!sp.label.empty()) {
-                scribble = sp.label;
-            } else if (activeUserBank >= 0) {
-                if (const char* ub =
-                        reasixty_userBankSlotLabel(activeUserBank, i)) {
-                    scribble = ub;
-                }
-            } else if (isSslSoftkey
-                       && sslLabels && sslLabels[i] && *sslLabels[i]) {
-                scribble = sslLabels[i];
-            }
-        }
-        if (scribble.size() > 12) scribble.resize(12);
+        scribble = uf8SoftKeyScribble_(activeLayer, editQuick, editSubBank, i);
         if (!scribble.empty()) {
             drawTextCentered_(c, sx + kStripW / 2.0f, 68,
                               0x4488DDFF, scribble.c_str());
@@ -3046,6 +3097,47 @@ void drawUc1BindingsVector(ImGui_Context* ctx, ButtonId& sel)
 // yet (encoders = Phase 2), so a click on a dial selects its PUSH id;
 // the jog wheel (rotate-only) and the two LCDs are decorative. MODE
 // (0x20) is a firmware-local view toggle with no ButtonId → drawn locked.
+// ⇨ WHAT THE UF1'S LARGE DISPLAY SHOWS OVER SOFT-KEY `i` in the schematic: a
+// dynamic bank its short kind name on all four; otherwise the edited set's own
+// label, else (Plain only) the key's name, else the action's fallback label; an
+// empty slot "SOFT n" on Plain and nothing on Shift. And the line under them.
+// One rule for the ImGui schematic and the web settings window's.
+static std::string uf1SoftKeyLcdLabel_(int i)
+{
+    using namespace uf8::bindings;
+    const int uf1Bank = uf1EditLiveBank_();
+    const auto uf1DynKind =
+        getUf1SoftBankDynamicFor(uf1Bank, g_slotEditModIdx);
+    std::string lbl;
+    if (uf1DynKind != DynamicBankKind::None) {
+        lbl = dynKindShort_(uf1DynKind);
+    } else {
+        const Binding sb = getUf1SoftBankSlot(uf1Bank, i);
+        const auto& sp = sb.shortPress[g_slotEditModIdx];
+        const bool plainLayer = (g_slotEditModIdx == 0);
+        if (!sp.label.empty()) {
+            lbl = sp.label;
+        } else if (plainLayer && !sb.label.empty()) {
+            lbl = sb.label;
+        } else if (!sp.action.empty()) {
+            lbl = softKeyFallbackLabel(sp);
+        }
+        if (lbl.empty() && plainLayer) {
+            char h[8]; snprintf(h, sizeof h, "SOFT %d", i + 1);
+            lbl = h;
+        }
+    }
+    if (lbl.size() > 12) lbl.resize(12);
+    return lbl;
+}
+static std::string uf1BankLine_()
+{
+    char bk[16];
+    snprintf(bk, sizeof bk, g_uf1BankSet >= 0 ? "SIDE %d/%d" : "BANK %d/%d",
+                  uf1EditLiveBank_() - uf1EditBankBase_() + 1, uf8::bindings::kUf1SoftBankCount);
+    return bk;
+}
+
 void drawUf1Vector(ImGui_Context* ctx, ButtonId& sel)
 {
     using namespace uf8::bindings;
@@ -3260,45 +3352,14 @@ void drawUf1Vector(ImGui_Context* ctx, ButtonId& sel)
     // Soft-key labels come from the LIVE UF1 soft-key bank (DAW mode's 10
     // banks × 4 slots) — the screen shows the current bank's 4 labels the
     // way the UF8 scribbles show theirs. Blank slot falls back to "SOFT n".
-    const int uf1Bank = uf1EditLiveBank_();
-    // A dynamic bank computes its 4 keys from the focused track, so the stored
-    // slots are dead text — name the kind instead, exactly as the UF8 schematic
-    // does. Preview the modifier set the picker is on, with the surface's own
-    // label rule. All three of these were missing here, so this panel showed
-    // Plain's stored names no matter what the editor or the bank was set to
-    // (Frank 2026-08-18).
-    const auto uf1DynKind =
-        getUf1SoftBankDynamicFor(uf1Bank, g_slotEditModIdx);
     for (int i = 0; i < 4; ++i) {
-        std::string lbl;
-        if (uf1DynKind != DynamicBankKind::None) {
-            lbl = dynKindShort_(uf1DynKind);
-        } else {
-            const Binding sb = getUf1SoftBankSlot(uf1Bank, i);
-            const auto& sp = sb.shortPress[g_slotEditModIdx];
-            const bool plainLayer = (g_slotEditModIdx == 0);
-            if (!sp.label.empty()) {
-                lbl = sp.label;
-            } else if (plainLayer && !sb.label.empty()) {
-                lbl = sb.label;
-            } else if (!sp.action.empty()) {
-                lbl = softKeyFallbackLabel(sp);
-            }
-            // Only Plain falls back to "SOFT n": an empty modifier set previews
-            // blank, because that is what the hardware will show.
-            if (lbl.empty() && plainLayer) {
-                char h[8]; snprintf(h, sizeof h, "SOFT %d", i + 1);
-                lbl = h;
-            }
-        }
-        if (lbl.size() > 12) lbl.resize(12);
+        const std::string lbl = uf1SoftKeyLcdLabel_(i);
         drawTextCentered_(c, colCx(i), 64, 0x4488DDFF, lbl.c_str());
     }
     // Bank indicator (bottom of the screen), mirrors the hardware "N/10".
     {
-        char bk[16];
-        snprintf(bk, sizeof bk, g_uf1BankSet >= 0 ? "SIDE %d/%d" : "BANK %d/%d",
-                      uf1Bank - uf1EditBankBase_() + 1, uf8::bindings::kUf1SoftBankCount);
+        const std::string bkLine = uf1BankLine_();
+        const char* bk = bkLine.c_str();
         drawTextCentered_(c, kScrX0 + kScrW / 2.0f, 186, 0x5A6270FF, bk);
     }
     ImGui_PopFont(ctx);
@@ -7139,10 +7200,15 @@ void reasixty_bindingsPick(int tab, int buttonId)
     g_bindingsPick.store(((tab & 0xFF) << 16) | (buttonId & 0xFFFF));
 }
 
+static bool takeWebBindingsDrew_();   // takes and clears it; defined with the web section
 void reasixty_publishSettingsModifierPin(bool bindingsPaneOpen)
 {
-    const bool drew = g_bindingsPaneDrew;
+    // Either window: the ImGui pane drew this tick, or the web window asked for
+    // the pane's state (bindweb::shownTick, further down).
+    const bool web  = takeWebBindingsDrew_();
+    const bool drew = (bindingsPaneOpen && g_bindingsPaneDrew) || web;
     g_bindingsPaneDrew = false;
+    bindingsPaneOpen = bindingsPaneOpen || web;
     uf8::bindings::setBankModifierPin(
         (bindingsPaneOpen && drew) ? g_slotEditModIdx : -1);
     // Same "open AND drawn" test: a collapsed window must not eat presses. And
@@ -8024,6 +8090,361 @@ static void renderUf1BankMatrixModals_(ImGui_Context* ctx)
 }
 
 
+// What the pane's selection becomes when the surface moved on: a sub-bank cell
+// follows the bank, a nav-cross tile the jog mode, the zoom pad and ENC PUSH the
+// encoder mode, a view-owned key the view. For the ImGui pane and the web window's.
+static void selectionFollowsSurface_(ButtonId& sel, int editSubBank)
+{
+    // ⇨ AND THE SELECTION FOLLOWS IT TOO.
+    // A sub-bank cell is not an ordinary button, it IS a bank. Leaving the blue
+    // "selected" fill on cell 1 while the green ring sat on cell 2 put the two
+    // competing answers back on screen that 9e1e8be removed — and worse than
+    // cosmetically: drawSubBankCellEditor_ takes its sub-bank from the SELECTION
+    // while its Quick comes from the ENGAGED bank, so the LED and preset editor
+    // was working on a bank the surface was not on (Frank 2026-08-18 asked why the
+    // blue highlight was still sitting there). Only sub-bank cells are pulled along;
+    // any other selected button keeps its selection.
+    if (isSubBankCellId_(sel)) sel = subBankCellId_(editSubBank);
+
+    // ⇨ AND THE NAV CROSS FOLLOWS THE JOG MODE, for the same reason.
+    // A cross tile carries the id of one mode. Change the mode on the device and
+    // a stale selection would leave the editor on the old mode's binding while
+    // the tiles already show the new one — the two-answers-on-screen bug again,
+    // one object further along.
+    if (uf8::bindings::ButtonId navBase;
+        uf8::bindings::splitPerModeNavId(sel, &navBase, nullptr)) {
+        sel = uf8::bindings::perModeNavId(navBase, reasixty_uf1JogMode());
+    }
+
+    // ⇨ AND THE UF8 ZOOM PAD AND ENC PUSH FOLLOW THE ENCODER MODE, for the same
+    // reason. The physical id too: a hardware pick lands on it when that mode's
+    // slot is empty, and the tile the user then edits is the mode's own.
+    if (uf8::bindings::ButtonId encBase;
+        uf8::bindings::splitPerEncModeUf8Id(sel, &encBase, nullptr)
+        || (uf8::bindings::followsUf8EncMode(sel) && ((encBase = sel), true))) {
+        sel = uf8::bindings::perEncModeUf8Id(encBase, reasixty_uf8EncoderMode());
+    }
+
+    // ⇨ AND THE FOUR VIEW-OWNED KEYS FOLLOW THE VIEW, for the same reason: a
+    // stale selection would leave the editor on the view you left while the
+    // schematic already shows the one you are in.
+    if (uf8::bindings::ButtonId viewBase;
+        uf8::bindings::splitPerViewUf1Id(sel, &viewBase, nullptr)) {
+        sel = uf8::bindings::perViewUf1Id(viewBase, reasixty_uf1ViewMode());
+    }
+}
+
+// ---- for the web settings window (webui/BindingsBackend.h) ------------------
+// The Bindings pane's state as plain values, and what the page may ask for. The
+// rules are the ImGui pane's own functions above: what counts as bound, the
+// hover text, the LED tint, what the displays show, where the selection goes
+// when the surface moves on.
+static bool g_webBindingsDrew = false;   // the web pane asked for its state this tick
+static bool takeWebBindingsDrew_()
+{
+    const bool was = g_webBindingsDrew;
+    g_webBindingsDrew = false;
+    return was;
+}
+
+namespace bindweb {
+
+namespace {
+
+ButtonId    g_sel    = ButtonId::None;
+int         g_device = -1;   // -1: not read from the ExtState yet
+std::string g_status;
+
+int deviceTab()
+{
+    if (g_device < 0) {
+        const char* saved = GetExtState("rea_sixty", "bindings_device_tab");
+        g_device = (saved && *saved) ? std::atoi(saved) : 0;
+        if (g_device < 0 || g_device > 2) g_device = 0;
+    }
+    // A tab that is not offered cannot be the open one.
+    const bool shows[3] = {showsDev(kDevUf8), showsDev(kDevUc1), showsDev(kDevUf1)};
+    if (!shows[g_device])
+        for (int i = 0; i < 3; ++i)
+            if (shows[i]) { g_device = i; break; }
+    return g_device;
+}
+
+// The tile of a regular control: `id` is the id the surface is on right now
+// (the mode's own for a per-mode key), `base` names the slot.
+Tile tile(ButtonId base, ButtonId id, const char* legend)
+{
+    using namespace uf8::bindings;
+    Tile t;
+    t.slot = toName(base);
+    t.sel  = (id == g_sel);
+    const int layer = layerForButton(id);
+    t.bound = regularBindable_(id) && bindingHasAnyAction_(getBinding(layer, id));
+    if (t.bound) t.tip = buildBindingTooltip_(layer, id, legend);
+    return t;
+}
+Tile tile(ButtonId id, const char* legend) { return tile(id, id, legend); }
+// A dial picks its PUSH; it is bound when the push has an action.
+Tile dial(ButtonId pushId, const char* legend)
+{
+    using namespace uf8::bindings;
+    Tile t;
+    t.slot = toName(pushId);
+    t.sel  = (pushId == g_sel);
+    const int layer = layerForButton(pushId);
+    t.bound = bindingHasAnyAction_(getBinding(layer, pushId));
+    if (t.bound) t.tip = buildBindingTooltip_(layer, pushId, legend);
+    return t;
+}
+Tile fixed(const char* slot, const char* tip)
+{
+    Tile t;
+    t.slot   = slot;
+    t.locked = true;
+    t.tip    = tip;
+    return t;
+}
+
+void uf8Tiles(Shown& v, int editQuick, int editSubBank)
+{
+    using namespace uf8::bindings;
+    const int activeLayer = getQuickLayer();
+    const int engagedQuick = (activeLayer >= 0 && activeLayer <= 2) ? reasixty_engagedQuickFor(activeLayer) : -1;
+    auto add = [&](ButtonId id, const char* legend) { v.tiles.push_back(tile(id, legend)); };
+
+    static constexpr ButtonId kLayers[3] = {ButtonId::Layer1, ButtonId::Layer2, ButtonId::Layer3};
+    static constexpr ButtonId kQuicks[3] = {ButtonId::Quick1, ButtonId::Quick2, ButtonId::Quick3};
+    for (int i = 0; i < 3; ++i) {
+        Tile l = tile(kLayers[i], hwFaceLabel(kLayers[i]));
+        l.live = (i == activeLayer);
+        v.tiles.push_back(l);
+        Tile q = tile(kQuicks[i], hwFaceLabel(kQuicks[i]));
+        q.live = (i == engagedQuick);
+        q.edit = (i == editQuick);
+        v.tiles.push_back(q);
+    }
+    for (const ButtonId id : {ButtonId::Btn360, ButtonId::SendPlugin1, ButtonId::SendPlugin2, ButtonId::SendPlugin3,
+                              ButtonId::SendPlugin4, ButtonId::SendPlugin5, ButtonId::SendPlugin6, ButtonId::SendPlugin7,
+                              ButtonId::SendPlugin8, ButtonId::PluginBtn, ButtonId::Channel, ButtonId::PageLeft,
+                              ButtonId::PageRight, ButtonId::Flip, ButtonId::AutoOff, ButtonId::AutoRead, ButtonId::AutoWrite,
+                              ButtonId::AutoTrim, ButtonId::AutoLatch, ButtonId::AutoTouch, ButtonId::Foot1, ButtonId::Foot2,
+                              ButtonId::Uf8Select, ButtonId::Pan, ButtonId::Fine, ButtonId::SelectionNorm,
+                              ButtonId::SelectionRec, ButtonId::SelectionAuto, ButtonId::ChannelEncoder, ButtonId::Nav,
+                              ButtonId::Nudge, ButtonId::EncFocus, ButtonId::BankLeft, ButtonId::BankRight})
+        add(id, hwFaceLabel(id));
+
+    // The eight soft-keys: never "bound" (a slot of the engaged bank, not a
+    // binding of the key), but lit in the colour the hardware would light them.
+    static constexpr ButtonId kTsk[8] = {ButtonId::TopSoftKey1, ButtonId::TopSoftKey2, ButtonId::TopSoftKey3,
+                                         ButtonId::TopSoftKey4, ButtonId::TopSoftKey5, ButtonId::TopSoftKey6,
+                                         ButtonId::TopSoftKey7, ButtonId::TopSoftKey8};
+    for (int i = 0; i < 8; ++i) {
+        Tile t = tile(kTsk[i], hwFaceLabel(kTsk[i]));
+        if (const uint32_t rgba = softKeyLedTint_(activeLayer, editQuick, editSubBank, i, g_slotEditModIdx))
+            t.tint = static_cast<int>(rgba >> 8);
+        v.tiles.push_back(t);
+        v.uf8Lcd.push_back(uf8SoftKeyScribble_(activeLayer, editQuick, editSubBank, i));
+    }
+
+    // The six bank keys: the one the hardware is on, and which are dynamic in
+    // the set the pane edits.
+    static constexpr ButtonId kBanks[6] = {ButtonId::VPotBank, ButtonId::SoftKey1Bank, ButtonId::SoftKey2Bank,
+                                           ButtonId::SoftKey3Bank, ButtonId::SoftKey4Bank, ButtonId::SoftKey5Bank};
+    const int activeBank = reasixty_softkeyCurrentBank();
+    for (int i = 0; i < 6; ++i) {
+        Tile t = tile(kBanks[i], hwFaceLabel(kBanks[i]));
+        t.live = (i == activeBank);
+        t.dyn  = getSubBankDynamicFor(activeLayer, editQuick, i, g_slotEditModIdx) != DynamicBankKind::None;
+        v.tiles.push_back(t);
+    }
+
+    // The zoom pad and the encoder's push have a binding per encoder mode: the
+    // tile is the mode's the UF8 is in.
+    const int encMode = reasixty_uf8EncoderMode();
+    for (const ButtonId base : {ButtonId::ChannelPush, ButtonId::ZoomUp, ButtonId::ZoomDown, ButtonId::ZoomLeft,
+                                ButtonId::ZoomRight, ButtonId::ZoomCenter})
+        v.tiles.push_back(tile(base, perEncModeUf8Id(base, encMode), hwFaceLabel(base)));
+}
+
+void uc1Tiles(Shown& v)
+{
+    v.tiles.push_back(tile(ButtonId::Uc1Btn360, "360"));
+    v.tiles.push_back(tile(ButtonId::Uc1Magnifier, "MAGNIFY"));
+    v.tiles.push_back(tile(ButtonId::Uc1Encoder1, hwFaceLabel(ButtonId::Uc1Encoder1)));
+    v.tiles.push_back(tile(ButtonId::Uc1Encoder2, hwFaceLabel(ButtonId::Uc1Encoder2)));
+    v.tiles.push_back(tile(ButtonId::Uc1Encoder2Push, hwFaceLabel(ButtonId::Uc1Encoder2Push)));
+}
+
+void uf1Tiles(Shown& v)
+{
+    using namespace uf8::bindings;
+    const int view = reasixty_uf1ViewMode();
+    const int jog  = reasixty_uf1JogMode();
+    auto add = [&](ButtonId id) { v.tiles.push_back(tile(id, hwFaceLabel(id))); };
+
+    // The four keys each view has its own binding for.
+    for (const ButtonId base : {ButtonId::Uf1ChannelSoftKey, ButtonId::Uf1FiveToEight, ButtonId::Uf1ArrowLeft,
+                                ButtonId::Uf1ArrowRight})
+        v.tiles.push_back(tile(base, perViewUf1Id(base, view), hwFaceLabel(base)));
+    // The nav cross, per jog mode.
+    for (const ButtonId base : {ButtonId::Uf1NavUp, ButtonId::Uf1NavLeft, ButtonId::Uf1NavCentre, ButtonId::Uf1NavRight,
+                                ButtonId::Uf1NavDown})
+        v.tiles.push_back(tile(base, perModeNavId(base, jog), hwFaceLabel(base)));
+    for (const ButtonId id : {ButtonId::Uf1Sel, ButtonId::Uf1Flip, ButtonId::Uf1Master, ButtonId::Uf1Foot1, ButtonId::Uf1Foot2,
+                              ButtonId::Uf1ChannelEncoder, ButtonId::Uf1BankLeft, ButtonId::Uf1BankRight, ButtonId::Uf1Btn360,
+                              ButtonId::Uf1SecLeft, ButtonId::Uf1SecRight, ButtonId::Uf1Cycle, ButtonId::Uf1Click,
+                              ButtonId::Uf1SecKey1, ButtonId::Uf1SecKey2, ButtonId::Uf1Shift, ButtonId::Uf1Rwd, ButtonId::Uf1Ffw,
+                              ButtonId::Uf1Stop, ButtonId::Uf1Play, ButtonId::Uf1Rec})
+        add(id);
+    for (const ButtonId push : {ButtonId::Uf1VpotAbovePush, ButtonId::Uf1Vpot1Push, ButtonId::Uf1Vpot2Push, ButtonId::Uf1Vpot3Push,
+                                ButtonId::Uf1Vpot4Push, ButtonId::Uf1ChannelPush})
+        v.tiles.push_back(dial(push, hwFaceLabel(push)));
+    // The four display soft-keys (slots of the bank, never "bound") and the jog
+    // wheel (selectable, no action of its own).
+    static constexpr ButtonId kSoft[4] = {ButtonId::Uf1DisplaySoft1, ButtonId::Uf1DisplaySoft2, ButtonId::Uf1DisplaySoft3,
+                                          ButtonId::Uf1DisplaySoft4};
+    for (int i = 0; i < 4; ++i) {
+        add(kSoft[i]);
+        v.uf1Soft.push_back(uf1SoftKeyLcdLabel_(i));
+    }
+    v.uf1Bank = uf1BankLine_();
+    add(ButtonId::Uf1Jog);
+    v.tiles.push_back(fixed("uf1_mode_fixed", "MODE picks the UF1 view: hold it and press a display soft-key.\nNot bindable."));
+    v.tiles.push_back(fixed("uf1_scrub_fixed", "SCRUB picks the Jog Mode: hold it and turn the jog wheel.\nNot bindable."));
+}
+
+// The slot a page names, as the id the surface is on.
+ButtonId idForSlot(const std::string& slot)
+{
+    using namespace uf8::bindings;
+    const ButtonId base = fromName(slot.c_str());
+    if (base == ButtonId::None) return base;
+    if (followsUf8EncMode(base)) return perEncModeUf8Id(base, reasixty_uf8EncoderMode());
+    for (const ButtonId b : {ButtonId::Uf1ChannelSoftKey, ButtonId::Uf1FiveToEight, ButtonId::Uf1ArrowLeft, ButtonId::Uf1ArrowRight})
+        if (base == b) return perViewUf1Id(base, reasixty_uf1ViewMode());
+    for (const ButtonId b : {ButtonId::Uf1NavUp, ButtonId::Uf1NavLeft, ButtonId::Uf1NavCentre, ButtonId::Uf1NavRight, ButtonId::Uf1NavDown})
+        if (base == b) return perModeNavId(base, reasixty_uf1JogMode());
+    return base;
+}
+
+} // namespace
+
+void shownTick() { g_webBindingsDrew = true; }
+
+Shown shown()
+{
+    using namespace uf8::bindings;
+    Shown v;
+    v.showUf8 = showsDev(kDevUf8);
+    v.showUc1 = showsDev(kDevUc1);
+    v.showUf1 = showsDev(kDevUf1);
+    v.device  = deviceTab();
+    v.editLayer = getQuickLayer();
+    v.bindLayer = getActiveLayer();
+    v.ccLayer   = layerKind(v.editLayer) == LayerKind::MidiCc;
+
+    const int editQuick   = (v.editLayer >= 0 && v.editLayer <= 2) ? reasixty_engagedQuickFor(v.editLayer) : -1;
+    const int editSubBank = reasixty_softkeyCurrentBank();
+    // A press on a surface picked a control: select it and open its tab.
+    if (const int pick = g_bindingsPick.exchange(-1); pick >= 0) {
+        g_sel = static_cast<ButtonId>(pick & 0xFFFF);
+        setDevice(std::clamp((pick >> 16) & 0xFF, 0, 2));
+        v.device = deviceTab();
+    }
+    selectionFollowsSurface_(g_sel, editSubBank);
+
+    if (v.device == 0)      uf8Tiles(v, editQuick, editSubBank);
+    else if (v.device == 1) uc1Tiles(v);
+    else                    uf1Tiles(v);
+
+    v.scrollByOne          = reasixty_bankScrollByOne();
+    v.bankFollowsSelection = reasixty_bankFollowsSelection();
+    v.layersQuicksOnly     = reasixty_layersQuicksOnly();
+    v.uf1SendsFollowHeld   = reasixty_uf1SendsFollowHeld();
+    v.focusSetScope        = reasixty_focusSetScope();
+    v.uf1Extender          = reasixty_uf1Extender();
+    v.uf1ExtenderSide      = reasixty_uf1ExtenderSide();
+    v.middleOffered        = reasixty_uf8RightConnected() || v.uf1ExtenderSide == 2;
+    v.status               = g_status;
+    return v;
+}
+
+void setDevice(int device)
+{
+    if (device < 0 || device > 2) return;
+    deviceTab();
+    if (device == g_device) return;
+    g_device = device;
+    char buf[8];
+    snprintf(buf, sizeof(buf), "%d", device);
+    SetExtState("rea_sixty", "bindings_device_tab", buf, true);
+}
+
+void pick(const std::string& slot)
+{
+    using namespace uf8::bindings;
+    const ButtonId id = idForSlot(slot);
+    if (id == ButtonId::None) return;
+    g_sel = id;
+    // Layer, Quick and bank keys switch the hardware too, as a real press would;
+    // a Quick or bank key whose binding would leave the layer does not.
+    const int activeLayer = getQuickLayer();
+    auto press = [&] {
+        dispatch(id, /*pressed*/ true);
+        dispatch(id, /*pressed*/ false);
+    };
+    switch (id) {
+        case ButtonId::Layer1: case ButtonId::Layer2: case ButtonId::Layer3:
+            press();
+            break;
+        case ButtonId::Quick1: case ButtonId::Quick2: case ButtonId::Quick3:
+            if (!tileLeavesLayer_(id, activeLayer)) press();
+            reasixty_editorEngageQuickIfLocked(activeLayer, static_cast<int>(id) - static_cast<int>(ButtonId::Quick1));
+            break;
+        case ButtonId::VPotBank: case ButtonId::SoftKey1Bank: case ButtonId::SoftKey2Bank:
+        case ButtonId::SoftKey3Bank: case ButtonId::SoftKey4Bank: case ButtonId::SoftKey5Bank: {
+            static constexpr ButtonId kBanks[6] = {ButtonId::VPotBank, ButtonId::SoftKey1Bank, ButtonId::SoftKey2Bank,
+                                                   ButtonId::SoftKey3Bank, ButtonId::SoftKey4Bank, ButtonId::SoftKey5Bank};
+            int idx = 0;
+            for (int i = 0; i < 6; ++i)
+                if (kBanks[i] == id) idx = i;
+            if (!tileLeavesLayer_(id, activeLayer)) press();
+            reasixty_editorEngageSubBankIfLocked(idx);
+            break;
+        }
+        default: break;
+    }
+}
+
+void setScrollByOne(bool byOne) { reasixty_setBankScrollByOne(byOne); }
+void setBankFollowsSelection(bool on) { reasixty_setBankFollowsSelection(on); }
+void setLayersQuicksOnly(bool on) { reasixty_setLayersQuicksOnly(on); }
+void setUf1SendsFollowHeld(bool on) { reasixty_setUf1SendsFollowHeld(on); }
+void setFocusSetScope(int scope) { if (scope >= 0 && scope <= 2) reasixty_setFocusSetScope(scope); }
+void setUf1Extender(bool on) { reasixty_setUf1Extender(on); }
+void setUf1ExtenderSide(int side) { if (side >= 0 && side <= 2) reasixty_setUf1ExtenderSide(side); }
+
+void resetLayer() { uf8::bindings::resetLayerToDefaults(uf8::bindings::getActiveLayer()); }
+void exportLayer()
+{
+    g_status = reasixty_exportLayerViaDialog(uf8::bindings::getActiveLayer()) ? "Layer exported." : "Export cancelled or failed.";
+}
+void importLayer()
+{
+    g_status = reasixty_importLayerViaDialog(uf8::bindings::getActiveLayer()) ? "Layer imported." : "Import cancelled or failed.";
+}
+void exportUc1()
+{
+    g_status = reasixty_exportUc1ViaDialog(uf8::bindings::getActiveLayer()) ? "UC1 bindings exported." : "Export cancelled or failed.";
+}
+void importUc1()
+{
+    g_status = reasixty_importUc1ViaDialog(uf8::bindings::getActiveLayer()) ? "UC1 bindings imported." : "Import cancelled or failed.";
+}
+
+} // namespace bindweb
+
+
 void SettingsScreen::drawBindings(ImGui_Context* ctx)
 {
     using namespace uf8::bindings;
@@ -8091,43 +8512,7 @@ void SettingsScreen::drawBindings(ImGui_Context* ctx)
     // ring already derives from it.
     const int s_editSubBank = reasixty_softkeyCurrentBank();
 
-    // ⇨ AND THE SELECTION FOLLOWS IT TOO.
-    // A sub-bank cell is not an ordinary button, it IS a bank. Leaving the blue
-    // "selected" fill on cell 1 while the green ring sat on cell 2 put the two
-    // competing answers back on screen that 9e1e8be removed — and worse than
-    // cosmetically: drawSubBankCellEditor_ takes its sub-bank from the SELECTION
-    // while its Quick comes from the ENGAGED bank, so the LED and preset editor
-    // was working on a bank the surface was not on (Frank 2026-08-18 asked why the
-    // blue highlight was still sitting there). Only sub-bank cells are pulled along;
-    // any other selected button keeps its selection.
-    if (isSubBankCellId_(s_selected)) s_selected = subBankCellId_(s_editSubBank);
-
-    // ⇨ AND THE NAV CROSS FOLLOWS THE JOG MODE, for the same reason.
-    // A cross tile carries the id of one mode. Change the mode on the device and
-    // a stale selection would leave the editor on the old mode's binding while
-    // the tiles already show the new one — the two-answers-on-screen bug again,
-    // one object further along.
-    if (uf8::bindings::ButtonId navBase;
-        uf8::bindings::splitPerModeNavId(s_selected, &navBase, nullptr)) {
-        s_selected = uf8::bindings::perModeNavId(navBase, reasixty_uf1JogMode());
-    }
-
-    // ⇨ AND THE UF8 ZOOM PAD AND ENC PUSH FOLLOW THE ENCODER MODE, for the same
-    // reason. The physical id too: a hardware pick lands on it when that mode's
-    // slot is empty, and the tile the user then edits is the mode's own.
-    if (uf8::bindings::ButtonId encBase;
-        uf8::bindings::splitPerEncModeUf8Id(s_selected, &encBase, nullptr)
-        || (uf8::bindings::followsUf8EncMode(s_selected) && ((encBase = s_selected), true))) {
-        s_selected = uf8::bindings::perEncModeUf8Id(encBase, reasixty_uf8EncoderMode());
-    }
-
-    // ⇨ AND THE FOUR VIEW-OWNED KEYS FOLLOW THE VIEW, for the same reason: a
-    // stale selection would leave the editor on the view you left while the
-    // schematic already shows the one you are in.
-    if (uf8::bindings::ButtonId viewBase;
-        uf8::bindings::splitPerViewUf1Id(s_selected, &viewBase, nullptr)) {
-        s_selected = uf8::bindings::perViewUf1Id(viewBase, reasixty_uf1ViewMode());
-    }
+    selectionFollowsSurface_(s_selected, s_editSubBank);
 
     // ---- Hardware schematic (vector, mirrors SSL UF8 page-14 layout) ----
     // Click → selects the button for editing AND, for Layer / Quick /

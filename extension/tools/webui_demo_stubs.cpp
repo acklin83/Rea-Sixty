@@ -9,6 +9,7 @@
 #include "FavouriteNames.h"
 #include "ExchangeTypes.h"
 #include "ParameterGroups.h"
+#include "webui/BindingsBackend.h"
 #include "webui/ModesBackends.h"
 
 #include <algorithm>
@@ -785,3 +786,104 @@ void worksToggle()
 void setWorksVersion(const std::string& version) { demo().v.worksVersion = version; }
 void setUf8FaderBank(int fb) { demo().v.uf8FaderSel = fb; }
 } // namespace uf8::exchange
+
+// ── Bindings ──
+// A UF8 with a few keys bound, a soft-key bank with labels and one coloured key;
+// a UC1 and a UF1 alike. A pick selects; nothing is dispatched.
+namespace uf8::bindweb {
+namespace {
+struct DemoBindings {
+    Shown       v;
+    std::string sel = "flip";
+};
+DemoBindings& demoB()
+{
+    static DemoBindings d;
+    return d;
+}
+Tile demoTile(const char* slot, bool bound, const char* tip = "")
+{
+    Tile t;
+    t.slot  = slot;
+    t.bound = bound;
+    t.tip   = tip;
+    t.sel   = demoB().sel == slot;
+    return t;
+}
+} // namespace
+void shownTick() {}
+Shown shown()
+{
+    DemoBindings& d = demoB();
+    Shown v = d.v;
+    v.tiles.clear();
+    if (v.device == 0) {
+        const char* const bound[] = {"flip", "pan", "fine", "btn_360", "nav", "nudge", "auto_read", "auto_write", "bank_left", "bank_right",
+                                     "page_left", "page_right", "send_plugin_1", "send_plugin_2", "channel_encoder", "channel_push"};
+        for (const char* b : bound) v.tiles.push_back(demoTile(b, true, "FLIP\n  Plain: Flip faders and V-Pots\n  +Shift: REAPER: Toggle mixer"));
+        const char* const empty[] = {"plugin", "channel", "auto_off", "auto_trim", "auto_latch", "auto_touch", "foot_1", "foot_2",
+                                     "uf8_select", "selection_norm", "selection_rec", "selection_auto", "enc_focus", "zoom_up",
+                                     "zoom_down", "zoom_left", "zoom_right", "zoom_center", "send_plugin_3", "send_plugin_4",
+                                     "send_plugin_5", "send_plugin_6", "send_plugin_7", "send_plugin_8"};
+        for (const char* e : empty) v.tiles.push_back(demoTile(e, false));
+        for (int i = 1; i <= 3; ++i) {
+            Tile l = demoTile(("layer_" + std::to_string(i)).c_str(), false);
+            l.live = (i == 1);
+            v.tiles.push_back(l);
+            Tile q = demoTile(("quick_" + std::to_string(i)).c_str(), false);
+            q.live = (i == 3);
+            q.edit = (i == 3);
+            v.tiles.push_back(q);
+        }
+        const char* const banks[] = {"vpot_bank", "softkey_1_bank", "softkey_2_bank", "softkey_3_bank", "softkey_4_bank", "softkey_5_bank"};
+        for (int i = 0; i < 6; ++i) {
+            Tile t = demoTile(banks[i], false);
+            t.live = (i == 1);
+            t.dyn  = (i == 4);
+            v.tiles.push_back(t);
+        }
+        for (int i = 1; i <= 8; ++i) {
+            Tile t = demoTile(("top_soft_key_" + std::to_string(i)).c_str(), false);
+            if (i == 2) t.tint = 0xFF2020;
+            if (i == 5) t.tint = 0x2030FF;
+            v.tiles.push_back(t);
+        }
+        v.uf8Lcd = {"Undo", "Record", "Save", "", "Click", "Loop", "Markers", "Render"};
+    } else if (v.device == 1) {
+        for (const char* k : {"uc1_btn_360", "uc1_magnifier", "uc1_encoder_1", "uc1_encoder_2", "uc1_encoder_2_push"})
+            v.tiles.push_back(demoTile(k, std::string(k) != "uc1_magnifier", "UC1 Encoder 1\n  Plain: Channel Select"));
+    } else {
+        const char* const bound[] = {"uf1_play", "uf1_stop", "uf1_rec", "uf1_rwd", "uf1_ffw", "uf1_flip", "uf1_master", "uf1_sel",
+                                     "uf1_channel_push", "uf1_channel_encoder", "uf1_bank_left", "uf1_bank_right", "uf1_btn_360",
+                                     "uf1_vpot_1_push", "uf1_nav_up", "uf1_nav_down", "uf1_nav_left", "uf1_nav_right", "uf1_nav_centre",
+                                     "uf1_shift", "uf1_sec_left", "uf1_sec_right"};
+        for (const char* b : bound) v.tiles.push_back(demoTile(b, true, "PLAY\n  Plain: Play"));
+        const char* const empty[] = {"uf1_channel_soft_key", "uf1_five_to_eight", "uf1_arrow_left", "uf1_arrow_right", "uf1_foot_1",
+                                     "uf1_foot_2", "uf1_cycle", "uf1_click", "uf1_sec_key_1", "uf1_sec_key_2", "uf1_vpot_above_push",
+                                     "uf1_vpot_2_push", "uf1_vpot_3_push", "uf1_vpot_4_push", "uf1_display_soft_1",
+                                     "uf1_display_soft_2", "uf1_display_soft_3", "uf1_display_soft_4", "uf1_jog"};
+        for (const char* e : empty) v.tiles.push_back(demoTile(e, false));
+        Tile m; m.slot = "uf1_mode_fixed"; m.locked = true; m.tip = "MODE picks the UF1 view: hold it and press a display soft-key.\nNot bindable.";
+        v.tiles.push_back(m);
+        Tile sc; sc.slot = "uf1_scrub_fixed"; sc.locked = true; sc.tip = "SCRUB picks the Jog Mode: hold it and turn the jog wheel.\nNot bindable.";
+        v.tiles.push_back(sc);
+        v.uf1Soft = {"SOFT 1", "Undo", "SOFT 3", "Save"};
+        v.uf1Bank = "BANK 1/10";
+    }
+    return v;
+}
+void setDevice(int device) { demoB().v.device = device; }
+void pick(const std::string& slot) { demoB().sel = slot; }
+void setScrollByOne(bool byOne) { demoB().v.scrollByOne = byOne; }
+void setBankFollowsSelection(bool on) { demoB().v.bankFollowsSelection = on; }
+void setLayersQuicksOnly(bool on) { demoB().v.layersQuicksOnly = on; }
+void setUf1SendsFollowHeld(bool on) { demoB().v.uf1SendsFollowHeld = on; }
+void setFocusSetScope(int scope) { demoB().v.focusSetScope = scope; }
+void setUf1Extender(bool on) { demoB().v.uf1Extender = on; }
+void setUf1ExtenderSide(int side) { demoB().v.uf1ExtenderSide = side; }
+void resetLayer() { demoB().v.status = "Layer reset."; }
+void exportLayer() { demoB().v.status = "Layer exported."; }
+void importLayer() { demoB().v.status = "Layer imported."; }
+void exportUc1() { demoB().v.status = "UC1 bindings exported."; }
+void importUc1() { demoB().v.status = "UC1 bindings imported."; }
+} // namespace uf8::bindweb

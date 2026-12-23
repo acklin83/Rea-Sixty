@@ -119,6 +119,31 @@ class Form {
         }
         if (mine(id)) set(msg_->str);
     }
+    // A button that asks before it acts: a dialog with `title`, `text` and the
+    // two answers `ok` and Cancel. For what cannot be taken back.
+    void confirm(const char* id, const char* label, const char* title, const std::string& text, const char* ok,
+                 const std::function<void()>& press, bool same = false)
+    {
+        if (out_) {
+            head("confirm", id, label, nullptr, 0).kv("same", same).kv("title", title).kv("text", text).kv("ok", ok).endObj();
+            return;
+        }
+        if (mine(id)) press();
+    }
+    // A part of the pane the page draws with code of its own (a device with its
+    // controls): the pane writes its state into the item, and takes the
+    // messages the drawing sends under `id`.
+    void custom(const char* kind, const char* id, const std::function<void(Json&)>& write,
+                const std::function<void(const Msg&)>& take)
+    {
+        if (out_) {
+            item(kind).kv("id", id);
+            write(*out_);
+            out_->endObj();
+            return;
+        }
+        if (mine(id)) take(*msg_);
+    }
     // Text that is pressed: a line of a list that opens, a heading that sorts.
     // `hover`: shown while the pointer rests on it.
     void link(const char* id, const std::string& label, const std::function<void()>& press, const std::string& hover = {})

@@ -2,6 +2,9 @@
 
 #include "../JsonTree.h"
 
+#include "reaper_plugin.h"
+#include "reaper_plugin_functions.h"
+
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -84,10 +87,26 @@ const PageModel* const kModels[] = {
     &kAboutModel,
 };
 
+// Panes that are being moved and are not complete yet. Listed only for a
+// developer: ExtState rea_sixty / web_wip = 1.
+const PageModel* const kWipModels[] = {
+    &kBindingsModel,
+};
+
+bool wipShown()
+{
+    if (!GetExtState) return false;
+    const char* v = GetExtState("rea_sixty", "web_wip");
+    return v && *v == '1';
+}
+
 const PageModel* modelFor(const std::string& id)
 {
     for (const PageModel* m : kModels)
         if (id == m->id) return m;
+    if (wipShown())
+        for (const PageModel* m : kWipModels)
+            if (id == m->id) return m;
     return nullptr;
 }
 

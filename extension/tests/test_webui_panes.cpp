@@ -14,6 +14,9 @@
 #include "JsonTree.h"
 #include "webui/WebUiPages.h"
 
+#include "reaper_plugin.h"
+#include "reaper_plugin_functions.h"
+
 #include <cmath>
 #include <cstddef>
 #include <cstdio>
@@ -33,6 +36,9 @@ struct Item {
     double            v = 0, lo = 0, hi = 0, step = 0;
     bool              on = false;
     bool              secret = false, has = false;   // a password: never in the state, only that one is set
+    std::vector<std::string> slots;                  // a surface: its controls,
+    std::set<std::string>    lockedSlots;            // the ones that cannot be picked,
+    std::string              selSlot;                // and the one marked as picked
     std::vector<bool> optionOff;   // radio and combo: one per entry
 };
 
@@ -80,6 +86,13 @@ std::vector<Item> controls(const Shell& sh, bool* ok, std::vector<std::string>* 
         it.has    = str(e, "has") == "true";
         if (const wdl_json_element* opts = e->get_item_by_name("options"))
             for (int j = 0; opts->enum_item(j); ++j) it.optionOff.push_back(str(opts->enum_item(j), "off") == "true");
+        if (const wdl_json_element* tiles = e->get_item_by_name("tiles"))
+            for (int j = 0; tiles->enum_item(j); ++j) {
+                const std::string slot = tiles->enum_item_name(j) ? tiles->enum_item_name(j) : "";
+                it.slots.push_back(slot);
+                if (str(tiles->enum_item(j), "locked") == "true") it.lockedSlots.insert(slot);
+                if (str(tiles->enum_item(j), "sel") == "true") it.selSlot = slot;
+            }
         // A palette's colours are its entries, every one to choose.
         if (const wdl_json_element* cols = e->get_item_by_name("colors"))
             for (int j = 0; cols->enum_item(j); ++j) it.optionOff.push_back(false);
@@ -213,7 +226,16 @@ int walkShown(Shell& sh, const std::string& pane, const std::string& skip)
                 if (q && q->text != "Typed Name") fail(pane, id, "typed a text, the state says another");
                 list = setText(sh, pane, id, it.text.c_str());
             }
-        } else if (it.k == "button" || it.k == "choice" || it.k == "link") {
+        } else if (it.k == "surface") {
+            // A device's drawing: every control of it can be picked, and the one
+            // picked is the one the state then marks.
+            for (const std::string& slot : it.slots) {
+                if (it.lockedSlots.count(slot)) continue;
+                list = setText(sh, pane, id, slot.c_str());
+                const Item* q = find(list, id);
+                if (q && q->selSlot != slot) fail(pane, id, ("picked " + slot + ", the state marks " + q->selSlot).c_str());
+            }
+        } else if (it.k == "button" || it.k == "choice" || it.k == "link" || it.k == "confirm") {
             list = set(sh, pane, id, "act", 0, false);
         } else {
             fail(pane, id, "a kind of control this test does not know");
@@ -314,6 +336,8 @@ void manualPane()
 
 int main()
 {
+    // The panes that are still being moved are gone through as well.
+    SetExtState("rea_sixty", "web_wip", "1", false);
     Shell sh;
     bool ok = false;
     std::vector<std::string> built;
