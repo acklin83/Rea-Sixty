@@ -119,6 +119,18 @@ class Form {
         }
         if (mine(id)) set(msg_->str);
     }
+    // A part that folds: a line with `summary` that is clicked, and under it the
+    // controls named up to foldEnd(). Whether it is open is the page's own to
+    // remember, as a list's; `open` is how it starts, and `force` holds it open
+    // (a search that found something inside).
+    // ⇨ The controls inside are ALWAYS named, open or not: a message for one of
+    // them must find it.
+    void foldBegin(const char* id, const std::string& summary, bool open = false, bool force = false)
+    {
+        if (!out_) return;
+        item("fold").kv("fid", id).kv("text", summary).kv("open", open).kv("force", force).endObj();
+    }
+    void foldEnd() { if (out_) item("endfold").endObj(); }
     // A button that asks before it acts: a dialog with `title`, `text` and the
     // two answers `ok` and Cancel. For what cannot be taken back.
     void confirm(const char* id, const char* label, const char* title, const std::string& text, const char* ok,

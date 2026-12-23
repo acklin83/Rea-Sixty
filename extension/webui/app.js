@@ -286,6 +286,8 @@ function formPage(pageId) {
   const root = el('div', 'pg');
   const set = (id, v) => send({ t: 'set', page: pageId, id, v });
   let shape = '', cards = [], parts = [], focusNew = null;
+  // Which folds are open, by their id: kept while the pane is shown, over every rebuild.
+  const foldOpen = new Map();
   // The pane's tabs stand in the page's heading (render puts `head` there).
   const head = el('span', 'seg tabs');
   let tabsKey = '';
@@ -477,7 +479,7 @@ function formPage(pageId) {
       if (root.dataset.most !== most) { root.dataset.most = most; delete root.dataset.flow; }
       // `sl`: the form's sameLine() before a control, the same as its own `same`.
       for (const it of form) if (it.sl) it.same = true;
-      const now = form.map((it, i) => it.k + ':' + (it.id || (it.k === 'section' ? it.title : i)) + ':' + (it.same ? 1 : 0) + (it.dev || '')).join('|');
+      const now = form.map((it, i) => it.k + ':' + (it.id || (it.k === 'section' ? it.title : i)) + ':' + (it.same ? 1 : 0) + (it.dev || '') + (it.fid || '')).join('|');
       let keep = null;
       if (now !== shape) {
         // The list changed: every element is made anew. A field that has the
@@ -489,6 +491,7 @@ function formPage(pageId) {
         // `host`: where the next line goes, the card, a table's cell or a list
         // folded out. `last`: the line before, for a control that shares it.
         let card = null, host = null, last = null, table = null, tr = null, under = null;
+        const folds = [];
         for (const it of form) {
           if (it.k === 'section') {
             card = el('div', 'card' + (it.wide ? ' wide' : ''));
@@ -507,6 +510,20 @@ function formPage(pageId) {
           if (it.k === 'tr') { tr = el('tr'); tr.dataset.head = it.head ? 1 : ''; table.appendChild(tr); parts.push(null); continue; }
           if (it.k === 'td') { host = el(tr.dataset.head ? 'th' : 'td'); tr.appendChild(host); last = null; parts.push(null); continue; }
           if (it.k === 'endtable') { host = card; last = null; table = tr = null; parts.push(null); continue; }
+          if (it.k === 'fold') {
+            // A line that is clicked, and what is under it. Nested folds and a
+            // fold inside a list work: the place to go back to is kept per fold.
+            const d = el('details', 'fold'), sum = el('summary'), body = el('div', 'fbody');
+            d.append(sum, body); host.appendChild(d);
+            if (!foldOpen.has(it.fid)) foldOpen.set(it.fid, !!it.open);
+            d.open = foldOpen.get(it.fid) || !!it.force;
+            d.addEventListener('toggle', () => foldOpen.set(it.fid, d.open));
+            folds.push({ host, last });
+            parts.push({ line: d, host: d, update: x => { sum.textContent = x.text; if (x.force && !d.open) d.open = true; } });
+            host = body; last = null;
+            continue;
+          }
+          if (it.k === 'endfold') { const f = folds.pop(); if (f) { host = f.host; last = f.last; } parts.push(null); continue; }
           if (it.k === 'endpopup') { if (under) { host = under.host; last = under.last; under = null; } parts.push(null); continue; }
           const part = make(it);
           if (it.same && last) { last.classList.add('row'); while (part.line.firstChild) last.appendChild(part.line.firstChild); part.host = last; }

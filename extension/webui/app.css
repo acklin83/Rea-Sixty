@@ -225,3 +225,11 @@ th .txt{font-weight:600}
 .card:not(.wide) .tbl td:first-child:nth-last-child(2){width:42%}
 /* A device's drawing takes its card's width */
 .fl.surf{display:block;min-height:0}
+/* A part that folds */
+.fold{margin:2px 0}
+.fold>summary{cursor:pointer;min-height:25px;display:flex;align-items:center;gap:6px;color:var(--dim);list-style:none}
+.fold>summary::-webkit-details-marker{display:none}
+.fold>summary::before{content:"";width:0;height:0;border:4px solid transparent;border-left-color:var(--dim);margin-left:2px;transition:transform .1s}
+.fold[open]>summary::before{transform:rotate(90deg) translate(2px,-2px)}
+.fold[open]>summary,.fold>summary:hover{color:var(--fg)}
+.fbody{padding:2px 0 6px 14px}
