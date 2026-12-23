@@ -83,8 +83,14 @@ main{min-width:0;overflow-y:auto;padding-bottom:16px}
 .modal .card{width:min(520px,calc(100vw - 40px));margin:0}
 
 /* Controls of a pane that is a list (formPage in app.js) */
-.fl{display:flex;align-items:center;gap:8px;min-height:27px;flex-wrap:wrap}
+/* One control and what belongs to it stay on a line (a long label breaks inside
+   itself, so its "?" stays beside it); several controls sharing a line, and a
+   list beside a long label, may go on to the next. */
+.fl{display:flex;align-items:center;gap:8px;min-height:27px}
+.fl.row,.fl.cb{flex-wrap:wrap}
 .fl.row{gap:6px}
+.fl>.t{min-width:0;text-align:left}
+.fl.row>.t+.t{margin-left:8px}
 /* Lines of plain text stand closer than lines of controls */
 .fl.tx{min-height:21px}
 .fl.tx.row,.tbl .fl.tx{min-height:27px}
@@ -150,3 +156,13 @@ table.tbl{border-collapse:collapse;margin:8px 0}
 .mlist{max-height:320px;overflow-y:auto;padding:0 6px}
 .mlist .fl{min-height:24px}
 .menu.rt{left:auto;right:0}
+.warn{color:var(--acc-ink)}
+/* A list to choose from that is a popup: its button looks like a list's field */
+.pop.fld{flex:1 1 120px;min-width:0;display:block}
+.pop.fld>.sel{display:block;width:100%;max-width:none;text-align:left;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;cursor:pointer}
+.pop.fld>.menu{min-width:100%;width:300px}
+.mlist .inp{height:26px;margin:0 0 4px}
+.mlist .fl.ch{min-height:0}
+.mi{display:block;width:100%;padding:4px 8px;border-radius:6px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.mi:hover{background:var(--hov)}
+.mi.on{color:var(--acc-ink);font-weight:600}

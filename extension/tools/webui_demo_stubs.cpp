@@ -6,6 +6,7 @@
 #include "reaper_plugin.h"
 #include "reaper_plugin_functions.h"
 
+#include "FavouriteNames.h"
 #include "ParameterGroups.h"
 
 #include <algorithm>
@@ -28,6 +29,18 @@ static void demoSetExtState(const char* section, const char* key, const char* va
 {
     g_ext[std::string(section) + "/" + key] = value ? value : "";
 }
+// Two tracks are selected (the Favourites pane assigns sets to them).
+static const char* const kDemoSelected[] = {"Vox Lead", "Vox Dbl"};
+static int         demoCountSelectedTracks(ReaProject*) { return 2; }
+static MediaTrack* demoGetSelectedTrack(ReaProject*, int i)
+{
+    return (i >= 0 && i < 2) ? reinterpret_cast<MediaTrack*>(const_cast<char*>(kDemoSelected[i])) : nullptr;
+}
+static bool demoGetTrackName(MediaTrack* t, char* buf, int sz)
+{
+    snprintf(buf, static_cast<size_t>(sz), "%s", reinterpret_cast<const char*>(t));
+    return true;
+}
 // A project without tracks and without named track groups.
 static int         demoCountTracks(ReaProject*) { return 0; }
 static MediaTrack* demoGetTrack(ReaProject*, int) { return nullptr; }
@@ -48,6 +61,9 @@ struct InstallApi {
         CountTracks = demoCountTracks;
         GetTrack    = demoGetTrack;
         GetSetProjectInfo_String = demoProjectInfoString;
+        CountSelectedTracks = demoCountSelectedTracks;
+        GetSelectedTrack    = demoGetSelectedTrack;
+        GetTrackName        = demoGetTrackName;
     }
 } g_installApi;
 } // namespace
@@ -347,3 +363,120 @@ void setGroupName(int slot, const char* name) { state().slots[static_cast<size_t
 bool multiSelectAsTempGroup() { return state().multiSelectAsTempGroup; }
 void setMultiSelectAsTempGroup(bool on) { state().multiSelectAsTempGroup = on; }
 } // namespace uf8::param_groups
+
+// ── Favourites ──
+DEMO_BOOL(csFavOwnSettings, setCsFavOwnSettings, false)
+DEMO_BOOL(bcFavOwnSettings, setBcFavOwnSettings, true)
+DEMO_BOOL(uc1AutoInsertCsFav, setUc1AutoInsertCsFav, false)
+DEMO_BOOL(csCopyEq, setCsCopyEq, true)
+DEMO_BOOL(csCopyDyn, setCsCopyDyn, true)
+DEMO_BOOL(csCopyGate, setCsCopyGate, true)
+DEMO_BOOL(csCopyFader, setCsCopyFader, true)
+DEMO_BOOL(csFavRememberNonCopied, setCsFavRememberNonCopied, false)
+DEMO_BOOL(favCopyMappedOnly, setFavCopyMappedOnly, false)
+DEMO_BOOL(favMultiUnify, setFavMultiUnify, true)
+DEMO_BOOL(favProjectBank, setFavProjectBank, false)
+namespace {
+struct DemoSet {
+    std::string name;
+    std::string slots[8];
+};
+// [0] Channel Strip, [1] Bus Compressor. The base bank, then the named sets.
+std::string          g_favBase[2][8] = {{"VST3: SSL Native Channel Strip 2 (SSL)", "VST3: SSL 4K E (SSL)"}, {"VST3: SSL Native Bus Compressor 2 (SSL)"}};
+std::vector<DemoSet> g_favSets[2]    = {{{"Drums", {"VST3: SSL 4K E (SSL)"}}}, {}};
+std::map<std::string, std::string> g_trackSet[2];   // track name → set name
+int g_favDangling = 1;
+std::vector<DemoSet>& demoLib(bool cs) { return g_favSets[cs ? 0 : 1]; }
+bool demoBase(bool cs, int slot, std::string& add, std::string& label)
+{
+    add = label = (slot >= 0 && slot < 8) ? g_favBase[cs ? 0 : 1][slot] : std::string();
+    return !add.empty();
+}
+} // namespace
+int reasixty_pruneDanglingFavourites(bool apply)
+{
+    const int n = g_favDangling;
+    if (apply) g_favDangling = 0;
+    return n;
+}
+bool baseCsFav(int slot, std::string& add, std::string& label) { return demoBase(true, slot, add, label); }
+bool baseBcFav(int slot, std::string& add, std::string& label) { return demoBase(false, slot, add, label); }
+void favSetCsFav(int slot, const char* add, const char*) { g_favBase[0][slot] = add ? add : ""; }
+void favSetBcFav(int slot, const char* add, const char*) { g_favBase[1][slot] = add ? add : ""; }
+int reasixty_favSetCount(bool cs) { return static_cast<int>(demoLib(cs).size()); }
+bool reasixty_favSetName(bool cs, int idx, std::string& out)
+{
+    if (idx < 0 || idx >= reasixty_favSetCount(cs)) return false;
+    out = demoLib(cs)[static_cast<size_t>(idx)].name;
+    return true;
+}
+int reasixty_favSetCreate(bool cs, const char* name)
+{
+    demoLib(cs).push_back({name ? name : "", {}});
+    return reasixty_favSetCount(cs) - 1;
+}
+void reasixty_favSetRename(bool cs, int idx, const char* name)
+{
+    if (idx >= 0 && idx < reasixty_favSetCount(cs)) demoLib(cs)[static_cast<size_t>(idx)].name = name ? name : "";
+}
+void reasixty_favSetDelete(bool cs, int idx)
+{
+    if (idx >= 0 && idx < reasixty_favSetCount(cs)) demoLib(cs).erase(demoLib(cs).begin() + idx);
+}
+int reasixty_favSetDuplicate(bool cs, int idx)
+{
+    if (idx < 0 || idx >= reasixty_favSetCount(cs)) return idx;
+    DemoSet copy = demoLib(cs)[static_cast<size_t>(idx)];
+    copy.name += " copy";
+    demoLib(cs).push_back(copy);
+    return reasixty_favSetCount(cs) - 1;
+}
+bool reasixty_favSetGet(bool cs, int setIdx, int slot, std::string& add, std::string& label)
+{
+    add.clear();
+    label.clear();
+    if (setIdx < 0 || setIdx >= reasixty_favSetCount(cs) || slot < 0 || slot >= 8) return false;
+    add = label = demoLib(cs)[static_cast<size_t>(setIdx)].slots[slot];
+    return !add.empty();
+}
+void reasixty_favSetSet(bool cs, int setIdx, int slot, const char* add, const char*)
+{
+    if (setIdx < 0 || setIdx >= reasixty_favSetCount(cs) || slot < 0 || slot >= 8) return;
+    demoLib(cs)[static_cast<size_t>(setIdx)].slots[slot] = add ? add : "";
+}
+bool reasixty_trackAssignedSet(bool cs, MediaTrack* tr, std::string& setName)
+{
+    setName = g_trackSet[cs ? 0 : 1][reinterpret_cast<const char*>(tr)];
+    return !setName.empty();
+}
+void reasixty_assignTrackSet(bool cs, MediaTrack* tr, const char* setName)
+{
+    g_trackSet[cs ? 0 : 1][reinterpret_cast<const char*>(tr)] = setName ? setName : "";
+}
+// What a favourite is called and what a slot can hold: a fixed handful here.
+namespace uf8 {
+struct FavouriteNames::Data {};
+namespace {
+const std::pair<const char*, const char*> kDemoCs[] = {
+    {"VST3: SSL Native Channel Strip 2 (SSL)", "CS 2"}, {"VST3: SSL 4K E (SSL)", "4K E"}, {"VST3: SSL 4K B (SSL)", "4K B"},
+    {"VST3: SSL 4K G (SSL)", "4K G"}, {"VST3: bx_console SSL 4000 G (Plugin Alliance)", "bx G"},
+};
+const std::pair<const char*, const char*> kDemoBc[] = {
+    {"VST3: SSL Native Bus Compressor 2 (SSL)", "BC 2"}, {"VST3: SSL G3 MultiBusComp (SSL)", "G3"},
+};
+} // namespace
+FavouriteNames::FavouriteNames() : d_(std::make_shared<Data>()) {}
+std::string FavouriteNames::display(const std::string& add, const std::string& label) const
+{
+    for (const auto& e : kDemoCs)
+        if (add == e.first) return e.second;
+    for (const auto& e : kDemoBc)
+        if (add == e.first) return e.second;
+    return label.empty() ? add : label;
+}
+void FavouriteNames::pool(bool cs, Pool& out) const
+{
+    if (cs) for (const auto& e : kDemoCs) out.push_back({e.first, e.second});
+    else    for (const auto& e : kDemoBc) out.push_back({e.first, e.second});
+}
+} // namespace uf8

@@ -198,7 +198,7 @@ int walk(const std::string& pane)
             const Item* q = find(list, id);
             if (q && q->text != "Typed Name") fail(pane, id, "typed a text, the state says another");
             list = setText(sh, pane, id, it.text.c_str());
-        } else if (it.k == "button") {
+        } else if (it.k == "button" || it.k == "choice") {
             list = set(sh, pane, id, "act", 0, false);
         } else {
             fail(pane, id, "a kind of control this test does not know");

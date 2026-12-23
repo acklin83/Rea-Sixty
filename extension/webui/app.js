@@ -208,12 +208,12 @@ document.addEventListener('mousedown', e => { for (const p of popups) if (p.open
 function formPage(pageId) {
   const root = el('div', 'pg');
   const set = (id, v) => send({ t: 'set', page: pageId, id, v });
-  let shape = '', cards = [], parts = [];
+  let shape = '', cards = [], parts = [], focusNew = null;
   const make = it => {
     const line = el('div', 'fl'); line.style.paddingLeft = (it.indent || 0) * 32 + 'px';   // under the text of a switch
     let update = () => {};
-    if (it.k === 'note' || it.k === 'text') {
-      const p = el('p', it.k === 'note' ? 'note' : 'txt'); line.appendChild(p); line.classList.add('tx');
+    if (it.k === 'note' || it.k === 'text' || it.k === 'warn') {
+      const p = el('p', it.k === 'note' ? 'note' : it.k === 'warn' ? 'txt warn' : 'txt'); line.appendChild(p); line.classList.add('tx');
       update = d => { p.textContent = d.text.trim(); p.style.minWidth = d.w ? d.w + 'px' : ''; };
     } else if (it.k === 'heading') {
       const h = el('h4'); line.appendChild(h); line.classList.add('hd');
@@ -227,10 +227,14 @@ function formPage(pageId) {
       n.oninput = () => set(it.id, n.value);
       n.onkeydown = e => { if (e.key === 'Enter') n.blur(); };
       line.append(lab, n);
+      if (it.focus) focusNew = n;
       update = d => { lab.textContent = d.label; lab.style.display = d.label ? '' : 'none'; n.placeholder = d.hint || ''; if (document.activeElement !== n && n.value !== d.v) n.value = d.v; };
+    } else if (it.k === 'choice') {
+      const b = el('button', 'mi'); b.onclick = () => send({ t: 'act', page: pageId, id: it.id }); line.appendChild(b); line.classList.add('ch');
+      update = d => { b.textContent = d.label; b.classList.toggle('on', !!d.v); };
     } else if (it.k === 'popup') {
       // The extension says whether the list is open and what is in it.
-      const wrap = el('span', 'pop'), b = el('button', 'bt sm'), menu = el('div', 'menu'), head = el('h5'), list = el('div', 'mlist');
+      const wrap = el('span', 'pop' + (it.field ? ' fld' : '')), b = el('button', it.field ? 'sel' : 'bt sm'), menu = el('div', 'menu'), head = el('h5'), list = el('div', 'mlist');
       const me = { wrap, open: false, close: () => set(it.id, false) };
       b.onclick = () => set(it.id, !me.open);
       menu.append(head, list); wrap.append(b, menu); line.appendChild(wrap); popups.push(me);
@@ -308,7 +312,7 @@ function formPage(pageId) {
     } else if (it.k === 'combo') {
       const lab = el('span', 'lbl'), sel = el('select', 'sel');
       sel.onchange = () => set(it.id, sel.selectedIndex);
-      line.append(lab, sel);
+      line.classList.add('cb'); line.append(lab, sel);
       let opts = '';
       update = d => {
         lab.textContent = d.label; lab.style.display = d.label ? '' : 'none';
@@ -320,6 +324,8 @@ function formPage(pageId) {
         if (document.activeElement !== sel) sel.selectedIndex = d.v;
       };
     }
+    // A field that is rebuilt while it is typed in gets its text and cursor back (update below).
+    const field = line.querySelector('input[type=text]'); if (field && it.id) field.dataset.fid = it.id;
     // `host`: the line the control sits in, which is the one before it for `same`.
     let tip = null;
     const part = { line, host: line, update: d => { update(d); if (it.k === 'popup') return; if (d.tip && !tip) { tip = tipMark(d.tip); part.host.appendChild(tip); } if (tip) tip.title = d.tip || ''; } };
@@ -332,7 +338,13 @@ function formPage(pageId) {
     update(d) {
       const form = d.form || [];
       const now = form.map((it, i) => it.k + ':' + (it.id || (it.k === 'section' ? it.title : i)) + ':' + (it.same ? 1 : 0)).join('|');
+      let keep = null;
       if (now !== shape) {
+        // The list changed: every element is made anew. A field that has the
+        // keyboard keeps what is in it, as typed, and its cursor.
+        const ae = document.activeElement;
+        if (ae && ae.dataset && ae.dataset.fid && root.contains(ae)) keep = { id: ae.dataset.fid, v: ae.value, a: ae.selectionStart, b: ae.selectionEnd };
+        focusNew = null;
         shape = now; cards = []; parts = []; popups = [];
         // `host`: where the next line goes, the card, a table's cell or a list
         // folded out. `last`: the line before, for a control that shares it.
@@ -365,13 +377,18 @@ function formPage(pageId) {
       }
       form.forEach((it, i) => { if (parts[i]) parts[i].update(it); });
       flow(root, cards);
+      if (keep) {
+        const n = [...root.querySelectorAll('input[type=text]')].find(e => e.dataset.fid === keep.id);
+        if (n) { n.value = keep.v; n.focus(); try { n.setSelectionRange(keep.a, keep.b); } catch (e) { /* not a text field */ } }
+      } else if (focusNew) { focusNew.focus(); }
+      focusNew = null;
     },
   };
 }
 PAGES.appearance = () => formPage('appearance');
 PAGES.behaviour = () => formPage('behaviour');
 PAGES.devices = () => formPage('devices');
-for (const id of ['stickypot', 'parametergroups', 'selectionsets']) PAGES[id] = () => formPage(id);
+for (const id of ['favourites', 'stickypot', 'parametergroups', 'selectionsets']) PAGES[id] = () => formPage(id);
 
 function render() {
   const sh = state.shell;

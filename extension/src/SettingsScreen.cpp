@@ -32,6 +32,8 @@
 #include "Protocol.h"
 #include "TrackName.h"      // abbreviateTrackName_ for AutoLearn's strip labels
 #include "UserPluginCatalog.h"
+#include "FavouriteNames.h"
+#include "SearchMatch.h"
 #include "HttpClient.h"     // in-app "Publish to exchange" upload
 #include "reaper_imgui_functions.h"
 #include "reaper_plugin_functions.h"
@@ -688,43 +690,17 @@ inline bool showsDev(int mask) { return reasixty_settingsShowsDevice(mask); }
 // is the "Normal" preset (14 px) that all hardcoded widths were tuned
 // for. Frank 2026-05-22.
 // ---- Additive search matching (shared by every Settings search field) -------
-// Split a query into whitespace-separated lowercased tokens; a candidate
-// matches when EVERY token is a substring of its haystack, in ANY order. So
-// "favo focu" finds "Favourite … Focused" everywhere. Empty query → no filter.
-// Frank 2026-06-26 ("suchfeld additiv … bei allen").
+// The rule itself lives in SearchMatch.h, where the web settings window's
+// panes use it too: every token of the query somewhere in the text, any order.
 static std::vector<std::string> searchTokensLower_(const char* q)
 {
-    std::vector<std::string> toks;
-    if (!q) return toks;
-    std::string s;
-    for (const char* p = q; *p; ++p)
-        s += static_cast<char>(std::tolower(static_cast<unsigned char>(*p)));
-    for (size_t i = 0; i < s.size();) {
-        while (i < s.size() && std::isspace((unsigned char)s[i])) ++i;
-        size_t j = i;
-        while (j < s.size() && !std::isspace((unsigned char)s[j])) ++j;
-        if (j > i) toks.emplace_back(s.substr(i, j - i));
-        i = j;
-    }
-    return toks;
-}
-// True if every token is found in hayLower (caller already lowercased it).
-// Empty token list → true.
-static bool searchAllTokens_(const std::vector<std::string>& toks,
-                             const std::string& hayLower)
-{
-    for (const auto& t : toks)
-        if (hayLower.find(t) == std::string::npos) return false;
-    return true;
+    return uf8::search::tokensLower(q);
 }
 // Convenience: lowercases the haystack for you, then token-AND matches.
 static bool searchAllTokensCI_(const std::vector<std::string>& toks,
                                const std::string& hay)
 {
-    std::string h;
-    h.reserve(hay.size());
-    for (char c : hay) h += static_cast<char>(std::tolower((unsigned char)c));
-    return searchAllTokens_(toks, h);
+    return uf8::search::allTokensCI(toks, hay);
 }
 
 // Same matcher, handed to MixerWindow's rail search box. Declared in
@@ -26900,28 +26876,11 @@ void SettingsScreen::drawModes(ImGui_Context* ctx)
 // FX-Learn editor; sets are composed here from already-favourited plug-ins.
 void SettingsScreen::drawFavourites(ImGui_Context* ctx)
 {
-    // User catalogue once (get() returns a copy) → map of identity → short name,
-    // so the USER's own short name wins over the built-in label everywhere.
-    const auto userCat = uf8::user_plugins::get();
-    std::unordered_map<std::string, std::string> userShort;
-    for (const auto& m : userCat.maps)
-        if (!m.match.empty())
-            userShort[m.match] = m.displayShort.empty() ? m.match : m.displayShort;
-
-    // Short display name for a favourite: user short name first, then the
-    // built-in plug-in short name, then the stored label / raw identity.
-    auto disp = [&](const std::string& add, const std::string& label) -> std::string {
-        if (add.empty()) return label.empty() ? add : label;
-        const auto u = userShort.find(add);
-        if (u != userShort.end()) return u->second;
-        if (const auto* pb = uc1::lookupBindingsByKey(uf8::pluginKeyForName(add)); pb && pb->shortName && *pb->shortName)
-            return pb->shortName;
-        return label.empty() ? add : label;
-    };
-    auto lower_ = [](std::string s) {
-        for (auto& c : s) c = std::tolower(static_cast<unsigned char>(c));
-        return s;
-    };
+    // What a favourite is called and which plug-ins a slot can hold: one rule
+    // for this pane and the web window's (FavouriteNames.h). Reads the user's
+    // maps once per frame.
+    const uf8::FavouriteNames favNames;
+    auto disp = [&](const std::string& add, const std::string& label) { return favNames.display(add, label); };
 
     ImGui_Text(ctx, "Favourites");
     ImGui_Separator(ctx);
@@ -27010,36 +26969,6 @@ void SettingsScreen::drawFavourites(ImGui_Context* ctx)
     if (ImGui_Checkbox(ctx, "This project uses its own Favourites", &projBank))
         reasixty_setFavProjectBank(projBank);
 
-    // Build the pool of plug-ins a set slot can hold: every plug-in mapped as CS
-    // (or BC) — user-learned maps FIRST (so the user's own short name wins), then
-    // the built-in SSL strips/compressors, then anything already favourited.
-    // Deduped by identity AND by case-insensitive display, so a user-learned
-    // "4k E" collapses the built-in "4K E" instead of listing both.
-    auto buildPool = [&](bool cs, std::vector<std::pair<std::string, std::string>>& out) {
-        auto push = [&](const std::string& a, const std::string& display) {
-            if (a.empty() || display.empty()) return;
-            const std::string dl = lower_(display);
-            for (auto& e : out) if (e.first == a || lower_(e.second) == dl) return;
-            out.push_back({ a, display });
-        };
-        // User-learned maps of this domain (their short name wins).
-        const auto want = cs ? uf8::Domain::ChannelStrip : uf8::Domain::BusComp;
-        for (const auto& m : userCat.maps)
-            if (m.domain == want) push(m.match, disp(m.match, m.displayShort));
-        // Built-in CS / BC bindings.
-        for (const auto* b : (cs ? uc1::builtinChannelStripBindings()
-                                 : uc1::builtinBusCompBindings()))
-            if (b && b->match) push(b->match, disp(b->match, b->shortName ? b->shortName : ""));
-        // Anything already favourited (base + sets) not covered above.
-        std::string a, l;
-        for (int i = 0; i < 8; ++i) { if (cs) baseCsFav(i, a, l); else baseBcFav(i, a, l); push(a, disp(a, l)); }
-        for (int s = 0; s < reasixty_favSetCount(cs); ++s)
-            for (int i = 0; i < 8; ++i) {
-                reasixty_favSetGet(cs, s, i, a, l);
-                push(a, disp(a, l));
-            }
-    };
-
     // --- Favourite sets: CS and BC libraries, side by side -------------------
     ImGui_Spacing(ctx); ImGui_Separator(ctx);
     ImGui_Text(ctx, "Favourite sets");
@@ -27048,8 +26977,8 @@ void SettingsScreen::drawFavourites(ImGui_Context* ctx)
                             "one BC set per track below.");
 
     std::vector<std::pair<std::string, std::string>> poolCs, poolBc;
-    buildPool(true, poolCs);
-    buildPool(false, poolBc);
+    favNames.pool(true, poolCs);
+    favNames.pool(false, poolBc);
 
     // s_csSel / s_bcSel: -1 = base bank, 0..n-1 = a named set in that library.
     static int s_csSel = -1, s_bcSel = -1;

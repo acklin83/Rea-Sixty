@@ -42,6 +42,11 @@ PANES = {
     # A pane's own title heads the web page from the rail's table, so it is not
     # in the pane's files; a table's name, its columns' names and a line's id
     # are never shown.
+    "favourites": (
+        "src/SettingsScreen.cpp", "void SettingsScreen::drawFavourites",
+        ["webui/app.js", "src/webui/Model_Favourites.cpp"],
+        {"Favourites"},
+    ),
     "selectionsets": (
         "src/SettingsScreen.cpp", "void SettingsScreen::drawSelectionSets",
         ["webui/app.js", "src/webui/Model_SelectionSets.cpp"],

@@ -59,23 +59,39 @@ class Form {
         if (!out_) return;
         item("marked").kv("text", text).kv("on", on).endObj();
     }
-    // A line of text to type. `hint` shows while it is empty.
+    // A line of text to type. `hint` shows while it is empty. `focus`: it takes
+    // the keyboard when it appears (a list's search field).
     void input(const char* id, const char* label, const std::string& v, const char* hint,
-               const std::function<void(const std::string&)>& set, const char* tip = nullptr, int indent = 0)
+               const std::function<void(const std::string&)>& set, const char* tip = nullptr, int indent = 0,
+               bool focus = false)
     {
-        if (out_) { head("input", id, label, tip, indent).kv("v", v).kv("hint", hint ? hint : "").endObj(); return; }
+        if (out_) {
+            head("input", id, label, tip, indent).kv("v", v).kv("hint", hint ? hint : "").kv("focus", focus).endObj();
+            return;
+        }
         if (mine(id)) set(msg_->str);
     }
+    // One entry of a list that is folded out (popup). `on`: the one in use.
+    void choice(const char* id, const std::string& label, bool on, const std::function<void()>& pick)
+    {
+        if (out_) { head("choice", id, label.c_str(), nullptr, 0).kv("v", on).endObj(); return; }
+        if (mine(id)) pick();
+    }
+    // In message mode: the message has found its control. A pane whose later
+    // lines read what a setter has just changed returns here.
+    bool done() const { return done_; }
     // A button that folds a list out under it. Says whether it is open: only
     // then the caller names the list's controls. popupEnd() follows either way.
     //     if (f.popup("grp", "Grp 1, 3", "A track in any ticked group…")) { f.toggle(…); }
     //     f.popupEnd();
+    // `field`: it looks like a list to choose from (its label is what is chosen).
     bool popup(const char* id, const std::string& label, const char* title, const std::string& tip = {},
-               bool same = false)
+               bool same = false, bool field = false)
     {
         const bool open = openPopup() == id;
         if (out_) {
-            head("popup", id, label.c_str(), tip.c_str(), 0).kv("same", same).kv("v", open).kv("title", title ? title : "").endObj();
+            head("popup", id, label.c_str(), tip.c_str(), 0).kv("same", same).kv("v", open).kv("title", title ? title : "")
+                .kv("field", field).endObj();
             return open;
         }
         if (mine(id)) {
@@ -98,6 +114,12 @@ class Form {
         if (!out_) return;
         item("text").kv("text", text).kv("indent", indent).kv("same", same).kv("w", width).endObj();
     }
+    // Text that says something is wrong and can be put right.
+    void warn(const std::string& text)
+    {
+        if (!out_) return;
+        item("warn").kv("text", text).endObj();
+    }
     // A heading inside a card.
     void heading(const char* title)
     {
@@ -111,10 +133,11 @@ class Form {
         if (!out_) return;
         item("device").kv("name", name).kv("on", on).kv("text", status).kv("serial", serial).endObj();
     }
+    // `same`: on the line of the control before it.
     void toggle(const char* id, const char* label, bool v, const std::function<void(bool)>& set,
-                const char* tip = nullptr, int indent = 0)
+                const char* tip = nullptr, int indent = 0, bool same = false)
     {
-        if (out_) { head("toggle", id, label, tip, indent).kv("v", v).endObj(); return; }
+        if (out_) { head("toggle", id, label, tip, indent).kv("same", same).kv("v", v).endObj(); return; }
         if (mine(id)) set(msg_->on);
     }
     // 0xRRGGBB.

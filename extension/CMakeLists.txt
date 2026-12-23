@@ -396,6 +396,7 @@ set(REASIXTY_WEBUI_PANES
     src/webui/Model_Appearance.cpp
     src/webui/Model_Behaviour.cpp
     src/webui/Model_Devices.cpp
+    src/webui/Model_Favourites.cpp
     src/webui/Model_SelectionSets.cpp
     src/webui/Model_StickyPot.cpp
     src/webui/Model_ParameterGroups.cpp
@@ -502,6 +503,7 @@ add_library(reaper_uf8 MODULE
     # to nothing elsewhere.
     src/linux_keys.cpp
     src/ExchangeView.cpp
+    src/FavouriteNames.cpp
     # Stage 0 of the web-window plan: a test window for developers (ExtState
     # rea_sixty/web_stage0). One half per platform, each guarded by its own #if.
     src/webui/WebSpike.cpp
