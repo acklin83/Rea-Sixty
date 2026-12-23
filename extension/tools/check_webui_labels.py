@@ -73,6 +73,11 @@ PANES = {
         ["webui/app.js", "src/webui/Model_Modes_Obs.cpp"],
         set(),
     ),
+    "manual": (
+        "src/ManualView.cpp", "void ManualView::draw",
+        ["webui/app.js", "src/webui/Model_Manual.cpp"],
+        set(),
+    ),
     "favourites": (
         "src/SettingsScreen.cpp", "void SettingsScreen::drawFavourites",
         ["webui/app.js", "src/webui/Model_Favourites.cpp"],

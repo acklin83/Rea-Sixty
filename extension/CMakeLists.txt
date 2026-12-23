@@ -392,7 +392,10 @@ add_custom_target(reasixty_webui_gen ALL DEPENDS ${REASIXTY_WEBUI_HEADERS})
 # pane that moves is added here and nowhere else.
 set(REASIXTY_WEBUI_PANES
     src/webui/WebUiPages.cpp
+    # The manual parsed and its search: the ImGui Manual pane's and the web page's.
+    src/ManualModel.cpp
     src/webui/Model_About.cpp
+    src/webui/Model_Manual.cpp
     src/webui/Model_Appearance.cpp
     src/webui/Model_Behaviour.cpp
     src/webui/Model_Devices.cpp
@@ -1414,7 +1417,7 @@ target_include_directories(webui_demo PRIVATE src orc "${WDL_DIR}" "${REAPER_SDK
     ${CMAKE_CURRENT_BINARY_DIR}/generated)
 target_compile_definitions(webui_demo PRIVATE WDL_NO_DEFINE_MINMAX)
 target_link_libraries(webui_demo PRIVATE Threads::Threads)
-add_dependencies(webui_demo reasixty_webui_gen reasixty_commit_count_gen)
+add_dependencies(webui_demo reasixty_webui_gen reasixty_commit_count_gen reasixty_user_manual_gen)
 # The panes that are a list of controls, clicked through without REAPER: the real
 # models against the same stand-ins (tests/test_webui_panes.cpp says what it holds
 # them to).
@@ -1423,7 +1426,7 @@ add_executable(test_webui_panes tests/test_webui_panes.cpp tools/webui_demo_stub
 target_include_directories(test_webui_panes PRIVATE src orc "${WDL_DIR}" "${REAPER_SDK_DIR}/sdk"
     ${CMAKE_CURRENT_BINARY_DIR}/generated)
 target_compile_definitions(test_webui_panes PRIVATE WDL_NO_DEFINE_MINMAX)
-add_dependencies(test_webui_panes reasixty_commit_count_gen)
+add_dependencies(test_webui_panes reasixty_commit_count_gen reasixty_user_manual_gen)
 add_test(NAME webui_panes COMMAND test_webui_panes)
 
 foreach(t test_orc_keys test_orc_handover test_orc_phones test_orc_websocket

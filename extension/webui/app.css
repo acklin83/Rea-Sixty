@@ -192,3 +192,25 @@ button.sw.pl{width:52px}
 .fl .note{white-space:pre-line}
 .tone1{color:var(--ok)}
 .tone2{color:var(--dng)}
+/* The manual: chapters on the left, the chosen chapter on the right, each scrolling by itself */
+.man{display:grid;grid-template-columns:250px minmax(0,1fr);gap:12px;padding:0 20px;height:calc(100vh - 78px)}
+.man .card{overflow-y:auto;min-height:0}
+.toc .inp{margin:4px 0 8px}
+.tlist a{display:block;padding:4px 8px;border-radius:6px;color:var(--dim);cursor:pointer}
+.tlist a:hover{color:var(--fg);background:var(--hov)}
+.tlist a.on{color:var(--fg);font-weight:600;background:var(--hov)}
+.tlist a.i2{padding-left:22px;font-size:12px}
+.mbody{padding:16px 22px;line-height:1.5;max-width:none}
+.mbody h1{margin:0 0 12px;font-size:22px;font-weight:700;font-stretch:116%}
+.mbody h2{margin:20px 0 8px;font-size:16px;font-weight:600;padding-bottom:4px;border-bottom:1px solid var(--bd)}
+.mbody h3{margin:14px 0 6px;font-size:14px;font-weight:600}
+.mbody p{margin:0 0 8px;max-width:92ch}
+.mbody .li{display:flex;gap:8px;margin:0 0 4px;max-width:92ch}
+.mbody .mk{flex:none;color:var(--dim);min-width:12px}
+.mbody .gap{height:6px}
+.mbody hr{border:0;height:1px;background:var(--bd);margin:12px 0}
+.mbody code{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:12px;color:var(--acc-ink);background:var(--in);border:1px solid var(--bd2);border-radius:4px;padding:0 4px}
+.mbody a{color:#4aa3ff;cursor:pointer;text-decoration:underline}
+.mbody .hit{color:var(--acc-ink);font-weight:600}
+.mbody table.mt{width:100%;margin:8px 0 12px}
+.mbody .mt th,.mbody .mt td{white-space:normal;vertical-align:top;padding:5px 14px 5px 0;font-size:13px}

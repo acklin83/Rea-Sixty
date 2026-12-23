@@ -209,6 +209,70 @@ PAGES.about = () => {
   };
 };
 
+// ── The manual ───────────────────────────────────────────────────────────────
+// The extension sends the chapters (or, while a search is on, the ones that
+// match) and the chosen chapter as blocks of runs; a run is words of one style.
+PAGES.manual = () => {
+  const act = (id, v) => send({ t: 'act', page: 'manual', id, v });
+  const root = el('div', 'man');
+  const toc = el('div', 'card toc'), body = el('div', 'card mbody sel-ok');
+  const version = el('p', 'note'), search = el('input', 'inp'), list = el('div', 'tlist');
+  search.type = 'text'; search.placeholder = 'Search the manual…'; search.spellcheck = false;
+  search.oninput = () => send({ t: 'set', page: 'manual', id: 'search', v: search.value });
+  toc.append(version, search, list); root.append(toc, body);
+  let tocKey = '', bodyKey = null, scrollGen = null;
+  const runs = (host, list) => {
+    for (const r of list || []) {
+      if (r.sp) host.appendChild(document.createTextNode(' '));
+      let e;
+      if (r.s === 3) { e = el('a', '', r.t); e.onclick = () => act('link', r.href); }
+      else e = el(r.s === 1 ? 'b' : r.s === 2 ? 'code' : 'span', '', r.t);
+      if (r.h) e.classList.add('hit');
+      host.appendChild(e);
+    }
+  };
+  return {
+    root,
+    update(d) {
+      if (d.unavailable) { root.textContent = 'Manual unavailable.'; return; }
+      version.textContent = d.version; version.style.display = d.version ? '' : 'none';
+      if (document.activeElement !== search && search.value !== d.query) search.value = d.query;
+      const key = JSON.stringify([d.toc, d.searching]);
+      if (key !== tocKey) {
+        tocKey = key; list.textContent = '';
+        for (const c of d.toc) {
+          const a = el('a', c.on ? 'on' : '', c.title); a.onclick = () => act('chapter', c.chapter); list.appendChild(a);
+          for (const s of c.sections || []) { const b = el('a', 'i2', s.title); b.onclick = () => act('section', s.block); list.appendChild(b); }
+        }
+        if (d.searching && !d.toc.length) list.appendChild(el('p', 'note', 'No matches.'));
+      }
+      if (d.bodyKey !== bodyKey) {
+        bodyKey = d.bodyKey; body.textContent = '';
+        for (const b of d.body) {
+          let e;
+          if (b.k === 'hr') e = el('hr');
+          else if (b.k === 'gap') e = el('div', 'gap');
+          else if (b.k === 'table') {
+            e = el('table', 'tbl mt');
+            b.rows.forEach((row, ri) => { const tr = el('tr'); for (const col of row) { const td = el(ri === 0 ? 'th' : 'td'); runs(td, col); tr.appendChild(td); } e.appendChild(tr); });
+          } else if (b.k === 'li') {
+            e = el('div', 'li'); e.style.marginLeft = b.level * 18 + 'px';
+            e.appendChild(el('span', 'mk', b.marker)); const t = el('span'); runs(t, b.runs); e.appendChild(t);
+          } else { e = el(b.k === 'p' ? 'p' : b.k); runs(e, b.runs); }
+          e.dataset.block = b.i; body.appendChild(e);
+        }
+      }
+      if (d.scrollGen !== scrollGen) {
+        // The first state says where the pane stands; only a request after it scrolls.
+        const first = scrollGen === null; scrollGen = d.scrollGen;
+        const to = [...body.children].find(e => +e.dataset.block === d.scrollBlock);
+        if (!first && to) body.scrollTop = to.offsetTop - body.offsetTop;
+        else if (!first) body.scrollTop = 0;
+      }
+    },
+  };
+};
+
 // ── A pane that is a list of controls ────────────────────────────────────────
 // The extension describes the pane (src/webui/WebUiForm.h): sections, and in
 // each the controls in order. A section is a card. The elements are built when

@@ -26,6 +26,8 @@ class Json {
     Json& str(const std::string& v) { sep(); quote(v); return *this; }
     Json& num(double v);
     Json& boolean(bool v) { sep(); s_ += v ? "true" : "false"; return *this; }
+    // A value that is JSON already (a part of the state kept from the last time).
+    Json& raw(const std::string& json) { sep(); s_ += json; return *this; }
     Json& kv(const char* k, const std::string& v) { return key(k).str(v); }
     Json& kv(const char* k, const char* v) { return key(k).str(v ? v : ""); }
     Json& kv(const char* k, bool v) { return key(k).boolean(v); }
@@ -72,6 +74,7 @@ extern const PageModel kAboutModel;
 extern const PageModel kAppearanceModel;
 extern const PageModel kBehaviourModel;
 extern const PageModel kDevicesModel;
+extern const PageModel kManualModel;
 extern const PageModel kModesModel;
 extern const PageModel kFavouritesModel;
 extern const PageModel kSelectionSetsModel;

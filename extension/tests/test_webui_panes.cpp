@@ -252,6 +252,64 @@ int walk(const std::string& pane)
     return total;
 }
 
+// The Manual pane: chapters, a chosen chapter with a body, and its search.
+void manualPane()
+{
+    Shell sh;
+    sh.page = "manual";
+    struct Seen {
+        bool   ok = false;
+        int    toc = 0, body = 0, firstChapter = -1, secondChapter = -1;
+        double scrollGen = 0;
+        bool   searching = false;
+    };
+    auto look = [&] {
+        Seen out;
+        const std::string text = uf8::webui::buildState(sh, "mac");
+        wdl_json_parser p;
+        wdl_json_element* root = p.parse(text.c_str(), static_cast<int>(text.size()));
+        JsonTreeGuard guard{p, root};
+        const wdl_json_element* data = root ? root->get_item_by_name("data") : nullptr;
+        const wdl_json_element* toc  = data ? data->get_item_by_name("toc") : nullptr;
+        const wdl_json_element* body = data ? data->get_item_by_name("body") : nullptr;
+        if (!toc || !body) return out;
+        out.ok = true;
+        for (int i = 0; toc->enum_item(i); ++i) {
+            ++out.toc;
+            if (i == 0) out.firstChapter = static_cast<int>(num(toc->enum_item(i), "chapter"));
+            if (i == 1) out.secondChapter = static_cast<int>(num(toc->enum_item(i), "chapter"));
+        }
+        for (int i = 0; body->enum_item(i); ++i) ++out.body;
+        out.scrollGen = num(data, "scrollGen");
+        out.searching = str(data, "searching") == "true";
+        return out;
+    };
+    auto say = [&](const char* id, const char* v) {
+        const std::string msg = std::string(R"({"t":"act","page":"manual","id":")") + id + R"(","v":")" + v + R"("})";
+        uf8::webui::handleMessage(msg, sh);
+    };
+    const Seen first = look();
+    if (!first.ok) { fail("manual", "state", "the state is not one the page can read"); return; }
+    if (first.toc < 2) fail("manual", "toc", "fewer than two chapters");
+    if (first.body == 0) fail("manual", "body", "the chosen chapter has no blocks");
+    say("chapter", "1");
+    const Seen second = look();
+    if (!second.ok || second.body == 0) fail("manual", "chapter", "the second chapter has no blocks");
+    if (second.scrollGen == first.scrollGen) fail("manual", "chapter", "choosing a chapter asks for no scroll");
+    // A word that is in the manual, and one that is not.
+    say("search", "soft key");
+    const Seen hits = look();
+    if (!hits.ok || !hits.searching || hits.toc == 0) fail("manual", "search", "\"soft key\" finds no chapter");
+    if (hits.toc >= first.toc) fail("manual", "search", "a search lists every chapter");
+    say("search", "zzzqqqxxx");
+    const Seen none = look();
+    if (!none.ok || none.toc != 0) fail("manual", "search", "a word that is not in the manual finds a chapter");
+    say("search", "");
+    const Seen back = look();
+    if (!back.ok || back.toc != first.toc) fail("manual", "search", "an emptied search does not list the chapters again");
+    std::printf("manual: %d chapters, search and chapter choice checked\n", first.toc);
+}
+
 } // namespace
 
 int main()
@@ -279,6 +337,7 @@ int main()
         std::printf("FAIL: no pane is a list of controls\n");
         return 1;
     }
+    manualPane();
     if (g_bad) {
         std::printf("FAILED: %d\n", g_bad);
         return 1;
