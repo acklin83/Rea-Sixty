@@ -11,6 +11,11 @@
 //
 // A switch is left ON, so the controls that only show while it is on are found
 // and gone through too.
+//
+// A menu at the pointer and a dialog are open for one click only: an entry
+// closes its menu, a button its dialog. What stands in one, and what a click in
+// one brings out, is therefore reached again by sending what opened it once
+// more (`paths` in walkShown), so every entry and every button gets its click.
 #include "JsonTree.h"
 #include "webui/WebUiPages.h"
 
@@ -22,6 +27,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <functional>
+#include <map>
 #include <set>
 #include <string>
 #include <vector>
@@ -31,6 +37,8 @@ using uf8::webui::Shell;
 namespace {
 
 int g_bad = 0;
+// The last message sent, as it was sent: what brings back what it opened.
+std::string g_sent;
 
 struct Item {
     std::string       k, id, text;   // text: what a field holds
@@ -51,6 +59,7 @@ struct Item {
         bool        from = false;
     };
     std::vector<Drag> drags;
+    bool              inside = false;   // it stands in a menu at the pointer or in a dialog
 };
 
 std::string str(const wdl_json_element* o, const char* k)
@@ -81,11 +90,15 @@ std::vector<Item> controls(const Shell& sh, bool* ok, std::vector<std::string>* 
     const wdl_json_element* form = data ? data->get_item_by_name("form") : nullptr;
     if (!form || !form->is_array()) return out;
     *ok = true;
+    int depth = 0;   // how many menus and dialogs the item stands in
     for (int i = 0; form->enum_item(i); ++i) {
         const wdl_json_element* e = form->enum_item(i);
         Item it;
         it.k  = str(e, "k");
         it.id = str(e, "id");
+        if (it.k == "endctx" || it.k == "enddialog") --depth;
+        it.inside = depth > 0;
+        if (it.k == "ctx" || it.k == "dialog") ++depth;
         if (it.id.empty()) continue;
         it.v    = num(e, "v");
         it.text = str(e, "v");
@@ -135,6 +148,64 @@ std::vector<Item> controls(const Shell& sh, bool* ok, std::vector<std::string>* 
     return out;
 }
 
+// A soft-key matrix of the Bindings pane (webui/softkeys.js draws it): what the
+// state says of the UF8's sets and banks, or of the UF1's banks and keys.
+struct Matrix {
+    bool ok = false;
+    int  set = 0, sets = 0;   // which of the two sets it shows, and how many there are
+    struct Cell {
+        std::string t;
+        bool        here = false;
+    };
+    struct Row {
+        int               n = 0;   // UF8: the set's number
+        std::string       name;
+        std::vector<Cell> cells;
+    };
+    std::vector<Row>         rows;
+    std::vector<std::string> banks;   // UF1: the heads of the columns
+    bool        renOn = false;
+    int         renSet = 0, renBank = -1;
+    std::string renText;
+};
+Matrix matrix(const Shell& sh, const std::string& id)
+{
+    Matrix m;
+    const std::string text = uf8::webui::buildState(sh, "mac");
+    wdl_json_parser p;
+    wdl_json_element* root = p.parse(text.c_str(), static_cast<int>(text.size()));
+    JsonTreeGuard guard{p, root};
+    const wdl_json_element* data = root ? root->get_item_by_name("data") : nullptr;
+    const wdl_json_element* form = data ? data->get_item_by_name("form") : nullptr;
+    for (int i = 0; form && form->enum_item(i); ++i) {
+        const wdl_json_element* e = form->enum_item(i);
+        if (str(e, "id") != id) continue;
+        m.ok  = true;
+        m.set = static_cast<int>(num(e, "set"));
+        if (const wdl_json_element* sets = e->get_item_by_name("sets"))
+            while (sets->enum_item(m.sets)) ++m.sets;
+        if (const wdl_json_element* banks = e->get_item_by_name("banks"))
+            for (int b = 0; banks->enum_item(b); ++b) m.banks.push_back(str(banks->enum_item(b), "t"));
+        if (const wdl_json_element* rows = e->get_item_by_name("rows"))
+            for (int r = 0; rows->enum_item(r); ++r) {
+                Matrix::Row row;
+                row.n    = static_cast<int>(num(rows->enum_item(r), "n"));
+                row.name = str(rows->enum_item(r), "name");
+                if (const wdl_json_element* cells = rows->enum_item(r)->get_item_by_name("cells"))
+                    for (int c = 0; cells->enum_item(c); ++c)
+                        row.cells.push_back({str(cells->enum_item(c), "t"), str(cells->enum_item(c), "here") == "true"});
+                m.rows.push_back(row);
+            }
+        if (const wdl_json_element* ren = e->get_item_by_name("ren")) {
+            m.renOn   = str(ren, "on") == "true";
+            m.renSet  = static_cast<int>(num(ren, "set"));
+            m.renBank = static_cast<int>(num(ren, "bank"));
+            m.renText = str(ren, "text");
+        }
+    }
+    return m;
+}
+
 const Item* find(const std::vector<Item>& list, const std::string& id)
 {
     for (const Item& it : list)
@@ -153,6 +224,7 @@ void fail(const std::string& pane, const std::string& id, const char* what)
 std::vector<Item> setText(Shell& sh, const std::string& pane, const std::string& id, const char* text)
 {
     const std::string msg = std::string(R"({"t":"set","page":")") + pane + R"(","id":")" + id + R"(","v":")" + text + R"("})";
+    g_sent = msg;
     uf8::webui::handleMessage(msg, sh);
     bool ok = false;
     std::vector<Item> now = controls(sh, &ok);
@@ -166,6 +238,7 @@ std::vector<Item> set(Shell& sh, const std::string& pane, const std::string& id,
     char msg[256];
     if (asBool) snprintf(msg, sizeof(msg), R"({"t":"%s","page":"%s","id":"%s","v":%s})", t, pane.c_str(), id.c_str(), v != 0 ? "true" : "false");
     else        snprintf(msg, sizeof(msg), R"({"t":"%s","page":"%s","id":"%s","v":%.9g})", t, pane.c_str(), id.c_str(), v);
+    g_sent = msg;
     uf8::webui::handleMessage(msg, sh);
     bool ok = false;
     std::vector<Item> now = controls(sh, &ok);
@@ -187,24 +260,43 @@ int walkShown(Shell& sh, const std::string& pane, const std::string& skip)
     std::set<std::string> known, twice;
     int count = 0;
     std::function<void(const std::string&)> visit;
-    // The controls of `list` not met before, each gone through now.
-    auto learn = [&](const std::vector<Item>& list) {
+    // What brings a control back that stands in a menu or a dialog, or that a
+    // click in one brought out: the messages to send again, in their order.
+    std::map<std::string, std::vector<std::string>> paths;
+    // The controls of `list` not met before, each gone through now. `from`: the
+    // control whose message brought them out ("" = none).
+    auto learn = [&](const std::vector<Item>& list, const std::string& from = {}) {
         std::set<std::string>    inThisState;
         std::vector<std::string> fresh;
+        const auto parent = paths.find(from);
         for (const Item& it : list) {
             if (!inThisState.insert(it.id).second && twice.insert(it.id).second)
                 fail(pane, it.id, "two controls of the pane share this id");
             if (it.id == skip) continue;
-            if (known.insert(it.id).second) fresh.push_back(it.id);
+            if (!known.insert(it.id).second) continue;
+            fresh.push_back(it.id);
+            if (from.empty() || (!it.inside && parent == paths.end())) continue;
+            std::vector<std::string> how = parent != paths.end() ? parent->second : std::vector<std::string>();
+            how.push_back(g_sent);
+            paths[it.id] = how;
         }
         for (const std::string& id : fresh) visit(id);
     };
     visit = [&](const std::string& id) {
         std::vector<Item> list = controls(sh, &ok);
         const Item* p = find(list, id);
-        // Went with something set since, before its turn came: it is new again
-        // when it shows again (a row's own tick, after another row was picked).
-        if (!p) { known.erase(id); return; }
+        if (!p) {
+            // In a menu or a dialog that has closed since: open it again.
+            const auto how = paths.find(id);
+            if (how != paths.end()) {
+                for (const std::string& msg : how->second) uf8::webui::handleMessage(msg, sh);
+                list = controls(sh, &ok);
+                p = find(list, id);
+            }
+            // Went with something set since, before its turn came: it is new again
+            // when it shows again (a row's own tick, after another row was picked).
+            if (!p) { known.erase(id); return; }
+        }
         const Item it = *p;
         ++count;
         // WEBUI_PANES_LIST=1: every control as it is gone through, to see what a pane's walk reaches.
@@ -243,7 +335,7 @@ int walkShown(Shell& sh, const std::string& pane, const std::string& skip)
                 if (it.optionOff[i]) continue;
                 list = set(sh, pane, id, "set", static_cast<double>(i), false);
                 expect(list, static_cast<double>(i), "entry");
-                learn(list);   // what this entry shows, while it is chosen
+                learn(list, id);   // what this entry shows, while it is chosen
             }
             const size_t was = static_cast<size_t>(it.v);
             if (was < it.optionOff.size() && !it.optionOff[was]) list = set(sh, pane, id, "set", it.v, false);
@@ -291,7 +383,7 @@ int walkShown(Shell& sh, const std::string& pane, const std::string& skip)
                 list = setText(sh, pane, id, slot.c_str());
                 const Item* q = find(list, id);
                 if (q && q->selSlot != slot) fail(pane, id, ("picked " + slot + ", the state marks " + q->selSlot).c_str());
-                learn(list);
+                learn(list, id);
                 // Its menu: a right click opens it, and every entry is gone
                 // through, the menu opened anew for each (a pick closes it).
                 std::set<std::string> tried;
@@ -370,10 +462,87 @@ int walkShown(Shell& sh, const std::string& pane, const std::string& skip)
             for (size_t i = 0; i < it.slots.size() && i < 4; ++i) list = setText(sh, pane, id, it.slots[i].c_str());
         } else if (it.k == "dialog" || it.k == "fxlrow") {
             // Nothing to press: a dialog's frame, a table row's mark.
+        } else if (it.k == "skmatrix" || it.k == "u1matrix") {
+            // A soft-key matrix: the two sets, a name typed where a bank stands,
+            // a drop, the menu of a bank, and every cell. What each brings out
+            // is gone through while it is there.
+            const bool uf1 = it.k == "u1matrix";
+            auto say = [&](const std::string& what) { list = setText(sh, pane, id, what.c_str()); };
+            const Matrix first = matrix(sh, id);
+            if (!first.ok || first.rows.empty() || first.sets < 2) {
+                fail(pane, id, "a matrix without rows or without its two sets");
+                return;
+            }
+            for (int i = 0; i < first.sets; ++i) {
+                say("mod:" + std::to_string(i));
+                if (matrix(sh, id).set != i) fail(pane, id, "picked a set, the state shows the other");
+                learn(list, id);
+            }
+            say("mod:0");
+            // First what needs the banks as the stand-ins fill them: further down
+            // every key is gone through, "Clear whole key" included.
+            if (matrix(sh, id).ok) {
+                // A name typed where the bank stands: Escape leaves it, Enter keeps it.
+                const std::string begin = uf1 ? "ren:2" : "ren:" + std::to_string(first.rows[0].n) + ":2";
+                say(begin);
+                Matrix now = matrix(sh, id);
+                const std::string was = now.renText;
+                if (!now.renOn || now.renBank != 2) fail(pane, id, "asked for a bank's name field, the state has none");
+                if (uf1) say("rentype:Typed");
+                say("renesc");
+                if (matrix(sh, id).renOn) fail(pane, id, "Escape, and the name field is still there");
+                say(begin);
+                say("renok:Typed Name");
+                now = matrix(sh, id);
+                const std::string shown = uf1 ? (now.banks.size() > 2 ? now.banks[2] : std::string())
+                                              : (!now.rows.empty() && now.rows[0].cells.size() > 2 ? now.rows[0].cells[2].t : std::string());
+                if (now.renOn || shown.find("Typed Name") == std::string::npos) fail(pane, id, "named a bank, the state does not show the name");
+                say(begin);
+                say("renok:" + was);
+                // Something dropped on something else, and back: the state stays one the page can read.
+                if (uf1) {
+                    for (const char* drop : {"dropbank:0:1:", "dropbank:1:0:", "dropkey:0:1:1:2:m", "dropkey:1:2:0:1:"}) say(drop);
+                } else if (first.rows.size() > 1) {
+                    const std::string a = std::to_string(first.rows[0].n), b = std::to_string(first.rows[1].n);
+                    for (const std::string& drop : {"dropbank:" + a + ":1:" + b + ":3:", "dropbank:" + b + ":3:" + a + ":1:",
+                                                    "dropset:" + a + ":" + b + ":m", "dropset:" + b + ":" + a + ":"})
+                        say(drop);
+                }
+                // The menu of a bank that holds something: a right click opens it.
+                for (const std::string& ctx : uf1 ? std::vector<std::string>{"ctx:0:-1", "ctx:0:1"}
+                                                  : std::vector<std::string>{"ctx:" + std::to_string(first.rows[0].n) + ":1"}) {
+                    say(ctx);
+                    bool open = false;
+                    for (const Item& x : list) open = open || (x.k == "ctx" && x.on);
+                    if (!open) fail(pane, id, "a right click on a bank, and no menu is open");
+                    learn(list, id);
+                }
+            }
+            for (size_t r = 0; r < first.rows.size(); ++r) {
+                const Matrix::Row& row = first.rows[r];
+                if (!uf1) {
+                    // The set's name, typed into its row.
+                    say("set:" + std::to_string(row.n) + ":Typed Name");
+                    const Matrix now = matrix(sh, id);
+                    if (r >= now.rows.size() || now.rows[r].name != "Typed Name") fail(pane, id, "typed a set's name, the state says another");
+                    say("set:" + std::to_string(row.n) + ":" + row.name);
+                }
+                for (size_t c = 0; c < row.cells.size(); ++c) {
+                    // UF8: the set's number and the bank. UF1: the bank and the key.
+                    say("pick:" + (uf1 ? std::to_string(c) + ":" + std::to_string(r) : std::to_string(row.n) + ":" + std::to_string(c)));
+                    const Matrix now = matrix(sh, id);
+                    if (now.ok && (r >= now.rows.size() || c >= now.rows[r].cells.size() || !now.rows[r].cells[c].here))
+                        fail(pane, id, "clicked a cell, the state does not mark it");
+                    learn(list, id);
+                }
+            }
+        } else if (it.k == "ctx" || it.k == "dialog" || it.k == "seg7") {
+            // A menu and a dialog are opened by what stands before them and gone
+            // through entry by entry; the time field's cells only show.
         } else {
             fail(pane, id, "a kind of control this test does not know");
         }
-        learn(list);
+        learn(list, id);
     };
     learn(controls(sh, &ok));
     return count;
@@ -556,6 +725,10 @@ int main()
 {
     // The panes that are still being moved are gone through as well.
     SetExtState("rea_sixty", "web_wip", "1", false);
+    // The Bindings pane's stand-ins open on a soft-key, to look at. Here it opens
+    // on a plain key, so the soft-keys' parts come out under a click and are
+    // gone through with it.
+    SetExtState("rea_sixty", "debug_bindings_pick", "0:flip", false);
     Shell sh;
     bool ok = false;
     std::vector<std::string> built;

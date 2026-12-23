@@ -909,6 +909,10 @@ void importUc1() { demoB().v.status = "UC1 bindings imported."; }
 // A control named *encoder* has no long press, uf8_select is SEL, *push shows
 // the encoder's modes; every other is a normal key.
 namespace uf8::bindweb {
+// A soft-key's slot (SlotAddr::store 1 and 2) is kept by webui_demo_stubs_softkeys.cpp,
+// and edited by the slot and step functions below like any other.
+Slot* demoSoftSlot(const SlotAddr& at);
+void  demoSoftCaptured(const std::string& row, const std::string& chord);
 namespace {
 const std::vector<int> kDemoPalette = {0xFF0000, 0xFF8000, 0xFFFF00, 0x00FF00, 0x00FFFF, 0x0000FF, 0x8000FF, 0xFF00FF, 0xFF0080, 0xFFFFFF};
 const char* const kDemoSlotNames[4] = {"(no modifier)", "+ Shift / Fine", "+ Cmd", "+ Ctrl"};
@@ -943,7 +947,7 @@ void refresh(Slot& s)
     s.empty = s.steps.size() == 1 && first.type == 0;
     const std::string what = first.type == 3 ? first.builtinName : first.type == 1 ? first.actionId : first.type == 0 ? "" : "…";
     s.summary = s.name + (s.empty ? "   (empty)" : "   \xE2\x86\x92  " + what);
-    s.ledOverrideOffered = s.addr.gesture == 1 || s.addr.mod != 0 || s.steps.size() > 1;
+    s.ledOverrideOffered = s.addr.store == 0 && (s.addr.gesture == 1 || s.addr.mod != 0 || s.steps.size() > 1);
     if (s.addr.gesture == 1) {
         s.repeatState  = s.empty ? 1 : 3;
         s.repeatNotice = s.empty ? "Repeat while held: assign an action first." : "";
@@ -1004,6 +1008,7 @@ Editor& demoEditor(const std::string& control)
 Editor* current() { return (demoB().sel.empty() || (demoB().v.device == 0 && demoOnCcLayer())) ? nullptr : &demoEditor(demoB().sel); }
 Slot* slotAt(const SlotAddr& at)
 {
+    if (at.store != 0) return demoSoftSlot(at);
     Editor* e = current();
     if (!e || e->control != at.control || at.store != 0 || at.mod < 0 || at.mod > 3) return nullptr;
     if (at.gesture == 0 && !e->sel) return &e->shortSlots[static_cast<size_t>(at.mod)];
@@ -1032,6 +1037,11 @@ const std::pair<const char*, const char*> kDemoBuiltins[][3] = {
     {{"FX Param", ""}, {"fx_param_inc", "FX parameter up"}, {"fx_param_dec", "FX parameter down"}},
 };
 } // namespace
+
+// For webui_demo_stubs_softkeys.cpp: a step that does nothing, and the macro
+// row that listens.
+Step demoNewStep() { return demoStep(); }
+const std::string& demoCaptureRow() { return g_capture; }
 
 void editorTick() {}
 Editor editor()
@@ -1226,6 +1236,7 @@ void captureKey(const std::string& domKey, const std::string&, bool ctrl, bool a
                     for (size_t r = 0; r < s.steps[i].keys.size(); ++r)
                         if (g_capture == control + "|" + std::to_string(s.addr.gesture) + "|" + std::to_string(s.addr.mod) + "|" + std::to_string(i) + "|" + std::to_string(r))
                             s.steps[i].keys[r].chord = std::string(ctrl ? "ctrl + " : "") + (alt ? "alt + " : "") + (shift ? "shift + " : "") + (meta ? "cmd + " : "") + domKey;
+    demoSoftCaptured(g_capture, std::string(ctrl ? "ctrl + " : "") + (alt ? "alt + " : "") + (shift ? "shift + " : "") + (meta ? "cmd + " : "") + domKey);
     g_capture.clear();
 }
 void setBuiltin(const SlotAddr& at, int step, const std::string& id)

@@ -64,6 +64,11 @@ struct Msg {
 // clears it (WebUiPages.cpp). Form::popup reads and sets it.
 std::string& openPopup();
 
+// Whether a field of the page has the keyboard, as the page last said (the
+// shell's Shell::textFocus). For a pane that follows a modifier key of the
+// surface: while something is typed, a modifier belongs to the typing.
+bool& pageTyping();
+
 struct PageModel {
     const char* id;                  // the rail's id of the pane ("about")
     void (*state)(Json& out);        // writes ONE value: the page's data object

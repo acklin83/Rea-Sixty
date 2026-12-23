@@ -37,6 +37,7 @@
 #include "webui/BindingsBackend.h"
 #include "webui/BindingsBackend_Layers.h"
 #include "webui/FxLearnBackend.h"
+#include "webui/BindingsBackend_SoftKeys.h"
 #include "HttpClient.h"     // in-app "Publish to exchange" upload
 #include "reaper_imgui_functions.h"
 #include "reaper_plugin_functions.h"
@@ -3939,7 +3940,10 @@ static bool settingsEditorBusy_(ImGui_Context* ctx)
 // tracker) came back (Frank 2026-08-25: "die anzeige im UI scheint erst zu
 // funktionieren, nachdem nochmals eine soft-key bank gewählt wurde"). Both
 // matrices carry those radios in their header now; this stays where it is.
-static void trackBankModifierEdge_(ImGui_Context* ctx, int* modIdx)
+// `busy`: somebody is typing or dragging in the window that asks. ONE tracker
+// for both settings windows (the ImGui pane and the web window's Bindings pane),
+// so a press seen by both toggles once.
+static void bankModifierEdge_(bool busy, int* modIdx)
 {
     using namespace uf8::bindings;
     // heldBankModifier, NOT bankModifierSnapshot: while this pane pins the set
@@ -3947,10 +3951,14 @@ static void trackBankModifierEdge_(ImGui_Context* ctx, int* modIdx)
     // again and FINE could not toggle the picker back.
     static int s_lastHeld = 0;
     const int held = static_cast<int>(heldBankModifier());
-    if (held != s_lastHeld && held != 0 && !settingsEditorBusy_(ctx))
+    if (held != s_lastHeld && held != 0 && !busy)
         *modIdx = (*modIdx == held) ? 0 : held;
     s_lastHeld = held;
     if (*modIdx < 0 || *modIdx >= kSoftKeyModifierSets) *modIdx = 0;
+}
+static void trackBankModifierEdge_(ImGui_Context* ctx, int* modIdx)
+{
+    bankModifierEdge_(settingsEditorBusy_(ctx), modIdx);
 }
 
 
@@ -6573,6 +6581,499 @@ void drawBindingEditor(ImGui_Context* ctx, int layer, ButtonId id)
 
 } // namespace
 
+// ---- the soft-key editors' rules, for both settings windows -------------------
+// What the editors of a soft-key and of its bank decide and say
+// (drawUserQuickSlotEditor_, drawUf1SoftBankSlotEditor_, drawSubBankCellEditor_,
+// drawDynamicBankSettings_), as functions: the ImGui pane calls them where it
+// draws, the web settings window where it builds its state and takes its
+// messages (webui/BindingsBackend_SoftKeys.h, the section further down).
+
+// The six banks of a set, as the matrix and every header name them.
+static const char* const kBankSbName_[6] = { "V-POT", "Soft 1", "Soft 2",
+                                             "Soft 3", "Soft 4", "Soft 5" };
+
+// Layer 1 Q1/Q2 = SSL CS/BC focus: what the slot editor says above its header
+// there. Slots the SSL plug-in occupies on this page are fixed (not
+// user-editable); slots SSL leaves EMPTY (every BC bank 2-5, plus the gaps in
+// the populated banks) fall through to the user-Quick store at
+// (L0, Q1/Q2, page, slot) so the user can assign their own actions there
+// (Frank 2026-06-23).
+struct Uf8SlotSsl_ {
+    std::string header;           // "" = no line
+    const char* note = nullptr;   // nullptr = not one of SSL's pages
+    bool        ends = false;     // nothing more to edit under the note
+};
+static Uf8SlotSsl_ uf8SlotSsl_(int layer, int quick, int subBank, int slot, int mod)
+{
+    Uf8SlotSsl_ v;
+    if (!(layer == 0 && quick <= 1)) return v;
+    const int domain = (quick == 1) ? 1 : 0;        // Q2 = BC
+    const char* const* el = reasixty_softkeyStockLabels(domain, subBank);
+    const char* stock = (el && el[slot]) ? el[slot] : "";
+    if (stock && *stock) {
+        char hdr[200];
+        snprintf(hdr, sizeof(hdr),
+                      "Top Soft-Key %d — %s   (Layer 1, %s)",
+                      slot + 1, stock,
+                      quick == 0 ? "Q1 = SSL CS" : "Q2 = SSL BC");
+        v.header = hdr;
+        // ⇨ PLAIN IS THE PLUG-IN'S, EVERY OTHER SET IS YOURS.
+        // The whole key used to be refused here, which left the eight
+        // occupied CS keys with no second set at all (Frank 2026-08-25:
+        // "shift als mod für ALLE bänke öffnen (auch die SSL Factory)").
+        // The Plain slot stays the plug-in parameter, unchanged and
+        // uneditable; hold the modifier and the same key is a free slot.
+        // The modifier switch is in the matrix above, so switching sets is
+        // one click away from this message.
+        if (mod == 0) {
+            v.note = "Plain is fixed by the SSL plug-in on this page. Switch the "
+                     "Modifier above to Shift and this key is yours: the plug-in "
+                     "keeps the unmodified press, your action fires with FINE "
+                     "held.";
+            v.ends = true;
+        } else {
+            v.note = "The plug-in owns the unmodified press on this key. This set is "
+                     "yours.";
+        }
+    } else {
+        // Empty SSL slot → editable on every set, Plain included.
+        v.note = "Free SSL slot — unused by the plug-in on this page. Assign any "
+                 "action; it fires when this Top Soft-Key is pressed in this "
+                 "CS/BC page.";
+    }
+    return v;
+}
+
+// Full breadcrumb. Frank 2026-05-13: "selbstverständlich" that the
+// header carries every coordinate that defines what this slot is.
+static std::string uf8SlotEditorHeader_(int layer, int quick, int subBank, int slot)
+{
+    static const char* const qLabels[3] = { "Q1", "Q2", "Q3" };
+    char hdr[200];
+    snprintf(hdr, sizeof(hdr),
+                  "Editing: Top Soft-Key %d — %s   (Layer %d, %s)",
+                  slot + 1, kBankSbName_[subBank], layer + 1, qLabels[quick]);
+    return hdr;
+}
+
+// The kinds of dynamic bank, in the two orders the pane lists them: the slot
+// editor's "Dynamic bank", and the matrices' menus with the UF1's list. Only
+// the ORDER lives here; the wording is dynKindLabelForSet_'s and what is left
+// out is dynKindOffered_'s.
+static const uf8::bindings::DynamicBankKind kSlotEditorDynKinds_[] = {
+    uf8::bindings::DynamicBankKind::None,        uf8::bindings::DynamicBankKind::FxBank,
+    uf8::bindings::DynamicBankKind::ParamGroups, uf8::bindings::DynamicBankKind::TrackColours,
+    uf8::bindings::DynamicBankKind::Favourites,  uf8::bindings::DynamicBankKind::HueScenes,
+    uf8::bindings::DynamicBankKind::DynaMountPresets,
+    uf8::bindings::DynamicBankKind::CsFavourites, uf8::bindings::DynamicBankKind::BcFavourites,
+    uf8::bindings::DynamicBankKind::ObsScenes,
+    uf8::bindings::DynamicBankKind::RmeSnapshots, uf8::bindings::DynamicBankKind::RmeLayouts,
+    uf8::bindings::DynamicBankKind::SelectionSets, uf8::bindings::DynamicBankKind::Lanes,
+};
+static const uf8::bindings::DynamicBankKind kBankMenuDynKinds_[] = {
+    uf8::bindings::DynamicBankKind::None,         uf8::bindings::DynamicBankKind::FxBank,
+    uf8::bindings::DynamicBankKind::ParamGroups,  uf8::bindings::DynamicBankKind::TrackColours,
+    uf8::bindings::DynamicBankKind::Favourites,   uf8::bindings::DynamicBankKind::CsFavourites,
+    uf8::bindings::DynamicBankKind::BcFavourites, uf8::bindings::DynamicBankKind::HueScenes,
+    uf8::bindings::DynamicBankKind::DynaMountPresets,
+    uf8::bindings::DynamicBankKind::ObsScenes,
+    uf8::bindings::DynamicBankKind::RmeSnapshots, uf8::bindings::DynamicBankKind::RmeLayouts,
+    uf8::bindings::DynamicBankKind::SelectionSets, uf8::bindings::DynamicBankKind::Lanes,
+};
+
+// ⇨ A DYNAMIC SUB-BANK HAS NO STATIC SLOTS TO EDIT. Without this the editor
+// happily took assignments for all 8 keys and none of them could ever fire —
+// the only hint was hidden one click away, on the Sub-Bank cell (Frank
+// 2026-08-18). What the slot editor says over a dynamic bank, and whether it
+// ends after the bank's settings.
+struct Uf8SlotDyn_ {
+    // TWO answers, both needed: what the surface will DO on the set being
+    // edited (own kind, else Plain's), and what this set owns ITSELF, which
+    // is what the list edits. Showing the inherited kind in the list would
+    // make "Off" look like a no-op.
+    uf8::bindings::DynamicBankKind effective = uf8::bindings::DynamicBankKind::None;
+    uf8::bindings::DynamicBankKind own       = uf8::bindings::DynamicBankKind::None;
+    std::string title;                                     // "This soft-key bank is dynamic: FX (focused track)."
+    const char* notes[2] = { nullptr, nullptr };           // the grey lines under it
+    int         noteCount = 0;
+    // ⇨ THE SLOTS ARE ONLY DEAD WHERE THE BANK IS THIS SET'S OWN.
+    // A set that merely inherits Plain's bank still fires what you put
+    // in it (setOwnsDynamicKey_), so hiding its editor would hide the
+    // only place to put it.
+    bool        ends = false;
+};
+static Uf8SlotDyn_ uf8SlotDyn_(int layer, int quick, int subBank, int mod)
+{
+    using namespace uf8::bindings;
+    Uf8SlotDyn_ v;
+    bool dynOwn = false;
+    v.effective = getSubBankDynamicFor(layer, quick, subBank, mod, &dynOwn);
+    v.own       = getSubBankDynamic(layer, quick, subBank, mod);
+    if (v.effective == DynamicBankKind::None) return v;
+    char note[200];
+    snprintf(note, sizeof(note),
+                  "This soft-key bank is dynamic: %s.",
+                  dynKindLabel_(v.effective));
+    v.title = note;
+    if (mod == 0) {
+        v.notes[v.noteCount++] =
+            "All 8 keys come from the focused track, so this slot "
+            "never fires. Its assignment is kept for when you switch "
+            "back.";
+        if (v.effective == DynamicBankKind::FxBank) {
+            v.notes[v.noteCount++] =
+                "Shift / Cmd / Ctrl / long-press run the FX-key "
+                "gestures instead. They are set on the bank cell.";
+        }
+        if (v.effective == DynamicBankKind::SelectionSets) {
+            v.notes[v.noteCount++] = kSelsetBankGestures_;
+        }
+    } else if (dynOwn) {
+        v.notes[v.noteCount++] =
+            "This set has a bank of its own, so its 8 keys come from "
+            "the focused track too and this slot never fires.";
+    } else {
+        // Since 1a602ba a set is not dead over a dynamic bank: what you
+        // put here fires instead of that key's gesture, and what you
+        // leave empty keeps it. The old wording said the slot never
+        // fires, which is now only true of Plain.
+        v.notes[v.noteCount++] =
+            "Inherited from Plain. What you assign in this set fires "
+            "instead of this key's FX gesture; leave it empty and the "
+            "gesture runs as before.";
+    }
+    v.ends = (mod == 0 || dynOwn);
+    return v;
+}
+
+// A soft-key's "Label". The name belongs to the set on screen: Binding::label
+// is the key's Plain name; a modifier set carries its own in ActionSlot::label,
+// which is what the surface reads for it.
+static const std::string& softKeyLabelShown_(const uf8::bindings::Binding& bd, int mod)
+{
+    return (mod == 0) ? bd.label : bd.shortPress[mod].label;
+}
+// What was typed into it. `autoWhenEmpty` (the UF1's keys): an emptied Plain
+// name is filled from the action at once, so the field shows what the screen
+// will show.
+static void setSoftKeyLabel_(uf8::bindings::Binding& bd, int mod, const char* text, bool autoWhenEmpty)
+{
+    using namespace uf8::bindings;
+    if (mod == 0) {
+        bd.label = text;
+        // The flag has to be honest: the async action browser reads it, and
+        // a name typed here is a name the user chose.
+        bd.labelIsUserSet = !bd.label.empty();
+        if (autoWhenEmpty && !bd.labelIsUserSet)
+            bd.label = autoLabelForAction_(
+                bd.shortPress[static_cast<int>(Modifier::Plain)]);
+    } else {
+        bd.shortPress[mod].label = text;
+    }
+}
+
+// ⇨ A MODIFIER SET HAS ITS OWN LED, like everything else about it.
+// On Plain the two rows edit the KEY's colour (Binding::color); on a modifier
+// set they edit that set's override (ActionSlot::led), which the painters
+// resolve through effectiveLed*. Without this the Shift set could never look
+// different from Plain: you set a colour, and it landed on the key
+// (Frank 2026-08-18). The rows start out showing the colour the set paints
+// right now, which is the key's until the set claims one of its own.
+struct SoftKeyLed_ {
+    uint8_t                   act[3] = {0, 0, 0}, ina[3] = {0, 0, 0};
+    uf8::bindings::Brightness actBri = uf8::bindings::Brightness::Bright;
+    uf8::bindings::Brightness inaBri = uf8::bindings::Brightness::Dim;
+};
+// What the "Active" and "Inactive" rows show.
+static SoftKeyLed_ softKeyLedShown_(const uf8::bindings::Binding& bd, int mod)
+{
+    using namespace uf8::bindings;
+    SoftKeyLed_ v;
+    const auto& lsp = bd.shortPress[mod];
+    effectiveLedActive  (bd, lsp, v.act, v.actBri);
+    effectiveLedInactive(bd, lsp, v.ina, v.inaBri);
+    // On Plain the rows show and write the key's own fields, so what the
+    // editor offers is what it can store. On a set they show what the set
+    // paints (its override, else the key's) and the first edit writes the
+    // override.
+    if (mod == 0) {
+        for (int c = 0; c < 3; ++c) {
+            v.act[c] = bd.color[c];
+            v.ina[c] = bd.inactiveColor[c];
+        }
+        v.actBri = bd.brightness;
+        v.inaBri = bd.inactiveBrightness;
+    }
+    return v;
+}
+// The rows as they stand after an edit, into the key or into the set's override.
+static void storeSoftKeyLed_(uf8::bindings::Binding& bd, int mod, const SoftKeyLed_& led)
+{
+    if (mod == 0) {
+        for (int c = 0; c < 3; ++c) {
+            bd.color[c]         = led.act[c];
+            bd.inactiveColor[c] = led.ina[c];
+        }
+        bd.brightness         = led.actBri;
+        bd.inactiveBrightness = led.inaBri;
+        return;
+    }
+    // An edit on this set writes the override; from here the set
+    // stops following the key.
+    auto& lsp = bd.shortPress[mod];
+    for (int c = 0; c < 3; ++c) {
+        lsp.led.color[c]         = led.act[c];
+        lsp.led.inactiveColor[c] = led.ina[c];
+    }
+    lsp.led.brightness         = led.actBri;
+    lsp.led.inactiveBrightness = led.inaBri;
+    lsp.led.hasActive   = true;
+    lsp.led.hasInactive = true;
+}
+// "Follow the key" is there: a modifier set that has claimed a colour.
+static bool softKeyLedIsOwn_(const uf8::bindings::Binding& bd, int mod)
+{
+    return mod != 0 && (bd.shortPress[mod].led.hasActive || bd.shortPress[mod].led.hasInactive);
+}
+
+// The UF1 slot editor's header.
+static std::string uf1SlotEditorHeader_(int bank, int slot)
+{
+    using namespace uf8::bindings;
+    char hdr[120];
+    if (const int set = uf1BankSideCarSet(bank); set >= 0)
+        snprintf(hdr, sizeof(hdr), "Editing: Soft-Key %d  (%s, bank %d / %d)",
+                 slot + 1, uf1BankSetName_(set),
+                 bank - uf1SideCarBankBase(set) + 1, kUf1SideCarBankCount);
+    else
+        snprintf(hdr, sizeof(hdr), "Editing: Soft-Key %d  (Bank %d / %d)",
+                 slot + 1, bank + 1, kUf1SoftBankCount);
+    return hdr;
+}
+// What the UF1 slot editor's widgets changed, into the store. `labelActionBefore`
+// is the Plain slot's action as it was (actionIdentity_): only a change of that
+// refreshes a name the user has not typed.
+static void commitUf1SoftKey_(int bank, int slot, uf8::bindings::Binding& bd,
+                              const std::string& labelActionBefore)
+{
+    refreshAutoLabel_(bd, labelActionBefore);
+    uf8::bindings::setUf1SoftBankSlot(bank, slot, bd);
+}
+
+// -- a dynamic bank's settings (drawDynamicBankSettings_, and the UF1's under its matrix)
+
+// "Page with": the FX bank pages 1-8 / 9-16 / … via a chosen control, and so
+// does the Lanes bank (fourteen takes are two pages).
+static const char* const kDynPageCtrlNames_[5] = {
+    "(no paging — stays on 1-8)", "UF8 encoder",
+    "UC1 Encoder 1", "UC1 Encoder 2", "UF8 Bank ◄ ►",
+};
+static bool dynKindPages_(uf8::bindings::DynamicBankKind k)
+{
+    return k == uf8::bindings::DynamicBankKind::FxBank || k == uf8::bindings::DynamicBankKind::Lanes;
+}
+
+// ⛔ THE LEFTOVERS THAT NOTHING USED TO MENTION. A sub-bank switched to a
+// dynamic kind keeps whatever static slots it already had, and any of
+// them stored under a HELD MODIFIER still beats the computed key. So an
+// old favourites bank turned into a Hue Scenes bank went on firing
+// switch_bc_* under Shift, and both the labels and the press followed it
+// — which reads as the new bank being broken (Frank 2026-08-27: "mit
+// Shift kommt IRGENDWAS (Favorites?) obwohl auf Shift ebene gar nichts
+// ist!"). It was there; nothing showed it.
+//
+// Named, not deleted: those slots are the user's, and the same overlay is
+// a feature when it is deliberate. The button is the tidy-up, and it
+// clears ONLY the modifier layers — Plain stays, because a dynamic bank
+// ignores it anyway and switching the kind back off must find the bank
+// as it was.
+// How many of the bank's 8 keys carry such a slot; 0 over a bank that is not
+// dynamic.
+static int dynShadowedKeys_(int layer, int quick, int sub, int mod)
+{
+    using namespace uf8::bindings;
+    // ⛔ THE EFFECTIVE KIND, not the set's own. On a modifier set the own kind
+    // is None (the set inherits Plain's bank), so keying the warning on it hid
+    // it from the exact screen where the leftovers bite.
+    if (getSubBankDynamicFor(layer, quick, sub, mod) == DynamicBankKind::None) return 0;
+    int shadowed = 0;
+    for (int s = 0; s < 8; ++s) {
+        const auto bd = getUserQuickSlot(layer, quick, sub, s);
+        for (int m = 1; m < kModifierCount; ++m) {
+            const auto& sp = bd.shortPress[m];
+            if (sp.type != ActionType::Noop
+                || !sp.action.empty()) { ++shadowed; break; }
+        }
+    }
+    return shadowed;
+}
+static std::string dynShadowedWarning_(int shadowed)
+{
+    char msg[220];
+    snprintf(msg, sizeof(msg),
+        "%d of the 8 keys still carry a stored action under a held "
+        "modifier. Those win over the computed key, label and press "
+        "both, so holding Shift here shows the old bank, "
+        "not this one.", shadowed);
+    return msg;
+}
+// "Clear the modifier slots on these 8 keys".
+static void clearDynShadowedSlots_(int layer, int quick, int sub)
+{
+    for (int s = 0; s < 8; ++s) {
+        auto bd = uf8::bindings::getUserQuickSlot(layer, quick, sub, s);
+        for (int m = 1; m < uf8::bindings::kModifierCount; ++m)
+            bd.shortPress[m] = uf8::bindings::ActionSlot{};
+        uf8::bindings::setUserQuickSlot(layer, quick, sub, s, bd);
+    }
+}
+
+// The five gestures of a key of an FX bank and of a Parameter Groups bank, and
+// what each can do. GLOBAL (g_fxBankOp drives every FX bank on every surface),
+// so both bank editors show the same five lists rather than one surface
+// silently inheriting settings it never displays.
+static const char* const kBankGestureNames_[5] = {
+    "Push", "+Shift", "+Cmd", "+Ctrl", "Long-press",
+};
+static const char* const kFxBankOpNames_[9] = {
+    "(nothing)", "Focus FX (surface follows)",
+    "Float/close FX window", "Bypass toggle",
+    "FX solo (bypass others)", "Offline toggle",
+    "Delete FX", "Move FX up", "Move FX down",
+};
+static const char* const kPgBankOpNames_[3] = {
+    "(nothing)",
+    "Join / leave the group",
+    "Group on / off",
+};
+static const char* const kFxBankGesturesNote_ =
+    "FX-key gestures (global — applies to every FX bank):";
+static const char* const kPgBankGesturesTip_ =
+    "Group-key gestures (global). The keys are the eight groups; a\n"
+    "lit key means the focused track is in that one.";
+static const char* const kPgBankGesturesTipAfter_ =
+    "Join / leave applies to every selected track. Names,\n"
+    "membership and the on/off flag are in Settings, Parameter\n"
+    "Groups.";
+// setOwnsThisBank: the bank being edited belongs to a MODIFIER SET, so that
+// modifier is spent getting here and the press fires the bank's plain push
+// (dispatchDynamicPress_ forces gesture 0). shiftSetIsItsOwn: we are editing
+// Plain and the Shift set of the same bank carries its own dynamic kind, so
+// Shift switches banks instead of reaching this one. Either way the row would
+// promise something the surface cannot do, so it says so instead.
+struct BankGestureFlags_ {
+    bool setOwnsThisBank  = false;
+    bool shiftSetIsItsOwn = false;
+};
+static BankGestureFlags_ uf8BankGestureFlags_(int layer, int quick, int sub, int mod)
+{
+    using namespace uf8::bindings;
+    BankGestureFlags_ f;
+    f.setOwnsThisBank  = mod != 0 && getSubBankDynamic(layer, quick, sub, mod) != DynamicBankKind::None;
+    f.shiftSetIsItsOwn = mod == 0 && getSubBankDynamic(layer, quick, sub, 1) != DynamicBankKind::None;
+    return f;
+}
+static BankGestureFlags_ uf1BankGestureFlags_(int bank, int mod)
+{
+    using namespace uf8::bindings;
+    BankGestureFlags_ f;
+    f.setOwnsThisBank  = mod != 0 && getUf1SoftBankDynamic(bank, mod) != DynamicBankKind::None;
+    f.shiftSetIsItsOwn = mod == 0 && getUf1SoftBankDynamic(bank, 1) != DynamicBankKind::None;
+    return f;
+}
+// The line that stands in place of gesture `g`'s list, "" where the list is.
+static std::string bankGestureBlocked_(int g, const BankGestureFlags_& f)
+{
+    const char* why = nullptr;
+    if (f.setOwnsThisBank && g >= 1 && g <= 3)
+        why = "the modifier already got you to this bank";
+    else if (f.shiftSetIsItsOwn && g == 1)
+        why = "this bank's Shift set is a bank of its own";
+    if (!why) return {};
+    char line[160];
+    snprintf(line, sizeof(line), "%s   not on this bank: %s",
+                  kBankGestureNames_[g], why);
+    return line;
+}
+
+// -- the bank cell's editor (drawSubBankCellEditor_)
+
+// Which of the six banks a bank key is, -1 for any other control.
+static int subBankIndexOf_(uf8::bindings::ButtonId id)
+{
+    using uf8::bindings::ButtonId;
+    switch (id) {
+        case ButtonId::VPotBank:     return 0;
+        case ButtonId::SoftKey1Bank: return 1;
+        case ButtonId::SoftKey2Bank: return 2;
+        case ButtonId::SoftKey3Bank: return 3;
+        case ButtonId::SoftKey4Bank: return 4;
+        case ButtonId::SoftKey5Bank: return 5;
+        default: return -1;
+    }
+}
+// ⇨ LAYER 1 Q1/Q2 ARE SSL'S ROWS ONLY WHERE SSL PUT SOMETHING.
+// This used to bail out for the whole Quick, which was wrong: the input
+// path has dispatched the free slots of those rows to user bindings since
+// 2026-06-23 and the painter lights them, so the capability was there with
+// no way to configure it (Frank 2026-08-25). Now only the OCCUPIED slots
+// stay SSL's; a page SSL leaves entirely empty (BC banks 2-5, and the gaps
+// elsewhere) is a normal user Sub-Bank. What the editor says above its
+// header on those two Quicks; both empty anywhere else.
+struct BankCellSsl_ {
+    std::string header, note;
+};
+static BankCellSsl_ bankCellSsl_(int layer, int quick, int sbIdx)
+{
+    BankCellSsl_ v;
+    const bool sslRow  = (layer == 0 && quick <= 1);
+    const bool sslIsBc = (quick == 1);
+    if (!sslRow) return v;
+    char hdr[200];
+    snprintf(hdr, sizeof(hdr), "%s   (Layer 1, %s)", kBankSbName_[sbIdx],
+                  sslIsBc ? "Q2 = SSL BC" : "Q1 = SSL CS");
+    v.header = hdr;
+    int occupied = 0;
+    for (int s = 0; s < 8; ++s)
+        if (reasixty_sslSoftKeySlotOccupied(sslIsBc, sbIdx, s)) ++occupied;
+    if (occupied == 8) {
+        v.note =
+            "Every key on this page carries an SSL parameter. Only the "
+            "Shift set is yours here; the Plain set stays plug-in-driven.";
+    } else if (occupied > 0) {
+        char note[220];
+        snprintf(note, sizeof(note),
+                 "%d of 8 keys carry an SSL parameter and stay "
+                 "plug-in-driven on Plain. The other %d are yours, and the "
+                 "Shift set is yours on all of them.",
+                 occupied, 8 - occupied);
+        v.note = note;
+    } else {
+        v.note =
+            "SSL leaves this whole page empty, so all eight keys are "
+            "yours, dynamic banks included.";
+    }
+    return v;
+}
+static std::string bankCellEditorHeader_(int layer, int quick, int sbIdx, int mod)
+{
+    char hdr[160];
+    snprintf(hdr, sizeof(hdr),
+                  "Editing: soft-key bank %s, %s   (Layer %d, Quick %d)",
+                  kBankSbName_[sbIdx], kModifierName_[mod],
+                  layer + 1, quick + 1);
+    return hdr;
+}
+static std::string bankCellLedHeader_(int layer, int quick, int sbIdx)
+{
+    char ledHdr[160];
+    snprintf(ledHdr, sizeof(ledHdr),
+                  reasixty_sp("LED colours for soft-key bank %s on (Layer %d, Quick %d)",
+                              "LED colors for soft-key bank %s on (Layer %d, Quick %d)"),
+                  kBankSbName_[sbIdx], layer + 1, quick + 1);
+    return ledHdr;
+}
+
 namespace {
 
 // ---- User-Quick slot editor (per-slot, driven by TopSoftKey click) ------
@@ -6601,149 +7102,51 @@ void drawUserQuickSlotEditor_(ImGui_Context* ctx, int editLayer,
     if (editSubBank < 0 || editSubBank > 5)           return;
     if (slotIdx < 0 || slotIdx >= kSlotsPerSubBank)   return;
 
-    const char* qLabels[3]  = { "Q1", "Q2", "Q3" };
-    const char* sbLabels[6] = {
-        "V-POT", "Soft 1", "Soft 2", "Soft 3", "Soft 4", "Soft 5"
-    };
-
-    // Layer 1 Q1/Q2 = SSL CS/BC focus. Slots the SSL plug-in occupies on
-    // this page are fixed (not user-editable); slots SSL leaves EMPTY
-    // (every BC bank 2-5, plus the gaps in the populated banks) fall
-    // through to the user-Quick store at (L0, Q1/Q2, page, slot) so the
-    // user can assign their own actions there (Frank 2026-06-23).
-    if (editLayer == 0 && editQuick <= 1) {
-        const int domain = (editQuick == 1) ? 1 : 0;        // Q2 = BC
-        const char* const* el = reasixty_softkeyStockLabels(domain, editSubBank);
-        const char* stock = (el && el[slotIdx]) ? el[slotIdx] : "";
-        if (stock && *stock) {
-            char hdr[200];
-            snprintf(hdr, sizeof(hdr),
-                          "Top Soft-Key %d — %s   (Layer 1, %s)",
-                          slotIdx + 1, stock,
-                          editQuick == 0 ? "Q1 = SSL CS" : "Q2 = SSL BC");
-            ImGui_Text(ctx, hdr);
-            // ⇨ PLAIN IS THE PLUG-IN'S, EVERY OTHER SET IS YOURS.
-            // The whole key used to be refused here, which left the eight
-            // occupied CS keys with no second set at all (Frank 2026-08-25:
-            // "shift als mod für ALLE bänke öffnen (auch die SSL Factory)").
-            // The Plain slot stays the plug-in parameter, unchanged and
-            // uneditable; hold the modifier and the same key is a free slot.
-            // The modifier row is drawn by the caller just above, so switching
-            // sets is one click away from this message.
-            if (g_slotEditModIdx == 0) {
-                ImGui_TextDisabled(ctx,
-                    "Plain is fixed by the SSL plug-in on this page. Switch the "
-                    "Modifier above to Shift and this key is yours: the plug-in "
-                    "keeps the unmodified press, your action fires with FINE "
-                    "held.");
-                return;
-            }
-            ImGui_TextDisabled(ctx,
-                "The plug-in owns the unmodified press on this key. This set is "
-                "yours.");
-            ImGui_Spacing(ctx);
-        } else
-        {
-            // Empty SSL slot → editable on every set, Plain included.
-            ImGui_TextDisabled(ctx,
-                "Free SSL slot — unused by the plug-in on this page. Assign any "
-                "action; it fires when this Top Soft-Key is pressed in this "
-                "CS/BC page.");
+    // Layer 1 Q1/Q2 = SSL CS/BC focus: what the plug-in fixes there, and where
+    // the editor ends with saying so (uf8SlotSsl_).
+    {
+        const Uf8SlotSsl_ ssl = uf8SlotSsl_(editLayer, editQuick, editSubBank,
+                                            slotIdx, g_slotEditModIdx);
+        if (!ssl.header.empty()) ImGui_Text(ctx, ssl.header.c_str());
+        if (ssl.note) {
+            ImGui_TextDisabled(ctx, ssl.note);
+            if (ssl.ends) return;
             ImGui_Spacing(ctx);
         }
     }
 
     const int  qIdx  = editQuick;
     const int  sbIdx = editSubBank;
-    const char* qName  = qLabels[qIdx];
-    const char* sbName = sbLabels[sbIdx];
 
     Binding bd = getUserQuickSlot(editLayer, qIdx, sbIdx, slotIdx);
     const int modIdx = g_slotEditModIdx;
     auto& sp = bd.shortPress[modIdx];
 
-    // Full breadcrumb. Frank 2026-05-13: "selbstverständlich" that the
-    // header carries every coordinate that defines what this slot is.
-    char hdr[200];
-    snprintf(hdr, sizeof(hdr),
-                  "Editing: Top Soft-Key %d — %s   (Layer %d, %s)",
-                  slotIdx + 1, sbName, editLayer + 1, qName);
-    ImGui_Text(ctx, hdr);
+    ImGui_Text(ctx, uf8SlotEditorHeader_(editLayer, qIdx, sbIdx, slotIdx).c_str());
     ImGui_Separator(ctx);
     ImGui_Spacing(ctx);
 
-    // ⇨ A DYNAMIC SUB-BANK HAS NO STATIC SLOTS TO EDIT. Without this the editor
-    // happily took assignments for all 8 keys and none of them could ever fire —
-    // the only hint was hidden one click away, on the Sub-Bank cell (Frank
-    // 2026-08-18). The UF1 bank editor has behaved this way since 2026-07-30;
-    // this is the UF8 half it never got. The combo is repeated here on purpose,
-    // so turning the bank back to static does not require finding the other page.
+    // ⇨ A DYNAMIC SUB-BANK HAS NO STATIC SLOTS TO EDIT (uf8SlotDyn_). The UF1
+    // bank editor has behaved this way since 2026-07-30; this is the UF8 half
+    // it never got. The combo is repeated here on purpose, so turning the bank
+    // back to static does not require finding the other page.
     {
-        // TWO answers, both needed: what the surface will DO on the set being
-        // edited (own kind, else Plain's), and what this set owns ITSELF, which
-        // is what the combo edits. Showing the inherited kind in the combo would
-        // make "Off" look like a no-op.
-        bool dynOwn = false;
-        const DynamicBankKind dynKind =
-            getSubBankDynamicFor(editLayer, qIdx, sbIdx, g_slotEditModIdx,
-                                 &dynOwn);
-        const DynamicBankKind dynMine =
-            getSubBankDynamic(editLayer, qIdx, sbIdx, g_slotEditModIdx);
-        if (dynKind != DynamicBankKind::None) {
-            char note[200];
-            snprintf(note, sizeof(note),
-                          "This soft-key bank is dynamic: %s.",
-                          dynKindLabel_(dynKind));
-            ImGui_Text(ctx, note);
-            if (g_slotEditModIdx == 0) {
-                ImGui_TextDisabled(ctx,
-                    "All 8 keys come from the focused track, so this slot "
-                    "never fires. Its assignment is kept for when you switch "
-                    "back.");
-                if (dynKind == DynamicBankKind::FxBank) {
-                    ImGui_TextDisabled(ctx,
-                        "Shift / Cmd / Ctrl / long-press run the FX-key "
-                        "gestures instead. They are set on the bank cell.");
-                }
-                if (dynKind == DynamicBankKind::SelectionSets) {
-                    ImGui_TextDisabled(ctx,
-                    kSelsetBankGestures_);
-                }
-            } else if (dynOwn) {
-                ImGui_TextDisabled(ctx,
-                    "This set has a bank of its own, so its 8 keys come from "
-                    "the focused track too and this slot never fires.");
-            } else {
-                // Since 1a602ba a set is not dead over a dynamic bank: what you
-                // put here fires instead of that key's gesture, and what you
-                // leave empty keeps it. The old wording said the slot never
-                // fires, which is now only true of Plain.
-                ImGui_TextDisabled(ctx,
-                    "Inherited from Plain. What you assign in this set fires "
-                    "instead of this key's FX gesture; leave it empty and the "
-                    "gesture runs as before.");
-            }
+        const Uf8SlotDyn_ dyn = uf8SlotDyn_(editLayer, qIdx, sbIdx, g_slotEditModIdx);
+        if (dyn.effective != DynamicBankKind::None) {
+            ImGui_Text(ctx, dyn.title.c_str());
+            for (int i = 0; i < dyn.noteCount; ++i)
+                ImGui_TextDisabled(ctx, dyn.notes[i]);
             ImGui_Spacing(ctx);
             ImGui_SetNextItemWidth(ctx, 260.0);
-            // The combo edits THIS SET's own kind (dynMine), and on a set the
+            // The combo edits THIS SET's own kind (dyn.own), and on a set the
             // empty choice means "follow Plain", not "static".
             if (ImGui_BeginCombo(ctx, "Dynamic bank##uqslot_dyn",
-                                 dynKindLabelForSet_(dynMine,
+                                 dynKindLabelForSet_(dyn.own,
                                                      g_slotEditModIdx),
                                  /*flags*/ nullptr)) {
-                static const DynamicBankKind kKinds[] = {
-                    DynamicBankKind::None,        DynamicBankKind::FxBank,
-                    DynamicBankKind::ParamGroups, DynamicBankKind::TrackColours,
-                    DynamicBankKind::Favourites,  DynamicBankKind::HueScenes,
-                    DynamicBankKind::DynaMountPresets,
-                    DynamicBankKind::CsFavourites, DynamicBankKind::BcFavourites,
-                    DynamicBankKind::ObsScenes,
-                    DynamicBankKind::RmeSnapshots, DynamicBankKind::RmeLayouts,
-                    DynamicBankKind::SelectionSets, DynamicBankKind::Lanes,
-                };
-                for (const auto k : kKinds) {
-                    if (!dynKindOffered_(k, dynMine)) continue;
-                    bool sel = (k == dynMine);
+                for (const auto k : kSlotEditorDynKinds_) {
+                    if (!dynKindOffered_(k, dyn.own)) continue;
+                    bool sel = (k == dyn.own);
                     if (ImGui_Selectable(ctx,
                                          dynKindLabelForSet_(
                                              k, g_slotEditModIdx),
@@ -6764,11 +7167,7 @@ void drawUserQuickSlotEditor_(ImGui_Context* ctx, int editLayer,
             ImGui_Spacing(ctx);
             drawDynamicBankSettings_(ctx, editLayer, qIdx, sbIdx,
                                      g_slotEditModIdx);
-            // ⇨ THE SLOTS ARE ONLY DEAD WHERE THE BANK IS THIS SET'S OWN.
-            // A set that merely inherits Plain's bank still fires what you put
-            // in it (setOwnsDynamicKey_), so hiding its editor would hide the
-            // only place to put it.
-            if (g_slotEditModIdx == 0 || dynOwn) return;
+            if (dyn.ends) return;
             ImGui_Spacing(ctx);
             ImGui_Separator(ctx);
             ImGui_Spacing(ctx);
@@ -6783,10 +7182,7 @@ void drawUserQuickSlotEditor_(ImGui_Context* ctx, int editLayer,
 
     bool dirty = false;
     char labelBuf[64] = {0};
-    std::strncpy(labelBuf,
-                 (g_slotEditModIdx == 0)
-                     ? bd.label.c_str()
-                     : bd.shortPress[g_slotEditModIdx].label.c_str(),
+    std::strncpy(labelBuf, softKeyLabelShown_(bd, g_slotEditModIdx).c_str(),
                  sizeof(labelBuf) - 1);
     double w = 240;
     ImGui_PushItemWidth(ctx, w);
@@ -6795,14 +7191,7 @@ void drawUserQuickSlotEditor_(ImGui_Context* ctx, int editLayer,
                                 labelBuf, sizeof(labelBuf),
                                 nullptr, nullptr)) {
         // Same rule as the UF1 editor: the name belongs to the set on screen.
-        if (g_slotEditModIdx == 0) {
-            bd.label = labelBuf;
-            // The flag has to be honest: the async action browser reads it, and
-            // a name typed here is a name the user chose.
-            bd.labelIsUserSet = !bd.label.empty();
-        } else {
-            bd.shortPress[g_slotEditModIdx].label = labelBuf;
-        }
+        setSoftKeyLabel_(bd, g_slotEditModIdx, labelBuf, /*autoWhenEmpty*/ false);
         dirty = true;
     }
     ImGui_PopItemWidth(ctx);
@@ -6921,59 +7310,22 @@ void drawUserQuickSlotEditor_(ImGui_Context* ctx, int editLayer,
     char tagA[24], tagI[24];
     snprintf(tagA, sizeof(tagA), "act_%s",  idtag);
     snprintf(tagI, sizeof(tagI), "inact_%s", idtag);
-    // ⇨ A MODIFIER SET HAS ITS OWN LED, like everything else about it.
-    // On Plain these rows edit the KEY's colour (Binding::color); on a modifier
-    // set they edit that set's override (ActionSlot::led), which the painters
-    // resolve through effectiveLed*. Without this the Shift set could never look
-    // different from Plain: you set a colour, and it landed on the key
-    // (Frank 2026-08-18). The rows start out showing the colour the set paints
-    // right now, which is the key's until the set claims one of its own.
+    // ⇨ A MODIFIER SET HAS ITS OWN LED, like everything else about it: what
+    // the rows show and where an edit goes is softKeyLedShown_ / storeSoftKeyLed_.
     {
-        auto& lsp = bd.shortPress[g_slotEditModIdx];
-        const bool setLevel = (g_slotEditModIdx != 0);
-        uint8_t actRgb[3], inaRgb[3];
-        Brightness actBri, inaBri;
-        effectiveLedActive  (bd, lsp, actRgb, actBri);
-        effectiveLedInactive(bd, lsp, inaRgb, inaBri);
-        // On Plain the rows show and write the key's own fields, so what the
-        // editor offers is what it can store. On a set they show what the set
-        // paints (its override, else the key's) and the first edit writes the
-        // override.
-        if (!setLevel) {
-            for (int c = 0; c < 3; ++c) {
-                actRgb[c] = bd.color[c];
-                inaRgb[c] = bd.inactiveColor[c];
-            }
-            actBri = bd.brightness;
-            inaBri = bd.inactiveBrightness;
-        }
+        const int  ledMod   = g_slotEditModIdx;
+        const bool setLevel = (ledMod != 0);
+        SoftKeyLed_ led = softKeyLedShown_(bd, ledMod);
         const bool wasDirty = dirty;
-        drawSlotLedRow("Active",   actRgb, actBri, tagA);
-        drawSlotLedRow("Inactive", inaRgb, inaBri, tagI);
-        if (dirty && !setLevel) {
-            for (int c = 0; c < 3; ++c) {
-                bd.color[c]         = actRgb[c];
-                bd.inactiveColor[c] = inaRgb[c];
-            }
-            bd.brightness         = actBri;
-            bd.inactiveBrightness = inaBri;
-        }
-        if (setLevel && dirty && !wasDirty) {
-            // First edit on this set writes the override; from here the set
-            // stops following the key.
-            for (int c = 0; c < 3; ++c) {
-                lsp.led.color[c]         = actRgb[c];
-                lsp.led.inactiveColor[c] = inaRgb[c];
-            }
-            lsp.led.brightness         = actBri;
-            lsp.led.inactiveBrightness = inaBri;
-            lsp.led.hasActive   = true;
-            lsp.led.hasInactive = true;
-        }
-        if (setLevel && (lsp.led.hasActive || lsp.led.hasInactive)) {
+        drawSlotLedRow("Active",   led.act, led.actBri, tagA);
+        drawSlotLedRow("Inactive", led.ina, led.inaBri, tagI);
+        // On Plain the rows are the key's own fields; on a set only an edit of
+        // the rows themselves claims the override.
+        if (dirty && (!setLevel || !wasDirty)) storeSoftKeyLed_(bd, ledMod, led);
+        if (softKeyLedIsOwn_(bd, ledMod)) {
             if (ImGui_Button(ctx, "Follow the key##uqled_follow",
                              /*size_w*/ nullptr, /*size_h*/ nullptr)) {
-                lsp.led = uf8::bindings::LedOverride{};
+                bd.shortPress[ledMod].led = uf8::bindings::LedOverride{};
                 dirty = true;
             }
         }
@@ -7008,15 +7360,7 @@ void drawUf1SoftBankSlotEditor_(ImGui_Context* ctx, int bank, int slotIdx)
     const int modIdx = g_slotEditModIdx;
     auto& sp = bd.shortPress[modIdx];
 
-    char hdr[120];
-    if (const int set = uf1BankSideCarSet(bank); set >= 0)
-        snprintf(hdr, sizeof(hdr), "Editing: Soft-Key %d  (%s, bank %d / %d)",
-                 slotIdx + 1, uf1BankSetName_(set),
-                 bank - uf1SideCarBankBase(set) + 1, kUf1SideCarBankCount);
-    else
-        snprintf(hdr, sizeof(hdr), "Editing: Soft-Key %d  (Bank %d / %d)",
-                 slotIdx + 1, bank + 1, kUf1SoftBankCount);
-    ImGui_Text(ctx, hdr);
+    ImGui_Text(ctx, uf1SlotEditorHeader_(bank, slotIdx).c_str());
     ImGui_Separator(ctx);
     ImGui_Spacing(ctx);
 
@@ -7026,10 +7370,7 @@ void drawUf1SoftBankSlotEditor_(ImGui_Context* ctx, int bank, int slotIdx)
 
     bool dirty = false;
     char labelBuf[64] = {0};
-    std::strncpy(labelBuf,
-                 (g_slotEditModIdx == 0)
-                     ? bd.label.c_str()
-                     : bd.shortPress[g_slotEditModIdx].label.c_str(),
+    std::strncpy(labelBuf, softKeyLabelShown_(bd, g_slotEditModIdx).c_str(),
                  sizeof(labelBuf) - 1);
     ImGui_PushItemWidth(ctx, 240);
     if (ImGui_InputTextWithHint(ctx, "Label##uf1sblabel",
@@ -7041,15 +7382,7 @@ void drawUf1SoftBankSlotEditor_(ImGui_Context* ctx, int bank, int slotIdx)
         // Binding::label from the Shift set meant the Shift set could not be
         // named at all — it showed a raw action id, or on the UF1 nothing
         // (Frank 2026-08-18).
-        if (g_slotEditModIdx == 0) {
-            bd.label = labelBuf;
-            bd.labelIsUserSet = !bd.label.empty();
-            if (!bd.labelIsUserSet)
-                bd.label = autoLabelForAction_(
-                    bd.shortPress[static_cast<int>(Modifier::Plain)]);
-        } else {
-            bd.shortPress[g_slotEditModIdx].label = labelBuf;
-        }
+        setSoftKeyLabel_(bd, g_slotEditModIdx, labelBuf, /*autoWhenEmpty*/ true);
         dirty = true;
     }
     ImGui_PopItemWidth(ctx);
@@ -7155,54 +7488,22 @@ void drawUf1SoftBankSlotEditor_(ImGui_Context* ctx, int bank, int slotIdx)
     char tagA[32], tagI[32];
     snprintf(tagA, sizeof(tagA), "act_%d_%d", bank, slotIdx);
     snprintf(tagI, sizeof(tagI), "ina_%d_%d", bank, slotIdx);
-    // ⇨ A MODIFIER SET HAS ITS OWN LED — same rule as the UF8 slot editor.
-    // Plain edits the KEY's colour, a modifier set edits that set's override
-    // (ActionSlot::led). The rows open on whatever the set paints today, which
-    // is the key's colour until the set claims one (Frank 2026-08-18).
+    // ⇨ A MODIFIER SET HAS ITS OWN LED — same rule as the UF8 slot editor
+    // (softKeyLedShown_ / storeSoftKeyLed_): Plain edits the KEY's colour, a
+    // modifier set edits that set's override, and the rows open on whatever
+    // the set paints today (Frank 2026-08-18).
     {
-        auto& lsp = bd.shortPress[g_slotEditModIdx];
-        const bool setLevel = (g_slotEditModIdx != 0);
-        uint8_t actRgb[3], inaRgb[3];
-        Brightness actBri, inaBri;
-        effectiveLedActive  (bd, lsp, actRgb, actBri);
-        effectiveLedInactive(bd, lsp, inaRgb, inaBri);
-        // On Plain the rows show and write the key's own fields, so what the
-        // editor offers is what it can store. On a set they show what the set
-        // paints (its override, else the key's) and the first edit writes the
-        // override.
-        if (!setLevel) {
-            for (int c = 0; c < 3; ++c) {
-                actRgb[c] = bd.color[c];
-                inaRgb[c] = bd.inactiveColor[c];
-            }
-            actBri = bd.brightness;
-            inaBri = bd.inactiveBrightness;
-        }
+        const int  ledMod   = g_slotEditModIdx;
+        const bool setLevel = (ledMod != 0);
+        SoftKeyLed_ led = softKeyLedShown_(bd, ledMod);
         const bool wasDirty = dirty;
-        drawSlotLedRow("Active",   actRgb, actBri, tagA);
-        drawSlotLedRow("Inactive", inaRgb, inaBri, tagI);
-        if (dirty && !setLevel) {
-            for (int c = 0; c < 3; ++c) {
-                bd.color[c]         = actRgb[c];
-                bd.inactiveColor[c] = inaRgb[c];
-            }
-            bd.brightness         = actBri;
-            bd.inactiveBrightness = inaBri;
-        }
-        if (setLevel && dirty && !wasDirty) {
-            for (int c = 0; c < 3; ++c) {
-                lsp.led.color[c]         = actRgb[c];
-                lsp.led.inactiveColor[c] = inaRgb[c];
-            }
-            lsp.led.brightness         = actBri;
-            lsp.led.inactiveBrightness = inaBri;
-            lsp.led.hasActive   = true;
-            lsp.led.hasInactive = true;
-        }
-        if (setLevel && (lsp.led.hasActive || lsp.led.hasInactive)) {
+        drawSlotLedRow("Active",   led.act, led.actBri, tagA);
+        drawSlotLedRow("Inactive", led.ina, led.inaBri, tagI);
+        if (dirty && (!setLevel || !wasDirty)) storeSoftKeyLed_(bd, ledMod, led);
+        if (softKeyLedIsOwn_(bd, ledMod)) {
             if (ImGui_Button(ctx, "Follow the key##uf1sbled_follow",
                              /*size_w*/ nullptr, /*size_h*/ nullptr)) {
-                lsp.led = uf8::bindings::LedOverride{};
+                bd.shortPress[ledMod].led = uf8::bindings::LedOverride{};
                 dirty = true;
             }
         }
@@ -7217,10 +7518,7 @@ void drawUf1SoftBankSlotEditor_(ImGui_Context* ctx, int bank, int slotIdx)
         }
     }
 
-    if (dirty) {
-        refreshAutoLabel_(bd, labelActionBefore);
-        setUf1SoftBankSlot(bank, slotIdx, bd);
-    }
+    if (dirty) commitUf1SoftKey_(bank, slotIdx, bd, labelActionBefore);
     ImGui_PopID(ctx);
 }
 
@@ -7275,46 +7573,26 @@ void drawTrackColourPalette_(ImGui_Context* ctx)
 // Plain and the Shift set of the same bank carries its own dynamic kind, so
 // Shift switches banks instead of reaching this one. Either way the row would
 // promise something the surface cannot do, so it says so instead.
-static void drawFxBankGestures_(ImGui_Context* ctx,
-                                bool setOwnsThisBank = false,
-                                bool shiftSetIsItsOwn = false)
+static void drawFxBankGestures_(ImGui_Context* ctx, const BankGestureFlags_& flags)
 {
-    ImGui_TextDisabled(ctx,
-        "FX-key gestures (global — applies to every FX bank):");
-    static const char* kOpNames[] = {
-        "(nothing)", "Focus FX (surface follows)",
-        "Float/close FX window", "Bypass toggle",
-        "FX solo (bypass others)", "Offline toggle",
-        "Delete FX", "Move FX up", "Move FX down",
-    };
-    static const char* kGesture[5] = {
-        "Push", "+Shift", "+Cmd", "+Ctrl", "Long-press",
-    };
+    ImGui_TextDisabled(ctx, kFxBankGesturesNote_);
     for (int g = 0; g < 5; ++g) {
-        const char* why = nullptr;
-        if (setOwnsThisBank && g >= 1 && g <= 3)
-            why = "the modifier already got you to this bank";
-        else if (shiftSetIsItsOwn && g == 1)
-            why = "this bank's Shift set is a bank of its own";
-        if (why) {
-            char line[160];
-            snprintf(line, sizeof(line), "%s   not on this bank: %s",
-                          kGesture[g], why);
-            ImGui_TextDisabled(ctx, line);
+        if (const std::string blocked = bankGestureBlocked_(g, flags); !blocked.empty()) {
+            ImGui_TextDisabled(ctx, blocked.c_str());
             continue;
         }
         const int cur = reasixty_fxBankOp(g);
         char cid[24]; snprintf(cid, sizeof(cid), "##fxop%d", g);
-        ImGui_Text(ctx, kGesture[g]);
+        ImGui_Text(ctx, kBankGestureNames_[g]);
         double sameOffs = 90.0;
         ImGui_SameLine(ctx, &sameOffs, nullptr);
         ImGui_SetNextItemWidth(ctx, 220.0);
         if (ImGui_BeginCombo(ctx, cid,
-                kOpNames[(cur >= 0 && cur < 9) ? cur : 0],
+                kFxBankOpNames_[(cur >= 0 && cur < 9) ? cur : 0],
                 /*flags*/ nullptr)) {
             for (int o = 0; o < 9; ++o) {
                 bool sel = (o == cur);
-                if (ImGui_Selectable(ctx, kOpNames[o], &sel,
+                if (ImGui_Selectable(ctx, kFxBankOpNames_[o], &sel,
                                      nullptr, nullptr, nullptr))
                     reasixty_setFxBankOp(g, o);
             }
@@ -7328,56 +7606,33 @@ static void drawFxBankGestures_(ImGui_Context* ctx,
 // bank does two different jobs, joining a group and arming it, and which
 // gesture does which was hard-coded where nobody could see it
 // (Frank 2026-09-08, "das muss aber in die details der dyn bank mit optionen").
-static void drawParamGroupBankGestures_(ImGui_Context* ctx,
-                                        bool setOwnsThisBank = false,
-                                        bool shiftSetIsItsOwn = false)
+static void drawParamGroupBankGestures_(ImGui_Context* ctx, const BankGestureFlags_& flags)
 {
-    help_(ctx,
-        "Group-key gestures (global). The keys are the eight groups; a\n"
-        "lit key means the focused track is in that one.");
-    static const char* kOpNames[] = {
-        "(nothing)",
-        "Join / leave the group",
-        "Group on / off",
-    };
-    static const char* kGesture[5] = {
-        "Push", "+Shift", "+Cmd", "+Ctrl", "Long-press",
-    };
+    help_(ctx, kPgBankGesturesTip_);
     for (int g = 0; g < 5; ++g) {
-        const char* why = nullptr;
-        if (setOwnsThisBank && g >= 1 && g <= 3)
-            why = "the modifier already got you to this bank";
-        else if (shiftSetIsItsOwn && g == 1)
-            why = "this bank's Shift set is a bank of its own";
-        if (why) {
-            char line[160];
-            snprintf(line, sizeof(line), "%s   not on this bank: %s",
-                          kGesture[g], why);
-            ImGui_TextDisabled(ctx, line);
+        if (const std::string blocked = bankGestureBlocked_(g, flags); !blocked.empty()) {
+            ImGui_TextDisabled(ctx, blocked.c_str());
             continue;
         }
         const int cur = reasixty_pgBankOp(g);
         char cid[24]; snprintf(cid, sizeof(cid), "##pgop%d", g);
-        ImGui_Text(ctx, kGesture[g]);
+        ImGui_Text(ctx, kBankGestureNames_[g]);
         double sameOffs = 90.0;
         ImGui_SameLine(ctx, &sameOffs, nullptr);
         ImGui_SetNextItemWidth(ctx, 220.0);
         if (ImGui_BeginCombo(ctx, cid,
-                kOpNames[(cur >= 0 && cur < 3) ? cur : 0],
+                kPgBankOpNames_[(cur >= 0 && cur < 3) ? cur : 0],
                 /*flags*/ nullptr)) {
             for (int o = 0; o < 3; ++o) {
                 bool sel = (o == cur);
-                if (ImGui_Selectable(ctx, kOpNames[o], &sel,
+                if (ImGui_Selectable(ctx, kPgBankOpNames_[o], &sel,
                                      nullptr, nullptr, nullptr))
                     reasixty_setPgBankOp(g, o);
             }
             ImGui_EndCombo(ctx);
         }
     }
-    help_(ctx,
-        "Join / leave applies to every selected track. Names,\n"
-        "membership and the on/off flag are in Settings, Parameter\n"
-        "Groups.");
+    help_(ctx, kPgBankGesturesTipAfter_);
 }
 
 // ---- Sub-Bank cell editor (V-POT / Soft 1-5 in the mockup) --------------
@@ -7405,13 +7660,8 @@ static void drawDynamicBankSettings_(ImGui_Context* ctx, int layer, int quick,
         // Contextual editor for the selected kind. The config is GLOBAL
         // (shared by every FX / colour bank), edited here for convenience.
 
-        // "Page with" — the FX bank pages 1-8 / 9-16 / … via a chosen control,
-        // and so does the Lanes bank (fourteen takes are two pages).
-        if (curKind == DynamicBankKind::FxBank || curKind == DynamicBankKind::Lanes) {
-            static const char* kCtrlNames[] = {
-                "(no paging — stays on 1-8)", "UF8 encoder",
-                "UC1 Encoder 1", "UC1 Encoder 2", "UF8 Bank ◄ ►",
-            };
+        // "Page with" (dynKindPages_).
+        if (dynKindPages_(curKind)) {
             const int kindI = static_cast<int>(curKind);
             const int cur = reasixty_dynBankCtrl(kindI);
             ImGui_Text(ctx, "Page with");
@@ -7419,11 +7669,11 @@ static void drawDynamicBankSettings_(ImGui_Context* ctx, int layer, int quick,
             ImGui_SameLine(ctx, &offs, nullptr);
             ImGui_SetNextItemWidth(ctx, 220.0);
             if (ImGui_BeginCombo(ctx, "##dynpagectrl",
-                    kCtrlNames[(cur >= 0 && cur < 5) ? cur : 0],
+                    kDynPageCtrlNames_[(cur >= 0 && cur < 5) ? cur : 0],
                     /*flags*/ nullptr)) {
                 for (int o = 0; o < 5; ++o) {
                     bool sel = (o == cur);
-                    if (ImGui_Selectable(ctx, kCtrlNames[o], &sel,
+                    if (ImGui_Selectable(ctx, kDynPageCtrlNames_[o], &sel,
                                          nullptr, nullptr, nullptr))
                         reasixty_setDynBankCtrl(kindI, o);
                 }
@@ -7434,58 +7684,14 @@ static void drawDynamicBankSettings_(ImGui_Context* ctx, int layer, int quick,
             ImGui_Spacing(ctx);
         }
 
-        // ⛔ THE LEFTOVERS THAT NOTHING USED TO MENTION. A sub-bank switched to a
-        // dynamic kind keeps whatever static slots it already had, and any of
-        // them stored under a HELD MODIFIER still beats the computed key. So an
-        // old favourites bank turned into a Hue Scenes bank went on firing
-        // switch_bc_* under Shift, and both the labels and the press followed it
-        // — which reads as the new bank being broken (Frank 2026-08-27: "mit
-        // Shift kommt IRGENDWAS (Favorites?) obwohl auf Shift ebene gar nichts
-        // ist!"). It was there; nothing showed it.
-        //
-        // Named, not deleted: those slots are the user's, and the same overlay is
-        // a feature when it is deliberate. The button is the tidy-up, and it
-        // clears ONLY the modifier layers — Plain stays, because a dynamic bank
-        // ignores it anyway and switching the kind back off must find the bank
-        // as it was.
-        // ⛔ THE EFFECTIVE KIND, not the set's own. On a modifier set curKind is
-        // None (the set inherits Plain's bank), so keying the warning on it hid
-        // it from the exact screen where the leftovers bite.
-        const auto effKind = uf8::bindings::getSubBankDynamicFor(
-            layer, quick, sub, mod);
-        if (effKind != DynamicBankKind::None) {
-            int shadowed = 0;
-            for (int s = 0; s < 8; ++s) {
-                const auto bd = uf8::bindings::getUserQuickSlot(
-                    layer, quick, sub, s);
-                for (int m = 1; m < uf8::bindings::kModifierCount; ++m) {
-                    const auto& sp = bd.shortPress[m];
-                    if (sp.type != uf8::bindings::ActionType::Noop
-                        || !sp.action.empty()) { ++shadowed; break; }
-                }
-            }
-            if (shadowed > 0) {
-                char msg[220];
-                snprintf(msg, sizeof(msg),
-                    "%d of the 8 keys still carry a stored action under a held "
-                    "modifier. Those win over the computed key, label and press "
-                    "both, so holding Shift here shows the old bank, "
-                    "not this one.", shadowed);
-                ImGui_TextColored(ctx, 0xE8C33AFF, msg);
-                if (ImGui_Button(ctx,
-                        "Clear the modifier slots on these 8 keys##dyn_clear_mods",
-                        nullptr, nullptr)) {
-                    for (int s = 0; s < 8; ++s) {
-                        auto bd = uf8::bindings::getUserQuickSlot(
-                            layer, quick, sub, s);
-                        for (int m = 1; m < uf8::bindings::kModifierCount; ++m)
-                            bd.shortPress[m] = uf8::bindings::ActionSlot{};
-                        uf8::bindings::setUserQuickSlot(
-                            layer, quick, sub, s, bd);
-                    }
-                }
-                ImGui_Spacing(ctx);
-            }
+        // The slots left under a held modifier (dynShadowedKeys_).
+        if (const int shadowed = dynShadowedKeys_(layer, quick, sub, mod); shadowed > 0) {
+            ImGui_TextColored(ctx, 0xE8C33AFF, dynShadowedWarning_(shadowed).c_str());
+            if (ImGui_Button(ctx,
+                    "Clear the modifier slots on these 8 keys##dyn_clear_mods",
+                    nullptr, nullptr))
+                clearDynShadowedSlots_(layer, quick, sub);
+            ImGui_Spacing(ctx);
         }
 
         if (curKind == DynamicBankKind::Favourites) {
@@ -7502,17 +7708,9 @@ static void drawDynamicBankSettings_(ImGui_Context* ctx, int layer, int quick,
 
 
         if (curKind == DynamicBankKind::FxBank) {
-            drawFxBankGestures_(ctx,
-                mod != 0 && uf8::bindings::getSubBankDynamic(layer, quick, sub, mod)
-                              != DynamicBankKind::None,
-                mod == 0 && uf8::bindings::getSubBankDynamic(layer, quick, sub, 1)
-                              != DynamicBankKind::None);
+            drawFxBankGestures_(ctx, uf8BankGestureFlags_(layer, quick, sub, mod));
         } else if (curKind == DynamicBankKind::ParamGroups) {
-            drawParamGroupBankGestures_(ctx,
-                mod != 0 && uf8::bindings::getSubBankDynamic(layer, quick, sub, mod)
-                              != DynamicBankKind::None,
-                mod == 0 && uf8::bindings::getSubBankDynamic(layer, quick, sub, 1)
-                              != DynamicBankKind::None);
+            drawParamGroupBankGestures_(ctx, uf8BankGestureFlags_(layer, quick, sub, mod));
         } else if (curKind == DynamicBankKind::TrackColours) {
             drawTrackColourPalette_(ctx);
         } else if (curKind == DynamicBankKind::SelectionSets) {
@@ -7528,71 +7726,25 @@ void drawSubBankCellEditor_(ImGui_Context* ctx, int editLayer,
                             int editQuick, uf8::bindings::ButtonId id)
 {
     using namespace uf8::bindings;
-    int sbIdx = -1;
-    switch (id) {
-        case ButtonId::VPotBank:     sbIdx = 0; break;
-        case ButtonId::SoftKey1Bank: sbIdx = 1; break;
-        case ButtonId::SoftKey2Bank: sbIdx = 2; break;
-        case ButtonId::SoftKey3Bank: sbIdx = 3; break;
-        case ButtonId::SoftKey4Bank: sbIdx = 4; break;
-        case ButtonId::SoftKey5Bank: sbIdx = 5; break;
-        default: return;
-    }
+    const int sbIdx = subBankIndexOf_(id);
+    if (sbIdx < 0) return;
     if (editLayer < 0 || editLayer > 2) return;
     if (editQuick < 0 || editQuick > 2) return;
 
-    const char* sbLabels[6] = {
-        "V-POT", "Soft 1", "Soft 2", "Soft 3", "Soft 4", "Soft 5"
-    };
     // Quick is the ENGAGED one, derived in drawBindings — the editor and the
     // surface are never on different banks. Reachable offline and in UF8 Plugin
     // Mode alike; see drawUserQuickSlotEditor_.
     const int engagedQ = editQuick;
 
-    // ⇨ LAYER 1 Q1/Q2 ARE SSL'S ROWS ONLY WHERE SSL PUT SOMETHING.
-    // This used to bail out for the whole Quick, which was wrong: the input
-    // path has dispatched the free slots of those rows to user bindings since
-    // 2026-06-23 and the painter lights them, so the capability was there with
-    // no way to configure it (Frank 2026-08-25). Now only the OCCUPIED slots
-    // stay SSL's; a page SSL leaves entirely empty (BC banks 2-5, and the gaps
-    // elsewhere) is a normal user Sub-Bank.
-    const bool sslRow  = (editLayer == 0 && editQuick <= 1);
-    const bool sslIsBc = (editQuick == 1);
-    if (sslRow) {
-        char hdr[200];
-        snprintf(hdr, sizeof(hdr), "%s   (Layer 1, %s)", sbLabels[sbIdx],
-                      sslIsBc ? "Q2 = SSL BC" : "Q1 = SSL CS");
-        ImGui_Text(ctx, hdr);
-        int occupied = 0;
-        for (int s = 0; s < 8; ++s)
-            if (reasixty_sslSoftKeySlotOccupied(sslIsBc, sbIdx, s)) ++occupied;
-        if (occupied == 8) {
-            ImGui_TextDisabled(ctx,
-                "Every key on this page carries an SSL parameter. Only the "
-                "Shift set is yours here; the Plain set stays plug-in-driven.");
-        } else if (occupied > 0) {
-            char note[220];
-            snprintf(note, sizeof(note),
-                     "%d of 8 keys carry an SSL parameter and stay "
-                     "plug-in-driven on Plain. The other %d are yours, and the "
-                     "Shift set is yours on all of them.",
-                     occupied, 8 - occupied);
-            ImGui_TextDisabled(ctx, note);
-        } else {
-            ImGui_TextDisabled(ctx,
-                "SSL leaves this whole page empty, so all eight keys are "
-                "yours, dynamic banks included.");
-        }
+    // ⇨ LAYER 1 Q1/Q2 ARE SSL'S ROWS ONLY WHERE SSL PUT SOMETHING (bankCellSsl_).
+    if (const BankCellSsl_ ssl = bankCellSsl_(editLayer, editQuick, sbIdx); !ssl.header.empty()) {
+        ImGui_Text(ctx, ssl.header.c_str());
+        ImGui_TextDisabled(ctx, ssl.note.c_str());
         ImGui_Spacing(ctx);
     }
 
     // ---- Header -------------------------------------------------------
-    char hdr[160];
-    snprintf(hdr, sizeof(hdr),
-                  "Editing: soft-key bank %s, %s   (Layer %d, Quick %d)",
-                  sbLabels[sbIdx], kModifierName_[g_slotEditModIdx],
-                  editLayer + 1, engagedQ + 1);
-    ImGui_Text(ctx, hdr);
+    ImGui_Text(ctx, bankCellEditorHeader_(editLayer, engagedQ, sbIdx, g_slotEditModIdx).c_str());
     ImGui_Separator(ctx);
     ImGui_Spacing(ctx);
 
@@ -7603,18 +7755,12 @@ void drawSubBankCellEditor_(ImGui_Context* ctx, int editLayer,
     {
         // ⇨ THE KIND IS PICKED ON THE CELL, in the matrix's right-click
         // menu. What stays here are its SETTINGS: the paging control, the
-        // leftovers warning, the FX gestures and the colour palette. Reading
-        // the kind is still needed for exactly that.
+        // leftovers warning, the FX gestures and the colour palette.
         // ⛔ "The slots below are ignored while on" was true until 2026-08-25 and
         // has been wrong since: a slot stored under a HELD MODIFIER beats the
         // computed key, in the paint and in the press, which is the whole point
         // of that change (Frank 2026-08-27, the Hue bank with switch_bc_* still
         // on Shift underneath).
-        // This set's OWN kind: on a set the empty choice means "take Plain's",
-        // not "static".
-        const DynamicBankKind curKind =
-            getSubBankDynamic(editLayer, engagedQ, sbIdx, g_slotEditModIdx);
-
         drawDynamicBankSettings_(ctx, editLayer, engagedQ, sbIdx,
                                  g_slotEditModIdx);
 
@@ -7624,12 +7770,7 @@ void drawSubBankCellEditor_(ImGui_Context* ctx, int editLayer,
     }
 
     // ---- Per-(Layer, Quick) LED override -----------------------------
-    char ledHdr[160];
-    snprintf(ledHdr, sizeof(ledHdr),
-                  reasixty_sp("LED colours for soft-key bank %s on (Layer %d, Quick %d)",
-                              "LED colors for soft-key bank %s on (Layer %d, Quick %d)"),
-                  sbLabels[sbIdx], editLayer + 1, engagedQ + 1);
-    ImGui_Text(ctx, ledHdr);
+    ImGui_Text(ctx, bankCellLedHeader_(editLayer, engagedQ, sbIdx).c_str());
     if (g_slotEditModIdx != 0)
         ImGui_TextDisabled(ctx, "Shift set. Inherits Plain until changed.");
     ImGui_Spacing(ctx);
@@ -7823,8 +7964,11 @@ static int  s_bankMenuOp  = BmNone;
 static int  s_bankMenuIdx = -1;
 static char s_bankMenuName[64] = {0};
 
-static const char* const kBankSbName_[6] = { "V-POT", "Soft 1", "Soft 2",
-                                             "Soft 3", "Soft 4", "Soft 5" };
+// ---- the soft-key matrices' rules, for both settings windows ------------------
+// What the two matrices, their right-click menus and the dialogs those open
+// decide and say, as functions: the ImGui pane calls them where it draws, the
+// web settings window where it builds its state and takes its messages
+// (webui/BindingsBackend_SoftKeys.h, the section further down).
 
 // "Set 4, Soft 2" / "Set 4, Soft 2 (Shift)" — the cell, said the way the matrix
 // says it. Every dialog below names its target with this, so a menu opened on
@@ -7846,6 +7990,465 @@ static std::string bankFacDisplay_(std::string n)
         for (size_t q; (q = n.find("Favourite")) != std::string::npos;)
             n.replace(q, 9, "Favorite");
     return n;
+}
+
+// "Bank 3" / "Bank 3 (Shift)" — the UF1's bank, said the way its matrix says it.
+static std::string uf1BankCellLabel_(int bank, int mod)
+{
+    char b[64];
+    snprintf(b, sizeof(b), "Bank %d%s", bank + 1, mod == 0 ? "" : " (Shift)");
+    return std::string(b);
+}
+
+// Is there anything here to copy or clear? On Plain that includes a filled
+// Shift set, because copying Plain takes Shift along (copyUf1BankToClipboard).
+static bool uf1BankMenuFilled_(int bank, int mod)
+{
+    using namespace uf8::bindings;
+    return uf1BankSetHasContent(bank, mod)
+        || (mod == 0 && uf1BankSetHasContent(bank, 1));
+}
+
+// -- the UF8's "Soft-Key Sets" matrix
+
+// ⇨ THE NUMBER IS ALSO THE HANDLE: drag it onto another number and the two
+// sets trade places. SSL's two rows stay put.
+static bool softKeySetMovable_(int setNo) { return setNo < 8; }
+// "Set 3": the hint of a set's name field, and what a dragged set is called.
+static std::string softKeySetLabel_(int setNo)
+{
+    char what[24];
+    snprintf(what, sizeof(what), "Set %d", setNo);
+    return what;
+}
+// The hint of the field a bank's cell turns into while it is renamed.
+static const char* const kBankRenameHint_ = "name this bank";
+// What heads the column of the sets' numbers and names.
+static const char* const kSetMatrixSetHead_ = "Set";
+
+// One bank's cell.
+struct SetMatrixCell_ {
+    std::string text;          // the bank's name, or the dash
+    bool filled    = false;    // it holds something in the set shown (the menu's Copy / Cut / Clear)
+    bool sslSet    = false;    // a page the SSL plug-in fills
+    bool here      = false;    // the bank the surface is on
+    bool draggable = false;
+};
+static SetMatrixCell_ setMatrixCell_(int setNo, int sl, int sq, int c, int mod,
+                                     int editLayer, int editQuick, int editSubBank)
+{
+    SetMatrixCell_ v;
+    char cell[80] = {0};
+    // The row's first column IS the set, so the cell says
+    // the bank half only.
+    reasixty_uf8BankDisplayNameBare(sl, sq, c, mod, cell, sizeof(cell));
+    // An unnamed, empty bank reads as its own coordinates,
+    // which in a matrix that already says both is noise. Show
+    // a dash there and let the eye find what is filled.
+    // ⇨ SSL'S SIX PAGES ARE NEVER EMPTY. subBankHasContent
+    // answers for the USER store, and on Sets 8/9 that store
+    // holds only the free-slot overrides — so the two rows
+    // came up as five dashes and one cell, in whichever page
+    // happened to carry an override, while the pages the
+    // plug-in actually fills read as nothing at all
+    // (Frank 2026-09-02). Those six exist by definition.
+    // ⚠ Only the pages the plug-in FILLS are always there.
+    // The bus comp fills two of its six and leaves four
+    // empty; those four are ordinary user banks and show a
+    // dash until something is in them, like anywhere else.
+    v.sslSet = (setNo == 8 || setNo == 9)
+        && !reasixty_sslSoftKeyBankFullyFree(setNo == 9, c);
+    v.filled = v.sslSet
+        || uf8::bindings::subBankHasContent(sl, sq, c, mod);
+    v.text = v.filled ? std::string(cell) : std::string("\xE2\x80\x94");
+    v.here = (sl == editLayer && sq == editQuick && c == editSubBank);
+    // ⇨ DRAG A CELL ONTO A CELL. Not a page the plug-in
+    // fills: the store only holds its free slots.
+    v.draggable = !v.sslSet
+        && (mod == 0 ? v.filled
+                     : uf8::bindings::subBankSetHasContent(sl, sq, c, mod));
+    return v;
+}
+// A bank dropped on a bank: it is now in the cell it was dropped on, and that
+// is the bank the pane and the surface go to, like a click on it.
+static void dropBankAndEngage_(int fromL, int fromQ, int fromSb, int toL, int toQ, int toSb,
+                               int mod, uf8::bindings::SoftKeyDrop how)
+{
+    if (uf8::bindings::dropBank(fromL, fromQ, fromSb, toL, toQ, toSb, mod, how))
+        reasixty_engageSoftKeyBank(toL, toQ, toSb);
+}
+// ⇨ A DYNAMIC BANK HAS SETS TOO, and used to have the row taken away.
+// The reasoning was that the modifiers over a dynamic bank already run
+// the FX-key gestures, which is true and is not the whole picture: the
+// gesture only exists where you left the set EMPTY. Assign something to
+// the Shift slot and it fires; leave it empty and the gesture runs, as
+// it always has. Nobody loses a gesture they were using, and the sets
+// stop being unreachable (Frank 2026-08-25: "wenn dynamic bank
+// zugewiesen auch kein shift möglich. muss doch möglich sein?").
+// The three non-FX kinds (colours, groups, favourites) never had
+// gestures on Shift in the first place, so there the set is simply free.
+// The line under the matrix that says which of the two it is; nullptr on Plain
+// and over a bank that is not dynamic.
+static const char* uf8MatrixDynNotice_(int editLayer, int editQuick, int editSubBank, int mod)
+{
+    bool dynOwn = false;
+    const bool isDyn =
+        editQuick >= 0
+        && uf8::bindings::getSubBankDynamicFor(
+               editLayer, editQuick, editSubBank, mod, &dynOwn)
+           != uf8::bindings::DynamicBankKind::None;
+    if (!isDyn || mod == 0) return nullptr;
+    return dynOwn
+        ? "This set is a dynamic bank of its own. Its 8 keys come from "
+          "the focused track and the slots below are idle."
+        : "This bank is dynamic on Plain and this set takes it. A key "
+          "you assign in this set fires instead of that key's FX "
+          "gesture; one you leave empty keeps the gesture. Give the "
+          "set a bank of its own in the slot editor below.";
+}
+
+// -- the UF1's "Soft-Key Banks" matrix
+
+static std::string uf1BankDisplayName_(int b, int mod)
+{
+    char nm[64] = {0};
+    reasixty_uf1BankDisplayName(b, mod, nm, sizeof(nm));
+    return nm;
+}
+// The head of a bank's column (`col`: its place among the ten).
+// ⇨ THE NUMBER IS ALWAYS THERE, the name only when there is
+// one to say. reasixty_uf1BankDisplayName falls back to
+// "SOFT n" for an unnamed static bank, which in a column
+// already headed by its number says nothing twice — so the
+// two questions it answers are asked here directly: did the
+// user name it, and is it dynamic. Everywhere it is neither,
+// the header is the bare number.
+static std::string uf1BankHeaderText_(int b, int col, int mod)
+{
+    using namespace uf8::bindings;
+    const bool named = !getUf1SoftBankName(b, mod).empty();
+    const bool dyn   = getUf1SoftBankDynamicFor(b, mod) != DynamicBankKind::None;
+    char hdr[96];
+    if (named || dyn)
+        snprintf(hdr, sizeof(hdr), "%d %s", col + 1, uf1BankDisplayName_(b, mod).c_str());
+    else
+        snprintf(hdr, sizeof(hdr), "%d", col + 1);
+    return hdr;
+}
+// One key's cell.
+struct Uf1MatrixCell_ {
+    std::string text;
+    bool dynamic    = false;   // the bank computes its keys: the column carries the kind
+    bool hasContent = false;   // there is something on the key to drag
+};
+static Uf1MatrixCell_ uf1MatrixCell_(int b, int s, int mod)
+{
+    using namespace uf8::bindings;
+    Uf1MatrixCell_ v;
+    // What the cell says, by the surface's own label rule
+    // (the same cascade the mock LCD above uses): the set's
+    // own name, Plain's key name on Plain, else the action's
+    // fallback label. A dynamic bank computes all four keys,
+    // so its stored slots are dead text and the column
+    // carries the kind instead.
+    const DynamicBankKind kind = getUf1SoftBankDynamicFor(b, mod);
+    if (kind != DynamicBankKind::None) {
+        v.dynamic = true;
+        v.text    = dynKindShort_(kind);
+    } else {
+        const Binding sb = getUf1SoftBankSlot(b, s);
+        v.hasContent = softKeyHasContent(sb, mod);
+        const auto& sp = sb.shortPress[mod];
+        if (!sp.label.empty())
+            v.text = sp.label;
+        else if (mod == 0 && !sb.label.empty())
+            v.text = sb.label;
+        else if (!sp.action.empty())
+            v.text = softKeyFallbackLabel(sp);
+    }
+    if (v.text.size() > 12) v.text.resize(12);
+    // ⇨ AN EMPTY SLOT IS A DASH, NOT "SOFT n". The mock LCD
+    // shows what the hardware will show and so fills that in;
+    // this table answers "where is anything", and a grid of
+    // forty placeholder names answers it the wrong way. Same
+    // dash the UF8 matrix uses for an empty bank.
+    if (v.text.empty()) v.text = "\xE2\x80\x94";
+    return v;
+}
+static std::string uf1MatrixRowName_(int s)
+{
+    char rowName[24];
+    snprintf(rowName, sizeof(rowName), "Soft-Key %d", s + 1);
+    return rowName;
+}
+// What a dragged key is called: "Bank 3, Soft-Key 2".
+static std::string uf1KeyDragLabel_(int b, int s, int mod)
+{
+    char what[64];
+    snprintf(what, sizeof(what), "%s, Soft-Key %d",
+             uf1BankCellLabel_(b, mod).c_str(), s + 1);
+    return what;
+}
+// ⇨ THE PANEL SHOWS THE NAME FOR AS LONG AS IT IS BEING TYPED. What is typed
+// is what the glass will show, seven-segment approximations included; an empty
+// box previews the fallback name, which is what the hint says too.
+static void previewUf1BankName_(int b, int mod, const char* typed)
+{
+    if (!reasixty_uf1Connected()) return;
+    reasixty_uf1PreviewOnPanel((typed && typed[0]) ? typed : uf1BankDisplayName_(b, mod).c_str());
+}
+// The typed name becomes the bank's.
+static void commitUf1BankName_(int b, int mod, const char* typed)
+{
+    uf8::bindings::setUf1SoftBankName(b, mod, typed);
+    // ⇨ AND THE PANEL SHOWS WHAT IT WILL SHOW. Five
+    // letters have no shape on seven segments (K M V W
+    // X) and the font approximates them without saying
+    // so, which is why the field previews on the
+    // panel while you type. The committed name goes to the
+    // glass the same way.
+    if (reasixty_uf1Connected())
+        reasixty_uf1PreviewOnPanel(uf1BankDisplayName_(b, mod).c_str());
+}
+// A bank dropped on a bank, a key on a key: what was dragged is now where it
+// was dropped, and that is what the pane and the surface go to. True: it moved.
+static bool dropUf1BankAndEngage_(int from, int to, int mod, uf8::bindings::SoftKeyDrop how)
+{
+    if (!uf8::bindings::dropUf1Bank(from, to, mod, how)) return false;
+    uf1EditSetLiveBank_(to);
+    return true;
+}
+static bool dropUf1KeyAndEngage_(int fromBank, int fromSlot, int toBank, int toSlot, int mod,
+                                 uf8::bindings::SoftKeyDrop how)
+{
+    if (!uf8::bindings::dropUf1Key(fromBank, fromSlot, toBank, toSlot, mod, how)) return false;
+    uf1EditSetLiveBank_(toBank);
+    return true;
+}
+// ⇨ A DYNAMIC BANK HAS SETS TOO — the same correction the UF8 side got
+// in 1a602ba, which this one did not (Frank 2026-08-25: "ja, UF1 auch
+// nachziehen"). The line under the matrix; nullptr on Plain and over a bank
+// that is not dynamic.
+static const char* uf1MatrixDynNotice_(int bank, int mod)
+{
+    bool dynOwn = false;
+    const bool isDyn =
+        uf8::bindings::getUf1SoftBankDynamicFor(bank, mod, &dynOwn)
+        != uf8::bindings::DynamicBankKind::None;
+    if (!isDyn || mod == 0) return nullptr;
+    return dynOwn
+        ? "This set is a dynamic bank of its own. Its 4 keys come from "
+          "the focused track and the slots below are idle."
+        : "This bank is dynamic on Plain and this set takes it. A key "
+          "you assign in this set fires instead of that key's FX "
+          "gesture; one you leave empty keeps the gesture.";
+}
+// What the UF1's "Dynamic bank" list reads while it is closed. Its entries are
+// dynKindLabelForSet_'s; this is the closed list's own wording.
+static const char* uf1DynComboPreview_(uf8::bindings::DynamicBankKind curKind, int mod)
+{
+    using uf8::bindings::DynamicBankKind;
+    struct DynOpt { DynamicBankKind kind; const char* label; };
+    static const DynOpt kUf1DynOpts[] = {
+        { DynamicBankKind::None,         "Off (static slots)" },
+        { DynamicBankKind::FxBank,       "FX (focused track)" },
+        { DynamicBankKind::ParamGroups,  "Parameter Groups" },
+        { DynamicBankKind::TrackColours,
+      reasixty_sp("Track Colours", "Track Colors") },
+        { DynamicBankKind::Favourites,   "CS / BC Favourites (follows focus)" },
+        { DynamicBankKind::CsFavourites, "CS Favourites" },
+        { DynamicBankKind::BcFavourites, "BC Favourites" },
+        { DynamicBankKind::HueScenes,    "Hue Scenes" },
+    { DynamicBankKind::DynaMountPresets, "DynaMount Presets" },
+        { DynamicBankKind::ObsScenes,    "OBS Scenes" },
+        { DynamicBankKind::RmeSnapshots, "TotalMix Snapshots" },
+        { DynamicBankKind::RmeLayouts,   "TotalMix Layouts" },
+        { DynamicBankKind::SelectionSets, "Selection Sets" },
+        { DynamicBankKind::Lanes,        "Lanes" },
+    };
+    const char* curLabel = dynKindLabelForSet_(DynamicBankKind::None, mod);
+    for (const auto& o : kUf1DynOpts)
+        if (o.kind == curKind) curLabel = o.label;
+    if (curKind == DynamicBankKind::None)
+        curLabel = dynKindLabelForSet_(curKind, mod);
+    return curLabel;
+}
+
+// -- the matrices' right-click menus and the dialogs they open
+
+// "Paste bank", with what is on the clipboard where it has a name.
+static std::string bankPasteLabel_(const std::string& clip)
+{
+    char pasteLbl[160];
+    if (clip.empty()) snprintf(pasteLbl, sizeof(pasteLbl), "Paste bank");
+    else              snprintf(pasteLbl, sizeof(pasteLbl), "Paste bank (%s)",
+                               clip.c_str());
+    return pasteLbl;
+}
+// "Cut bank": onto the clipboard, then emptied; with Shift where the clipboard
+// took Shift along.
+static void cutBank_(int l, int q, int sb, int mod, const std::string& here)
+{
+    using namespace uf8::bindings;
+    if (copyBankToClipboard(l, q, sb, mod, here))
+        clearBank(l, q, sb, mod, /*bothSets*/ bankClipboardHasShift());
+}
+static void cutUf1Bank_(int b, int mod, const std::string& here)
+{
+    using namespace uf8::bindings;
+    if (copyUf1BankToClipboard(b, mod, here))
+        clearUf1Bank(b, mod, /*bothSets*/ uf1BankClipboardHasShift());
+}
+// A dynamic bank computes all eight keys, so it is only offered where SSL
+// claims none of them.
+static bool bankOffersDynamic_(int l, int q, int sb)
+{
+    const bool sslRow  = (l == 0 && q <= 1);
+    const bool sslIsBc = (q == 1);
+    return !sslRow || reasixty_sslSoftKeyBankFullyFree(sslIsBc, sb);
+}
+// A preset's or a factory bank's line in the menu.
+static std::string bankPresetMenuLabel_(const std::string& name, bool spills)
+{
+    return name + (spills ? "  (Plain + Shift)" : "");
+}
+// A typed preset name without the blanks around it.
+static std::string trimmedName_(const char* typed)
+{
+    std::string t = typed ? typed : "";
+    while (!t.empty() && t.back()  == ' ') t.pop_back();
+    while (!t.empty() && t.front() == ' ') t.erase(t.begin());
+    return t;
+}
+// What the dialogs ask. Everything here can overwrite slots that have no undo,
+// so each one names the cell (`here`) and says when both sets go. `keys`: 8 on
+// the UF8, 4 on the UF1.
+static std::string bankClearText_(const std::string& here, int keys)
+{
+    return (keys == 8 ? "Clear the 8 slots of " : "Clear the 4 keys of ") + here + "?";
+}
+static std::string bankPresetRecallText_(const std::string& here, const std::string& preset,
+                                         bool bothSets, int keys)
+{
+    char line[320];
+    if (bothSets)
+        snprintf(line, sizeof(line),
+            "Overwrite BOTH sets of %s with preset '%s'? It was saved with "
+            "a Shift bank, so Plain and Shift are both replaced.",
+            here.c_str(), preset.c_str());
+    else
+        snprintf(line, sizeof(line),
+            "Overwrite the %d slots of %s with preset '%s'?",
+            keys, here.c_str(), preset.c_str());
+    return line;
+}
+// Saving from Plain takes the Shift set along when it holds anything,
+// so the line has to say which of the two it is.
+static std::string bankPresetSaveHeading_(const std::string& here, bool willTakeShift, int keys)
+{
+    char hdr[160];
+    if (willTakeShift)
+        snprintf(hdr, sizeof(hdr), "Save %s as a preset, Plain and Shift", here.c_str());
+    else
+        snprintf(hdr, sizeof(hdr), "Save the %d slots of %s as a preset", keys, here.c_str());
+    return hdr;
+}
+// What a name dialog says about the name typed so far, and its OK button:
+// `okLabel` is pressed while `ok`, and stands there greyed while not.
+struct PresetNameCheck_ {
+    const char* tip     = "";
+    const char* okLabel = "";
+    bool        ok      = false;
+};
+// "Save preset". `existing`: the preset that has this name already, -1 = none.
+// ⚠ ONE of the three tips, not all three. This carried the whole set of
+// alternatives glued together ("Enter a name.A preset with that name
+// exists…New preset."), which is what a three-way conditional looks
+// like after its conditions are dropped. The button picks between Save and
+// Save (overwrite) from the same two facts.
+static PresetNameCheck_ bankPresetSaveCheck_(bool nameOk, int existing)
+{
+    PresetNameCheck_ c;
+    c.ok  = nameOk;
+    c.tip = !nameOk
+        ? "Enter a name."
+        : (existing >= 0
+               ? "A preset with that name exists — Save will overwrite it."
+               : "New preset.");
+    c.okLabel = (nameOk && existing >= 0) ? "Save (overwrite)" : "Save";
+    return c;
+}
+// "Rename preset". `dup`: the preset that has this name already, `idx`: the one renamed.
+static PresetNameCheck_ bankPresetRenameCheck_(bool nameOk, int dup, int idx)
+{
+    PresetNameCheck_ c;
+    c.ok  = nameOk && (dup < 0 || dup == idx);
+    c.tip = !nameOk ? "Enter a name."
+                    : (c.ok ? "Rename it."
+                            : "Another preset already has that name.");
+    c.okLabel = "Rename";
+    return c;
+}
+static std::string bankPresetDeleteText_(const std::string& preset)
+{
+    char line[256];
+    snprintf(line, sizeof(line), "Delete preset '%s'? This cannot be undone.",
+             preset.c_str());
+    return line;
+}
+// ⛔ SAY WHICH SETS. A bank with more than eight entries fills Plain AND
+// Shift, so it overwrites sixteen slots and not the eight you are
+// looking at. The last time a dialog undercounted what a recall touched
+// it cost a Shift set nobody had been warned about (2026-08-18).
+static std::string uf8FactoryRecallText_(const std::string& here, const std::string& bank, bool spills)
+{
+    char line[360];
+    if (spills)
+        snprintf(line, sizeof(line),
+            "Factory bank '%s' has more than eight entries, so it fills "
+            "BOTH sets of %s: Plain and Shift, 16 slots. Overwrite them?",
+            bank.c_str(), here.c_str());
+    else
+        snprintf(line, sizeof(line),
+            "Overwrite the 8 slots of %s with factory bank '%s'?",
+            here.c_str(), bank.c_str());
+    return line;
+}
+// A UF1 factory bank owns both sets whether or not it fills both, so the
+// line says so rather than only naming the four slots on screen.
+static std::string uf1FactoryRecallText_(const std::string& here, const std::string& bank, bool spills)
+{
+    char line[320];
+    if (spills)
+        snprintf(line, sizeof(line),
+            "Overwrite BOTH sets of %s with the factory bank '%s'? It has "
+            "more than four keys, so Plain and Shift are both replaced.",
+            here.c_str(), bank.c_str());
+    else
+        snprintf(line, sizeof(line),
+            "Overwrite %s with the factory bank '%s'? Its Shift set is "
+            "cleared: a curated bank is the whole bank.",
+            here.c_str(), bank.c_str());
+    return line;
+}
+// ⇨ SEVEN BANKS, SIX SUB-BANKS. A Quick holds six, so the set loads the
+// first six and the seventh stays behind. Said only while it is true.
+static std::string factoryLoadSetText_()
+{
+    using namespace uf8::bindings;
+    char q[280];
+    bool anySpill = false;
+    for (int i = 0; i < factoryBankPresetCount(); ++i)
+        if (factoryBankSpills(i)) { anySpill = true; break; }
+    snprintf(q, sizeof(q), "Overwrite Layer 1 / Quick 3?%s%s",
+        anySpill ? " Banks with more than eight entries fill both sets, "
+                   "Plain and Shift, so this touches more than the 48 slots "
+                   "of one set."
+                 : " That is 48 slots on the selected modifier set.",
+        (factoryBankPresetCount() > kSubBanksPerQuick)
+            ? " A set holds six soft-key banks, so the last factory bank is "
+              "not part of this." : "");
+    return q;
 }
 
 static void renderBankMatrixContextMenu_(ImGui_Context* ctx)
@@ -7881,18 +8484,11 @@ static void renderBankMatrixContextMenu_(ImGui_Context* ctx)
     bool canCopy = s_bankCtxFilled;
     if (ImGui_MenuItem(ctx, "Copy bank", nullptr, nullptr, &canCopy))
         copyBankToClipboard(s_bankCtxL, s_bankCtxQ, s_bankCtxSb, mod, here);
-    if (ImGui_MenuItem(ctx, "Cut bank", nullptr, nullptr, &canCopy)) {
-        if (copyBankToClipboard(s_bankCtxL, s_bankCtxQ, s_bankCtxSb, mod, here))
-            clearBank(s_bankCtxL, s_bankCtxQ, s_bankCtxSb, mod,
-                      /*bothSets*/ bankClipboardHasShift());
-    }
-    const std::string clip = bankClipboardLabel();
-    char pasteLbl[160];
-    if (clip.empty()) snprintf(pasteLbl, sizeof(pasteLbl), "Paste bank");
-    else              snprintf(pasteLbl, sizeof(pasteLbl), "Paste bank (%s)",
-                               clip.c_str());
+    if (ImGui_MenuItem(ctx, "Cut bank", nullptr, nullptr, &canCopy))
+        cutBank_(s_bankCtxL, s_bankCtxQ, s_bankCtxSb, mod, here);
+    const std::string pasteLbl = bankPasteLabel_(bankClipboardLabel());
     bool canPaste = bankClipboardFull();
-    if (ImGui_MenuItem(ctx, pasteLbl, nullptr, nullptr, &canPaste))
+    if (ImGui_MenuItem(ctx, pasteLbl.c_str(), nullptr, nullptr, &canPaste))
         pasteBankFromClipboard(s_bankCtxL, s_bankCtxQ, s_bankCtxSb, mod);
     if (bankClipboardHasShift())
         ImGui_TextDisabled(ctx, "The clipboard carries Plain and Shift.");
@@ -7902,45 +8498,24 @@ static void renderBankMatrixContextMenu_(ImGui_Context* ctx)
 
     // ---- Dynamic bank ----------------------------------------------------
     // A dynamic bank computes all eight keys, so it is only offered where SSL
-    // claims none of them. That used to be a paragraph; here it is one greyed
-    // line under a disabled submenu, on the cell it is true of.
+    // claims none of them (bankOffersDynamic_). That used to be a paragraph;
+    // here it is one greyed line under a disabled submenu, on the cell it is
+    // true of.
     ImGui_Separator(ctx);
-    const bool sslRow  = (s_bankCtxL == 0 && s_bankCtxQ <= 1);
-    const bool sslIsBc = (s_bankCtxQ == 1);
-    const bool fullyFree = !sslRow
-        || reasixty_sslSoftKeyBankFullyFree(sslIsBc, s_bankCtxSb);
-    if (!fullyFree) {
+    if (!bankOffersDynamic_(s_bankCtxL, s_bankCtxQ, s_bankCtxSb)) {
         bool never = false;
         ImGui_MenuItem(ctx, "Dynamic bank", nullptr, nullptr, &never);
         ImGui_TextDisabled(ctx, "SSL owns a key on this page.");
     } else if (ImGui_BeginMenu(ctx, "Dynamic bank", nullptr)) {
-        struct DynOpt { DynamicBankKind kind; const char* label; };
-        static const DynOpt kOpts[] = {
-            { DynamicBankKind::None,         "Off (static slots)" },
-            { DynamicBankKind::FxBank,       "FX (focused track, paged)" },
-            { DynamicBankKind::ParamGroups,  "Parameter Groups" },
-            { DynamicBankKind::TrackColours,
-              reasixty_sp("Track Colours", "Track Colors") },
-            { DynamicBankKind::Favourites,   "CS / BC Favourites (follows focus)" },
-            { DynamicBankKind::CsFavourites, "CS Favourites" },
-            { DynamicBankKind::BcFavourites, "BC Favourites" },
-            { DynamicBankKind::HueScenes,    "Hue Scenes" },
-            { DynamicBankKind::DynaMountPresets, "DynaMount Presets" },
-            { DynamicBankKind::ObsScenes,    "OBS Scenes" },
-            { DynamicBankKind::RmeSnapshots, "TotalMix Snapshots" },
-            { DynamicBankKind::RmeLayouts,   "TotalMix Layouts" },
-            { DynamicBankKind::SelectionSets, "Selection Sets" },
-            { DynamicBankKind::Lanes,        "Lanes" },
-        };
         const DynamicBankKind cur =
             getSubBankDynamic(s_bankCtxL, s_bankCtxQ, s_bankCtxSb, mod);
-        for (const auto& o : kOpts) {
-            if (!dynKindOffered_(o.kind, cur)) continue;
-            bool sel = (o.kind == cur);
-            if (ImGui_MenuItem(ctx, dynKindLabelForSet_(o.kind, mod),
+        for (const auto k : kBankMenuDynKinds_) {
+            if (!dynKindOffered_(k, cur)) continue;
+            bool sel = (k == cur);
+            if (ImGui_MenuItem(ctx, dynKindLabelForSet_(k, mod),
                                nullptr, &sel, nullptr))
                 setSubBankDynamic(s_bankCtxL, s_bankCtxQ, s_bankCtxSb, mod,
-                                  o.kind);
+                                  k);
         }
         ImGui_EndMenu(ctx);
     }
@@ -7951,10 +8526,9 @@ static void renderBankMatrixContextMenu_(ImGui_Context* ctx)
         if (n <= 0) ImGui_TextDisabled(ctx, "No presets saved yet.");
         for (int i = 0; i < n; ++i) {
             const SoftKeyBankPreset p = bankPresetAt(i);
-            char row[96];
-            snprintf(row, sizeof(row), "%s%s##bp_m_%d", p.name.c_str(),
-                     bankPresetSpills(i) ? "  (Plain + Shift)" : "", i);
-            if (ImGui_MenuItem(ctx, row, nullptr, nullptr, nullptr)) {
+            const std::string row = bankPresetMenuLabel_(p.name, bankPresetSpills(i))
+                                  + "##bp_m_" + std::to_string(i);
+            if (ImGui_MenuItem(ctx, row.c_str(), nullptr, nullptr, nullptr)) {
                 s_bankMenuOp  = BmPresetRecall;
                 s_bankMenuIdx = i;
             }
@@ -7997,11 +8571,11 @@ static void renderBankMatrixContextMenu_(ImGui_Context* ctx)
     if (ImGui_BeginMenu(ctx, "Rea-Sixty factory banks", nullptr)) {
         const int nFac = factoryBankPresetCount();
         for (int i = 0; i < nFac; ++i) {
-            char row[96];
-            snprintf(row, sizeof(row), "%s%s##fac_m_%d",
-                     bankFacDisplay_(factoryBankPresetAt(i).name).c_str(),
-                     factoryBankSpills(i) ? "  (Plain + Shift)" : "", i);
-            if (ImGui_MenuItem(ctx, row, nullptr, nullptr, nullptr)) {
+            const std::string row =
+                bankPresetMenuLabel_(bankFacDisplay_(factoryBankPresetAt(i).name),
+                                     factoryBankSpills(i))
+                + "##fac_m_" + std::to_string(i);
+            if (ImGui_MenuItem(ctx, row.c_str(), nullptr, nullptr, nullptr)) {
                 s_bankMenuOp  = BmFacRecall;
                 s_bankMenuIdx = i;
             }
@@ -8052,17 +8626,12 @@ static void renderBankMatrixModals_(ImGui_Context* ctx)
     s_bankMenuOp = BmNone;
 
     if (confirmModal_(ctx, "Clear bank?###bk_clear_confirm",
-                      "Clear the 8 slots of " + here + "?", "Clear"))
+                      bankClearText_(here, 8), "Clear"))
         clearBank(s_bankCtxL, s_bankCtxQ, s_bankCtxSb, mod, /*bothSets*/ false);
 
     const double kW = 440.0;
     int condAlways = ImGui_Cond_Always;
-    auto trimmed = []() {
-        std::string t = s_bankMenuName;
-        while (!t.empty() && t.back()  == ' ') t.pop_back();
-        while (!t.empty() && t.front() == ' ') t.erase(t.begin());
-        return t;
-    };
+    auto trimmed = []() { return trimmedName_(s_bankMenuName); };
 
     // ---- Recall a user preset -------------------------------------------
     centerNextPopupOnDisplay_(ctx);
@@ -8070,18 +8639,8 @@ static void renderBankMatrixModals_(ImGui_Context* ctx)
     if (ImGui_BeginPopupModal(ctx, "Recall preset?###bp_recall_confirm",
                               nullptr, nullptr)) {
         const SoftKeyBankPreset p = bankPresetAt(s_bankMenuIdx);
-        const bool bothSets = bankPresetSpills(s_bankMenuIdx);
-        char line[320];
-        if (bothSets)
-            snprintf(line, sizeof(line),
-                "Overwrite BOTH sets of %s with preset '%s'? It was saved with "
-                "a Shift bank, so Plain and Shift are both replaced.",
-                here.c_str(), p.name.c_str());
-        else
-            snprintf(line, sizeof(line),
-                "Overwrite the 8 slots of %s with preset '%s'?",
-                here.c_str(), p.name.c_str());
-        ImGui_TextWrapped(ctx, line);
+        ImGui_TextWrapped(ctx, bankPresetRecallText_(here, p.name,
+                                   bankPresetSpills(s_bankMenuIdx), 8).c_str());
         ImGui_Spacing(ctx);
         if (ImGui_Button(ctx, "Recall##bp_recall_ok", nullptr, nullptr)) {
             recallBankPreset(s_bankMenuIdx, s_bankCtxL, s_bankCtxQ,
@@ -8099,15 +8658,9 @@ static void renderBankMatrixModals_(ImGui_Context* ctx)
     ImGui_SetNextWindowSize(ctx, kW, 0.0, &condAlways);
     if (ImGui_BeginPopupModal(ctx, "Save preset###bp_save_as",
                               nullptr, nullptr)) {
-        // Saving from Plain takes the Shift set along when it holds anything,
-        // so the line has to say which of the two it is.
         const bool willTakeShift = (mod == 0)
             && subBankSetHasContent(s_bankCtxL, s_bankCtxQ, s_bankCtxSb, 1);
-        char hdr[160];
-        snprintf(hdr, sizeof(hdr), willTakeShift
-                 ? "Save %s as a preset, Plain and Shift"
-                 : "Save the 8 slots of %s as a preset", here.c_str());
-        ImGui_Text(ctx, hdr);
+        ImGui_Text(ctx, bankPresetSaveHeading_(here, willTakeShift, 8).c_str());
         ImGui_Spacing(ctx);
         ImGui_PushItemWidth(ctx, 280);
         ImGui_InputTextWithHint(ctx, "Name##bp_saveas_name",
@@ -8117,27 +8670,18 @@ static void renderBankMatrixModals_(ImGui_Context* ctx)
         ImGui_Spacing(ctx);
         const std::string nm = trimmed();
         const bool nameOk   = !nm.empty();
-        const int  existing = nameOk ? findBankPreset(nm) : -1;
-        // ⚠ ONE of the three, not all three. This carried the whole set of
-        // alternatives glued together ("Enter a name.A preset with that name
-        // exists…New preset."), which is what a three-way conditional looks
-        // like after its conditions are dropped. The button below already picks
-        // between Save and Save (overwrite) from the same two facts.
-        help_(ctx, !nameOk
-            ? "Enter a name."
-            : (existing >= 0
-                   ? "A preset with that name exists — Save will overwrite it."
-                   : "New preset."));
+        const PresetNameCheck_ check =
+            bankPresetSaveCheck_(nameOk, nameOk ? findBankPreset(nm) : -1);
+        help_(ctx, check.tip);
         ImGui_Spacing(ctx);
-        if (nameOk) {
-            const char* label = (existing >= 0) ? "Save (overwrite)##bp_saveas_ok"
-                                                : "Save##bp_saveas_ok";
-            if (ImGui_Button(ctx, label, nullptr, nullptr)) {
+        if (check.ok) {
+            const std::string label = std::string(check.okLabel) + "##bp_saveas_ok";
+            if (ImGui_Button(ctx, label.c_str(), nullptr, nullptr)) {
                 saveBankPreset(nm, s_bankCtxL, s_bankCtxQ, s_bankCtxSb, mod);
                 ImGui_CloseCurrentPopup(ctx);
             }
         } else {
-            ImGui_TextDisabled(ctx, "Save");
+            ImGui_TextDisabled(ctx, check.okLabel);
         }
         ImGui_SameLine(ctx, nullptr, nullptr);
         if (ImGui_Button(ctx, "Cancel##bp_saveas_cancel", nullptr, nullptr))
@@ -8160,13 +8704,11 @@ static void renderBankMatrixModals_(ImGui_Context* ctx)
         ImGui_Spacing(ctx);
         const std::string nm = trimmed();
         const bool nameOk = !nm.empty();
-        const int  dup    = nameOk ? findBankPreset(nm) : -1;
-        const bool valid  = nameOk && (dup < 0 || dup == s_bankMenuIdx);
-        help_(ctx, !nameOk ? "Enter a name."
-                           : (valid ? "Rename it."
-                                    : "Another preset already has that name."));
+        const PresetNameCheck_ check =
+            bankPresetRenameCheck_(nameOk, nameOk ? findBankPreset(nm) : -1, s_bankMenuIdx);
+        help_(ctx, check.tip);
         ImGui_Spacing(ctx);
-        if (valid) {
+        if (check.ok) {
             if (ImGui_Button(ctx, "Rename##bp_rename_ok", nullptr, nullptr)) {
                 renameBankPreset(s_bankMenuIdx, nm);
                 ImGui_CloseCurrentPopup(ctx);
@@ -8185,10 +8727,7 @@ static void renderBankMatrixModals_(ImGui_Context* ctx)
     ImGui_SetNextWindowSize(ctx, kW, 0.0, &condAlways);
     if (ImGui_BeginPopupModal(ctx, "Delete preset?###bp_delete_confirm",
                               nullptr, nullptr)) {
-        char line[256];
-        snprintf(line, sizeof(line), "Delete preset '%s'? This cannot be undone.",
-                 bankPresetAt(s_bankMenuIdx).name.c_str());
-        ImGui_TextWrapped(ctx, line);
+        ImGui_TextWrapped(ctx, bankPresetDeleteText_(bankPresetAt(s_bankMenuIdx).name).c_str());
         ImGui_Spacing(ctx);
         if (ImGui_Button(ctx, "Delete##bp_delete_ok", nullptr, nullptr)) {
             deleteBankPreset(s_bankMenuIdx);
@@ -8206,21 +8745,8 @@ static void renderBankMatrixModals_(ImGui_Context* ctx)
     if (ImGui_BeginPopupModal(ctx, "Recall factory bank?###fac_recall_confirm",
                               nullptr, nullptr)) {
         const SoftKeyBankPreset p = factoryBankPresetAt(s_bankMenuIdx);
-        // ⛔ SAY WHICH SETS. A bank with more than eight entries fills Plain AND
-        // Shift, so it overwrites sixteen slots and not the eight you are
-        // looking at. The last time a dialog undercounted what a recall touched
-        // it cost a Shift set nobody had been warned about (2026-08-18).
-        char line[360];
-        if (factoryBankSpills(s_bankMenuIdx))
-            snprintf(line, sizeof(line),
-                "Factory bank '%s' has more than eight entries, so it fills "
-                "BOTH sets of %s: Plain and Shift, 16 slots. Overwrite them?",
-                p.name.c_str(), here.c_str());
-        else
-            snprintf(line, sizeof(line),
-                "Overwrite the 8 slots of %s with factory bank '%s'?",
-                here.c_str(), p.name.c_str());
-        ImGui_TextWrapped(ctx, line);
+        ImGui_TextWrapped(ctx, uf8FactoryRecallText_(here, p.name,
+                                   factoryBankSpills(s_bankMenuIdx)).c_str());
         ImGui_Spacing(ctx);
         if (ImGui_Button(ctx, "Recall##fac_recall_ok", nullptr, nullptr)) {
             recallFactoryBankPreset(s_bankMenuIdx, s_bankCtxL, s_bankCtxQ,
@@ -8238,21 +8764,7 @@ static void renderBankMatrixModals_(ImGui_Context* ctx)
     ImGui_SetNextWindowSize(ctx, kW, 0.0, &condAlways);
     if (ImGui_BeginPopupModal(ctx, "Load factory set?###fac_loadset_confirm",
                               nullptr, nullptr)) {
-        // ⇨ SEVEN BANKS, SIX SUB-BANKS. A Quick holds six, so the set loads the
-        // first six and the seventh stays behind. Said only while it is true.
-        char q[280];
-        bool anySpill = false;
-        for (int i = 0; i < factoryBankPresetCount(); ++i)
-            if (factoryBankSpills(i)) { anySpill = true; break; }
-        snprintf(q, sizeof(q), "Overwrite Layer 1 / Quick 3?%s%s",
-            anySpill ? " Banks with more than eight entries fill both sets, "
-                       "Plain and Shift, so this touches more than the 48 slots "
-                       "of one set."
-                     : " That is 48 slots on the selected modifier set.",
-            (factoryBankPresetCount() > kSubBanksPerQuick)
-                ? " A set holds six soft-key banks, so the last factory bank is "
-                  "not part of this." : "");
-        ImGui_TextWrapped(ctx, q);
+        ImGui_TextWrapped(ctx, factoryLoadSetText_().c_str());
         ImGui_Spacing(ctx);
         if (ImGui_Button(ctx, "Load set##fac_loadset_ok", nullptr, nullptr)) {
             loadFactoryReaSixtySet(/*layer*/ 0, /*quick*/ 2, mod);
@@ -8288,23 +8800,6 @@ static int  s_uf1BankRen = -1, s_uf1BankRenMod = -1;
 static char s_uf1BankRenBuf[64] = {0};
 static bool s_uf1BankRenFocus = false;
 
-// "Bank 3" / "Bank 3 (Shift)" — the bank, said the way the matrix says it.
-static std::string uf1BankCellLabel_(int bank, int mod)
-{
-    char b[64];
-    snprintf(b, sizeof(b), "Bank %d%s", bank + 1, mod == 0 ? "" : " (Shift)");
-    return std::string(b);
-}
-
-// Is there anything here to copy or clear? On Plain that includes a filled
-// Shift set, because copying Plain takes Shift along (copyUf1BankToClipboard).
-static bool uf1BankMenuFilled_(int bank, int mod)
-{
-    using namespace uf8::bindings;
-    return uf1BankSetHasContent(bank, mod)
-        || (mod == 0 && uf1BankSetHasContent(bank, 1));
-}
-
 static void renderUf1BankMatrixContextMenu_(ImGui_Context* ctx)
 {
     if (s_uf1BankCtxOpen) {
@@ -8335,17 +8830,11 @@ static void renderUf1BankMatrixContextMenu_(ImGui_Context* ctx)
     bool canCopy = s_uf1BankCtxFilled;
     if (ImGui_MenuItem(ctx, "Copy bank", nullptr, nullptr, &canCopy))
         copyUf1BankToClipboard(b, mod, here);
-    if (ImGui_MenuItem(ctx, "Cut bank", nullptr, nullptr, &canCopy)) {
-        if (copyUf1BankToClipboard(b, mod, here))
-            clearUf1Bank(b, mod, /*bothSets*/ uf1BankClipboardHasShift());
-    }
-    const std::string clip = uf1BankClipboardLabel();
-    char pasteLbl[160];
-    if (clip.empty()) snprintf(pasteLbl, sizeof(pasteLbl), "Paste bank");
-    else              snprintf(pasteLbl, sizeof(pasteLbl), "Paste bank (%s)",
-                               clip.c_str());
+    if (ImGui_MenuItem(ctx, "Cut bank", nullptr, nullptr, &canCopy))
+        cutUf1Bank_(b, mod, here);
+    const std::string pasteLbl = bankPasteLabel_(uf1BankClipboardLabel());
     bool canPaste = uf1BankClipboardFull();
-    if (ImGui_MenuItem(ctx, pasteLbl, nullptr, nullptr, &canPaste))
+    if (ImGui_MenuItem(ctx, pasteLbl.c_str(), nullptr, nullptr, &canPaste))
         pasteUf1BankFromClipboard(b, mod);
     if (uf1BankClipboardHasShift())
         ImGui_TextDisabled(ctx, "The clipboard carries Plain and Shift.");
@@ -8359,18 +8848,8 @@ static void renderUf1BankMatrixContextMenu_(ImGui_Context* ctx)
     // what makes "Off" read as "take Plain's bank" on a modifier set.
     ImGui_Separator(ctx);
     if (ImGui_BeginMenu(ctx, "Dynamic bank", nullptr)) {
-        static const DynamicBankKind kKinds[] = {
-            DynamicBankKind::None,         DynamicBankKind::FxBank,
-            DynamicBankKind::ParamGroups,  DynamicBankKind::TrackColours,
-            DynamicBankKind::Favourites,   DynamicBankKind::CsFavourites,
-            DynamicBankKind::BcFavourites, DynamicBankKind::HueScenes,
-            DynamicBankKind::DynaMountPresets,
-            DynamicBankKind::ObsScenes,
-            DynamicBankKind::RmeSnapshots, DynamicBankKind::RmeLayouts,
-            DynamicBankKind::SelectionSets, DynamicBankKind::Lanes,
-        };
         const DynamicBankKind cur = getUf1SoftBankDynamic(b, mod);
-        for (const auto k : kKinds) {
+        for (const auto k : kBankMenuDynKinds_) {
             if (!dynKindOffered_(k, cur)) continue;
             bool sel = (k == cur);
             if (ImGui_MenuItem(ctx, dynKindLabelForSet_(k, mod), nullptr, &sel,
@@ -8386,10 +8865,9 @@ static void renderUf1BankMatrixContextMenu_(ImGui_Context* ctx)
         if (n <= 0) ImGui_TextDisabled(ctx, "No presets saved yet.");
         for (int i = 0; i < n; ++i) {
             const Uf1BankPreset p = uf1BankPresetAt(i);
-            char row[96];
-            snprintf(row, sizeof(row), "%s%s##ubp_m_%d", p.name.c_str(),
-                     uf1BankPresetSpills(i) ? "  (Plain + Shift)" : "", i);
-            if (ImGui_MenuItem(ctx, row, nullptr, nullptr, nullptr)) {
+            const std::string row = bankPresetMenuLabel_(p.name, uf1BankPresetSpills(i))
+                                  + "##ubp_m_" + std::to_string(i);
+            if (ImGui_MenuItem(ctx, row.c_str(), nullptr, nullptr, nullptr)) {
                 s_uf1BankMenuOp  = UbPresetRecall;
                 s_uf1BankMenuIdx = i;
             }
@@ -8435,11 +8913,10 @@ static void renderUf1BankMatrixContextMenu_(ImGui_Context* ctx)
     if (ImGui_BeginMenu(ctx, "Rea-Sixty factory banks", nullptr)) {
         const int nFac = factoryUf1BankPresetCount();
         for (int i = 0; i < nFac; ++i) {
-            char row[96];
-            snprintf(row, sizeof(row), "%s%s##ufac_m_%d",
-                     factoryUf1BankPresetAt(i).name.c_str(),
-                     factoryUf1BankSpills(i) ? "  (Plain + Shift)" : "", i);
-            if (ImGui_MenuItem(ctx, row, nullptr, nullptr, nullptr)) {
+            const std::string row =
+                bankPresetMenuLabel_(factoryUf1BankPresetAt(i).name, factoryUf1BankSpills(i))
+                + "##ufac_m_" + std::to_string(i);
+            if (ImGui_MenuItem(ctx, row.c_str(), nullptr, nullptr, nullptr)) {
                 s_uf1BankMenuOp  = UbFacRecall;
                 s_uf1BankMenuIdx = i;
             }
@@ -8483,17 +8960,12 @@ static void renderUf1BankMatrixModals_(ImGui_Context* ctx)
     s_uf1BankMenuOp = UbNone;
 
     if (confirmModal_(ctx, "Clear bank?###ubk_clear_confirm",
-                      "Clear the 4 keys of " + here + "?", "Clear"))
+                      bankClearText_(here, 4), "Clear"))
         clearUf1Bank(b, mod, /*bothSets*/ false);
 
     const double kW = 440.0;
     int condAlways = ImGui_Cond_Always;
-    auto trimmed = []() {
-        std::string t = s_uf1BankMenuName;
-        while (!t.empty() && t.back()  == ' ') t.pop_back();
-        while (!t.empty() && t.front() == ' ') t.erase(t.begin());
-        return t;
-    };
+    auto trimmed = []() { return trimmedName_(s_uf1BankMenuName); };
 
     // ---- Recall ----------------------------------------------------------
     centerNextPopupOnDisplay_(ctx);
@@ -8501,17 +8973,8 @@ static void renderUf1BankMatrixModals_(ImGui_Context* ctx)
     if (ImGui_BeginPopupModal(ctx, "Recall preset?###ubp_recall_confirm",
                               nullptr, nullptr)) {
         const Uf1BankPreset p = uf1BankPresetAt(s_uf1BankMenuIdx);
-        char line[320];
-        if (uf1BankPresetSpills(s_uf1BankMenuIdx))
-            snprintf(line, sizeof(line),
-                "Overwrite BOTH sets of %s with preset '%s'? It was saved with "
-                "a Shift bank, so Plain and Shift are both replaced.",
-                here.c_str(), p.name.c_str());
-        else
-            snprintf(line, sizeof(line),
-                "Overwrite the 4 slots of %s with preset '%s'?",
-                here.c_str(), p.name.c_str());
-        ImGui_TextWrapped(ctx, line);
+        ImGui_TextWrapped(ctx, bankPresetRecallText_(here, p.name,
+                                   uf1BankPresetSpills(s_uf1BankMenuIdx), 4).c_str());
         ImGui_Spacing(ctx);
         if (ImGui_Button(ctx, "Recall##ubp_recall_ok", nullptr, nullptr)) {
             recallUf1BankPreset(s_uf1BankMenuIdx, b, mod);
@@ -8528,14 +8991,8 @@ static void renderUf1BankMatrixModals_(ImGui_Context* ctx)
     ImGui_SetNextWindowSize(ctx, kW, 0.0, &condAlways);
     if (ImGui_BeginPopupModal(ctx, "Save preset###ubp_save_as",
                               nullptr, nullptr)) {
-        // Saving from Plain takes Shift along when it holds anything, so the
-        // line has to say which of the two it is.
         const bool willTakeShift = (mod == 0) && uf1BankSetHasContent(b, 1);
-        char hdr[160];
-        snprintf(hdr, sizeof(hdr), willTakeShift
-                 ? "Save %s as a preset, Plain and Shift"
-                 : "Save the 4 slots of %s as a preset", here.c_str());
-        ImGui_Text(ctx, hdr);
+        ImGui_Text(ctx, bankPresetSaveHeading_(here, willTakeShift, 4).c_str());
         ImGui_Spacing(ctx);
         ImGui_PushItemWidth(ctx, 280);
         ImGui_InputTextWithHint(ctx, "Name##ubp_saveas_name",
@@ -8545,22 +9002,18 @@ static void renderUf1BankMatrixModals_(ImGui_Context* ctx)
         ImGui_Spacing(ctx);
         const std::string nm = trimmed();
         const bool nameOk   = !nm.empty();
-        const int  existing = nameOk ? findUf1BankPreset(nm) : -1;
-        help_(ctx, !nameOk
-            ? "Enter a name."
-            : (existing >= 0
-                   ? "A preset with that name exists — Save will overwrite it."
-                   : "New preset."));
+        const PresetNameCheck_ check =
+            bankPresetSaveCheck_(nameOk, nameOk ? findUf1BankPreset(nm) : -1);
+        help_(ctx, check.tip);
         ImGui_Spacing(ctx);
-        if (nameOk) {
-            const char* label = (existing >= 0)
-                ? "Save (overwrite)##ubp_saveas_ok" : "Save##ubp_saveas_ok";
-            if (ImGui_Button(ctx, label, nullptr, nullptr)) {
+        if (check.ok) {
+            const std::string label = std::string(check.okLabel) + "##ubp_saveas_ok";
+            if (ImGui_Button(ctx, label.c_str(), nullptr, nullptr)) {
                 saveUf1BankPreset(nm, b, mod);
                 ImGui_CloseCurrentPopup(ctx);
             }
         } else {
-            ImGui_TextDisabled(ctx, "Save");
+            ImGui_TextDisabled(ctx, check.okLabel);
         }
         ImGui_SameLine(ctx, nullptr, nullptr);
         if (ImGui_Button(ctx, "Cancel##ubp_saveas_cancel", nullptr, nullptr))
@@ -8583,13 +9036,11 @@ static void renderUf1BankMatrixModals_(ImGui_Context* ctx)
         ImGui_Spacing(ctx);
         const std::string nm = trimmed();
         const bool nameOk = !nm.empty();
-        const int  dup    = nameOk ? findUf1BankPreset(nm) : -1;
-        const bool valid  = nameOk && (dup < 0 || dup == s_uf1BankMenuIdx);
-        help_(ctx, !nameOk ? "Enter a name."
-                           : (valid ? "Rename it."
-                                    : "Another preset already has that name."));
+        const PresetNameCheck_ check =
+            bankPresetRenameCheck_(nameOk, nameOk ? findUf1BankPreset(nm) : -1, s_uf1BankMenuIdx);
+        help_(ctx, check.tip);
         ImGui_Spacing(ctx);
-        if (valid) {
+        if (check.ok) {
             if (ImGui_Button(ctx, "Rename##ubp_rename_ok", nullptr, nullptr)) {
                 renameUf1BankPreset(s_uf1BankMenuIdx, nm);
                 ImGui_CloseCurrentPopup(ctx);
@@ -8609,20 +9060,8 @@ static void renderUf1BankMatrixModals_(ImGui_Context* ctx)
     if (ImGui_BeginPopupModal(ctx, "Recall factory bank?###ufac_recall_confirm",
                               nullptr, nullptr)) {
         const Uf1BankPreset p = factoryUf1BankPresetAt(s_uf1BankMenuIdx);
-        char line[320];
-        // A factory bank owns both sets whether or not it fills both, so the
-        // line says so rather than only naming the four slots on screen.
-        if (factoryUf1BankSpills(s_uf1BankMenuIdx))
-            snprintf(line, sizeof(line),
-                "Overwrite BOTH sets of %s with the factory bank '%s'? It has "
-                "more than four keys, so Plain and Shift are both replaced.",
-                here.c_str(), p.name.c_str());
-        else
-            snprintf(line, sizeof(line),
-                "Overwrite %s with the factory bank '%s'? Its Shift set is "
-                "cleared: a curated bank is the whole bank.",
-                here.c_str(), p.name.c_str());
-        ImGui_TextWrapped(ctx, line);
+        ImGui_TextWrapped(ctx, uf1FactoryRecallText_(here, p.name,
+                                   factoryUf1BankSpills(s_uf1BankMenuIdx)).c_str());
         ImGui_Spacing(ctx);
         if (ImGui_Button(ctx, "Recall##ufac_recall_ok", nullptr, nullptr)) {
             recallFactoryUf1BankPreset(s_uf1BankMenuIdx, b, mod);
@@ -8639,11 +9078,7 @@ static void renderUf1BankMatrixModals_(ImGui_Context* ctx)
     ImGui_SetNextWindowSize(ctx, kW, 0.0, &condAlways);
     if (ImGui_BeginPopupModal(ctx, "Delete preset?###ubp_delete_confirm",
                               nullptr, nullptr)) {
-        char line[256];
-        snprintf(line, sizeof(line),
-                 "Delete preset '%s'? This cannot be undone.",
-                 uf1BankPresetAt(s_uf1BankMenuIdx).name.c_str());
-        ImGui_TextWrapped(ctx, line);
+        ImGui_TextWrapped(ctx, bankPresetDeleteText_(uf1BankPresetAt(s_uf1BankMenuIdx).name).c_str());
         ImGui_Spacing(ctx);
         if (ImGui_Button(ctx, "Delete##ubp_delete_ok", nullptr, nullptr)) {
             deleteUf1BankPreset(s_uf1BankMenuIdx);
@@ -9523,13 +9958,27 @@ const char* const kWebCapture = "web";
 struct WebCapture {
     ButtonId id = ButtonId::None;
     int layer = 0, gesture = 0, mod = 0, step = 0, row = 0;
+    SlotAddr at;   // the row's slot as the page named it: a soft-key's slot is found by this
 };
 WebCapture g_capture;
+// The same place in the store a later step adds (a soft-key's slot); always for store 0.
+bool sameSoftPlace(const SlotAddr& a, const SlotAddr& b)
+{
+    return a.store == b.store && a.layer == b.layer && a.quick == b.quick && a.bank == b.bank && a.slot == b.slot;
+}
 bool captureIs(const EditCtx& c, const SlotAddr& at, int step, int row)
 {
     return g_kbCapturePrefix == kWebCapture && g_capture.id == c.id && g_capture.layer == c.layer
-        && g_capture.gesture == at.gesture && g_capture.mod == at.mod && g_capture.step == step && g_capture.row == row;
+        && g_capture.gesture == at.gesture && g_capture.mod == at.mod && g_capture.step == step && g_capture.row == row
+        && sameSoftPlace(g_capture.at, at);
 }
+
+// A soft-key's slot (SlotAddr::store 1 and 2) is not in a control's binding: it
+// is reached through these (webui/BindingsBackend_SoftKeys.h, the section after
+// this one). editSoftSlot: `fn` gets the slot and says whether it changed it.
+bool editSoftSlot(const SlotAddr& at, const std::function<bool(uf8::bindings::ActionSlot&, const EditCtx&)>& fn);
+bool readSoftStep(const SlotAddr& at, int step, uf8::bindings::ActionStep& out, EditCtx& c);
+bool softSlotShown(const SlotAddr& at);
 
 // ---- which slots the editor shows ----
 // The slot an address names, or nullptr when the editor does not show it for
@@ -9567,6 +10016,16 @@ ActionPickDest_ pickDest(const EditCtx& c, const SlotAddr& at, int step)
     d.modIdx        = at.mod;
     d.stepIdx       = step;
     d.isDoublePress = at.gesture == 2;
+    // A soft-key's slot: what REAPER's action list returns goes to its store.
+    if (at.store == 1) {
+        d.uqLayer   = at.layer;
+        d.uqQuick   = at.quick;
+        d.uqSubBank = at.bank;
+        d.uqSlot    = at.slot;
+    } else if (at.store == 2) {
+        d.uf1Bank = at.bank;
+        d.uf1Slot = at.slot;
+    }
     return d;
 }
 const char* const* sslLabels(const BuiltinParamField_& pf)
@@ -9628,6 +10087,10 @@ void editBinding(const std::string& control, Fn&& fn)
 template <class Fn>
 void editSlot(const SlotAddr& at, Fn&& fn)
 {
+    if (at.store != 0) {
+        editSoftSlot(at, fn);
+        return;
+    }
     editBinding(at.control, [&](uf8::bindings::Binding& bd, const EditCtx& c) {
         uf8::bindings::ActionSlot* s = slotAt(bd, c.id, at);
         return s && fn(*s, c);
@@ -9639,7 +10102,8 @@ void editStep(const SlotAddr& at, int step, Fn&& fn)
     editSlot(at, [&](uf8::bindings::ActionSlot& s, const EditCtx& c) {
         if (step < 0 || step >= stepsShown(s, at)) return false;
         uf8::bindings::ActionStep& st = uf8::bindings::stepAt(s, step);
-        return fn(st, stepFields_(st, /*withLabel*/ true), c);
+        // A soft-key carries ONE label for the whole key, above its picker.
+        return fn(st, stepFields_(st, /*withLabel*/ at.store == 0), c);
     });
 }
 template <class Fn>
@@ -9667,7 +10131,9 @@ void editLedOverride(const SlotAddr& at, Fn&& fn)
 {
     editSlot(at, [&](uf8::bindings::ActionSlot& s, const EditCtx&) {
         if (!isChain(at)) return false;
-        if (!slotOffersLedOverride_(uf8::bindings::stepCount(s), at.mod, at.gesture == 1, /*withLedOverride*/ true)) return false;
+        // Never on a soft-key's slot: its editor has the LED rows of its own.
+        if (!slotOffersLedOverride_(uf8::bindings::stepCount(s), at.mod, at.gesture == 1, /*withLedOverride*/ at.store == 0))
+            return false;
         return fn(s.led);
     });
 }
@@ -9675,6 +10141,7 @@ void editLedOverride(const SlotAddr& at, Fn&& fn)
 bool readStep(const SlotAddr& at, int step, uf8::bindings::ActionStep& out, EditCtx& c)
 {
     using namespace uf8::bindings;
+    if (at.store != 0) return readSoftStep(at, step, out, c);
     c = editCtx();
     if (c.kind != kEditKey_ || at.control != toName(c.id)) return false;
     Binding bd = getBinding(c.layer, c.id);
@@ -9721,13 +10188,19 @@ void landCapturedKey(const char* nm, bool ctrl, bool alt, bool shift, bool cmd)
 {
     using namespace uf8::bindings;
     if (g_kbCapturePrefix != kWebCapture) return;
-    const EditCtx c = editCtx();
-    if (c.kind != kEditKey_ || c.id != g_capture.id || c.layer != g_capture.layer) return;
     const WebCapture cap = g_capture;
     SlotAddr at;
-    at.control = toName(c.id);
-    at.gesture = cap.gesture;
-    at.mod     = cap.mod;
+    if (cap.at.store != 0) {
+        // A soft-key's row: while its editor shows that slot.
+        if (!softSlotShown(cap.at)) return;
+        at = cap.at;
+    } else {
+        const EditCtx c = editCtx();
+        if (c.kind != kEditKey_ || c.id != g_capture.id || c.layer != g_capture.layer) return;
+        at.control = toName(c.id);
+        at.gesture = cap.gesture;
+        at.mod     = cap.mod;
+    }
     g_kbCapturePrefix.clear();
     editKeys(at, cap.step, [&](std::vector<keymacro::MacroEntry>& rows) {
         if (cap.row < 0 || cap.row >= static_cast<int>(rows.size())) return false;
@@ -9871,7 +10344,8 @@ void editorTick()
 {
     using namespace uf8::bindings;
     const EditCtx c = editCtx();
-    if (c.kind != kEditKey_) return;
+    // A key's editor, or one of the two that edit a soft-key's slot.
+    if (c.kind != kEditKey_ && c.kind != kEditSoftKey_ && c.kind != kEditUf1Soft_) return;
     // The capture's poll: the keys drawKeyboardChordField gets from the OS, with
     // the modifiers the OS has down. Every other key comes from the page
     // (captureKey), whose own modifiers go with it.
@@ -9884,6 +10358,7 @@ void editorTick()
             landCapturedKey(nm, ctrl, alt, shift, cmd);
         }
     }
+    if (c.kind != kEditKey_) return;
     Binding bd = getBinding(c.layer, c.id);
     const std::string labelActionBefore = actionIdentity_(bd.shortPress[static_cast<int>(Modifier::Plain)]);
     if (settle(bd, c.id)) commitBindingEdit_(c.layer, c.id, bd, labelActionBefore);
@@ -10279,6 +10754,7 @@ void toggleKeyCapture(const SlotAddr& at, int step, int row)
     g_capture.mod     = at.mod;
     g_capture.step    = step;
     g_capture.row     = row;
+    g_capture.at      = at;
     g_kbCapturePrefix = kWebCapture;
 }
 
@@ -10453,6 +10929,1718 @@ void setMidiData2(const SlotAddr& at, int step, int value)
 
 } // namespace bindweb
 
+// ---- for the web settings window: the soft-keys (webui/BindingsBackend_SoftKeys.h) ----
+// The two soft-key matrices, their right-click menus with the dialogs those
+// open, and the three editors of a soft-key and its bank, as plain values and
+// as one function per thing a widget does. Every rule is one of the functions
+// the ImGui pane calls too ("the soft-key editors' rules", "the soft-key
+// matrices' rules" above). A soft-key's ACTION goes through the section above:
+// its slot is a SlotAddr of store 1 or 2 (editSoftSlot, readSoftStep).
+static_assert(uf8::bindweb::kBankNameMaxBytes == uf8::bindweb::kLabelMaxBytes,
+              "the ImGui fields of a bank's, a set's and a preset's name hold 63 bytes, as a label's");
+
+namespace bindweb {
+
+namespace {
+
+// Where the pane's soft-key parts are: the control the editor is on, and the
+// bank the surface is on, which is the bank that is edited.
+struct SoftPlace {
+    int      kind  = kEditNone_;
+    ButtonId id    = ButtonId::None;
+    int      mod   = 0;                 // the set that is edited
+    int      layer = -1, quick = -1;    // UF8: the set the surface is on, as layer and Quick
+    int      sub   = -1;                // UF8: the bank the surface is on
+    int      cell  = -1;                // UF8: the bank of the picked bank key (the bank cell's editor)
+    int      bank  = -1;                // UF1: the bank the surface is on, as the store counts it
+    int      slot  = -1;                // the picked key: 0-7 of a UF8 bank, 0-3 of a UF1 bank
+};
+SoftPlace softPlace()
+{
+    using namespace uf8::bindings;
+    SoftPlace p;
+    const EditCtx c = editCtx();
+    p.kind  = c.kind;
+    p.id    = c.id;
+    p.mod   = g_slotEditModIdx;
+    // What drawBindings derives: the Quick layer, its engaged Quick, the bank.
+    p.layer = getQuickLayer();
+    p.quick = (p.layer >= 0 && p.layer <= 2) ? reasixty_engagedQuickFor(p.layer) : -1;
+    p.sub   = reasixty_softkeyCurrentBank();
+    p.bank  = uf1EditLiveBank_();
+    if (c.kind == kEditSoftKey_)       p.slot = static_cast<int>(c.id) - static_cast<int>(ButtonId::TopSoftKey1);
+    else if (c.kind == kEditBankCell_) p.cell = subBankIndexOf_(c.id);
+    else if (c.kind == kEditUf1Soft_)  p.slot = static_cast<int>(c.id) - static_cast<int>(ButtonId::Uf1DisplaySoft1);
+    return p;
+}
+bool uf8SetOk(const SoftPlace& p) { return p.layer >= 0 && p.layer <= 2 && p.quick >= 0 && p.quick <= 2; }
+// The bank whose settings a UF8 editor shows: the bank key's own, else the one
+// the surface is on.
+int settingsBank(const SoftPlace& p) { return p.kind == kEditBankCell_ ? p.cell : p.sub; }
+bool uf8EditorOk(const SoftPlace& p)
+{
+    if (p.kind != kEditSoftKey_ && p.kind != kEditBankCell_) return false;
+    const int sb = settingsBank(p);
+    return uf8SetOk(p) && sb >= 0 && sb <= 5;
+}
+
+// The UF8 slot editor gets as far as the key: not on a key the SSL plug-in
+// fixes, and not over a bank that computes its keys.
+bool uf8KeyShown(const SoftPlace& p)
+{
+    using namespace uf8::bindings;
+    if (p.kind != kEditSoftKey_ || !uf8EditorOk(p) || p.slot < 0 || p.slot >= kSlotsPerSubBank) return false;
+    if (uf8SlotSsl_(p.layer, p.quick, p.sub, p.slot, p.mod).ends) return false;
+    const Uf8SlotDyn_ dyn = uf8SlotDyn_(p.layer, p.quick, p.sub, p.mod);
+    return !(dyn.effective != DynamicBankKind::None && dyn.ends);
+}
+bool uf1PlaceOk(const SoftPlace& p)
+{
+    using namespace uf8::bindings;
+    return p.kind == kEditUf1Soft_ && p.bank >= 0 && p.bank < kUf1SoftBankStore && p.slot >= 0 && p.slot < kUf1SoftBankSlots;
+}
+// ⇨ THE SLOTS ARE DEAD ONLY WHERE THIS SET IS ITSELF THE BANK: the set's OWN
+// kind, so "this set takes Plain's bank" still has its key editor.
+bool uf1KeyShown(const SoftPlace& p)
+{
+    using namespace uf8::bindings;
+    return uf1PlaceOk(p) && getUf1SoftBankDynamic(p.bank, p.mod) == DynamicBankKind::None;
+}
+// The picked key's slot in the set that is edited, as the page names it.
+SlotAddr softAddr(const SoftPlace& p)
+{
+    SlotAddr at;
+    at.control = uf8::bindings::toName(p.id);
+    at.gesture = 0;
+    at.mod     = p.mod;
+    if (p.kind == kEditSoftKey_) {
+        at.store = 1;
+        at.layer = p.layer;
+        at.quick = p.quick;
+        at.bank  = p.sub;
+        at.slot  = p.slot;
+    } else {
+        at.store = 2;
+        at.bank  = p.bank;
+        at.slot  = p.slot;
+    }
+    return at;
+}
+// The pane shows the key editor for exactly this slot. A message for any other
+// is dropped: a press on a surface may have moved the bank, the key or the set
+// since the page built it.
+bool placeShows(const SoftPlace& p, const SlotAddr& at)
+{
+    if (at.store == 1 ? !uf8KeyShown(p) : at.store == 2 ? !uf1KeyShown(p) : true) return false;
+    const SlotAddr now = softAddr(p);
+    return at.control == now.control && at.gesture == now.gesture && at.mod == now.mod && sameSoftPlace(at, now);
+}
+// What the section above takes for "the control": the id the ImGui slot editors
+// hand their picker. None for a UF8 soft-key (builtinDeviceForId(None) is the
+// UF8), a UF1 key for a UF1 one, so its uf1_* built-ins are offered.
+EditCtx softEditCtx(const SoftPlace& p)
+{
+    EditCtx c;
+    c.kind  = p.kind;
+    c.layer = -1;
+    c.id    = (p.kind == kEditUf1Soft_) ? ButtonId::Uf1DisplaySoft1 : ButtonId::None;
+    return c;
+}
+
+// `fn` gets the key's binding and says whether it changed it; a change is
+// stored the way its ImGui editor stores it.
+template <class Fn>
+void editSoftKey(const SlotAddr& at, Fn&& fn)
+{
+    using namespace uf8::bindings;
+    const SoftPlace p = softPlace();
+    if (!placeShows(p, at)) return;
+    if (at.store == 1) {
+        Binding bd = getUserQuickSlot(p.layer, p.quick, p.sub, p.slot);
+        if (!fn(bd, p)) return;
+        setUserQuickSlot(p.layer, p.quick, p.sub, p.slot, bd);
+    } else {
+        Binding bd = getUf1SoftBankSlot(p.bank, p.slot);
+        // The label follows the PLAIN slot's action and nothing else.
+        const std::string labelActionBefore = actionIdentity_(bd.shortPress[static_cast<int>(Modifier::Plain)]);
+        if (!fn(bd, p)) return;
+        commitUf1SoftKey_(p.bank, p.slot, bd, labelActionBefore);
+    }
+}
+bool editSoftSlot(const SlotAddr& at, const std::function<bool(uf8::bindings::ActionSlot&, const EditCtx&)>& fn)
+{
+    bool changed = false;
+    editSoftKey(at, [&](uf8::bindings::Binding& bd, const SoftPlace& p) {
+        changed = fn(bd.shortPress[p.mod], softEditCtx(p));
+        return changed;
+    });
+    return changed;
+}
+bool readSoftStep(const SlotAddr& at, int step, uf8::bindings::ActionStep& out, EditCtx& c)
+{
+    using namespace uf8::bindings;
+    const SoftPlace p = softPlace();
+    if (!placeShows(p, at)) return false;
+    const Binding bd = (at.store == 1) ? getUserQuickSlot(p.layer, p.quick, p.sub, p.slot)
+                                       : getUf1SoftBankSlot(p.bank, p.slot);
+    const ActionSlot& s = bd.shortPress[p.mod];
+    if (step < 0 || step >= stepCount(s)) return false;
+    out = stepAt(s, step);
+    c   = softEditCtx(p);
+    return true;
+}
+bool softSlotShown(const SlotAddr& at) { return placeShows(softPlace(), at); }
+
+// ---- small views ----
+ModSets modSets()
+{
+    ModSets v;
+    for (const char* name : kModifierName_) v.names.push_back(name);
+    v.current = g_slotEditModIdx;
+    return v;
+}
+DragText dragText(const std::string& what)
+{
+    using uf8::bindings::SoftKeyDrop;
+    return {softKeyDragTextFor_(SoftKeyDrop::Swap, what), softKeyDragTextFor_(SoftKeyDrop::Copy, what)};
+}
+bool copyKeyIsCmd() { return softKeyDropFor_(/*cmd*/ true, /*alt*/ false) == uf8::bindings::SoftKeyDrop::Copy; }
+std::vector<int> ledPalette()
+{
+    std::vector<int> out;
+    int n = 0;
+    const uf8::PaletteRgb* palette = uf8::selPaletteRgb(&n);
+    for (int i = 0; i < n; ++i) out.push_back((int(palette[i].r) << 16) | (int(palette[i].g) << 8) | int(palette[i].b));
+    return out;
+}
+
+// ---- what the web window keeps for itself ----
+// As the ImGui pane's statics (s_bankRen*, s_bankCtx*, s_uf1BankRen*,
+// s_uf1BankCtx*): which bank's name is being typed and which bank the menu is
+// about. Its own, so the two windows do not move each other's menu.
+struct {
+    int l = -1, q = -1, sb = -1, mod = -1, set = 0;
+    std::string text;
+} g_bankRename;
+struct {
+    int bank = -1, mod = -1;
+    std::string text;
+} g_uf1Rename;
+struct {
+    int  l = -1, q = -1, sb = -1, set = 0;
+    bool filled = false;
+} g_bankMenu;
+struct {
+    int  bank = -1, mod = 0;
+    bool filled = false;
+} g_uf1Menu;
+
+// The set a UF8 menu or dialog works on is the one shown now; the UF1's is the
+// one the menu was opened on.
+int menuMod(int surface) { return surface == kBanksUf8 ? g_slotEditModIdx : g_uf1Menu.mod; }
+bool menuValid(int surface)
+{
+    return surface == kBanksUf8 ? g_bankMenu.l >= 0 : surface == kBanksUf1 ? g_uf1Menu.bank >= 0 : false;
+}
+std::string menuHere(int surface)
+{
+    return surface == kBanksUf8 ? bankCellLabel_(g_bankMenu.set, g_bankMenu.sb, g_slotEditModIdx)
+                                : uf1BankCellLabel_(g_uf1Menu.bank, g_uf1Menu.mod);
+}
+int presetCount(int surface)
+{
+    return surface == kBanksUf8 ? uf8::bindings::bankPresetCount() : uf8::bindings::uf1BankPresetCount();
+}
+bool presetOk(int surface, int preset) { return menuValid(surface) && preset >= 0 && preset < presetCount(surface); }
+int factoryCount(int surface)
+{
+    return surface == kBanksUf8 ? uf8::bindings::factoryBankPresetCount() : uf8::bindings::factoryUf1BankPresetCount();
+}
+bool factoryOk(int surface, int bank) { return menuValid(surface) && bank >= 0 && bank < factoryCount(surface); }
+int findPreset(int surface, const std::string& name)
+{
+    return surface == kBanksUf8 ? uf8::bindings::findBankPreset(name) : uf8::bindings::findUf1BankPreset(name);
+}
+template <size_t N>
+bool kindListed(const uf8::bindings::DynamicBankKind (&list)[N], uf8::bindings::DynamicBankKind k)
+{
+    for (const auto e : list)
+        if (e == k) return true;
+    return false;
+}
+
+// ---- a dynamic bank's settings ----
+// The part every surface has: the gestures, the colours, the Selection Sets' line.
+void kindSettings(DynSettings& v, uf8::bindings::DynamicBankKind cur, const BankGestureFlags_& flags)
+{
+    using uf8::bindings::DynamicBankKind;
+    auto rows = [&](int (*opOf)(int), int ops) {
+        for (int g = 0; g < 5; ++g) {
+            const int op = opOf(g);
+            v.gestureRows.push_back({kBankGestureNames_[g], bankGestureBlocked_(g, flags), (op >= 0 && op < ops) ? op : 0});
+        }
+    };
+    if (cur == DynamicBankKind::FxBank) {
+        v.gestures     = 1;
+        v.gesturesNote = kFxBankGesturesNote_;
+        for (const char* op : kFxBankOpNames_) v.gestureOps.push_back(op);
+        rows(reasixty_fxBankOp, 9);
+    } else if (cur == DynamicBankKind::ParamGroups) {
+        v.gestures         = 2;
+        v.gesturesTip      = kPgBankGesturesTip_;
+        v.gesturesTipAfter = kPgBankGesturesTipAfter_;
+        for (const char* op : kPgBankOpNames_) v.gestureOps.push_back(op);
+        rows(reasixty_pgBankOp, 3);
+    } else if (cur == DynamicBankKind::TrackColours) {
+        for (int i = 0; i < 8; ++i)
+            v.colours.push_back({static_cast<int>(reasixty_trackBankColour(i) & 0xFFFFFFu), reasixty_trackBankColourName(i)});
+    } else if (cur == DynamicBankKind::SelectionSets) {
+        v.note = kSelsetBankGestures_;
+    }
+}
+// drawDynamicBankSettings_ for a UF8 bank.
+DynSettings uf8DynSettings(int layer, int quick, int sub, int mod)
+{
+    using namespace uf8::bindings;
+    DynSettings v;
+    const DynamicBankKind cur = getSubBankDynamic(layer, quick, sub, mod);
+    if (dynKindPages_(cur)) {
+        v.pageWith = true;
+        for (const char* name : kDynPageCtrlNames_) v.pageControls.push_back(name);
+        const int ctrl = reasixty_dynBankCtrl(static_cast<int>(cur));
+        v.pageControl = (ctrl >= 0 && ctrl < 5) ? ctrl : 0;
+        if (cur == DynamicBankKind::Lanes) v.pageTip = kLaneBankGestures_;
+    }
+    if (const int shadowed = dynShadowedKeys_(layer, quick, sub, mod); shadowed > 0)
+        v.leftoverWarning = dynShadowedWarning_(shadowed);
+    kindSettings(v, cur, uf8BankGestureFlags_(layer, quick, sub, mod));
+    if (cur == DynamicBankKind::DynaMountPresets) v.tip = kDynaPresetGestures_;
+    return v;
+}
+
+// ---- a soft-key ----
+// A soft-key's slot: the chain of steps and nothing else (no LED override, no
+// repeat; the slot editors pass withLedOverride = false).
+Slot softSlotView(const uf8::bindings::ActionSlot& s, const SoftPlace& p)
+{
+    using namespace uf8::bindings;
+    Slot v;
+    v.addr  = softAddr(p);
+    v.empty = (s.type == ActionType::Noop || s.action.empty());
+    v.chain = true;
+    const EditCtx c = softEditCtx(p);
+    const int n = stepCount(s);
+    for (int i = 0; i < n; ++i) v.steps.push_back(stepView(stepAt(s, i), c, v.addr, i));
+    return v;
+}
+KeyEdit keyView(const uf8::bindings::Binding& bd, const SoftPlace& p)
+{
+    using namespace uf8::bindings;
+    KeyEdit k;
+    k.label           = softKeyLabelShown_(bd, p.mod);
+    k.behaviorOffered = bindingOffersPressChoice_(bd);
+    for (const char* label : kPressModeLabels_) k.behaviors.push_back(label);
+    k.behavior = static_cast<int>(pressModeOf(bd));
+    k.slot     = softSlotView(bd.shortPress[p.mod], p);
+    const SoftKeyLed_ led = softKeyLedShown_(bd, p.mod);
+    k.ledActive     = look(led.act, led.actBri);
+    k.ledInactive   = look(led.ina, led.inaBri);
+    k.followOffered = softKeyLedIsOwn_(bd, p.mod);
+    k.showWhenEmpty = bd.ledShowWhenEmpty;
+    k.palette       = ledPalette();
+    return k;
+}
+
+} // namespace
+
+// ---- the two sets ----
+void softKeysTick(bool typing)
+{
+    // The surface's modifier moves the edit set wherever you are in the pane.
+    bankModifierEdge_(typing, &g_slotEditModIdx);
+    // A UF1 bank that is being renamed shows on the panel for as long as its
+    // field is there.
+    if (g_uf1Rename.bank >= 0 && g_uf1Rename.mod == g_slotEditModIdx && editCtx().kind == kEditUf1Soft_)
+        previewUf1BankName_(g_uf1Rename.bank, g_uf1Rename.mod, g_uf1Rename.text.c_str());
+}
+
+void setModSet(int set)
+{
+    if (set >= 0 && set < uf8::bindings::kSoftKeyModifierSets) g_slotEditModIdx = set;
+}
+
+// ---- the UF8's matrix ----
+SetMatrix setMatrix()
+{
+    using namespace uf8::bindings;
+    SetMatrix v;
+    const SoftPlace p = softPlace();
+    if (p.kind != kEditSoftKey_ && p.kind != kEditBankCell_) return v;
+    // Only on the UF8's tab; the line under it goes with the picked key.
+    v.shown = deviceTab() == 0;
+    v.sets  = modSets();
+    v.copyKeyIsCmd = copyKeyIsCmd();
+    v.head.push_back(kSetMatrixSetHead_);
+    for (const char* name : kBankSbName_) v.head.push_back(name);
+    for (int setNo = 1; setNo <= kSoftKeySetCount; ++setNo) {
+        int sl = 0, sq = 0;
+        if (!softKeySetToLayerQuick(setNo, sl, sq)) continue;
+        SetRow row;
+        row.number = setNo;
+        row.name   = getSoftKeySetName(setNo);
+        row.hint   = softKeySetLabel_(setNo);
+        if (softKeySetMovable_(setNo)) row.drag = dragText(softKeySetLabel_(setNo));
+        for (int c = 0; c < 6; ++c) {
+            const SetMatrixCell_ cell = setMatrixCell_(setNo, sl, sq, c, p.mod, p.layer, p.quick, p.sub);
+            SetCell out;
+            out.text = cell.text;
+            out.here = cell.here;
+            out.drop = !cell.sslSet;
+            if (cell.draggable) out.drag = dragText(bankCellLabel_(setNo, c, p.mod));
+            row.cells.push_back(out);
+        }
+        v.rows.push_back(row);
+    }
+    // The field is there while the set it was opened on is the one shown.
+    if (g_bankRename.l >= 0 && g_bankRename.mod == p.mod) {
+        v.rename.on   = true;
+        v.rename.set  = g_bankRename.set;
+        v.rename.bank = g_bankRename.sb;
+        v.rename.text = g_bankRename.text;
+        v.rename.hint = kBankRenameHint_;
+    }
+    if (const char* notice = uf8MatrixDynNotice_(p.layer, p.quick, p.sub, p.mod)) v.notice = notice;
+    return v;
+}
+
+void setSetName(int set, const std::string& name)
+{
+    if (set < 1 || set > uf8::bindings::kSoftKeySetCount) return;
+    uf8::bindings::setSoftKeySetName(set, fieldText(name, kBankNameMaxBytes));
+}
+
+void pickBank(int set, int bank)
+{
+    int l = 0, q = 0;
+    if (!uf8::bindings::softKeySetToLayerQuick(set, l, q) || bank < 0 || bank > 5) return;
+    reasixty_engageSoftKeyBank(l, q, bank);
+}
+
+void beginBankRename(int set, int bank)
+{
+    int l = 0, q = 0;
+    if (!uf8::bindings::softKeySetToLayerQuick(set, l, q) || bank < 0 || bank > 5) return;
+    g_bankRename.l   = l;
+    g_bankRename.q   = q;
+    g_bankRename.sb  = bank;
+    g_bankRename.mod = g_slotEditModIdx;
+    g_bankRename.set = set;
+    // The bank's OWN name: empty means unnamed.
+    g_bankRename.text = uf8::bindings::getSubBankName(l, q, bank, g_slotEditModIdx);
+}
+
+void endBankRename(bool commit, const std::string& text)
+{
+    if (g_bankRename.l < 0) return;
+    // Empty puts the default name back, which is also how you undo a name.
+    if (commit && g_bankRename.mod == g_slotEditModIdx)
+        uf8::bindings::setSubBankName(g_bankRename.l, g_bankRename.q, g_bankRename.sb, g_slotEditModIdx,
+                                      fieldText(text, kBankNameMaxBytes));
+    g_bankRename.l = g_bankRename.q = g_bankRename.sb = -1;
+}
+
+void dropBankOn(int fromSet, int fromBank, int toSet, int toBank, bool alt, bool cmd)
+{
+    using namespace uf8::bindings;
+    int fl = 0, fq = 0, tl = 0, tq = 0;
+    if (!softKeySetToLayerQuick(fromSet, fl, fq) || !softKeySetToLayerQuick(toSet, tl, tq)) return;
+    if (fromBank < 0 || fromBank > 5 || toBank < 0 || toBank > 5) return;
+    const SoftPlace p = softPlace();
+    // What can be dragged, and where it can land, is the cell's own answer.
+    if (!setMatrixCell_(fromSet, fl, fq, fromBank, p.mod, p.layer, p.quick, p.sub).draggable) return;
+    if (setMatrixCell_(toSet, tl, tq, toBank, p.mod, p.layer, p.quick, p.sub).sslSet) return;
+    dropBankAndEngage_(fl, fq, fromBank, tl, tq, toBank, p.mod, softKeyDropFor_(cmd, alt));
+}
+
+void dropSetOn(int fromSet, int toSet, bool alt, bool cmd)
+{
+    using namespace uf8::bindings;
+    if (fromSet < 1 || fromSet > kSoftKeySetCount || toSet < 1 || toSet > kSoftKeySetCount) return;
+    if (!softKeySetMovable_(fromSet) || !softKeySetMovable_(toSet)) return;
+    dropSoftKeySet(fromSet, toSet, softKeyDropFor_(cmd, alt));
+}
+
+bool openBankMenu(int set, int bank)
+{
+    int l = 0, q = 0;
+    if (!uf8::bindings::softKeySetToLayerQuick(set, l, q) || bank < 0 || bank > 5) return false;
+    const SoftPlace p = softPlace();
+    const bool filled = setMatrixCell_(set, l, q, bank, p.mod, p.layer, p.quick, p.sub).filled;
+    // ⇨ THE RIGHT-CLICK ENGAGES THE CELL FIRST, so the bank you are working on
+    // is the bank the surface is showing.
+    reasixty_engageSoftKeyBank(l, q, bank);
+    g_bankMenu.l      = l;
+    g_bankMenu.q      = q;
+    g_bankMenu.sb     = bank;
+    g_bankMenu.set    = set;
+    g_bankMenu.filled = filled;
+    return true;
+}
+
+// ---- the UF1's matrix ----
+void pickUf1Key(int bank, int slot)
+{
+    using namespace uf8::bindings;
+    if (bank < 0 || bank >= kUf1SoftBankCount || slot < 0 || slot >= kUf1SoftBankSlots) return;
+    uf1EditSetLiveBank_(uf1EditBankBase_() + bank);
+    g_sel = static_cast<ButtonId>(static_cast<int>(ButtonId::Uf1DisplaySoft1) + slot);
+}
+
+void beginUf1BankRename(int bank)
+{
+    using namespace uf8::bindings;
+    if (bank < 0 || bank >= kUf1SoftBankCount) return;
+    const int b = uf1EditBankBase_() + bank;
+    // The double-click ENGAGES the bank first, so the panel and the editor are
+    // talking about the bank being typed into.
+    uf1EditSetLiveBank_(b);
+    g_uf1Rename.bank = b;
+    g_uf1Rename.mod  = g_slotEditModIdx;
+    // The bank's OWN name, not the display name: empty means unnamed.
+    g_uf1Rename.text = getUf1SoftBankName(b, g_slotEditModIdx);
+}
+
+void typeUf1BankRename(const std::string& text)
+{
+    if (g_uf1Rename.bank < 0 || g_uf1Rename.mod != g_slotEditModIdx) return;
+    g_uf1Rename.text = fieldText(text, kBankNameMaxBytes);
+    previewUf1BankName_(g_uf1Rename.bank, g_uf1Rename.mod, g_uf1Rename.text.c_str());
+}
+
+void endUf1BankRename(bool commit, const std::string& text)
+{
+    if (g_uf1Rename.bank < 0) return;
+    if (commit && g_uf1Rename.mod == g_slotEditModIdx)
+        commitUf1BankName_(g_uf1Rename.bank, g_slotEditModIdx, fieldText(text, kBankNameMaxBytes).c_str());
+    g_uf1Rename.bank = -1;
+}
+
+void dropUf1BankOn(int fromBank, int toBank, bool alt, bool cmd)
+{
+    using namespace uf8::bindings;
+    if (fromBank < 0 || fromBank >= kUf1SoftBankCount || toBank < 0 || toBank >= kUf1SoftBankCount) return;
+    const int from = uf1EditBankBase_() + fromBank, to = uf1EditBankBase_() + toBank;
+    if (!uf1BankMenuFilled_(from, g_slotEditModIdx)) return;
+    dropUf1BankAndEngage_(from, to, g_slotEditModIdx, softKeyDropFor_(cmd, alt));
+}
+
+void dropUf1KeyOn(int fromBank, int fromSlot, int toBank, int toSlot, bool alt, bool cmd)
+{
+    using namespace uf8::bindings;
+    if (fromBank < 0 || fromBank >= kUf1SoftBankCount || toBank < 0 || toBank >= kUf1SoftBankCount) return;
+    if (fromSlot < 0 || fromSlot >= kUf1SoftBankSlots || toSlot < 0 || toSlot >= kUf1SoftBankSlots) return;
+    const int from = uf1EditBankBase_() + fromBank, to = uf1EditBankBase_() + toBank;
+    const int mod  = g_slotEditModIdx;
+    // A computed bank has no key to move and none to land on.
+    const Uf1MatrixCell_ src = uf1MatrixCell_(from, fromSlot, mod);
+    if (src.dynamic || !src.hasContent || uf1MatrixCell_(to, toSlot, mod).dynamic) return;
+    if (dropUf1KeyAndEngage_(from, fromSlot, to, toSlot, mod, softKeyDropFor_(cmd, alt)))
+        g_sel = static_cast<ButtonId>(static_cast<int>(ButtonId::Uf1DisplaySoft1) + toSlot);
+}
+
+bool openUf1BankMenu(int bank, int slot)
+{
+    using namespace uf8::bindings;
+    if (bank < 0 || bank >= kUf1SoftBankCount || slot < -1 || slot >= kUf1SoftBankSlots) return false;
+    const int b = uf1EditBankBase_() + bank;
+    // ⇨ THE RIGHT-CLICK ENGAGES THE BANK FIRST; on a cell it picks the key too,
+    // which keeps the editor below pointing at what was clicked.
+    uf1EditSetLiveBank_(b);
+    if (slot >= 0) g_sel = static_cast<ButtonId>(static_cast<int>(ButtonId::Uf1DisplaySoft1) + slot);
+    g_uf1Menu.bank   = b;
+    g_uf1Menu.mod    = g_slotEditModIdx;
+    g_uf1Menu.filled = uf1BankMenuFilled_(b, g_slotEditModIdx);
+    return true;
+}
+
+// ---- the menu of a bank ----
+BankMenu bankMenu(int surface)
+{
+    using namespace uf8::bindings;
+    BankMenu m;
+    if (!menuValid(surface)) return m;
+    const int mod = menuMod(surface);
+    m.valid = true;
+    m.title = menuHere(surface);
+    DynamicBankKind cur = DynamicBankKind::None;
+    if (surface == kBanksUf8) {
+        m.canCopy = m.canClear = g_bankMenu.filled;
+        m.pasteLabel        = bankPasteLabel_(bankClipboardLabel());
+        m.canPaste          = bankClipboardFull();
+        m.clipboardBothSets = bankClipboardHasShift();
+        m.dynamicOffered    = bankOffersDynamic_(g_bankMenu.l, g_bankMenu.q, g_bankMenu.sb);
+        cur = getSubBankDynamic(g_bankMenu.l, g_bankMenu.q, g_bankMenu.sb, mod);
+        for (int i = 0; i < bankPresetCount(); ++i) {
+            const SoftKeyBankPreset p = bankPresetAt(i);
+            m.presets.push_back({p.name, bankPresetMenuLabel_(p.name, bankPresetSpills(i))});
+        }
+        for (int i = 0; i < factoryBankPresetCount(); ++i)
+            m.factory.push_back(bankPresetMenuLabel_(bankFacDisplay_(factoryBankPresetAt(i).name), factoryBankSpills(i)));
+        m.loadSetOffered = true;
+    } else {
+        m.canCopy = m.canClear = g_uf1Menu.filled;
+        m.pasteLabel        = bankPasteLabel_(uf1BankClipboardLabel());
+        m.canPaste          = uf1BankClipboardFull();
+        m.clipboardBothSets = uf1BankClipboardHasShift();
+        cur = getUf1SoftBankDynamic(g_uf1Menu.bank, mod);
+        for (int i = 0; i < uf1BankPresetCount(); ++i) {
+            const Uf1BankPreset p = uf1BankPresetAt(i);
+            m.presets.push_back({p.name, bankPresetMenuLabel_(p.name, uf1BankPresetSpills(i))});
+        }
+        for (int i = 0; i < factoryUf1BankPresetCount(); ++i)
+            m.factory.push_back(bankPresetMenuLabel_(factoryUf1BankPresetAt(i).name, factoryUf1BankSpills(i)));
+    }
+    m.kind = static_cast<int>(cur);
+    if (m.dynamicOffered)
+        for (const auto k : kBankMenuDynKinds_)
+            if (dynKindOffered_(k, cur)) m.kinds.push_back({dynKindLabelForSet_(k, mod), static_cast<int>(k)});
+    return m;
+}
+
+void menuRename(int surface)
+{
+    using namespace uf8::bindings;
+    if (!menuValid(surface)) return;
+    if (surface == kBanksUf8) {
+        g_bankRename.l    = g_bankMenu.l;
+        g_bankRename.q    = g_bankMenu.q;
+        g_bankRename.sb   = g_bankMenu.sb;
+        g_bankRename.set  = g_bankMenu.set;
+        g_bankRename.mod  = g_slotEditModIdx;
+        g_bankRename.text = getSubBankName(g_bankMenu.l, g_bankMenu.q, g_bankMenu.sb, g_slotEditModIdx);
+    } else {
+        g_uf1Rename.bank = g_uf1Menu.bank;
+        g_uf1Rename.mod  = g_uf1Menu.mod;
+        g_uf1Rename.text = getUf1SoftBankName(g_uf1Menu.bank, g_uf1Menu.mod);
+    }
+}
+
+void menuCopy(int surface)
+{
+    using namespace uf8::bindings;
+    if (!menuValid(surface)) return;
+    if (surface == kBanksUf8) {
+        if (g_bankMenu.filled) copyBankToClipboard(g_bankMenu.l, g_bankMenu.q, g_bankMenu.sb, menuMod(surface), menuHere(surface));
+    } else if (g_uf1Menu.filled) {
+        copyUf1BankToClipboard(g_uf1Menu.bank, g_uf1Menu.mod, menuHere(surface));
+    }
+}
+
+void menuCut(int surface)
+{
+    if (!menuValid(surface)) return;
+    if (surface == kBanksUf8) {
+        if (g_bankMenu.filled) cutBank_(g_bankMenu.l, g_bankMenu.q, g_bankMenu.sb, menuMod(surface), menuHere(surface));
+    } else if (g_uf1Menu.filled) {
+        cutUf1Bank_(g_uf1Menu.bank, g_uf1Menu.mod, menuHere(surface));
+    }
+}
+
+void menuPaste(int surface)
+{
+    using namespace uf8::bindings;
+    if (!menuValid(surface)) return;
+    if (surface == kBanksUf8) {
+        if (bankClipboardFull()) pasteBankFromClipboard(g_bankMenu.l, g_bankMenu.q, g_bankMenu.sb, menuMod(surface));
+    } else if (uf1BankClipboardFull()) {
+        pasteUf1BankFromClipboard(g_uf1Menu.bank, g_uf1Menu.mod);
+    }
+}
+
+void menuSetDynamic(int surface, int kind)
+{
+    using namespace uf8::bindings;
+    if (!menuValid(surface)) return;
+    const auto k   = static_cast<DynamicBankKind>(kind);
+    const int  mod = menuMod(surface);
+    if (!kindListed(kBankMenuDynKinds_, k)) return;
+    if (surface == kBanksUf8) {
+        if (!bankOffersDynamic_(g_bankMenu.l, g_bankMenu.q, g_bankMenu.sb)) return;
+        if (!dynKindOffered_(k, getSubBankDynamic(g_bankMenu.l, g_bankMenu.q, g_bankMenu.sb, mod))) return;
+        setSubBankDynamic(g_bankMenu.l, g_bankMenu.q, g_bankMenu.sb, mod, k);
+    } else {
+        if (!dynKindOffered_(k, getUf1SoftBankDynamic(g_uf1Menu.bank, mod))) return;
+        setUf1SoftBankDynamic(g_uf1Menu.bank, mod, k);
+    }
+}
+
+// ---- the dialogs ----
+std::string menuClearText(int surface)
+{
+    return menuValid(surface) ? bankClearText_(menuHere(surface), surface == kBanksUf8 ? 8 : 4) : std::string();
+}
+
+void menuClear(int surface)
+{
+    using namespace uf8::bindings;
+    if (!menuValid(surface)) return;
+    if (surface == kBanksUf8) clearBank(g_bankMenu.l, g_bankMenu.q, g_bankMenu.sb, menuMod(surface), /*bothSets*/ false);
+    else                      clearUf1Bank(g_uf1Menu.bank, g_uf1Menu.mod, /*bothSets*/ false);
+}
+
+std::string presetName(int surface, int preset)
+{
+    using namespace uf8::bindings;
+    if (!presetOk(surface, preset)) return {};
+    return surface == kBanksUf8 ? bankPresetAt(preset).name : uf1BankPresetAt(preset).name;
+}
+
+std::string presetRecallText(int surface, int preset)
+{
+    using namespace uf8::bindings;
+    if (!presetOk(surface, preset)) return {};
+    return surface == kBanksUf8
+        ? bankPresetRecallText_(menuHere(surface), bankPresetAt(preset).name, bankPresetSpills(preset), 8)
+        : bankPresetRecallText_(menuHere(surface), uf1BankPresetAt(preset).name, uf1BankPresetSpills(preset), 4);
+}
+
+void presetRecall(int surface, int preset)
+{
+    using namespace uf8::bindings;
+    if (!presetOk(surface, preset)) return;
+    if (surface == kBanksUf8) recallBankPreset(preset, g_bankMenu.l, g_bankMenu.q, g_bankMenu.sb, menuMod(surface));
+    else                      recallUf1BankPreset(preset, g_uf1Menu.bank, g_uf1Menu.mod);
+}
+
+std::string presetDeleteText(int surface, int preset)
+{
+    return presetOk(surface, preset) ? bankPresetDeleteText_(presetName(surface, preset)) : std::string();
+}
+
+void presetDelete(int surface, int preset)
+{
+    if (!presetOk(surface, preset)) return;
+    if (surface == kBanksUf8) uf8::bindings::deleteBankPreset(preset);
+    else                      uf8::bindings::deleteUf1BankPreset(preset);
+}
+
+std::string factoryRecallText(int surface, int bank)
+{
+    using namespace uf8::bindings;
+    if (!factoryOk(surface, bank)) return {};
+    return surface == kBanksUf8
+        ? uf8FactoryRecallText_(menuHere(surface), factoryBankPresetAt(bank).name, factoryBankSpills(bank))
+        : uf1FactoryRecallText_(menuHere(surface), factoryUf1BankPresetAt(bank).name, factoryUf1BankSpills(bank));
+}
+
+void factoryRecall(int surface, int bank)
+{
+    using namespace uf8::bindings;
+    if (!factoryOk(surface, bank)) return;
+    if (surface == kBanksUf8) recallFactoryBankPreset(bank, g_bankMenu.l, g_bankMenu.q, g_bankMenu.sb, menuMod(surface));
+    else                      recallFactoryUf1BankPreset(bank, g_uf1Menu.bank, g_uf1Menu.mod);
+}
+
+std::string factoryLoadSetText() { return menuValid(kBanksUf8) ? factoryLoadSetText_() : std::string(); }
+
+void factoryLoadSet()
+{
+    if (!menuValid(kBanksUf8)) return;
+    uf8::bindings::loadFactoryReaSixtySet(/*layer*/ 0, /*quick*/ 2, g_slotEditModIdx);
+}
+
+NameDialog presetSaveDialog(int surface, const std::string& name)
+{
+    using namespace uf8::bindings;
+    NameDialog d;
+    if (!menuValid(surface)) return d;
+    const int mod = menuMod(surface);
+    // Saving from Plain takes the Shift set along when it holds anything.
+    const bool willTakeShift = (mod == 0)
+        && (surface == kBanksUf8 ? subBankSetHasContent(g_bankMenu.l, g_bankMenu.q, g_bankMenu.sb, 1)
+                                 : uf1BankSetHasContent(g_uf1Menu.bank, 1));
+    d.heading = bankPresetSaveHeading_(menuHere(surface), willTakeShift, surface == kBanksUf8 ? 8 : 4);
+    const std::string nm = trimmedName_(name.c_str());
+    const PresetNameCheck_ check = bankPresetSaveCheck_(!nm.empty(), nm.empty() ? -1 : findPreset(surface, nm));
+    d.tip     = check.tip;
+    d.okLabel = check.okLabel;
+    d.ok      = check.ok;
+    return d;
+}
+
+void presetSave(int surface, const std::string& name)
+{
+    using namespace uf8::bindings;
+    if (!menuValid(surface)) return;
+    const std::string nm = trimmedName_(fieldText(name, kBankNameMaxBytes).c_str());
+    if (nm.empty()) return;
+    if (surface == kBanksUf8) saveBankPreset(nm, g_bankMenu.l, g_bankMenu.q, g_bankMenu.sb, menuMod(surface));
+    else                      saveUf1BankPreset(nm, g_uf1Menu.bank, g_uf1Menu.mod);
+}
+
+NameDialog presetRenameDialog(int surface, int preset, const std::string& name)
+{
+    NameDialog d;
+    if (!presetOk(surface, preset)) return d;
+    const std::string nm = trimmedName_(name.c_str());
+    const PresetNameCheck_ check = bankPresetRenameCheck_(!nm.empty(), nm.empty() ? -1 : findPreset(surface, nm), preset);
+    d.tip     = check.tip;
+    d.okLabel = check.okLabel;
+    d.ok      = check.ok;
+    return d;
+}
+
+void presetRename(int surface, int preset, const std::string& name)
+{
+    if (!presetOk(surface, preset)) return;
+    const std::string nm = trimmedName_(fieldText(name, kBankNameMaxBytes).c_str());
+    if (!bankPresetRenameCheck_(!nm.empty(), nm.empty() ? -1 : findPreset(surface, nm), preset).ok) return;
+    if (surface == kBanksUf8) uf8::bindings::renameBankPreset(preset, nm);
+    else                      uf8::bindings::renameUf1BankPreset(preset, nm);
+}
+
+// ---- a dynamic bank's settings ----
+void setDynPageControl(int control)
+{
+    using namespace uf8::bindings;
+    const SoftPlace p = softPlace();
+    if (!uf8EditorOk(p) || control < 0 || control > 4) return;
+    const DynamicBankKind cur = getSubBankDynamic(p.layer, p.quick, settingsBank(p), p.mod);
+    if (!dynKindPages_(cur)) return;
+    reasixty_setDynBankCtrl(static_cast<int>(cur), control);
+}
+
+void clearLeftoverSlots()
+{
+    const SoftPlace p = softPlace();
+    if (!uf8EditorOk(p)) return;
+    // The button is only there with the warning.
+    if (dynShadowedKeys_(p.layer, p.quick, settingsBank(p), p.mod) <= 0) return;
+    clearDynShadowedSlots_(p.layer, p.quick, settingsBank(p));
+}
+
+void setFxGesture(int gesture, int op)
+{
+    if (gesture < 0 || gesture > 4 || op < 0 || op > 8) return;
+    reasixty_setFxBankOp(gesture, op);
+}
+
+void setGroupGesture(int gesture, int op)
+{
+    if (gesture < 0 || gesture > 4 || op < 0 || op > 2) return;
+    reasixty_setPgBankOp(gesture, op);
+}
+
+void setTrackColour(int index, int rgb)
+{
+    if (index < 0 || index > 7) return;
+    reasixty_setTrackBankColour(index, static_cast<uint32_t>(rgb) & 0xFFFFFFu);
+}
+
+void setTrackColourName(int index, const std::string& name)
+{
+    if (index < 0 || index > 7) return;
+    reasixty_setTrackBankColourName(index, fieldText(name, kBankNameMaxBytes).c_str());
+}
+
+// ---- a soft-key ----
+void setSoftKeyLabel(const SlotAddr& at, const std::string& text)
+{
+    editSoftKey(at, [&](uf8::bindings::Binding& bd, const SoftPlace& p) {
+        // The UF1's key shows its name on the screen: an emptied one is filled
+        // from the action at once.
+        setSoftKeyLabel_(bd, p.mod, fieldText(text, kLabelMaxBytes).c_str(), /*autoWhenEmpty*/ at.store == 2);
+        return true;
+    });
+}
+
+void setSoftKeyBehavior(const SlotAddr& at, int behavior)
+{
+    using namespace uf8::bindings;
+    if (behavior != 0 && behavior != 1) return;
+    editSoftKey(at, [&](Binding& bd, const SoftPlace&) {
+        if (!bindingOffersPressChoice_(bd) || behavior == static_cast<int>(pressModeOf(bd))) return false;
+        setPressMode(bd, static_cast<PressMode>(behavior));
+        return true;
+    });
+}
+
+void clearSoftKey(const SlotAddr& at)
+{
+    editSoftKey(at, [&](uf8::bindings::Binding& bd, const SoftPlace&) {
+        // The WHOLE key, not the set that is shown: label, behaviour, LED and
+        // both modifier sets.
+        bd = uf8::bindings::Binding{};
+        return true;
+    });
+}
+
+void setSoftKeyLedColor(const SlotAddr& at, bool active, int palette)
+{
+    editSoftKey(at, [&](uf8::bindings::Binding& bd, const SoftPlace& p) {
+        SoftKeyLed_ led = softKeyLedShown_(bd, p.mod);
+        if (!paletteInto(palette, active ? led.act : led.ina)) return false;
+        storeSoftKeyLed_(bd, p.mod, led);
+        return true;
+    });
+}
+
+void setSoftKeyLedBrightness(const SlotAddr& at, bool active, int brightness)
+{
+    editSoftKey(at, [&](uf8::bindings::Binding& bd, const SoftPlace& p) {
+        SoftKeyLed_ led = softKeyLedShown_(bd, p.mod);
+        if (!brightnessInto(brightness, active ? led.actBri : led.inaBri)) return false;
+        storeSoftKeyLed_(bd, p.mod, led);
+        return true;
+    });
+}
+
+void softKeyLedFollowKey(const SlotAddr& at)
+{
+    editSoftKey(at, [&](uf8::bindings::Binding& bd, const SoftPlace& p) {
+        if (!softKeyLedIsOwn_(bd, p.mod)) return false;
+        bd.shortPress[p.mod].led = uf8::bindings::LedOverride{};
+        return true;
+    });
+}
+
+void setSoftKeyLedShowWhenEmpty(const SlotAddr& at, bool on)
+{
+    if (at.store != 2) return;   // the UF1's editor only
+    editSoftKey(at, [&](uf8::bindings::Binding& bd, const SoftPlace&) {
+        if (bd.ledShowWhenEmpty == on) return false;
+        bd.ledShowWhenEmpty = on;
+        return true;
+    });
+}
+
+// ---- the editor of a UF8 soft-key ----
+SoftKeyEditor softKeyEditor()
+{
+    using namespace uf8::bindings;
+    SoftKeyEditor e;
+    const SoftPlace p = softPlace();
+    if (p.kind != kEditSoftKey_) return e;
+    e.control = toName(p.id);
+    // No Quick is engaged: drawUserQuickSlotEditor_ draws nothing.
+    if (!uf8EditorOk(p) || p.slot < 0 || p.slot >= kSlotsPerSubBank) return e;
+    e.shown = true;
+
+    const Uf8SlotSsl_ ssl = uf8SlotSsl_(p.layer, p.quick, p.sub, p.slot, p.mod);
+    e.sslHeader = ssl.header;
+    e.sslNote   = ssl.note ? ssl.note : "";
+    e.endsAtSsl = ssl.ends;
+    if (ssl.ends) return e;
+
+    e.header = uf8SlotEditorHeader_(p.layer, p.quick, p.sub, p.slot);
+    const Uf8SlotDyn_ dyn = uf8SlotDyn_(p.layer, p.quick, p.sub, p.mod);
+    if (dyn.effective != DynamicBankKind::None) {
+        e.dynamic  = true;
+        e.dynTitle = dyn.title;
+        for (int i = 0; i < dyn.noteCount; ++i) e.dynNotes.push_back(dyn.notes[i]);
+        for (const auto k : kSlotEditorDynKinds_)
+            if (dynKindOffered_(k, dyn.own)) e.dynKinds.push_back({dynKindLabelForSet_(k, p.mod), static_cast<int>(k)});
+        e.dynKind       = static_cast<int>(dyn.own);
+        e.dyn           = uf8DynSettings(p.layer, p.quick, p.sub, p.mod);
+        e.endsAtDynamic = dyn.ends;
+        if (dyn.ends) return e;
+    }
+    e.key = keyView(getUserQuickSlot(p.layer, p.quick, p.sub, p.slot), p);
+    return e;
+}
+
+void setBankDynamic(int surface, int kind)
+{
+    using namespace uf8::bindings;
+    const SoftPlace p = softPlace();
+    const auto k = static_cast<DynamicBankKind>(kind);
+    if (surface == kBanksUf8) {
+        if (p.kind != kEditSoftKey_ || !uf8EditorOk(p)) return;
+        // The slot editor has the list only over a bank that is dynamic.
+        const Uf8SlotDyn_ dyn = uf8SlotDyn_(p.layer, p.quick, p.sub, p.mod);
+        if (dyn.effective == DynamicBankKind::None) return;
+        if (!kindListed(kSlotEditorDynKinds_, k) || !dynKindOffered_(k, dyn.own)) return;
+        setSubBankDynamic(p.layer, p.quick, p.sub, p.mod, k);
+    } else if (surface == kBanksUf1) {
+        if (!uf1PlaceOk(p)) return;
+        if (!kindListed(kBankMenuDynKinds_, k) || !dynKindOffered_(k, getUf1SoftBankDynamic(p.bank, p.mod))) return;
+        setUf1SoftBankDynamic(p.bank, p.mod, k);
+    }
+}
+
+// ---- the editor of a UF8 bank key ----
+BankCellEditor bankCellEditor()
+{
+    using namespace uf8::bindings;
+    BankCellEditor e;
+    const SoftPlace p = softPlace();
+    if (p.kind != kEditBankCell_) return e;
+    e.control = toName(p.id);
+    if (!uf8EditorOk(p)) return e;
+    e.shown = true;
+    const int sb = p.cell;
+
+    const BankCellSsl_ ssl = bankCellSsl_(p.layer, p.quick, sb);
+    e.sslHeader = ssl.header;
+    e.sslNote   = ssl.note;
+    e.header    = bankCellEditorHeader_(p.layer, p.quick, sb, p.mod);
+    e.dyn       = uf8DynSettings(p.layer, p.quick, sb, p.mod);
+    e.ledHeader = bankCellLedHeader_(p.layer, p.quick, sb);
+    e.shiftSet  = p.mod != 0;
+    const SubBankLed app = getSubBankLed(p.layer, p.quick, sb, p.mod);
+    e.ledActive     = look(app.color, app.brightness);
+    e.ledInactive   = look(app.inactiveColor, app.inactiveBrightness);
+    e.followOffered = p.mod != 0 && app.isSet;
+    e.palette       = ledPalette();
+    return e;
+}
+
+namespace {
+// The bank key's LED for the set that is edited, changed by `fn`.
+template <class Fn>
+void editBankLed(const std::string& control, Fn&& fn)
+{
+    using namespace uf8::bindings;
+    const SoftPlace p = softPlace();
+    if (p.kind != kEditBankCell_ || !uf8EditorOk(p) || control != toName(p.id)) return;
+    SubBankLed app = getSubBankLed(p.layer, p.quick, p.cell, p.mod);
+    if (fn(app)) setSubBankLed(p.layer, p.quick, p.cell, p.mod, app);
+}
+} // namespace
+
+void setBankLedColor(const std::string& control, bool active, int palette)
+{
+    editBankLed(control, [&](uf8::bindings::SubBankLed& app) {
+        return paletteInto(palette, active ? app.color : app.inactiveColor);
+    });
+}
+
+void setBankLedBrightness(const std::string& control, bool active, int brightness)
+{
+    editBankLed(control, [&](uf8::bindings::SubBankLed& app) {
+        return brightnessInto(brightness, active ? app.brightness : app.inactiveBrightness);
+    });
+}
+
+void bankLedFollowPlain(const std::string& control)
+{
+    using namespace uf8::bindings;
+    const SoftPlace p = softPlace();
+    if (p.kind != kEditBankCell_ || !uf8EditorOk(p) || control != toName(p.id)) return;
+    // The button is there on a set that has claimed its own.
+    if (p.mod == 0 || !getSubBankLed(p.layer, p.quick, p.cell, p.mod).isSet) return;
+    resetSubBankLed(p.layer, p.quick, p.cell, p.mod);
+}
+
+// ---- the editor of a UF1 display soft-key ----
+Uf1Editor uf1Editor()
+{
+    using namespace uf8::bindings;
+    Uf1Editor e;
+    const SoftPlace p = softPlace();
+    if (p.kind != kEditUf1Soft_) return e;
+    e.control = toName(p.id);
+    e.shown   = true;
+    const int mod = p.mod;
+
+    Uf1Matrix& m = e.matrix;
+    m.sets         = modSets();
+    m.copyKeyIsCmd = copyKeyIsCmd();
+    for (int col = 0; col < kUf1SoftBankCount; ++col) {
+        const int b = uf1EditBankBase_() + col;   // index into the store
+        Uf1BankHead head;
+        head.text = uf1BankHeaderText_(b, col, mod);
+        // ⇨ THE HEADER IS THE BANK, SO IT IS WHAT YOU DRAG.
+        if (uf1BankMenuFilled_(b, mod)) head.drag = dragText(uf1BankCellLabel_(b, mod));
+        m.banks.push_back(head);
+    }
+    for (int s = 0; s < kUf1SoftBankSlots; ++s) {
+        m.rowNames.push_back(uf1MatrixRowName_(s));
+        std::vector<Uf1KeyCell> row;
+        for (int col = 0; col < kUf1SoftBankCount; ++col) {
+            const int b = uf1EditBankBase_() + col;
+            const Uf1MatrixCell_ cell = uf1MatrixCell_(b, s, mod);
+            Uf1KeyCell out;
+            out.text = cell.text;
+            out.here = (b == p.bank && s == p.slot);
+            out.drop = !cell.dynamic;
+            if (!cell.dynamic && cell.hasContent) out.drag = dragText(uf1KeyDragLabel_(b, s, mod));
+            row.push_back(out);
+        }
+        m.rows.push_back(row);
+    }
+    if (g_uf1Rename.bank >= 0 && g_uf1Rename.mod == mod) {
+        m.rename.on   = true;
+        m.rename.bank = g_uf1Rename.bank - uf1EditBankBase_();
+        m.rename.text = g_uf1Rename.text;
+        // The hint is the name the bank already answers to, so an empty box
+        // still says what the panel will show.
+        m.rename.hint = uf1BankDisplayName_(g_uf1Rename.bank, mod);
+    }
+    if (const char* notice = uf1MatrixDynNotice_(p.bank, mod)) m.notice = notice;
+
+    // What the SEVEN-SEGMENT field will make of the bank's name, where no UF1
+    // is there to show it.
+    if (!reasixty_uf1Connected()) {
+        e.previewShown = true;
+        unsigned char cells[10] = {0};
+        reasixty_uf1Seg7Encode(uf1BankDisplayName_(p.bank, mod).c_str(), cells);
+        for (const unsigned char c : cells) e.previewCells.push_back(c);
+    }
+
+    // This set's OWN kind: "Off" on a set means "take Plain's bank".
+    const DynamicBankKind cur = getUf1SoftBankDynamic(p.bank, mod);
+    for (const auto k : kBankMenuDynKinds_)
+        if (dynKindOffered_(k, cur)) e.dynKinds.push_back({dynKindLabelForSet_(k, mod), static_cast<int>(k)});
+    e.dynKind    = static_cast<int>(cur);
+    e.dynPreview = uf1DynComboPreview_(cur, mod);
+    if (cur == DynamicBankKind::Lanes)            e.dynTip = kLaneBankGestures_;
+    if (cur == DynamicBankKind::DynaMountPresets) e.dynTip = kDynaPresetGestures_;
+    kindSettings(e.dyn, cur, uf1BankGestureFlags_(p.bank, mod));
+
+    e.keyShown = uf1KeyShown(p);
+    if (e.keyShown) {
+        e.header = uf1SlotEditorHeader_(p.bank, p.slot);
+        e.key    = keyView(getUf1SoftBankSlot(p.bank, p.slot), p);
+    }
+    return e;
+}
+
+} // namespace bindweb
+// ---- end of: for the web settings window: the soft-keys (webui/BindingsBackend_SoftKeys.h) ----
+
+
+// The UF8's "Soft-Key Sets" matrix, with its right-click menu and the dialogs
+// that opens. The edit* are the bank the surface is on, which is the bank the
+// pane edits.
+// ⇨ DIE MATRIX IST DER SELEKTOR. Sie ersetzt die zwei Radioreihen (Quick
+// und Sub-bank), die vorher hier standen: dieselbe Funktion, aber als
+// Landkarte statt als zwei Zeilen Knöpfe, so dass man die ganze Soft-Key-
+// Konfiguration auf einmal sieht (Frank 2026-09-01, "Übersicht wäre schön
+// wo wir in einer Matrix alle Sets und ihre banks sehen").
+// Ein Klick ENGAGIERT, wie vorher: was du editierst, ist immer das, was
+// auf der Fläche liegt.
+static void drawSoftKeySetMatrix_(ImGui_Context* ctx, int editLayer, int editQuick,
+                                  int editSubBank)
+{
+    ImGui_Text(ctx, "Soft-Key Sets");
+    ImGui_Spacing(ctx);
+    static char s_setNameBuf[uf8::bindings::kSoftKeySetCount][64] = {};
+    static bool s_setNameEditing[uf8::bindings::kSoftKeySetCount] = {};
+    int mtFlags = 0;
+    // Eight columns: the set name, its six banks, and a last one that
+    // exists only to carry the Plain/Shift switch in its header. The
+    // matrix shows ONE set at a time, so which one it is has to be
+    // readable inside it — it used to sit in a row underneath, far
+    // from the cells it governs (Frank 2026-09-02).
+    if (ImGui_BeginTable(ctx, "##sk_set_matrix", 8, &mtFlags,
+                         nullptr, nullptr, nullptr)) {
+        // What a drop asked for. Carried out after the table, so no row
+        // paints half from the old store and half from the new one.
+        int bankDropL = -1, bankDropQ = -1, bankDropSb = -1, bankDropMod = 0;
+        int bankDropToL = -1, bankDropToQ = -1, bankDropToSb = -1;
+        int setDropFrom = 0, setDropTo = 0;
+        const int wFixedCol = ImGui_TableColumnFlags_WidthFixed;
+        int wSet = wFixedCol; double cwSet = scaleW_(ctx, 150.0);
+        ImGui_TableSetupColumn(ctx, kSetMatrixSetHead_, &wSet, &cwSet, nullptr);
+        int   wB[6]; double cwB[6];
+        for (int c = 0; c < 6; ++c) {
+            wB[c] = wFixedCol; cwB[c] = scaleW_(ctx, 104.0);
+            ImGui_TableSetupColumn(ctx, kBankSbName_[c], &wB[c], &cwB[c],
+                                   nullptr);
+        }
+        int wMod = wFixedCol; double cwMod = scaleW_(ctx, 132.0);
+        ImGui_TableSetupColumn(ctx, "##sk_mod_col", &wMod, &cwMod,
+                               nullptr);
+        // Hand-drawn header row rather than TableHeadersRow: the last
+        // cell holds two radio buttons, not a title.
+        int headerRow = ImGui_TableRowFlags_Headers;
+        ImGui_TableNextRow(ctx, &headerRow, nullptr);
+        ImGui_TableSetColumnIndex(ctx, 0);
+        ImGui_TableHeader(ctx, kSetMatrixSetHead_);
+        for (int c = 0; c < 6; ++c) {
+            ImGui_TableSetColumnIndex(ctx, c + 1);
+            ImGui_TableHeader(ctx, kBankSbName_[c]);
+        }
+        ImGui_TableSetColumnIndex(ctx, 7);
+        for (int m = 0; m < uf8::bindings::kSoftKeyModifierSets; ++m) {
+            char rid[48];
+            snprintf(rid, sizeof(rid), "%s##skmx_mod%d",
+                     kModifierName_[m], m);
+            if (ImGui_RadioButton(ctx, rid, g_slotEditModIdx == m))
+                g_slotEditModIdx = m;
+            if (m == 0) ImGui_SameLine(ctx, nullptr, nullptr);
+        }
+        for (int setNo = 1; setNo <= uf8::bindings::kSoftKeySetCount;
+             ++setNo) {
+            int sl = 0, sq = 0;
+            if (!uf8::bindings::softKeySetToLayerQuick(setNo, sl, sq))
+                continue;
+            ImGui_TableNextRow(ctx, nullptr, nullptr);
+            ImGui_TableSetColumnIndex(ctx, 0);
+            // The set's name, typed here. Its own buffer per row, so the
+            // walking-text trap the bank-name field documents cannot
+            // happen: every widget keeps its own storage for its own set.
+            const std::string stored =
+                uf8::bindings::getSoftKeySetName(setNo);
+            const int bi = setNo - 1;
+            if (!s_setNameEditing[bi] && stored != s_setNameBuf[bi])
+                snprintf(s_setNameBuf[bi], sizeof(s_setNameBuf[bi]),
+                         "%s", stored.c_str());
+            // ⇨ THE NUMBER STAYS VISIBLE EVEN WHEN THE SET HAS A NAME.
+            // It used to be only the input's hint, so typing a name hid
+            // the one thing a binding points at — Soft-Key Set: engage
+            // takes the NUMBER as its parameter (Frank 2026-09-02).
+            char num[8]; snprintf(num, sizeof(num), "%d", setNo);
+            // ⇨ THE NUMBER IS ALSO THE HANDLE: drag it onto another number
+            // and the two sets trade places. SSL's two rows stay put.
+            const bool setMovable = softKeySetMovable_(setNo);
+            auto setDropHere = [&]() {
+                char got[16] = {0};
+                if (setMovable && softKeyDropTarget_(ctx, "SK_SET", got,
+                        static_cast<int>(sizeof(got)))) {
+                    setDropFrom = std::atoi(got);
+                    setDropTo   = setNo;
+                }
+            };
+            if (setMovable) {
+                char hid[32];
+                snprintf(hid, sizeof(hid), "%d##sksethandle_%d", setNo, setNo);
+                ImGui_SmallButton(ctx, hid);
+                softKeyDragSource_(ctx, "SK_SET", num, softKeySetLabel_(setNo));
+                setDropHere();
+            } else {
+                ImGui_TextDisabled(ctx, num);
+            }
+            ImGui_SameLine(ctx, nullptr, nullptr);
+            const std::string hint = softKeySetLabel_(setNo);
+            char nid[32];  snprintf(nid, sizeof(nid), "##skset_%d", setNo);
+            ImGui_SetNextItemWidth(ctx, -1.0);
+            int nFlags = 0;
+            if (ImGui_InputTextWithHint(ctx, nid, hint.c_str(), s_setNameBuf[bi],
+                                        sizeof(s_setNameBuf[bi]),
+                                        &nFlags, nullptr))
+                uf8::bindings::setSoftKeySetName(setNo, s_setNameBuf[bi]);
+            s_setNameEditing[bi] = ImGui_IsItemActive(ctx);
+            setDropHere();
+            for (int c = 0; c < 6; ++c) {
+                ImGui_TableSetColumnIndex(ctx, c + 1);
+                // What the cell says, whether it is filled and whether it
+                // is the bank the surface is on: setMatrixCell_.
+                const SetMatrixCell_ cell =
+                    setMatrixCell_(setNo, sl, sq, c, g_slotEditModIdx,
+                                   editLayer, editQuick, editSubBank);
+                const bool filled = cell.filled;
+                const bool here   = cell.here;
+                char cid[40];
+                snprintf(cid, sizeof(cid), "%s##skcell_%d_%d",
+                         cell.text.c_str(), setNo, c);
+                // ---- The cell is the bank's whole editor ----
+                // Double-click renames in place, right-click opens the
+                // menu, single click engages, as before.
+                const bool renaming =
+                    (s_bankRenL == sl && s_bankRenQ == sq
+                     && s_bankRenSb == c
+                     && s_bankRenMod == g_slotEditModIdx);
+                if (renaming) {
+                    // ⛔ THE ID CARRIES THE WHOLE ADDRESS. An active
+                    // InputText keeps its own copy and submits it on the
+                    // next frame, so a field that stayed "the same
+                    // widget" across a cell change would write the text
+                    // from the cell you left into the one you arrived
+                    // at. The UF8 bank-name field learned that in
+                    // August; a different ID makes it a different
+                    // widget.
+                    char rid[64];
+                    snprintf(rid, sizeof(rid), "##skren_%d_%d_%d_%d",
+                             sl, sq, c, g_slotEditModIdx);
+                    ImGui_SetNextItemWidth(ctx, -1.0);
+                    if (s_bankRenFocus) {
+                        ImGui_SetKeyboardFocusHere(ctx, nullptr);
+                        s_bankRenFocus = false;
+                    }
+                    int rflags = ImGui_InputTextFlags_EnterReturnsTrue;
+                    const bool committed =
+                        ImGui_InputTextWithHint(ctx, rid,
+                            kBankRenameHint_, s_bankRenBuf,
+                            sizeof(s_bankRenBuf), &rflags, nullptr);
+                    // Enter commits, clicking away commits, Escape
+                    // leaves it alone. Empty puts the default name back,
+                    // which is also how you undo a name.
+                    int escKey = ImGui_Key_Escape;
+                    if (ImGui_IsKeyPressed(ctx, escKey, nullptr)) {
+                        s_bankRenL = s_bankRenQ = s_bankRenSb = -1;
+                    } else if (committed
+                               || ImGui_IsItemDeactivatedAfterEdit(ctx)
+                               || ImGui_IsItemDeactivated(ctx)) {
+                        uf8::bindings::setSubBankName(
+                            sl, sq, c, g_slotEditModIdx, s_bankRenBuf);
+                        s_bankRenL = s_bankRenQ = s_bankRenSb = -1;
+                    }
+                } else {
+                    bool selCell = here;
+                    int selFlags = ImGui_SelectableFlags_AllowDoubleClick;
+                    if (ImGui_Selectable(ctx, cid, &selCell, &selFlags,
+                                         nullptr, nullptr)) {
+                        // ⇨ AND THE PAGE STAYS WHERE IT WAS. Clicking a
+                        // cell swaps the editor under the matrix, and the
+                        // two editors are not the same height, so the
+                        // window's scroll got clamped to the shorter
+                        // content and the whole pane jumped upwards under
+                        // the mouse (Frank 2026-09-04). Remember the
+                        // offset here and put it back once this frame's
+                        // real height is known.
+                        s_bankKeepScroll = ImGui_GetScrollY(ctx);
+                        int lmb = 0;
+                        if (ImGui_IsMouseDoubleClicked(ctx, lmb)) {
+                            s_bankRenL = sl; s_bankRenQ = sq;
+                            s_bankRenSb = c;
+                            s_bankRenMod = g_slotEditModIdx;
+                            const std::string own =
+                                uf8::bindings::getSubBankName(
+                                    sl, sq, c, g_slotEditModIdx);
+                            snprintf(s_bankRenBuf,
+                                     sizeof(s_bankRenBuf), "%s",
+                                     own.c_str());
+                            s_bankRenFocus = true;
+                        } else {
+                            reasixty_engageSoftKeyBank(sl, sq, c);
+                        }
+                    }
+                    // ⇨ THE RIGHT-CLICK ENGAGES THE CELL FIRST, so the
+                    // bank you are working on is the bank the surface is
+                    // showing — the rule the whole pane rests on. The
+                    // menu itself is drawn after the table, outside the
+                    // cell's ID scope, the shape
+                    // renderBindingContextMenu_ uses.
+                    int rmb = 1;
+                    if (ImGui_IsItemClicked(ctx, &rmb)) {
+                        s_bankKeepScroll = ImGui_GetScrollY(ctx);
+                        reasixty_engageSoftKeyBank(sl, sq, c);
+                        s_bankCtxL   = sl;
+                        s_bankCtxQ   = sq;
+                        s_bankCtxSb  = c;
+                        s_bankCtxSet = setNo;
+                        s_bankCtxFilled = filled;
+                        s_bankCtxOpen   = true;
+                    }
+                    // ⇨ DRAG A CELL ONTO A CELL. Not a page the plug-in
+                    // fills: the store only holds its free slots.
+                    if (!cell.sslSet) {
+                        const int dragMod = g_slotEditModIdx;
+                        if (cell.draggable) {
+                            char pl[32];
+                            snprintf(pl, sizeof(pl), "%d,%d,%d,%d",
+                                     sl, sq, c, dragMod);
+                            softKeyDragSource_(ctx, "SK_BANK", pl,
+                                bankCellLabel_(setNo, c, dragMod));
+                        }
+                        char got[32] = {0};
+                        if (softKeyDropTarget_(ctx, "SK_BANK", got,
+                                static_cast<int>(sizeof(got)))
+                            && std::sscanf(got, "%d,%d,%d,%d", &bankDropL,
+                                           &bankDropQ, &bankDropSb,
+                                           &bankDropMod) == 4) {
+                            bankDropToL  = sl;
+                            bankDropToQ  = sq;
+                            bankDropToSb = c;
+                        }
+                    }
+                }
+            }
+        }
+        ImGui_EndTable(ctx);
+        // The dragged bank is now in the cell it was dropped on, and that
+        // is the bank the pane and the surface go to, like a click on it.
+        if (bankDropToL >= 0) {
+            s_bankKeepScroll = ImGui_GetScrollY(ctx);
+            dropBankAndEngage_(bankDropL, bankDropQ, bankDropSb,
+                               bankDropToL, bankDropToQ, bankDropToSb,
+                               bankDropMod, softKeyDropNow_(ctx));
+        }
+        if (setDropTo > 0)
+            uf8::bindings::dropSoftKeySet(setDropFrom, setDropTo,
+                                          softKeyDropNow_(ctx));
+        renderBankMatrixContextMenu_(ctx);
+        renderBankMatrixModals_(ctx);
+    }
+    ImGui_Spacing(ctx);
+}
+
+// The UF1's "Soft-Key Banks" matrix, with its right-click menu and the dialogs
+// that opens. `selected` is the pane's selection and `slotIdx` the key of it the
+// editor below is on: a click on a cell moves both.
+// ⇨ THE MATRIX IS THE SELECTOR, the way it is on the UF8 (Frank
+// 2026-09-09). It replaces the Bank slider, which only ever showed the
+// bank you were standing on: ten columns (the banks) by four rows (the
+// soft-keys), so all forty places are on the page at once. Clicking a
+// cell ENGAGES that bank on the surface and selects that slot, so the
+// rule the UF8 matrix rests on holds here too: what you edit is what
+// the device is showing.
+// ⚠ A CELL HERE IS A SLOT; on the UF8 a cell is a whole BANK. The
+// UF8 has sets by sub-banks with eight keys inside, which fits in no
+// cell; the UF1 has one dimension and four keys, so the key IS the cell.
+static void drawUf1BankMatrix_(ImGui_Context* ctx, ButtonId& selected, int& slotIdx)
+{
+    using namespace uf8::bindings;
+    // Held for the whole table: a click writes both of these, and the
+    // rows after it would otherwise mark a different cell than the rows
+    // before it in the same frame.
+    // The RME side-car's banks left this editor on 25.09.2026: they are
+    // ORC's now, edited in ORC and read from orc.json (Bindings.h,
+    // setSideCarSource). The matrix is the DAW view's ten again, and
+    // g_uf1BankSet stays -1.
+    const int selBank = uf1EditLiveBank_();
+    const int selSlot = slotIdx;
+    ImGui_Text(ctx, "Soft-Key Banks");
+    ImGui_Spacing(ctx);
+    int mtFlags = 0;
+    // Eleven columns: the slot names and the ten banks. The Plain/Shift
+    // switch sits in the first one's header for the reason the UF8 one
+    // does: the matrix shows ONE set at a time, so which one it is has
+    // to be readable inside it.
+    if (ImGui_BeginTable(ctx, "##uf1_bank_matrix", 1 + kUf1SoftBankCount,
+                         &mtFlags, nullptr, nullptr, nullptr)) {
+        // What a drop asked for, carried out after the table.
+        int uf1BankDropFrom = -1, uf1BankDropTo = -1, uf1BankDropMod = 0;
+        int uf1KeyDropBank = -1, uf1KeyDropSlot = -1, uf1KeyDropMod = 0;
+        int uf1KeyDropToBank = -1, uf1KeyDropToSlot = -1;
+        const int wFixedCol = ImGui_TableColumnFlags_WidthFixed;
+        int wSlot = wFixedCol; double cwSlot = scaleW_(ctx, 132.0);
+        ImGui_TableSetupColumn(ctx, "##uf1mx_slot", &wSlot, &cwSlot,
+                               nullptr);
+        int    wB [kUf1SoftBankCount];
+        double cwB[kUf1SoftBankCount];
+        char   colId[kUf1SoftBankCount][16];
+        for (int b = 0; b < kUf1SoftBankCount; ++b) {
+            wB[b] = wFixedCol; cwB[b] = scaleW_(ctx, 78.0);
+            snprintf(colId[b], sizeof(colId[b]), "##uf1mx_c%d", b);
+            ImGui_TableSetupColumn(ctx, colId[b], &wB[b], &cwB[b],
+                                   nullptr);
+        }
+        // Hand-drawn header row rather than TableHeadersRow: the first
+        // cell holds two radio buttons, not a title.
+        int headerRow = ImGui_TableRowFlags_Headers;
+        ImGui_TableNextRow(ctx, &headerRow, nullptr);
+        ImGui_TableSetColumnIndex(ctx, 0);
+        for (int m = 0; m < kSoftKeyModifierSets; ++m) {
+            char rid[48];
+            snprintf(rid, sizeof(rid), "%s##uf1mx_mod%d",
+                     kModifierName_[m], m);
+            if (ImGui_RadioButton(ctx, rid, g_slotEditModIdx == m))
+                g_slotEditModIdx = m;
+            if (m == 0) ImGui_SameLine(ctx, nullptr, nullptr);
+        }
+        for (int col = 0; col < kUf1SoftBankCount; ++col) {
+            const int b = uf1EditBankBase_() + col;   // index into the store
+            ImGui_TableSetColumnIndex(ctx, col + 1);
+            // The number, and the name where there is one to say
+            // (uf1BankHeaderText_).
+            const std::string hdr = uf1BankHeaderText_(b, col, g_slotEditModIdx)
+                                  + "##uf1mxh" + std::to_string(b);
+            // ⇨ THE NAME IS TYPED IN THE HEADER IT NAMES (Frank
+            // 2026-09-09). Double-click a bank's header to rename it,
+            // the same gesture that renames a UF8 bank cell. The
+            // double-click ENGAGES the bank first, so the field under
+            // the matrix, its seven-segment preview and the panel are
+            // all talking about the bank being typed into — the rule
+            // the whole pane rests on.
+            if (s_uf1BankRen == b
+                && s_uf1BankRenMod == g_slotEditModIdx) {
+                // ⛔ THE ID CARRIES THE BANK AND THE SET. An active
+                // InputText keeps its own copy of the text and submits
+                // it on the next frame, so a field that stayed "the
+                // same widget" across a bank change would write the
+                // name from the bank you left into the one you arrived
+                // at. Both the UF8 cell and the bank-name field below
+                // learned that in August.
+                char rid[64];
+                snprintf(rid, sizeof(rid), "##uf1bkren_%d_%d",
+                         b, g_slotEditModIdx);
+                ImGui_SetNextItemWidth(ctx, -1.0);
+                if (s_uf1BankRenFocus) {
+                    ImGui_SetKeyboardFocusHere(ctx, nullptr);
+                    s_uf1BankRenFocus = false;
+                }
+                // The hint is the name the bank already answers to, so
+                // an empty box still says what the panel will show.
+                // Enter commits, clicking away commits, Escape leaves
+                // it alone. Empty puts the default back, which is also
+                // how you take a name away again.
+                const std::string defNm = uf1BankDisplayName_(b, g_slotEditModIdx);
+                // ⛔ NO EnterReturnsTrue HERE. With that flag ImGui
+                // keeps the typed text to itself and hands it to our
+                // buffer only on Enter, so the per-keystroke preview
+                // below saw nothing until then (Frank 2026-09-13:
+                // "erscheint erst nach enter?"). Without it the buffer
+                // follows every keystroke; Enter still deactivates the
+                // field, which is what commits.
+                int rflags = 0;
+                const bool edited =
+                    ImGui_InputTextWithHint(ctx, rid, defNm.c_str(),
+                        s_uf1BankRenBuf, sizeof(s_uf1BankRenBuf),
+                        &rflags, nullptr);
+                // ⇨ THE PANEL SHOWS THE NAME FOR AS LONG AS IT IS BEING
+                // TYPED, until Enter (Frank 2026-09-13: "soll solange
+                // angezeigt bleiben, bis mit enter bestätigt wird").
+                // Re-armed every frame the field is active; the half-
+                // second deadline brings the clock back on its own once
+                // the field closes. The caret rule of 2026-09-03 (arm
+                // per keystroke, never per caret) was for the field
+                // under the matrix, which kept focus for as long as you
+                // left it. This field exists only while renaming and
+                // closes on Enter, Escape or a click elsewhere, so it
+                // cannot hold the clock hostage. What you type is what
+                // the glass will show, seven-segment approximations
+                // included; an empty box previews the fallback name,
+                // which is what the hint says too.
+                (void)edited;
+                if (ImGui_IsItemActive(ctx))
+                    previewUf1BankName_(b, g_slotEditModIdx, s_uf1BankRenBuf);
+                int escKey = ImGui_Key_Escape;
+                if (ImGui_IsKeyPressed(ctx, escKey, nullptr)) {
+                    s_uf1BankRen = -1;
+                } else if (ImGui_IsItemDeactivatedAfterEdit(ctx)
+                           || ImGui_IsItemDeactivated(ctx)) {
+                    // The name, and what the glass makes of it
+                    // (commitUf1BankName_).
+                    commitUf1BankName_(b, g_slotEditModIdx, s_uf1BankRenBuf);
+                    s_uf1BankRen = -1;
+                }
+            } else {
+                ImGui_TableHeader(ctx, hdr.c_str());
+                // ⇨ THE RIGHT-CLICK ENGAGES THE BANK FIRST, so the bank
+                // you are working on is the bank the surface is showing.
+                // The menu itself is drawn after the table, outside this
+                // cell's ID scope.
+                int rmb = 1;
+                if (ImGui_IsItemClicked(ctx, &rmb)) {
+                    s_bankKeepScroll   = ImGui_GetScrollY(ctx);
+                    uf1EditSetLiveBank_(b);
+                    s_uf1BankCtx       = b;
+                    s_uf1BankCtxSet    = g_slotEditModIdx;
+                    s_uf1BankCtxFilled =
+                        uf1BankMenuFilled_(b, g_slotEditModIdx);
+                    s_uf1BankCtxOpen   = true;
+                }
+                int lmb = 0;
+                if (ImGui_IsItemHovered(ctx, nullptr)
+                    && ImGui_IsMouseDoubleClicked(ctx, lmb)) {
+                    s_bankKeepScroll = ImGui_GetScrollY(ctx);
+                    uf1EditSetLiveBank_(b);
+                    s_uf1BankRen      = b;
+                    s_uf1BankRenMod   = g_slotEditModIdx;
+                    s_uf1BankRenFocus = true;
+                    // The bank's OWN name, not the display name: empty
+                    // means unnamed, and that is what the box has to
+                    // show so that leaving it empty keeps it unnamed.
+                    snprintf(s_uf1BankRenBuf, sizeof(s_uf1BankRenBuf),
+                             "%s",
+                             getUf1SoftBankName(b, g_slotEditModIdx)
+                                 .c_str());
+                }
+                // ⇨ THE HEADER IS THE BANK, SO IT IS WHAT YOU DRAG.
+                if (uf1BankMenuFilled_(b, g_slotEditModIdx)) {
+                    char pl[24];
+                    snprintf(pl, sizeof(pl), "%d,%d", b, g_slotEditModIdx);
+                    softKeyDragSource_(ctx, "SK_UF1BANK", pl,
+                        uf1BankCellLabel_(b, g_slotEditModIdx));
+                }
+                char got[24] = {0};
+                if (softKeyDropTarget_(ctx, "SK_UF1BANK", got,
+                        static_cast<int>(sizeof(got)))
+                    && std::sscanf(got, "%d,%d", &uf1BankDropFrom,
+                                   &uf1BankDropMod) == 2) {
+                    uf1BankDropTo = b;
+                }
+            }
+        }
+        for (int s = 0; s < kUf1SoftBankSlots; ++s) {
+            ImGui_TableNextRow(ctx, nullptr, nullptr);
+            ImGui_TableSetColumnIndex(ctx, 0);
+            ImGui_Text(ctx, uf1MatrixRowName_(s).c_str());
+            for (int col = 0; col < kUf1SoftBankCount; ++col) {
+                const int b = uf1EditBankBase_() + col;   // index into the store
+                ImGui_TableSetColumnIndex(ctx, col + 1);
+                // What the cell says and whether there is a key on it to
+                // drag: uf1MatrixCell_.
+                const Uf1MatrixCell_ cell = uf1MatrixCell_(b, s, g_slotEditModIdx);
+                char cid[64];
+                snprintf(cid, sizeof(cid), "%s##uf1mxcell_%d_%d",
+                         cell.text.c_str(), b, s);
+                bool selCell = (b == selBank && s == selSlot);
+                int selFlags = 0;
+                if (ImGui_Selectable(ctx, cid, &selCell, &selFlags,
+                                     nullptr, nullptr)) {
+                    // ⇨ AND THE PAGE STAYS WHERE IT WAS — the editor
+                    // under the matrix is not the same height for a
+                    // static bank as for a dynamic one, and the window's
+                    // scroll would clamp to the shorter content and jump
+                    // under the mouse. Same remedy as the UF8 matrix.
+                    s_bankKeepScroll = ImGui_GetScrollY(ctx);
+                    uf1EditSetLiveBank_(b);
+                    selected = static_cast<ButtonId>(
+                        static_cast<int>(ButtonId::Uf1DisplaySoft1) + s);
+                    // The editor below reads slotIdx, which was derived
+                    // from editSel before this click; carry the new slot
+                    // into this frame rather than showing the old one
+                    // beneath the newly marked cell.
+                    slotIdx = s;
+                }
+                // ⇨ THE WHOLE COLUMN ANSWERS THE RIGHT-CLICK, not just
+                // the header strip. The column IS the bank, the menu
+                // says which bank it is on its first line, and a menu
+                // that only opened on one thin row would mostly be
+                // hunted for. Selecting the slot as well keeps the
+                // editor below pointing at what was clicked.
+                int rmbCell = 1;
+                if (ImGui_IsItemClicked(ctx, &rmbCell)) {
+                    s_bankKeepScroll   = ImGui_GetScrollY(ctx);
+                    uf1EditSetLiveBank_(b);
+                    selected = static_cast<ButtonId>(
+                        static_cast<int>(ButtonId::Uf1DisplaySoft1) + s);
+                    slotIdx            = s;
+                    s_uf1BankCtx       = b;
+                    s_uf1BankCtxSet    = g_slotEditModIdx;
+                    s_uf1BankCtxFilled =
+                        uf1BankMenuFilled_(b, g_slotEditModIdx);
+                    s_uf1BankCtxOpen   = true;
+                }
+                // ⇨ DRAG A KEY ONTO A KEY, also into another bank. A
+                // computed bank has no key to move, the column carries
+                // its kind and its header drags the bank.
+                if (!cell.dynamic) {
+                    if (cell.hasContent) {
+                        char pl[32];
+                        snprintf(pl, sizeof(pl), "%d,%d,%d",
+                                 b, s, g_slotEditModIdx);
+                        softKeyDragSource_(ctx, "SK_UF1KEY", pl,
+                            uf1KeyDragLabel_(b, s, g_slotEditModIdx));
+                    }
+                    char got[32] = {0};
+                    if (softKeyDropTarget_(ctx, "SK_UF1KEY", got,
+                            static_cast<int>(sizeof(got)))
+                        && std::sscanf(got, "%d,%d,%d", &uf1KeyDropBank,
+                                       &uf1KeyDropSlot, &uf1KeyDropMod) == 3) {
+                        uf1KeyDropToBank = b;
+                        uf1KeyDropToSlot = s;
+                    }
+                }
+            }
+        }
+        ImGui_EndTable(ctx);
+        // What was dragged is now where it was dropped, and that is what
+        // the pane and the surface go to, like a click on it.
+        if (uf1BankDropTo >= 0) {
+            s_bankKeepScroll = ImGui_GetScrollY(ctx);
+            dropUf1BankAndEngage_(uf1BankDropFrom, uf1BankDropTo, uf1BankDropMod,
+                                  softKeyDropNow_(ctx));
+        }
+        if (uf1KeyDropToBank >= 0) {
+            s_bankKeepScroll = ImGui_GetScrollY(ctx);
+            if (dropUf1KeyAndEngage_(uf1KeyDropBank, uf1KeyDropSlot, uf1KeyDropToBank,
+                                     uf1KeyDropToSlot, uf1KeyDropMod,
+                                     softKeyDropNow_(ctx))) {
+                selected = static_cast<ButtonId>(
+                    static_cast<int>(ButtonId::Uf1DisplaySoft1)
+                    + uf1KeyDropToSlot);
+                slotIdx = uf1KeyDropToSlot;
+            }
+        }
+        renderUf1BankMatrixContextMenu_(ctx);
+        renderUf1BankMatrixModals_(ctx);
+    }
+    ImGui_Spacing(ctx);
+}
+
+// Under the UF1's matrix: what the time field makes of the bank's name (while no
+// UF1 is there to show it), the bank's "Dynamic bank" and the settings of that
+// kind. Returns the kind of the set that is edited: its OWN, so "Off" on a set
+// means "take Plain's bank".
+static uf8::bindings::DynamicBankKind drawUf1BankSettings_(ImGui_Context* ctx, int uf1Bank)
+{
+    // ⛔ NO SECOND NAME FIELD. The bank is named by double-clicking its
+    // column header, so a text box down here was a second way in to one
+    // value — and the two even disagreed on what the bank was called,
+    // because the header shows the bare number for a bank with no name of
+    // its own while the box always filled in the default ("5" up there,
+    // "SOFT 5" down here — Frank 2026-09-10: "wieso haben wir noch ein
+    // namensfeld wenns doch im titel eingegeben wird? Haben wir beim UF8
+    // auch nicht!"). The UF8 matrix never had one either.
+    // What survives is the part the header cannot do: showing what the
+    // SEVEN-SEGMENT field will make of the name. Five letters have no shape
+    // there (K M V W X) and the font approximates them silently, so
+    // "Mix Keys" reaches the glass as "MIH KEYS". With a UF1 attached the
+    // rename flashes the real panel, which is a better preview than any
+    // drawing; without one, these cells are the only way to see it before
+    // standing at the hardware.
+    if (!reasixty_uf1Connected()) {
+        char shown[64] = {0};
+        reasixty_uf1BankDisplayName(uf1Bank, g_slotEditModIdx,
+                                    shown, sizeof(shown));
+        ImGui_TextDisabled(ctx, "On the UF1's time field:");
+        drawUf1Seg7Preview_(ctx, shown);
+        ImGui_Spacing(ctx);
+    }
+    using uf8::bindings::DynamicBankKind;
+    // This set's OWN kind — "Off" on a set means "take Plain's bank".
+    const DynamicBankKind curKind =
+        uf8::bindings::getUf1SoftBankDynamic(uf1Bank,
+                                             g_slotEditModIdx);
+
+    ImGui_Text(ctx, "Dynamic bank");
+    ImGui_SetNextItemWidth(ctx, 260.0);
+    if (ImGui_BeginCombo(ctx, "##uf1dynbank",
+                         uf1DynComboPreview_(curKind, g_slotEditModIdx),
+                         /*flags*/ nullptr)) {
+        for (const auto k : kBankMenuDynKinds_) {
+            if (!dynKindOffered_(k, curKind)) continue;
+            bool sel = (k == curKind);
+            if (ImGui_Selectable(ctx,
+                                 dynKindLabelForSet_(
+                                     k, g_slotEditModIdx),
+                                 &sel,
+                                 /*flags*/ nullptr,
+                                 /*size_w*/ nullptr,
+                                 /*size_h*/ nullptr)) {
+                uf8::bindings::setUf1SoftBankDynamic(
+                    uf1Bank, g_slotEditModIdx, k);
+            }
+        }
+        ImGui_EndCombo(ctx);
+    }
+    if (curKind == DynamicBankKind::Lanes) help_(ctx, kLaneBankGestures_);
+    if (curKind == DynamicBankKind::DynaMountPresets) help_(ctx, kDynaPresetGestures_);
+    ImGui_Spacing(ctx);
+
+    if (curKind != DynamicBankKind::None) {
+        ImGui_Spacing(ctx);
+        if (curKind == DynamicBankKind::FxBank) {
+            drawFxBankGestures_(ctx, uf1BankGestureFlags_(uf1Bank, g_slotEditModIdx));
+            ImGui_Spacing(ctx);
+        }
+        if (curKind == DynamicBankKind::ParamGroups) {
+            drawParamGroupBankGestures_(ctx, uf1BankGestureFlags_(uf1Bank, g_slotEditModIdx));
+            ImGui_Spacing(ctx);
+        }
+        if (curKind == DynamicBankKind::Favourites) {
+            ImGui_Spacing(ctx);
+        }
+        if (curKind == DynamicBankKind::CsFavourites
+         || curKind == DynamicBankKind::BcFavourites) {
+            ImGui_Spacing(ctx);
+        }
+        if (curKind == DynamicBankKind::SelectionSets) {
+            ImGui_TextDisabled(ctx,
+            kSelsetBankGestures_);
+            ImGui_Spacing(ctx);
+        }
+        if (curKind == DynamicBankKind::TrackColours) {
+            drawTrackColourPalette_(ctx);
+        }
+    }
+    return curKind;
+}
 
 // The rows above the editor: "View:", "Encoder mode:" and "Jog Mode:", each for
 // the controls it governs (editorShows...Row_ above). `deviceTab` 0 UF8, 1 UC1,
@@ -10809,321 +12997,19 @@ void SettingsScreen::drawBindings(ImGui_Context* ctx)
     // So the selected radio is always the engaged one, by construction, and the
     // old "engaged live" dot has nothing left to mark.
     if (isTopSoftKey || isSubBankCell) {
-        const char* sbLabels[6] = {
-            "V-POT", "Soft 1", "Soft 2", "Soft 3", "Soft 4", "Soft 5"
-        };
-        // ⇨ DIE MATRIX IST DER SELEKTOR. Sie ersetzt die zwei Radioreihen (Quick
-        // und Sub-bank), die vorher hier standen: dieselbe Funktion, aber als
-        // Landkarte statt als zwei Zeilen Knöpfe, so dass man die ganze Soft-Key-
-        // Konfiguration auf einmal sieht (Frank 2026-09-01, "Übersicht wäre schön
-        // wo wir in einer Matrix alle Sets und ihre banks sehen").
-        // Ein Klick ENGAGIERT, wie vorher: was du editierst, ist immer das, was
-        // auf der Fläche liegt.
+        // The matrix is the selector (drawSoftKeySetMatrix_).
         // ⚠ Nur auf dem UF8-Tab. Höhe hat diesen Tab schon einmal umgebracht
         // ([[learnings]] #31), und der UF1 hat keine Sets.
-        if (s_deviceTab == 0) {
-            ImGui_Text(ctx, "Soft-Key Sets");
-            ImGui_Spacing(ctx);
-            static char s_setNameBuf[uf8::bindings::kSoftKeySetCount][64] = {};
-            static bool s_setNameEditing[uf8::bindings::kSoftKeySetCount] = {};
-            int mtFlags = 0;
-            // Eight columns: the set name, its six banks, and a last one that
-            // exists only to carry the Plain/Shift switch in its header. The
-            // matrix shows ONE set at a time, so which one it is has to be
-            // readable inside it — it used to sit in a row underneath, far
-            // from the cells it governs (Frank 2026-09-02).
-            if (ImGui_BeginTable(ctx, "##sk_set_matrix", 8, &mtFlags,
-                                 nullptr, nullptr, nullptr)) {
-                // What a drop asked for. Carried out after the table, so no row
-                // paints half from the old store and half from the new one.
-                int bankDropL = -1, bankDropQ = -1, bankDropSb = -1, bankDropMod = 0;
-                int bankDropToL = -1, bankDropToQ = -1, bankDropToSb = -1;
-                int setDropFrom = 0, setDropTo = 0;
-                const int wFixedCol = ImGui_TableColumnFlags_WidthFixed;
-                int wSet = wFixedCol; double cwSet = scaleW_(ctx, 150.0);
-                ImGui_TableSetupColumn(ctx, "Set", &wSet, &cwSet, nullptr);
-                int   wB[6]; double cwB[6];
-                for (int c = 0; c < 6; ++c) {
-                    wB[c] = wFixedCol; cwB[c] = scaleW_(ctx, 104.0);
-                    ImGui_TableSetupColumn(ctx, sbLabels[c], &wB[c], &cwB[c],
-                                           nullptr);
-                }
-                int wMod = wFixedCol; double cwMod = scaleW_(ctx, 132.0);
-                ImGui_TableSetupColumn(ctx, "##sk_mod_col", &wMod, &cwMod,
-                                       nullptr);
-                // Hand-drawn header row rather than TableHeadersRow: the last
-                // cell holds two radio buttons, not a title.
-                int headerRow = ImGui_TableRowFlags_Headers;
-                ImGui_TableNextRow(ctx, &headerRow, nullptr);
-                ImGui_TableSetColumnIndex(ctx, 0);
-                ImGui_TableHeader(ctx, "Set");
-                for (int c = 0; c < 6; ++c) {
-                    ImGui_TableSetColumnIndex(ctx, c + 1);
-                    ImGui_TableHeader(ctx, sbLabels[c]);
-                }
-                ImGui_TableSetColumnIndex(ctx, 7);
-                for (int m = 0; m < uf8::bindings::kSoftKeyModifierSets; ++m) {
-                    char rid[48];
-                    snprintf(rid, sizeof(rid), "%s##skmx_mod%d",
-                             kModifierName_[m], m);
-                    if (ImGui_RadioButton(ctx, rid, g_slotEditModIdx == m))
-                        g_slotEditModIdx = m;
-                    if (m == 0) ImGui_SameLine(ctx, nullptr, nullptr);
-                }
-                for (int setNo = 1; setNo <= uf8::bindings::kSoftKeySetCount;
-                     ++setNo) {
-                    int sl = 0, sq = 0;
-                    if (!uf8::bindings::softKeySetToLayerQuick(setNo, sl, sq))
-                        continue;
-                    ImGui_TableNextRow(ctx, nullptr, nullptr);
-                    ImGui_TableSetColumnIndex(ctx, 0);
-                    // The set's name, typed here. Its own buffer per row, so the
-                    // walking-text trap the bank-name field documents cannot
-                    // happen: every widget keeps its own storage for its own set.
-                    const std::string stored =
-                        uf8::bindings::getSoftKeySetName(setNo);
-                    const int bi = setNo - 1;
-                    if (!s_setNameEditing[bi] && stored != s_setNameBuf[bi])
-                        snprintf(s_setNameBuf[bi], sizeof(s_setNameBuf[bi]),
-                                 "%s", stored.c_str());
-                    // ⇨ THE NUMBER STAYS VISIBLE EVEN WHEN THE SET HAS A NAME.
-                    // It used to be only the input's hint, so typing a name hid
-                    // the one thing a binding points at — Soft-Key Set: engage
-                    // takes the NUMBER as its parameter (Frank 2026-09-02).
-                    char num[8]; snprintf(num, sizeof(num), "%d", setNo);
-                    // ⇨ THE NUMBER IS ALSO THE HANDLE: drag it onto another number
-                    // and the two sets trade places. SSL's two rows stay put.
-                    const bool setMovable = setNo < 8;
-                    auto setDropHere = [&]() {
-                        char got[16] = {0};
-                        if (setMovable && softKeyDropTarget_(ctx, "SK_SET", got,
-                                static_cast<int>(sizeof(got)))) {
-                            setDropFrom = std::atoi(got);
-                            setDropTo   = setNo;
-                        }
-                    };
-                    if (setMovable) {
-                        char hid[32];
-                        snprintf(hid, sizeof(hid), "%d##sksethandle_%d", setNo, setNo);
-                        ImGui_SmallButton(ctx, hid);
-                        char what[24];
-                        snprintf(what, sizeof(what), "Set %d", setNo);
-                        softKeyDragSource_(ctx, "SK_SET", num, what);
-                        setDropHere();
-                    } else {
-                        ImGui_TextDisabled(ctx, num);
-                    }
-                    ImGui_SameLine(ctx, nullptr, nullptr);
-                    char hint[24]; snprintf(hint, sizeof(hint), "Set %d", setNo);
-                    char nid[32];  snprintf(nid, sizeof(nid), "##skset_%d", setNo);
-                    ImGui_SetNextItemWidth(ctx, -1.0);
-                    int nFlags = 0;
-                    if (ImGui_InputTextWithHint(ctx, nid, hint, s_setNameBuf[bi],
-                                                sizeof(s_setNameBuf[bi]),
-                                                &nFlags, nullptr))
-                        uf8::bindings::setSoftKeySetName(setNo, s_setNameBuf[bi]);
-                    s_setNameEditing[bi] = ImGui_IsItemActive(ctx);
-                    setDropHere();
-                    for (int c = 0; c < 6; ++c) {
-                        ImGui_TableSetColumnIndex(ctx, c + 1);
-                        char cell[80] = {0};
-                        // The row's first column IS the set, so the cell says
-                        // the bank half only.
-                        reasixty_uf8BankDisplayNameBare(sl, sq, c,
-                                                        g_slotEditModIdx,
-                                                        cell, sizeof(cell));
-                        // An unnamed, empty bank reads as its own coordinates,
-                        // which in a matrix that already says both is noise. Show
-                        // a dash there and let the eye find what is filled.
-                        // ⇨ SSL'S SIX PAGES ARE NEVER EMPTY. subBankHasContent
-                        // answers for the USER store, and on Sets 8/9 that store
-                        // holds only the free-slot overrides — so the two rows
-                        // came up as five dashes and one cell, in whichever page
-                        // happened to carry an override, while the pages the
-                        // plug-in actually fills read as nothing at all
-                        // (Frank 2026-09-02). Those six exist by definition.
-                        // ⚠ Only the pages the plug-in FILLS are always there.
-                        // The bus comp fills two of its six and leaves four
-                        // empty; those four are ordinary user banks and show a
-                        // dash until something is in them, like anywhere else.
-                        const bool sslSet = (setNo == 8 || setNo == 9)
-                            && !reasixty_sslSoftKeyBankFullyFree(setNo == 9, c);
-                        const bool filled = sslSet
-                            || uf8::bindings::subBankHasContent(
-                                   sl, sq, c, g_slotEditModIdx);
-                        std::string txt = filled ? cell : std::string("\xE2\x80\x94");
-                        const bool here = (sl == s_editLayer && sq == s_editQuick
-                                        && c == s_editSubBank);
-                        char cid[40];
-                        snprintf(cid, sizeof(cid), "%s##skcell_%d_%d",
-                                 txt.c_str(), setNo, c);
-                        // ---- The cell is the bank's whole editor ----
-                        // Double-click renames in place, right-click opens the
-                        // menu, single click engages, as before.
-                        const bool renaming =
-                            (s_bankRenL == sl && s_bankRenQ == sq
-                             && s_bankRenSb == c
-                             && s_bankRenMod == g_slotEditModIdx);
-                        if (renaming) {
-                            // ⛔ THE ID CARRIES THE WHOLE ADDRESS. An active
-                            // InputText keeps its own copy and submits it on the
-                            // next frame, so a field that stayed "the same
-                            // widget" across a cell change would write the text
-                            // from the cell you left into the one you arrived
-                            // at. The UF8 bank-name field learned that in
-                            // August; a different ID makes it a different
-                            // widget.
-                            char rid[64];
-                            snprintf(rid, sizeof(rid), "##skren_%d_%d_%d_%d",
-                                     sl, sq, c, g_slotEditModIdx);
-                            ImGui_SetNextItemWidth(ctx, -1.0);
-                            if (s_bankRenFocus) {
-                                ImGui_SetKeyboardFocusHere(ctx, nullptr);
-                                s_bankRenFocus = false;
-                            }
-                            int rflags = ImGui_InputTextFlags_EnterReturnsTrue;
-                            const bool committed =
-                                ImGui_InputTextWithHint(ctx, rid,
-                                    "name this bank", s_bankRenBuf,
-                                    sizeof(s_bankRenBuf), &rflags, nullptr);
-                            // Enter commits, clicking away commits, Escape
-                            // leaves it alone. Empty puts the default name back,
-                            // which is also how you undo a name.
-                            int escKey = ImGui_Key_Escape;
-                            if (ImGui_IsKeyPressed(ctx, escKey, nullptr)) {
-                                s_bankRenL = s_bankRenQ = s_bankRenSb = -1;
-                            } else if (committed
-                                       || ImGui_IsItemDeactivatedAfterEdit(ctx)
-                                       || ImGui_IsItemDeactivated(ctx)) {
-                                uf8::bindings::setSubBankName(
-                                    sl, sq, c, g_slotEditModIdx, s_bankRenBuf);
-                                s_bankRenL = s_bankRenQ = s_bankRenSb = -1;
-                            }
-                        } else {
-                            bool selCell = here;
-                            int selFlags = ImGui_SelectableFlags_AllowDoubleClick;
-                            if (ImGui_Selectable(ctx, cid, &selCell, &selFlags,
-                                                 nullptr, nullptr)) {
-                                // ⇨ AND THE PAGE STAYS WHERE IT WAS. Clicking a
-                                // cell swaps the editor under the matrix, and the
-                                // two editors are not the same height, so the
-                                // window's scroll got clamped to the shorter
-                                // content and the whole pane jumped upwards under
-                                // the mouse (Frank 2026-09-04). Remember the
-                                // offset here and put it back once this frame's
-                                // real height is known.
-                                s_bankKeepScroll = ImGui_GetScrollY(ctx);
-                                int lmb = 0;
-                                if (ImGui_IsMouseDoubleClicked(ctx, lmb)) {
-                                    s_bankRenL = sl; s_bankRenQ = sq;
-                                    s_bankRenSb = c;
-                                    s_bankRenMod = g_slotEditModIdx;
-                                    const std::string own =
-                                        uf8::bindings::getSubBankName(
-                                            sl, sq, c, g_slotEditModIdx);
-                                    snprintf(s_bankRenBuf,
-                                             sizeof(s_bankRenBuf), "%s",
-                                             own.c_str());
-                                    s_bankRenFocus = true;
-                                } else {
-                                    reasixty_engageSoftKeyBank(sl, sq, c);
-                                }
-                            }
-                            // ⇨ THE RIGHT-CLICK ENGAGES THE CELL FIRST, so the
-                            // bank you are working on is the bank the surface is
-                            // showing — the rule the whole pane rests on. The
-                            // menu itself is drawn after the table, outside the
-                            // cell's ID scope, the shape
-                            // renderBindingContextMenu_ uses.
-                            int rmb = 1;
-                            if (ImGui_IsItemClicked(ctx, &rmb)) {
-                                s_bankKeepScroll = ImGui_GetScrollY(ctx);
-                                reasixty_engageSoftKeyBank(sl, sq, c);
-                                s_bankCtxL   = sl;
-                                s_bankCtxQ   = sq;
-                                s_bankCtxSb  = c;
-                                s_bankCtxSet = setNo;
-                                s_bankCtxFilled = filled;
-                                s_bankCtxOpen   = true;
-                            }
-                            // ⇨ DRAG A CELL ONTO A CELL. Not a page the plug-in
-                            // fills: the store only holds its free slots.
-                            if (!sslSet) {
-                                const int dragMod = g_slotEditModIdx;
-                                if (dragMod == 0
-                                        ? filled
-                                        : uf8::bindings::subBankSetHasContent(
-                                              sl, sq, c, dragMod)) {
-                                    char pl[32];
-                                    snprintf(pl, sizeof(pl), "%d,%d,%d,%d",
-                                             sl, sq, c, dragMod);
-                                    softKeyDragSource_(ctx, "SK_BANK", pl,
-                                        bankCellLabel_(setNo, c, dragMod));
-                                }
-                                char got[32] = {0};
-                                if (softKeyDropTarget_(ctx, "SK_BANK", got,
-                                        static_cast<int>(sizeof(got)))
-                                    && std::sscanf(got, "%d,%d,%d,%d", &bankDropL,
-                                                   &bankDropQ, &bankDropSb,
-                                                   &bankDropMod) == 4) {
-                                    bankDropToL  = sl;
-                                    bankDropToQ  = sq;
-                                    bankDropToSb = c;
-                                }
-                            }
-                        }
-                    }
-                }
-                ImGui_EndTable(ctx);
-                // The dragged bank is now in the cell it was dropped on, and that
-                // is the bank the pane and the surface go to, like a click on it.
-                if (bankDropToL >= 0) {
-                    s_bankKeepScroll = ImGui_GetScrollY(ctx);
-                    if (uf8::bindings::dropBank(bankDropL, bankDropQ, bankDropSb,
-                                                bankDropToL, bankDropToQ, bankDropToSb,
-                                                bankDropMod, softKeyDropNow_(ctx)))
-                        reasixty_engageSoftKeyBank(bankDropToL, bankDropToQ,
-                                                   bankDropToSb);
-                }
-                if (setDropTo > 0)
-                    uf8::bindings::dropSoftKeySet(setDropFrom, setDropTo,
-                                                  softKeyDropNow_(ctx));
-                renderBankMatrixContextMenu_(ctx);
-                renderBankMatrixModals_(ctx);
-            }
-            ImGui_Spacing(ctx);
-        }
+        if (s_deviceTab == 0)
+            drawSoftKeySetMatrix_(ctx, s_editLayer, s_editQuick, s_editSubBank);
         // The bank's two sets. Holding the modifier on the hardware shows
-        // exactly what picking it here shows.
-        // ⇨ A DYNAMIC BANK HAS SETS TOO, and used to have the row taken away.
-        // The reasoning was that the modifiers over a dynamic bank already run
-        // the FX-key gestures, which is true and is not the whole picture: the
-        // gesture only exists where you left the set EMPTY. Assign something to
-        // the Shift slot and it fires; leave it empty and the gesture runs, as
-        // it always has. Nobody loses a gesture they were using, and the sets
-        // stop being unreachable (Frank 2026-08-25: "wenn dynamic bank
-        // zugewiesen auch kein shift möglich. muss doch möglich sein?").
-        // The three non-FX kinds (colours, groups, favourites) never had
-        // gestures on Shift in the first place, so there the set is simply free.
-        bool uf8SubBankDynOwn = false;
-        const bool uf8SubBankIsDyn =
-            s_editQuick >= 0
-            && uf8::bindings::getSubBankDynamicFor(
-                   s_editLayer, s_editQuick, s_editSubBank,
-                   g_slotEditModIdx, &uf8SubBankDynOwn)
-               != uf8::bindings::DynamicBankKind::None;
-        // The Plain/Shift switch itself lives in the matrix header now, where
-        // the cells it governs are. This line is the explanation that went with
-        // it, kept here beside the schematic it also describes.
-        if (uf8SubBankIsDyn && g_slotEditModIdx != 0) {
-            ImGui_TextDisabled(ctx, uf8SubBankDynOwn
-                ? "This set is a dynamic bank of its own. Its 8 keys come from "
-                  "the focused track and the slots below are idle."
-                : "This bank is dynamic on Plain and this set takes it. A key "
-                  "you assign in this set fires instead of that key's FX "
-                  "gesture; one you leave empty keeps the gesture. Give the "
-                  "set a bank of its own in the slot editor below.");
-        }
+        // exactly what picking it here shows. The Plain/Shift switch itself
+        // lives in the matrix header, where the cells it governs are; this
+        // line is the explanation that went with it (uf8MatrixDynNotice_), kept
+        // here beside the schematic it also describes.
+        if (const char* notice = uf8MatrixDynNotice_(s_editLayer, s_editQuick,
+                                                     s_editSubBank, g_slotEditModIdx))
+            ImGui_TextDisabled(ctx, notice);
         ImGui_Spacing(ctx);
         ImGui_Separator(ctx);
         ImGui_Spacing(ctx);
@@ -11149,17 +13035,8 @@ void SettingsScreen::drawBindings(ImGui_Context* ctx)
         // distinguish (L, Q) contexts visually. Frank 2026-05-13.
         drawSubBankCellEditor_(ctx, s_editLayer, s_editQuick, editSel);
     } else if (editKind == kEditUf1Soft_) {
-        // UF1 display soft-key → the 10-bank soft-key store (DAW mode).
-        // ⇨ THE MATRIX IS THE SELECTOR, the way it is on the UF8 (Frank
-        // 2026-09-09). It replaces the Bank slider, which only ever showed the
-        // bank you were standing on: ten columns (the banks) by four rows (the
-        // soft-keys), so all forty places are on the page at once. Clicking a
-        // cell ENGAGES that bank on the surface and selects that slot, so the
-        // rule the UF8 matrix rests on holds here too: what you edit is what
-        // the device is showing.
-        // ⚠ A CELL HERE IS A SLOT; on the UF8 a cell is a whole BANK. The
-        // UF8 has sets by sub-banks with eight keys inside, which fits in no
-        // cell; the UF1 has one dimension and four keys, so the key IS the cell.
+        // UF1 display soft-key → the 10-bank soft-key store (DAW mode). The
+        // matrix is the selector (drawUf1BankMatrix_).
         // ⚠ THE MATRIX LIVES INSIDE THIS BRANCH AND NOWHERE ELSE. This is the
         // arm that draws drawUf1SoftBankSlotEditor_, which has no child windows;
         // the two 480 px BeginChild columns that height kills ([[learnings]] #31)
@@ -11167,369 +13044,14 @@ void SettingsScreen::drawBindings(ImGui_Context* ctx)
         // above the branch would put it over those columns.
         int slotIdx = static_cast<int>(editSel)
                     - static_cast<int>(ButtonId::Uf1DisplaySoft1);
-        {
-            using namespace uf8::bindings;
-            // Held for the whole table: a click writes both of these, and the
-            // rows after it would otherwise mark a different cell than the rows
-            // before it in the same frame.
-            // The RME side-car's banks left this editor on 25.09.2026: they are
-            // ORC's now, edited in ORC and read from orc.json (Bindings.h,
-            // setSideCarSource). The matrix is the DAW view's ten again, and
-            // g_uf1BankSet stays -1.
-            const int selBank = uf1EditLiveBank_();
-            const int selSlot = slotIdx;
-            ImGui_Text(ctx, "Soft-Key Banks");
-            ImGui_Spacing(ctx);
-            int mtFlags = 0;
-            // Eleven columns: the slot names and the ten banks. The Plain/Shift
-            // switch sits in the first one's header for the reason the UF8 one
-            // does: the matrix shows ONE set at a time, so which one it is has
-            // to be readable inside it.
-            if (ImGui_BeginTable(ctx, "##uf1_bank_matrix", 1 + kUf1SoftBankCount,
-                                 &mtFlags, nullptr, nullptr, nullptr)) {
-                // What a drop asked for, carried out after the table.
-                int uf1BankDropFrom = -1, uf1BankDropTo = -1, uf1BankDropMod = 0;
-                int uf1KeyDropBank = -1, uf1KeyDropSlot = -1, uf1KeyDropMod = 0;
-                int uf1KeyDropToBank = -1, uf1KeyDropToSlot = -1;
-                const int wFixedCol = ImGui_TableColumnFlags_WidthFixed;
-                int wSlot = wFixedCol; double cwSlot = scaleW_(ctx, 132.0);
-                ImGui_TableSetupColumn(ctx, "##uf1mx_slot", &wSlot, &cwSlot,
-                                       nullptr);
-                int    wB [kUf1SoftBankCount];
-                double cwB[kUf1SoftBankCount];
-                char   colId[kUf1SoftBankCount][16];
-                for (int b = 0; b < kUf1SoftBankCount; ++b) {
-                    wB[b] = wFixedCol; cwB[b] = scaleW_(ctx, 78.0);
-                    snprintf(colId[b], sizeof(colId[b]), "##uf1mx_c%d", b);
-                    ImGui_TableSetupColumn(ctx, colId[b], &wB[b], &cwB[b],
-                                           nullptr);
-                }
-                // Hand-drawn header row rather than TableHeadersRow: the first
-                // cell holds two radio buttons, not a title.
-                int headerRow = ImGui_TableRowFlags_Headers;
-                ImGui_TableNextRow(ctx, &headerRow, nullptr);
-                ImGui_TableSetColumnIndex(ctx, 0);
-                for (int m = 0; m < kSoftKeyModifierSets; ++m) {
-                    char rid[48];
-                    snprintf(rid, sizeof(rid), "%s##uf1mx_mod%d",
-                             kModifierName_[m], m);
-                    if (ImGui_RadioButton(ctx, rid, g_slotEditModIdx == m))
-                        g_slotEditModIdx = m;
-                    if (m == 0) ImGui_SameLine(ctx, nullptr, nullptr);
-                }
-                for (int col = 0; col < kUf1SoftBankCount; ++col) {
-                    const int b = uf1EditBankBase_() + col;   // index into the store
-                    ImGui_TableSetColumnIndex(ctx, col + 1);
-                    // ⇨ THE NUMBER IS ALWAYS THERE, the name only when there is
-                    // one to say. reasixty_uf1BankDisplayName falls back to
-                    // "SOFT n" for an unnamed static bank, which in a column
-                    // already headed by its number says nothing twice — so the
-                    // two questions it answers are asked here directly: did the
-                    // user name it, and is it dynamic. Everywhere it is neither,
-                    // the header is the bare number.
-                    const bool named =
-                        !getUf1SoftBankName(b, g_slotEditModIdx).empty();
-                    const bool dyn =
-                        getUf1SoftBankDynamicFor(b, g_slotEditModIdx)
-                            != DynamicBankKind::None;
-                    char hdr[96];
-                    if (named || dyn) {
-                        char nm[64] = {0};
-                        reasixty_uf1BankDisplayName(b, g_slotEditModIdx,
-                                                    nm, sizeof(nm));
-                        snprintf(hdr, sizeof(hdr), "%d %s##uf1mxh%d",
-                                 col + 1, nm, b);
-                    } else {
-                        snprintf(hdr, sizeof(hdr), "%d##uf1mxh%d", col + 1, b);
-                    }
-                    // ⇨ THE NAME IS TYPED IN THE HEADER IT NAMES (Frank
-                    // 2026-09-09). Double-click a bank's header to rename it,
-                    // the same gesture that renames a UF8 bank cell. The
-                    // double-click ENGAGES the bank first, so the field under
-                    // the matrix, its seven-segment preview and the panel are
-                    // all talking about the bank being typed into — the rule
-                    // the whole pane rests on.
-                    if (s_uf1BankRen == b
-                        && s_uf1BankRenMod == g_slotEditModIdx) {
-                        // ⛔ THE ID CARRIES THE BANK AND THE SET. An active
-                        // InputText keeps its own copy of the text and submits
-                        // it on the next frame, so a field that stayed "the
-                        // same widget" across a bank change would write the
-                        // name from the bank you left into the one you arrived
-                        // at. Both the UF8 cell and the bank-name field below
-                        // learned that in August.
-                        char rid[64];
-                        snprintf(rid, sizeof(rid), "##uf1bkren_%d_%d",
-                                 b, g_slotEditModIdx);
-                        ImGui_SetNextItemWidth(ctx, -1.0);
-                        if (s_uf1BankRenFocus) {
-                            ImGui_SetKeyboardFocusHere(ctx, nullptr);
-                            s_uf1BankRenFocus = false;
-                        }
-                        // The hint is the name the bank already answers to, so
-                        // an empty box still says what the panel will show.
-                        // Enter commits, clicking away commits, Escape leaves
-                        // it alone. Empty puts the default back, which is also
-                        // how you take a name away again.
-                        char defNm[64] = {0};
-                        reasixty_uf1BankDisplayName(b, g_slotEditModIdx,
-                                                    defNm, sizeof(defNm));
-                        // ⛔ NO EnterReturnsTrue HERE. With that flag ImGui
-                        // keeps the typed text to itself and hands it to our
-                        // buffer only on Enter, so the per-keystroke preview
-                        // below saw nothing until then (Frank 2026-09-13:
-                        // "erscheint erst nach enter?"). Without it the buffer
-                        // follows every keystroke; Enter still deactivates the
-                        // field, which is what commits.
-                        int rflags = 0;
-                        const bool edited =
-                            ImGui_InputTextWithHint(ctx, rid, defNm,
-                                s_uf1BankRenBuf, sizeof(s_uf1BankRenBuf),
-                                &rflags, nullptr);
-                        // ⇨ THE PANEL SHOWS THE NAME FOR AS LONG AS IT IS BEING
-                        // TYPED, until Enter (Frank 2026-09-13: "soll solange
-                        // angezeigt bleiben, bis mit enter bestätigt wird").
-                        // Re-armed every frame the field is active; the half-
-                        // second deadline brings the clock back on its own once
-                        // the field closes. The caret rule of 2026-09-03 (arm
-                        // per keystroke, never per caret) was for the field
-                        // under the matrix, which kept focus for as long as you
-                        // left it. This field exists only while renaming and
-                        // closes on Enter, Escape or a click elsewhere, so it
-                        // cannot hold the clock hostage. What you type is what
-                        // the glass will show, seven-segment approximations
-                        // included; an empty box previews the fallback name,
-                        // which is what the hint says too.
-                        (void)edited;
-                        if (ImGui_IsItemActive(ctx) && reasixty_uf1Connected())
-                            reasixty_uf1PreviewOnPanel(
-                                s_uf1BankRenBuf[0] ? s_uf1BankRenBuf : defNm);
-                        int escKey = ImGui_Key_Escape;
-                        if (ImGui_IsKeyPressed(ctx, escKey, nullptr)) {
-                            s_uf1BankRen = -1;
-                        } else if (ImGui_IsItemDeactivatedAfterEdit(ctx)
-                                   || ImGui_IsItemDeactivated(ctx)) {
-                            setUf1SoftBankName(b, g_slotEditModIdx,
-                                               s_uf1BankRenBuf);
-                            s_uf1BankRen = -1;
-                            // ⇨ AND THE PANEL SHOWS WHAT IT WILL SHOW. Five
-                            // letters have no shape on seven segments (K M V W
-                            // X) and the font approximates them without saying
-                            // so, which is why the field below previews on the
-                            // panel while you type. Renaming from up here must
-                            // not lose that, so the committed name goes to the
-                            // glass the same way.
-                            if (reasixty_uf1Connected()) {
-                                char shown[64] = {0};
-                                reasixty_uf1BankDisplayName(b, g_slotEditModIdx,
-                                                            shown,
-                                                            sizeof(shown));
-                                reasixty_uf1PreviewOnPanel(shown);
-                            }
-                        }
-                    } else {
-                        ImGui_TableHeader(ctx, hdr);
-                        // ⇨ THE RIGHT-CLICK ENGAGES THE BANK FIRST, so the bank
-                        // you are working on is the bank the surface is showing.
-                        // The menu itself is drawn after the table, outside this
-                        // cell's ID scope.
-                        int rmb = 1;
-                        if (ImGui_IsItemClicked(ctx, &rmb)) {
-                            s_bankKeepScroll   = ImGui_GetScrollY(ctx);
-                            uf1EditSetLiveBank_(b);
-                            s_uf1BankCtx       = b;
-                            s_uf1BankCtxSet    = g_slotEditModIdx;
-                            s_uf1BankCtxFilled =
-                                uf1BankMenuFilled_(b, g_slotEditModIdx);
-                            s_uf1BankCtxOpen   = true;
-                        }
-                        int lmb = 0;
-                        if (ImGui_IsItemHovered(ctx, nullptr)
-                            && ImGui_IsMouseDoubleClicked(ctx, lmb)) {
-                            s_bankKeepScroll = ImGui_GetScrollY(ctx);
-                            uf1EditSetLiveBank_(b);
-                            s_uf1BankRen      = b;
-                            s_uf1BankRenMod   = g_slotEditModIdx;
-                            s_uf1BankRenFocus = true;
-                            // The bank's OWN name, not the display name: empty
-                            // means unnamed, and that is what the box has to
-                            // show so that leaving it empty keeps it unnamed.
-                            snprintf(s_uf1BankRenBuf, sizeof(s_uf1BankRenBuf),
-                                     "%s",
-                                     getUf1SoftBankName(b, g_slotEditModIdx)
-                                         .c_str());
-                        }
-                        // ⇨ THE HEADER IS THE BANK, SO IT IS WHAT YOU DRAG.
-                        if (uf1BankMenuFilled_(b, g_slotEditModIdx)) {
-                            char pl[24];
-                            snprintf(pl, sizeof(pl), "%d,%d", b, g_slotEditModIdx);
-                            softKeyDragSource_(ctx, "SK_UF1BANK", pl,
-                                uf1BankCellLabel_(b, g_slotEditModIdx));
-                        }
-                        char got[24] = {0};
-                        if (softKeyDropTarget_(ctx, "SK_UF1BANK", got,
-                                static_cast<int>(sizeof(got)))
-                            && std::sscanf(got, "%d,%d", &uf1BankDropFrom,
-                                           &uf1BankDropMod) == 2) {
-                            uf1BankDropTo = b;
-                        }
-                    }
-                }
-                for (int s = 0; s < kUf1SoftBankSlots; ++s) {
-                    ImGui_TableNextRow(ctx, nullptr, nullptr);
-                    ImGui_TableSetColumnIndex(ctx, 0);
-                    char rowName[24];
-                    snprintf(rowName, sizeof(rowName), "Soft-Key %d", s + 1);
-                    ImGui_Text(ctx, rowName);
-                    for (int col = 0; col < kUf1SoftBankCount; ++col) {
-                        const int b = uf1EditBankBase_() + col;   // index into the store
-                        ImGui_TableSetColumnIndex(ctx, col + 1);
-                        // What the cell says, by the surface's own label rule
-                        // (the same cascade the mock LCD above uses): the set's
-                        // own name, Plain's key name on Plain, else the action's
-                        // fallback label. A dynamic bank computes all four keys,
-                        // so its stored slots are dead text and the column
-                        // carries the kind instead.
-                        std::string txt;
-                        bool keyHasContent = false;
-                        const DynamicBankKind kind =
-                            getUf1SoftBankDynamicFor(b, g_slotEditModIdx);
-                        if (kind != DynamicBankKind::None) {
-                            txt = dynKindShort_(kind);
-                        } else {
-                            const Binding sb = getUf1SoftBankSlot(b, s);
-                            keyHasContent = softKeyHasContent(sb, g_slotEditModIdx);
-                            const auto& sp = sb.shortPress[g_slotEditModIdx];
-                            if (!sp.label.empty())
-                                txt = sp.label;
-                            else if (g_slotEditModIdx == 0 && !sb.label.empty())
-                                txt = sb.label;
-                            else if (!sp.action.empty())
-                                txt = softKeyFallbackLabel(sp);
-                        }
-                        if (txt.size() > 12) txt.resize(12);
-                        // ⇨ AN EMPTY SLOT IS A DASH, NOT "SOFT n". The mock LCD
-                        // shows what the hardware will show and so fills that in;
-                        // this table answers "where is anything", and a grid of
-                        // forty placeholder names answers it the wrong way. Same
-                        // dash the UF8 matrix uses for an empty bank.
-                        if (txt.empty()) txt = "\xE2\x80\x94";
-                        char cid[64];
-                        snprintf(cid, sizeof(cid), "%s##uf1mxcell_%d_%d",
-                                 txt.c_str(), b, s);
-                        bool selCell = (b == selBank && s == selSlot);
-                        int selFlags = 0;
-                        if (ImGui_Selectable(ctx, cid, &selCell, &selFlags,
-                                             nullptr, nullptr)) {
-                            // ⇨ AND THE PAGE STAYS WHERE IT WAS — the editor
-                            // under the matrix is not the same height for a
-                            // static bank as for a dynamic one, and the window's
-                            // scroll would clamp to the shorter content and jump
-                            // under the mouse. Same remedy as the UF8 matrix.
-                            s_bankKeepScroll = ImGui_GetScrollY(ctx);
-                            uf1EditSetLiveBank_(b);
-                            s_selected = static_cast<ButtonId>(
-                                static_cast<int>(ButtonId::Uf1DisplaySoft1) + s);
-                            // The editor below reads slotIdx, which was derived
-                            // from editSel before this click; carry the new slot
-                            // into this frame rather than showing the old one
-                            // beneath the newly marked cell.
-                            slotIdx = s;
-                        }
-                        // ⇨ THE WHOLE COLUMN ANSWERS THE RIGHT-CLICK, not just
-                        // the header strip. The column IS the bank, the menu
-                        // says which bank it is on its first line, and a menu
-                        // that only opened on one thin row would mostly be
-                        // hunted for. Selecting the slot as well keeps the
-                        // editor below pointing at what was clicked.
-                        int rmbCell = 1;
-                        if (ImGui_IsItemClicked(ctx, &rmbCell)) {
-                            s_bankKeepScroll   = ImGui_GetScrollY(ctx);
-                            uf1EditSetLiveBank_(b);
-                            s_selected = static_cast<ButtonId>(
-                                static_cast<int>(ButtonId::Uf1DisplaySoft1) + s);
-                            slotIdx            = s;
-                            s_uf1BankCtx       = b;
-                            s_uf1BankCtxSet    = g_slotEditModIdx;
-                            s_uf1BankCtxFilled =
-                                uf1BankMenuFilled_(b, g_slotEditModIdx);
-                            s_uf1BankCtxOpen   = true;
-                        }
-                        // ⇨ DRAG A KEY ONTO A KEY, also into another bank. A
-                        // computed bank has no key to move, the column carries
-                        // its kind and its header drags the bank.
-                        if (kind == DynamicBankKind::None) {
-                            if (keyHasContent) {
-                                char pl[32];
-                                snprintf(pl, sizeof(pl), "%d,%d,%d",
-                                         b, s, g_slotEditModIdx);
-                                char what[64];
-                                snprintf(what, sizeof(what), "%s, Soft-Key %d",
-                                         uf1BankCellLabel_(b, g_slotEditModIdx).c_str(),
-                                         s + 1);
-                                softKeyDragSource_(ctx, "SK_UF1KEY", pl, what);
-                            }
-                            char got[32] = {0};
-                            if (softKeyDropTarget_(ctx, "SK_UF1KEY", got,
-                                    static_cast<int>(sizeof(got)))
-                                && std::sscanf(got, "%d,%d,%d", &uf1KeyDropBank,
-                                               &uf1KeyDropSlot, &uf1KeyDropMod) == 3) {
-                                uf1KeyDropToBank = b;
-                                uf1KeyDropToSlot = s;
-                            }
-                        }
-                    }
-                }
-                ImGui_EndTable(ctx);
-                // What was dragged is now where it was dropped, and that is what
-                // the pane and the surface go to, like a click on it.
-                if (uf1BankDropTo >= 0) {
-                    s_bankKeepScroll = ImGui_GetScrollY(ctx);
-                    if (dropUf1Bank(uf1BankDropFrom, uf1BankDropTo, uf1BankDropMod,
-                                    softKeyDropNow_(ctx)))
-                        uf1EditSetLiveBank_(uf1BankDropTo);
-                }
-                if (uf1KeyDropToBank >= 0) {
-                    s_bankKeepScroll = ImGui_GetScrollY(ctx);
-                    if (dropUf1Key(uf1KeyDropBank, uf1KeyDropSlot, uf1KeyDropToBank,
-                                   uf1KeyDropToSlot, uf1KeyDropMod,
-                                   softKeyDropNow_(ctx))) {
-                        uf1EditSetLiveBank_(uf1KeyDropToBank);
-                        s_selected = static_cast<ButtonId>(
-                            static_cast<int>(ButtonId::Uf1DisplaySoft1)
-                            + uf1KeyDropToSlot);
-                        slotIdx = uf1KeyDropToSlot;
-                    }
-                }
-                renderUf1BankMatrixContextMenu_(ctx);
-                renderUf1BankMatrixModals_(ctx);
-            }
-            ImGui_Spacing(ctx);
-        }
-        // ⇨ A DYNAMIC BANK HAS SETS TOO — the same correction the UF8 side got
-        // in 1a602ba, which this one did not (Frank 2026-08-25: "ja, UF1 auch
-        // nachziehen"). The row was taken away on the grounds that the modifiers
-        // over a dynamic bank run the FX-key gestures. True, and only half the
-        // picture: the gesture is what happens where the set is EMPTY. Assign
-        // something and it fires instead; leave it empty and the gesture runs as
-        // it always has, so nobody loses one they were using.
-        bool uf1BankDynOwn = false;
-        const bool uf1BankIsDyn =
-            uf8::bindings::getUf1SoftBankDynamicFor(
-                uf1EditLiveBank_(), g_slotEditModIdx, &uf1BankDynOwn)
-            != uf8::bindings::DynamicBankKind::None;
-        // The Plain/Shift radios that used to sit here moved into the matrix
-        // header, beside the cells they govern. trackBankModifierEdge_ is
-        // unaffected: it runs once per frame at the top of the pane, not from
-        // inside the row (see its own comment).
-        if (uf1BankIsDyn && g_slotEditModIdx != 0) {
-            ImGui_TextDisabled(ctx, uf1BankDynOwn
-                ? "This set is a dynamic bank of its own. Its 4 keys come from "
-                  "the focused track and the slots below are idle."
-                : "This bank is dynamic on Plain and this set takes it. A key "
-                  "you assign in this set fires instead of that key's FX "
-                  "gesture; one you leave empty keeps the gesture.");
-        }
+        drawUf1BankMatrix_(ctx, s_selected, slotIdx);
+        // ⇨ A DYNAMIC BANK HAS SETS TOO (uf1MatrixDynNotice_). The Plain/Shift
+        // radios that used to sit here moved into the matrix header, beside the
+        // cells they govern. trackBankModifierEdge_ is unaffected: it runs once
+        // per frame at the top of the pane, not from inside the row (see its own
+        // comment).
+        if (const char* notice = uf1MatrixDynNotice_(uf1EditLiveBank_(), g_slotEditModIdx))
+            ImGui_TextDisabled(ctx, notice);
         ImGui_Spacing(ctx);
 
         // ---- Dynamic bank (per bank) --------------------------------
@@ -11539,132 +13061,15 @@ void SettingsScreen::drawBindings(ImGui_Context* ctx)
         // then hidden. Mirrors the UF8 Sub-Bank combo (drawSubBankCellEditor_).
         const int uf1Bank = uf1EditLiveBank_();
 
-        // ⛔ NO SECOND NAME FIELD. The bank is named by double-clicking its
-        // column header, so a text box down here was a second way in to one
-        // value — and the two even disagreed on what the bank was called,
-        // because the header shows the bare number for a bank with no name of
-        // its own while the box always filled in the default ("5" up there,
-        // "SOFT 5" down here — Frank 2026-09-10: "wieso haben wir noch ein
-        // namensfeld wenns doch im titel eingegeben wird? Haben wir beim UF8
-        // auch nicht!"). The UF8 matrix never had one either.
-        // What survives is the part the header cannot do: showing what the
-        // SEVEN-SEGMENT field will make of the name. Five letters have no shape
-        // there (K M V W X) and the font approximates them silently, so
-        // "Mix Keys" reaches the glass as "MIH KEYS". With a UF1 attached the
-        // rename flashes the real panel, which is a better preview than any
-        // drawing; without one, these cells are the only way to see it before
-        // standing at the hardware.
-        if (!reasixty_uf1Connected()) {
-            char shown[64] = {0};
-            reasixty_uf1BankDisplayName(uf1Bank, g_slotEditModIdx,
-                                        shown, sizeof(shown));
-            ImGui_TextDisabled(ctx, "On the UF1's time field:");
-            drawUf1Seg7Preview_(ctx, shown);
-            ImGui_Spacing(ctx);
-        }
-        {
-            using uf8::bindings::DynamicBankKind;
-            struct DynOpt { DynamicBankKind kind; const char* label; };
-            static const DynOpt kUf1DynOpts[] = {
-                { DynamicBankKind::None,         "Off (static slots)" },
-                { DynamicBankKind::FxBank,       "FX (focused track)" },
-                { DynamicBankKind::ParamGroups,  "Parameter Groups" },
-                { DynamicBankKind::TrackColours,
-              reasixty_sp("Track Colours", "Track Colors") },
-                { DynamicBankKind::Favourites,   "CS / BC Favourites (follows focus)" },
-                { DynamicBankKind::CsFavourites, "CS Favourites" },
-                { DynamicBankKind::BcFavourites, "BC Favourites" },
-                { DynamicBankKind::HueScenes,    "Hue Scenes" },
-            { DynamicBankKind::DynaMountPresets, "DynaMount Presets" },
-                { DynamicBankKind::ObsScenes,    "OBS Scenes" },
-                { DynamicBankKind::RmeSnapshots, "TotalMix Snapshots" },
-                { DynamicBankKind::RmeLayouts,   "TotalMix Layouts" },
-                { DynamicBankKind::SelectionSets, "Selection Sets" },
-                { DynamicBankKind::Lanes,        "Lanes" },
-            };
-            // This set's OWN kind — "Off" on a set means "take Plain's bank".
-            const DynamicBankKind curKind =
-                uf8::bindings::getUf1SoftBankDynamic(uf1Bank,
-                                                     g_slotEditModIdx);
-            const char* curLabel =
-                dynKindLabelForSet_(DynamicBankKind::None, g_slotEditModIdx);
-            for (const auto& o : kUf1DynOpts)
-                if (o.kind == curKind) curLabel = o.label;
-            if (curKind == DynamicBankKind::None)
-                curLabel = dynKindLabelForSet_(curKind, g_slotEditModIdx);
-
-            ImGui_Text(ctx, "Dynamic bank");
-            ImGui_SetNextItemWidth(ctx, 260.0);
-            if (ImGui_BeginCombo(ctx, "##uf1dynbank", curLabel,
-                                 /*flags*/ nullptr)) {
-                for (const auto& o : kUf1DynOpts) {
-                    if (!dynKindOffered_(o.kind, curKind)) continue;
-                    bool sel = (o.kind == curKind);
-                    if (ImGui_Selectable(ctx,
-                                         dynKindLabelForSet_(
-                                             o.kind, g_slotEditModIdx),
-                                         &sel,
-                                         /*flags*/ nullptr,
-                                         /*size_w*/ nullptr,
-                                         /*size_h*/ nullptr)) {
-                        uf8::bindings::setUf1SoftBankDynamic(
-                            uf1Bank, g_slotEditModIdx, o.kind);
-                    }
-                }
-                ImGui_EndCombo(ctx);
-            }
-            if (curKind == DynamicBankKind::Lanes) help_(ctx, kLaneBankGestures_);
-            if (curKind == DynamicBankKind::DynaMountPresets) help_(ctx, kDynaPresetGestures_);
-            ImGui_Spacing(ctx);
-
-            if (curKind != DynamicBankKind::None) {
-                ImGui_Spacing(ctx);
-                if (curKind == DynamicBankKind::FxBank) {
-                    drawFxBankGestures_(ctx,
-                        g_slotEditModIdx != 0
-                            && uf8::bindings::getUf1SoftBankDynamic(
-                                   uf1Bank, g_slotEditModIdx)
-                                 != DynamicBankKind::None,
-                        g_slotEditModIdx == 0
-                            && uf8::bindings::getUf1SoftBankDynamic(uf1Bank, 1)
-                                 != DynamicBankKind::None);
-                    ImGui_Spacing(ctx);
-                }
-                if (curKind == DynamicBankKind::ParamGroups) {
-                    drawParamGroupBankGestures_(ctx,
-                        g_slotEditModIdx != 0
-                            && uf8::bindings::getUf1SoftBankDynamic(
-                                   uf1Bank, g_slotEditModIdx)
-                                 != DynamicBankKind::None,
-                        g_slotEditModIdx == 0
-                            && uf8::bindings::getUf1SoftBankDynamic(uf1Bank, 1)
-                                 != DynamicBankKind::None);
-                    ImGui_Spacing(ctx);
-                }
-                if (curKind == DynamicBankKind::Favourites) {
-                    ImGui_Spacing(ctx);
-                }
-                if (curKind == DynamicBankKind::CsFavourites
-                 || curKind == DynamicBankKind::BcFavourites) {
-                    ImGui_Spacing(ctx);
-                }
-                if (curKind == DynamicBankKind::SelectionSets) {
-                    ImGui_TextDisabled(ctx,
-                    kSelsetBankGestures_);
-                    ImGui_Spacing(ctx);
-                }
-                if (curKind == DynamicBankKind::TrackColours) {
-                    drawTrackColourPalette_(ctx);
-                }
-            }
-            // ⇨ THE SLOTS ARE DEAD ONLY WHERE THIS SET IS ITSELF THE BANK.
-            // curKind is the set's OWN kind, so None covers both "static bank"
-            // and "this set takes Plain's bank" — and in the second case the
-            // slots are exactly where you put the action that beats the gesture,
-            // so the editor has to be reachable there.
-            if (curKind == DynamicBankKind::None) {
-                drawUf1SoftBankSlotEditor_(ctx, uf1Bank, slotIdx);
-            }
+        // The bank's name on the time field, its kind and that kind's settings.
+        const uf8::bindings::DynamicBankKind curKind = drawUf1BankSettings_(ctx, uf1Bank);
+        // ⇨ THE SLOTS ARE DEAD ONLY WHERE THIS SET IS ITSELF THE BANK.
+        // curKind is the set's OWN kind, so None covers both "static bank"
+        // and "this set takes Plain's bank" — and in the second case the
+        // slots are exactly where you put the action that beats the gesture,
+        // so the editor has to be reachable there.
+        if (curKind == uf8::bindings::DynamicBankKind::None) {
+            drawUf1SoftBankSlotEditor_(ctx, uf1Bank, slotIdx);
         }
     } else {
         // Per key, not s_bindLayer: the selector keys stay on the layer the

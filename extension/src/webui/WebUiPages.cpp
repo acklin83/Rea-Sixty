@@ -107,6 +107,12 @@ std::string& openPopup()
     return id;
 }
 
+bool& pageTyping()
+{
+    static bool on = false;
+    return on;
+}
+
 namespace {
 
 // ── The panes that have moved ─────────────────────────────────────────────────
@@ -235,6 +241,7 @@ void handleMessage(const std::string& text, Shell& sh)
         openPopup().clear();   // a page that has just connected shows no list folded out
     } else if (m.t == "focus") {
         sh.textFocus = m.on;
+        pageTyping() = m.on;
     } else if (m.t == "search") {
         sh.query = m.str;
     } else if (m.t == "set" || m.t == "act") {
