@@ -9,7 +9,7 @@
 //
 // What a control looks like and what the displays show is SettingsScreen.cpp's,
 // through webui/BindingsBackend.h; the drawing is the page's (webui/devices.js).
-#include "WebUiForm.h"
+#include "Model_Bindings.h"
 
 #include "BindingsBackend.h"
 
@@ -106,6 +106,10 @@ void describe(Form& f)
             }
         }
     }
+
+    // The editor for the picked control.
+    bindingsEditor(f);
+    if (f.done()) return;
 
     // The row at the bottom: the UC1's bindings as a file, or the layer's.
     f.section("", nullptr, /*wide*/ true);

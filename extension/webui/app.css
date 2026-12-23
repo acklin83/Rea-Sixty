@@ -233,3 +233,4 @@ th .txt{font-weight:600}
 .fold[open]>summary::before{transform:rotate(90deg) translate(2px,-2px)}
 .fold[open]>summary,.fold>summary:hover{color:var(--fg)}
 .fbody{padding:2px 0 6px 14px}
+.fl.hd .tip{margin-left:6px}

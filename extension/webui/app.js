@@ -19,9 +19,11 @@ function connect() {
 const isField = e => e && (e.tagName === 'TEXTAREA' || (e.tagName === 'INPUT' && !/^(checkbox|radio|range|button)$/.test(e.type)) || e.isContentEditable);
 // Sent when it changes, and asked again after anything that can move the focus.
 let fieldHasKeys = null;
+// Set by the pane that is shown: whether it records a key combination right now.
+let capturing = () => false;
 function syncFocus() {
   // Whether the window itself has the keyboard is the extension's to know.
-  const on = !!isField(document.activeElement);
+  const on = !!isField(document.activeElement) || capturing();
   if (on === fieldHasKeys) return;
   fieldHasKeys = on;
   send({ t: 'focus', v: on });
@@ -286,6 +288,16 @@ function formPage(pageId) {
   const root = el('div', 'pg');
   const set = (id, v) => send({ t: 'set', page: pageId, id, v });
   let shape = '', cards = [], parts = [], focusNew = null;
+  // Not null while the pane records a key (the form's keyCapture): its id.
+  let capture = null;
+  const onKey = e => {
+    if (!capture || !root.isConnected) return;
+    if (['Shift', 'Control', 'Alt', 'Meta'].includes(e.key)) return;   // a modifier alone is not the key
+    e.preventDefault(); e.stopPropagation();
+    send({ t: 'act', page: pageId, id: capture.id, v: e.key + '\n' + e.code + '\n' + (e.ctrlKey ? 'c' : '') + (e.altKey ? 'a' : '') + (e.shiftKey ? 's' : '') + (e.metaKey ? 'm' : '') });
+  };
+  document.addEventListener('keydown', onKey, true);
+  capturing = () => !!capture && root.isConnected;
   // Which folds are open, by their id: kept while the pane is shown, over every rebuild.
   const foldOpen = new Map();
   // The pane's tabs stand in the page's heading (render puts `head` there).
@@ -307,7 +319,7 @@ function formPage(pageId) {
       update = d => { p.textContent = d.text.trim(); p.style.minWidth = d.w ? d.w + 'px' : ''; };
     } else if (it.k === 'heading') {
       const h = el('h4'); line.appendChild(h); line.classList.add('hd');
-      update = d => { h.textContent = d.text; };
+      update = d => { h.textContent = d.text; };   // its tip, if any, is added below like any control's
     } else if (it.k === 'palette') {
       // The surfaces' key colours. Which swatch is folded out is the page's own, as a list's is.
       const wrap = el('span', 'pop'), b = el('button', 'sw pl'), menu = el('div', 'menu swg');
@@ -322,8 +334,9 @@ function formPage(pageId) {
           key = k; menu.textContent = '';
           d.colors.forEach((c, i) => { const s = el('button', 'sw'); s.style.background = hex(c); s.onclick = () => { me.close(); set(it.id, i); }; menu.appendChild(s); });
         }
-        const n = d.colors.length, i = Math.max(0, Math.min(n - 1, d.v));
-        b.style.background = n ? hex(d.colors[i]) : '#808080';
+          // A colour that is none of the list's shows as it is stored, and none is marked.
+        const n = d.colors.length, i = d.v >= 0 && d.v < n ? d.v : -1;
+        b.style.background = i >= 0 ? hex(d.colors[i]) : (d.shown >= 0 ? hex(d.shown) : '#808080');
         [...menu.children].forEach((s, j) => s.classList.toggle('on', j === i));
       };
     } else if (it.k === 'bullet') {
@@ -364,7 +377,13 @@ function formPage(pageId) {
       update = d => { b.textContent = d.label; b.title = d.hover || ''; };
     } else if (it.k === 'choice') {
       const b = el('button', 'mi'); b.onclick = () => send({ t: 'act', page: pageId, id: it.id }); line.appendChild(b); line.classList.add('ch');
-      update = d => { b.textContent = d.label; b.classList.toggle('on', !!d.v); };
+      update = d => { b.textContent = d.label; b.classList.toggle('on', !!d.v); b.title = d.hover || ''; };
+    } else if (it.k === 'keycapture') {
+      // A row records a key combination: the next key that goes down is handed
+      // to the extension as the browser names it, and does nothing else. The
+      // listener goes when the item does (the pane is rebuilt without it).
+      line.style.display = 'none';
+      capture = { id: it.id };
     } else if (it.k === 'popup') {
       // The extension says whether the list is open and what is in it.
       const wrap = el('span', 'pop' + (it.field ? ' fld' : '')), b = el('button', it.field ? 'sel' : 'bt sm'), menu = el('div', 'menu'), head = el('h5'), list = el('div', 'mlist');
@@ -486,7 +505,7 @@ function formPage(pageId) {
         // keyboard keeps what is in it, as typed, and its cursor.
         const ae = document.activeElement;
         if (ae && ae.dataset && ae.dataset.fid && root.contains(ae)) keep = { id: ae.dataset.fid, v: ae.value, a: ae.selectionStart, b: ae.selectionEnd };
-        focusNew = null;
+        focusNew = null; capture = null;
         shape = now; cards = []; parts = []; popups = [];
         // `host`: where the next line goes, the card, a table's cell or a list
         // folded out. `last`: the line before, for a control that shares it.
@@ -536,6 +555,7 @@ function formPage(pageId) {
       }
       form.forEach((it, i) => { if (parts[i]) parts[i].update(it); });
       flow(root, cards);
+      syncFocus();
       if (keep) {
         const n = [...root.querySelectorAll('input')].find(e => e.dataset.fid === keep.id);
         if (n) { n.value = keep.v; n.focus(); try { n.setSelectionRange(keep.a, keep.b); } catch (e) { /* not a text field */ } }

@@ -894,3 +894,362 @@ void importLayer() { demoB().v.status = "Layer imported."; }
 void exportUc1() { demoB().v.status = "UC1 bindings exported."; }
 void importUc1() { demoB().v.status = "UC1 bindings imported."; }
 } // namespace uf8::bindweb
+
+// ── Bindings: the key editor ──
+// One binding per picked control, kept in memory as the editor's own view of it.
+// A control named *encoder* has no long press, uf8_select is SEL, *push shows
+// the encoder's modes; every other is a normal key.
+namespace uf8::bindweb {
+namespace {
+const std::vector<int> kDemoPalette = {0xFF0000, 0xFF8000, 0xFFFF00, 0x00FF00, 0x00FFFF, 0x0000FF, 0x8000FF, 0xFF00FF, 0xFF0080, 0xFFFFFF};
+const char* const kDemoSlotNames[4] = {"(no modifier)", "+ Shift / Fine", "+ Cmd", "+ Ctrl"};
+std::map<std::string, Editor> g_editors;
+std::string g_capture;   // "control|gesture|mod|step|row" of the row that listens
+
+Step demoStep(int type = 0)
+{
+    Step st;
+    st.type = type;
+    st.sections     = {{"Main", 0}, {"MIDI Editor", 32060}, {"MIDI Event List", 32061}, {"Crossfade Editor", 32065}};
+    st.keys         = {KeyRow{}};
+    st.builtinName  = "<pick one>";
+    st.midiOuts     = {{"(all enabled outputs)", "", true}, {"IAC Driver Bus 1", "IAC Driver Bus 1", false}};
+    st.midiDevice   = "(all enabled outputs)";
+    st.midiMessages = {{"Note On", 0}, {"Note Off", 1}, {"Control Change", 2}, {"Program Change", 3}};
+    return st;
+}
+Slot demoSlot(const std::string& control, int gesture, int mod)
+{
+    Slot s;
+    s.addr.control = control;
+    s.addr.gesture = gesture;
+    s.addr.mod     = mod;
+    s.name  = kDemoSlotNames[mod];
+    s.steps = {demoStep()};
+    return s;
+}
+void refresh(Slot& s)
+{
+    const Step& first = s.steps.front();
+    s.empty = s.steps.size() == 1 && first.type == 0;
+    const std::string what = first.type == 3 ? first.builtinName : first.type == 1 ? first.actionId : first.type == 0 ? "" : "…";
+    s.summary = s.name + (s.empty ? "   (empty)" : "   \xE2\x86\x92  " + what);
+    s.ledOverrideOffered = s.addr.gesture == 1 || s.addr.mod != 0 || s.steps.size() > 1;
+    if (s.addr.gesture == 1) {
+        s.repeatState  = s.empty ? 1 : 3;
+        s.repeatNotice = s.empty ? "Repeat while held: assign an action first." : "";
+        if (s.empty) s.repeat = false;
+    }
+}
+Editor& demoEditor(const std::string& control)
+{
+    auto it = g_editors.find(control);
+    if (it != g_editors.end()) return it->second;
+    Editor e;
+    e.kind    = control == "uf1_jog" ? 2 : control.rfind("top_soft_", 0) == 0 ? 3
+              : (control == "vpot_bank" || control.rfind("softkey_bank_", 0) == 0) ? 4
+              : control.rfind("uf1_display_soft_", 0) == 0 ? 5 : 1;
+    e.control = control;
+    e.header  = "Editing: Layer 1, Quick 3, " + control;
+    e.palette = kDemoPalette;
+    e.behaviors = {"Toggle (each press switches)", "Press (on while held)"};
+    e.sel = control == "uf8_select" || control == "uf1_sel";
+    if (e.sel) {
+        e.selNotes   = {"Selects the track (built-in).", "Shift + SEL extends the selection.", "In REC / REC + MON it arms the track."};
+        e.doubleNote = "2nd tap < 0.4 s, on top of the select";
+        e.doubleSlot = demoSlot(control, 2, 0);
+        e.doubleSlot.chain = false;
+    }
+    for (int m = 0; m < 4; ++m) {
+        e.shortSlots.push_back(demoSlot(control, 0, m));
+        e.longSlots.push_back(demoSlot(control, 1, m));
+    }
+    if (control.find("encoder") != std::string::npos) {
+        e.longNotice     = 1;
+        e.longNoticeText = "Long-press doesn't apply to encoder rotation.";
+    } else {
+        e.ledShown    = !e.sel && control.rfind("uc1_", 0) != 0;
+        e.ledActive   = {9, 0xFFFFFF, 2};
+        e.ledInactive = {9, 0xFFFFFF, 1};
+    }
+    if (control.find("channel_push") != std::string::npos) {
+        e.ring      = control.rfind("uf1_", 0) == 0 ? 1 : 2;
+        e.ringTitle = e.ring == 2 ? "Channel encoder modes (UF8)" : "Channel encoder modes";
+        e.ringTip   = "Order + visibility of the modes the channel encoder cycles (hold ENC PUSH + turn).";
+        e.ringModes = {{0, true, "Channel Select"}, {1, true, "Nudge"}, {2, false, "Mousewheel"}, {3, true, "Markers"}};
+    }
+    // What the picked key does out of the box here: one built-in on the plain press.
+    if (e.kind == 1 && !e.sel) {
+        Step& st = e.shortSlots[0].steps[0];
+        st.type        = 3;
+        st.builtin     = "flip_toggle";
+        st.builtinName = "Flip faders and V-Pots";
+    }
+    for (Slot& s : e.shortSlots) refresh(s);
+    for (Slot& s : e.longSlots) refresh(s);
+    return g_editors.emplace(control, e).first->second;
+}
+Editor* current() { return demoB().sel.empty() ? nullptr : &demoEditor(demoB().sel); }
+Slot* slotAt(const SlotAddr& at)
+{
+    Editor* e = current();
+    if (!e || e->control != at.control || at.store != 0 || at.mod < 0 || at.mod > 3) return nullptr;
+    if (at.gesture == 0 && !e->sel) return &e->shortSlots[static_cast<size_t>(at.mod)];
+    if (at.gesture == 1 && e->longNotice == 0 && e->longPress) return &e->longSlots[static_cast<size_t>(at.mod)];
+    if (at.gesture == 2 && e->sel && e->doublePress && at.mod == 0) return &e->doubleSlot;
+    return nullptr;
+}
+Step* stepAt(const SlotAddr& at, int step, int type = -1)
+{
+    Slot* s = slotAt(at);
+    if (!s || step < 0 || step >= static_cast<int>(s->steps.size())) return nullptr;
+    Step* st = &s->steps[static_cast<size_t>(step)];
+    return (type >= 0 && st->type != type) ? nullptr : st;
+}
+void touched(const SlotAddr& at) { if (Slot* s = slotAt(at)) refresh(*s); }
+Editor* on(const std::string& control)
+{
+    Editor* e = current();
+    return (e && e->control == control && e->kind == 1) ? e : nullptr;
+}
+int clampInt(int v, int lo, int hi) { return v < lo ? lo : v > hi ? hi : v; }
+const std::pair<const char*, const char*> kDemoBuiltins[][3] = {
+    {{"Selection Modes", ""}, {"selection_mode_norm", "Selection Mode: Select"}, {"selection_mode_rec", "Selection Mode: Rec Arm"}},
+    {{"Bank / Page", ""}, {"bank_left", "Bank left"}, {"bank_right", "Bank right"}},
+    {{"Tracks", ""}, {"flip_toggle", "Flip faders and V-Pots"}, {"master_pin_toggle", "Pin the master"}},
+    {{"FX Param", ""}, {"fx_param_inc", "FX parameter up"}, {"fx_param_dec", "FX parameter down"}},
+};
+} // namespace
+
+void editorTick() {}
+Editor editor()
+{
+    Editor* e = current();
+    if (!e) return {};
+    Editor v = *e;
+    // What the editor does not show is not in its view.
+    if (!v.longPress || v.longNotice != 0) v.longSlots.clear();
+    if (v.sel) v.shortSlots.clear();
+    for (Slot* s : {&v.doubleSlot})
+        (void)s;
+    auto mark = [&](std::vector<Slot>& list) {
+        for (Slot& s : list)
+            for (size_t i = 0; i < s.steps.size(); ++i)
+                for (size_t r = 0; r < s.steps[i].keys.size(); ++r)
+                    s.steps[i].keys[r].listening = g_capture == v.control + "|" + std::to_string(s.addr.gesture) + "|"
+                                                               + std::to_string(s.addr.mod) + "|" + std::to_string(i) + "|" + std::to_string(r);
+    };
+    mark(v.shortSlots);
+    mark(v.longSlots);
+    return v;
+}
+
+std::vector<BuiltinCategory> builtinCatalogue(const std::string& search, const SlotAddr& at, int step)
+{
+    std::vector<BuiltinCategory> out;
+    const Step* st = stepAt(at, step);
+    for (const auto& row : kDemoBuiltins) {
+        BuiltinCategory c;
+        c.name = row[0].first;
+        for (int k = 1; k < 3; ++k) {
+            const std::string name = row[k].second;
+            if (!search.empty() && name.find(search) == std::string::npos) continue;
+            BuiltinEntry e{row[k].first, name, "What " + name + " does.", st && st->builtin == row[k].first};
+            c.holdsCurrent = c.holdsCurrent || e.current;
+            c.entries.push_back(e);
+        }
+        if (c.entries.empty()) continue;
+        c.openByDefault = out.size() < 3 && search.empty();
+        c.forcedOpen    = !search.empty();
+        out.push_back(c);
+    }
+    return out;
+}
+
+void setLabel(const std::string& control, const std::string& text) { if (Editor* e = on(control)) e->label = text; }
+void setBehavior(const std::string& control, int behavior) { if (Editor* e = on(control); e && (behavior == 0 || behavior == 1)) e->behavior = behavior; }
+void setLongPress(const std::string& control, bool onOff)
+{
+    if (Editor* e = on(control); e && e->longNotice == 0) {
+        e->longPress = onOff;
+        for (Slot& s : e->longSlots) refresh(s);
+    }
+}
+void setDoublePress(const std::string& control, bool onOff) { if (Editor* e = on(control); e && e->sel) e->doublePress = onOff; }
+void setLedColor(const std::string& control, bool active, int palette)
+{
+    if (Editor* e = on(control); e && e->ledShown && palette >= 0 && palette < 10) {
+        LedLook& l = active ? e->ledActive : e->ledInactive;
+        l.palette = palette;
+        l.rgb     = kDemoPalette[static_cast<size_t>(palette)];
+    }
+}
+void setLedBrightness(const std::string& control, bool active, int brightness)
+{
+    if (Editor* e = on(control); e && e->ledShown && brightness >= 0 && brightness <= 2) (active ? e->ledActive : e->ledInactive).brightness = brightness;
+}
+void setLedShowWhenEmpty(const std::string& control, bool onOff) { if (Editor* e = on(control); e && e->ledShown) e->ledShowWhenEmpty = onOff; }
+void clearControl(const std::string& control)
+{
+    if (on(control)) {
+        g_editors.erase(control);
+        Editor& e = demoEditor(control);
+        e.shortSlots[0].steps[0] = demoStep();
+        refresh(e.shortSlots[0]);
+    }
+}
+void backToJogWheel() { demoB().sel = "uf1_jog"; }
+void setRingModeVisible(const std::string& control, int mode, bool onOff)
+{
+    if (Editor* e = on(control))
+        for (RingMode& m : e->ringModes)
+            if (m.mode == mode) m.visible = onOff;
+}
+void moveRingMode(const std::string& control, int pos, int dir)
+{
+    Editor* e = on(control);
+    if (!e || (dir != -1 && dir != 1)) return;
+    const int to = pos + dir, n = static_cast<int>(e->ringModes.size());
+    if (pos < 0 || pos >= n || to < 0 || to >= n) return;
+    std::swap(e->ringModes[static_cast<size_t>(pos)], e->ringModes[static_cast<size_t>(to)]);
+}
+
+void addStep(const SlotAddr& at) { if (Slot* s = slotAt(at); s && s->chain) { s->steps.push_back(demoStep()); refresh(*s); } }
+void removeStep(const SlotAddr& at, int step)
+{
+    Slot* s = slotAt(at);
+    if (!s || s->steps.size() < 2 || step < 0 || step >= static_cast<int>(s->steps.size())) return;
+    s->steps.erase(s->steps.begin() + step);
+    refresh(*s);
+}
+void setWaitMs(const SlotAddr& at, int step, int ms) { if (Step* st = stepAt(at, step)) st->waitMs = clampInt(ms, 0, kWaitMsMax); }
+void setLedOverride(const SlotAddr& at, bool active, bool onOff)
+{
+    if (Slot* s = slotAt(at); s && s->ledOverrideOffered) (active ? s->overrideActive : s->overrideInactive) = onOff;
+}
+void setLedOverrideColor(const SlotAddr& at, bool active, int palette)
+{
+    Slot* s = slotAt(at);
+    if (!s || palette < 0 || palette >= 10 || !(active ? s->overrideActive : s->overrideInactive)) return;
+    LedLook& l = active ? s->active : s->inactive;
+    l.palette = palette;
+    l.rgb     = kDemoPalette[static_cast<size_t>(palette)];
+}
+void setLedOverrideBrightness(const SlotAddr& at, bool active, int brightness)
+{
+    Slot* s = slotAt(at);
+    if (!s || brightness < 0 || brightness > 2 || !(active ? s->overrideActive : s->overrideInactive)) return;
+    (active ? s->active : s->inactive).brightness = brightness;
+}
+void resetLedOverride(const SlotAddr& at)
+{
+    if (Slot* s = slotAt(at)) {
+        s->overrideActive = s->overrideInactive = false;
+        s->active = s->inactive = LedLook{};
+    }
+}
+void setRepeat(const SlotAddr& at, bool onOff) { if (Slot* s = slotAt(at); s && s->repeatState == 3) s->repeat = onOff; }
+void setRepeatMs(const SlotAddr& at, int ms) { if (Slot* s = slotAt(at); s && s->repeat) s->repeatMs = clampInt(ms, kRepeatMsLo, kRepeatMsHi); }
+
+void setStepType(const SlotAddr& at, int step, int type)
+{
+    Step* st = stepAt(at, step);
+    if (!st || type < 0 || type > 4) return;
+    const int wait = st->waitMs;
+    *st = demoStep(type);
+    st->waitMs = wait;
+    touched(at);
+}
+void setActionSection(const SlotAddr& at, int step, int section)
+{
+    if (Step* st = stepAt(at, step, 1)) {
+        st->section = section;
+        st->actionId.clear();
+        st->actionName.clear();
+        st->fireAgainOffered = false;
+    }
+}
+void setActionId(const SlotAddr& at, int step, const std::string& id)
+{
+    if (Step* st = stepAt(at, step, 1)) {
+        st->actionId         = id.substr(0, kActionIdMaxBytes);
+        st->actionName       = st->actionId == "40044" ? "Transport: Play/stop" : "";
+        st->fireAgainOffered = !st->actionId.empty();
+        touched(at);
+    }
+}
+void browseAction(const SlotAddr& at, int step) { if (Step* st = stepAt(at, step, 1)) st->browsing = !st->browsing; }
+void loadReaScript(const SlotAddr& at, int step) { setActionId(at, step, "_RS7d3c_demo"); }
+void setFireAgain(const SlotAddr& at, int step, bool onOff) { if (Step* st = stepAt(at, step, 1); st && st->fireAgainOffered) st->fireAgain = onOff; }
+void setKeyDelay(const SlotAddr& at, int step, int row, int ms)
+{
+    if (Step* st = stepAt(at, step, 2); st && row >= 0 && row < static_cast<int>(st->keys.size())) st->keys[static_cast<size_t>(row)].delayMs = clampInt(ms, 0, kWaitMsMax);
+}
+void setKeyChord(const SlotAddr& at, int step, int row, const std::string& chord)
+{
+    if (Step* st = stepAt(at, step, 2); st && row >= 0 && row < static_cast<int>(st->keys.size())) st->keys[static_cast<size_t>(row)].chord = chord.substr(0, kChordMaxBytes);
+}
+void toggleKeyCapture(const SlotAddr& at, int step, int row)
+{
+    if (!stepAt(at, step, 2)) return;
+    const std::string me = at.control + "|" + std::to_string(at.gesture) + "|" + std::to_string(at.mod) + "|" + std::to_string(step) + "|" + std::to_string(row);
+    g_capture = (g_capture == me) ? std::string() : me;
+}
+void removeKey(const SlotAddr& at, int step, int row)
+{
+    Step* st = stepAt(at, step, 2);
+    if (!st || row < 0 || row >= static_cast<int>(st->keys.size())) return;
+    st->keys.erase(st->keys.begin() + row);
+    if (st->keys.empty()) st->keys.push_back(KeyRow{});
+}
+void addKey(const SlotAddr& at, int step) { if (Step* st = stepAt(at, step, 2)) st->keys.push_back(KeyRow{}); }
+void captureKey(const std::string& domKey, const std::string&, bool ctrl, bool alt, bool shift, bool meta)
+{
+    if (g_capture.empty() || domKey.empty()) return;
+    // The row that listens takes the combination and stops listening.
+    for (auto& [control, e] : g_editors)
+        for (std::vector<Slot>* list : {&e.shortSlots, &e.longSlots})
+            for (Slot& s : *list)
+                for (size_t i = 0; i < s.steps.size(); ++i)
+                    for (size_t r = 0; r < s.steps[i].keys.size(); ++r)
+                        if (g_capture == control + "|" + std::to_string(s.addr.gesture) + "|" + std::to_string(s.addr.mod) + "|" + std::to_string(i) + "|" + std::to_string(r))
+                            s.steps[i].keys[r].chord = std::string(ctrl ? "ctrl + " : "") + (alt ? "alt + " : "") + (shift ? "shift + " : "") + (meta ? "cmd + " : "") + domKey;
+    g_capture.clear();
+}
+void setBuiltin(const SlotAddr& at, int step, const std::string& id)
+{
+    Step* st = stepAt(at, step, 3);
+    if (!st) return;
+    for (const auto& row : kDemoBuiltins)
+        for (int k = 1; k < 3; ++k)
+            if (id == row[k].first) {
+                st->builtin     = id;
+                st->builtinName = row[k].second;
+                const bool fx = id.rfind("fx_param_", 0) == 0;
+                st->paramField   = fx ? 2 : (id.rfind("bank_", 0) == 0 ? 5 : 0);
+                st->paramChoices = fx ? std::vector<Choice>{{"1  Threshold", 1}, {"2  Ratio", 2}} : std::vector<Choice>{};
+                st->paramPreview = "(unset)";
+                st->param        = 0;
+                st->stepOffered = st->wrapOffered = fx;
+                st->paramStep   = 0.05;
+                touched(at);
+            }
+}
+void setParam(const SlotAddr& at, int step, int value) { if (Step* st = stepAt(at, step, 3); st && st->paramField != 0) st->param = value; }
+void setParamStep(const SlotAddr& at, int step, double value)
+{
+    if (Step* st = stepAt(at, step, 3); st && st->stepOffered) st->paramStep = value < kParamStepMin ? kParamStepMin : value > kParamStepMax ? kParamStepMax : value;
+}
+void setParamWrap(const SlotAddr& at, int step, bool onOff) { if (Step* st = stepAt(at, step, 3); st && st->wrapOffered) st->wrap = onOff; }
+void setText(const SlotAddr& at, int step, const std::string& text) { if (Step* st = stepAt(at, step, 3); st && st->textOffered) st->text = text; }
+void setObsScene(const SlotAddr& at, int step, const std::string& scene) { if (Step* st = stepAt(at, step, 3); st && st->scenesOffered) st->scenePreview = scene.empty() ? "(by number)" : scene; }
+void setMidiDevice(const SlotAddr& at, int step, const std::string& name)
+{
+    if (Step* st = stepAt(at, step, 4))
+        for (MidiOut& o : st->midiOuts) o.current = (o.name == name);
+}
+void setMidiChannel(const SlotAddr& at, int step, int channel) { if (Step* st = stepAt(at, step, 4)) st->midiChannel = clampInt(channel, kMidiChannelMin, kMidiChannelMax); }
+void setMidiMessage(const SlotAddr& at, int step, int message) { if (Step* st = stepAt(at, step, 4); st && message >= 0 && message <= 3) st->midiMessage = message; }
+void setMidiData1(const SlotAddr& at, int step, int value) { if (Step* st = stepAt(at, step, 4)) st->midiData1 = clampInt(value, 0, kMidiDataMax); }
+void setMidiData2(const SlotAddr& at, int step, int value) { if (Step* st = stepAt(at, step, 4)) st->midiData2 = clampInt(value, 0, kMidiDataMax); }
+} // namespace uf8::bindweb

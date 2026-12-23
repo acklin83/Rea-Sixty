@@ -21,6 +21,7 @@
 #include <cstddef>
 #include <cstdio>
 #include <cstdlib>
+#include <functional>
 #include <set>
 #include <string>
 #include <vector>
@@ -142,36 +143,35 @@ std::vector<Item> set(Shell& sh, const std::string& pane, const std::string& id,
 bool about(double a, double b) { return std::fabs(a - b) < 1e-6; }
 
 // Goes through every control of the pane as it stands in `sh`, and through what
-// each one brings out. `skip`: a control left alone (the tabs, which the caller
+// each one brings out: a switch its dependants, a list its entries, and every
+// entry of a choice the controls that entry shows (a step's fields for each of
+// the things a step can do). What comes out is gone through at once, while it
+// is still there. `skip`: a control left alone (the tabs, which the caller
 // turns). Hands back how many controls it went through.
 int walkShown(Shell& sh, const std::string& pane, const std::string& skip)
 {
     bool ok = false;
-    const std::vector<Item> first = controls(sh, &ok);
-    std::vector<std::string> todo;
-    std::set<std::string>    known, twice;
-    // What a control brings out (a switch its dependants, a list its entries) is
-    // gone through right after it, while it is still there: `at` is where the
-    // next new id goes.
-    size_t at = 0;
+    std::set<std::string> known, twice;
+    int count = 0;
+    std::function<void(const std::string&)> visit;
+    // The controls of `list` not met before, each gone through now.
     auto learn = [&](const std::vector<Item>& list) {
-        std::set<std::string> inThisState;
+        std::set<std::string>    inThisState;
+        std::vector<std::string> fresh;
         for (const Item& it : list) {
             if (!inThisState.insert(it.id).second && twice.insert(it.id).second)
                 fail(pane, it.id, "two controls of the pane share this id");
             if (it.id == skip) continue;
-            if (known.insert(it.id).second) todo.insert(todo.begin() + static_cast<std::ptrdiff_t>(at++), it.id);
+            if (known.insert(it.id).second) fresh.push_back(it.id);
         }
+        for (const std::string& id : fresh) visit(id);
     };
-    learn(first);
-
-    for (size_t n = 0; n < todo.size(); ++n) {
-        const std::string id = todo[n];
-        at = n + 1;
+    visit = [&](const std::string& id) {
         std::vector<Item> list = controls(sh, &ok);
         const Item* p = find(list, id);
-        if (!p) continue;   // went with something set since
+        if (!p) return;   // went with something set since
         const Item it = *p;
+        ++count;
         auto expect = [&](const std::vector<Item>& now, double want, const char* what) {
             const Item* q = find(now, id);
             if (q && !about(q->v, want)) {
@@ -191,6 +191,7 @@ int walkShown(Shell& sh, const std::string& pane, const std::string& skip)
                 if (it.optionOff[i]) continue;
                 list = set(sh, pane, id, "set", static_cast<double>(i), false);
                 expect(list, static_cast<double>(i), "entry");
+                learn(list);   // what this entry shows, while it is chosen
             }
             const size_t was = static_cast<size_t>(it.v);
             if (was < it.optionOff.size() && !it.optionOff[was]) list = set(sh, pane, id, "set", it.v, false);
@@ -228,21 +229,28 @@ int walkShown(Shell& sh, const std::string& pane, const std::string& skip)
             }
         } else if (it.k == "surface") {
             // A device's drawing: every control of it can be picked, and the one
-            // picked is the one the state then marks.
+            // picked is the one the state then marks. What a pick shows (its
+            // editor) is gone through while it is picked.
             for (const std::string& slot : it.slots) {
                 if (it.lockedSlots.count(slot)) continue;
                 list = setText(sh, pane, id, slot.c_str());
                 const Item* q = find(list, id);
                 if (q && q->selSlot != slot) fail(pane, id, ("picked " + slot + ", the state marks " + q->selSlot).c_str());
+                learn(list);
             }
+        } else if (it.k == "keycapture") {
+            // A row records a key: the key the page hands over ends the recording.
+            list = setText(sh, pane, id, "a\\nKeyA\\ncs");
+            if (find(list, id)) fail(pane, id, "a key was handed over, the pane still records");
         } else if (it.k == "button" || it.k == "choice" || it.k == "link" || it.k == "confirm") {
             list = set(sh, pane, id, "act", 0, false);
         } else {
             fail(pane, id, "a kind of control this test does not know");
         }
         learn(list);
-    }
-    return static_cast<int>(todo.size());
+    };
+    learn(controls(sh, &ok));
+    return count;
 }
 
 // A pane: as it opens, or tab by tab where it has tabs. -1: not a list of controls.

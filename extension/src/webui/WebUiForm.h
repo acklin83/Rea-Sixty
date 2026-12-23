@@ -164,10 +164,29 @@ class Form {
         if (mine(id)) press();
     }
     // One entry of a list that is folded out (popup). `on`: the one in use.
-    void choice(const char* id, const std::string& label, bool on, const std::function<void()>& pick)
+    // `hover`: shown while the pointer rests on it.
+    void choice(const char* id, const std::string& label, bool on, const std::function<void()>& pick, const std::string& hover = {})
     {
-        if (out_) { head("choice", id, label.c_str(), nullptr, 0).kv("v", on).endObj(); return; }
+        if (out_) { head("choice", id, label.c_str(), nullptr, 0).kv("v", on).kv("hover", hover).endObj(); return; }
         if (mine(id)) pick();
+    }
+    // While this is named, the page hands over every key that goes down, as the
+    // browser names it (KeyboardEvent.key and .code) with the modifiers held:
+    // for a field that records a key combination. The page keeps the key from
+    // doing anything else.
+    void keyCapture(const char* id, const std::function<void(const std::string& key, const std::string& code, bool ctrl, bool alt,
+                                                             bool shift, bool meta)>& got)
+    {
+        if (out_) { item("keycapture").kv("id", id).endObj(); return; }
+        if (!mine(id)) return;
+        // "key\ncode\ncasm": the two names, then one letter per modifier held.
+        const std::string& s  = msg_->str;
+        const size_t       a  = s.find('\n');
+        const size_t       b  = a == std::string::npos ? a : s.find('\n', a + 1);
+        if (b == std::string::npos) return;
+        const std::string mods = s.substr(b + 1);
+        got(s.substr(0, a), s.substr(a + 1, b - a - 1), mods.find('c') != std::string::npos, mods.find('a') != std::string::npos,
+            mods.find('s') != std::string::npos, mods.find('m') != std::string::npos);
     }
     // In message mode: the message has found its control. A pane whose later
     // lines read what a setter has just changed returns here.
@@ -195,11 +214,12 @@ class Form {
         return open;
     }
     void popupEnd() { if (out_) item("endpopup").endObj(); }
-    // Grey text under a control (a status, a hint).
-    void note(const std::string& text, int indent = 0)
+    // Grey text under a control (a status, a hint). `same`: on the line of the
+    // control before it.
+    void note(const std::string& text, int indent = 0, bool same = false)
     {
         if (!out_) return;
-        item("note").kv("text", text).kv("indent", indent).endObj();
+        item("note").kv("text", text).kv("indent", indent).kv("same", same).endObj();
     }
     // Plain text. `same`: on the line of the control before it. `width`: the
     // least it takes in px, so the texts of several lines form a column.
@@ -223,11 +243,11 @@ class Form {
         if (!out_) return;
         item("warn").kv("text", text).endObj();
     }
-    // A heading inside a card.
-    void heading(const char* title)
+    // A heading inside a card. `tip`: what it explains, shown beside it.
+    void heading(const char* title, const char* tip = nullptr)
     {
         if (!out_) return;
-        item("heading").kv("text", title).endObj();
+        item("heading").kv("text", title).kv("tip", tip ? tip : "").endObj();
     }
     // One surface: a light (on = connected), its name, its state in words and,
     // where known, its serial number. Its buttons follow with `same`.
@@ -249,11 +269,12 @@ class Form {
         if (out_) { head("color", id, label, nullptr, indent).kv("v", rgb & 0xFFFFFF).endObj(); return; }
         if (mine(id)) set(static_cast<int>(msg_->num) & 0xFFFFFF);
     }
-    // One of the surfaces' key colours: `v` is its place in `colours` (0xRRGGBB each).
-    void palette(const char* id, int v, const std::vector<int>& colours, const std::function<void(int)>& set)
+    // One of the surfaces' key colours: `v` is its place in `colours` (0xRRGGBB
+    // each). `shown`: the colour the swatch shows while `v` is none of them (-1).
+    void palette(const char* id, int v, const std::vector<int>& colours, const std::function<void(int)>& set, int shown = -1)
     {
         if (out_) {
-            head("palette", id, "", nullptr, 0).kv("v", v).key("colors").arr();
+            head("palette", id, "", nullptr, 0).kv("v", v).kv("shown", shown).key("colors").arr();
             for (const int c : colours) out_->num(c & 0xFFFFFF);
             out_->endArr().endObj();
             return;
