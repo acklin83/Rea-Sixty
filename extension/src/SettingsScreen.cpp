@@ -10011,6 +10011,20 @@ void SettingsScreen::drawBindings(ImGui_Context* ctx)
     // A press on a surface picked a button (reasixty_bindingsPick): select it
     // and bring its surface's tab up, through the same one-shot SetSelected the
     // restore uses.
+    // ⇨ FOR LOOKING AT A BUILD FROM OUTSIDE (tools/settings_window_cycle.lua): a
+    // control named in ExtState rea_sixty / debug_bindings_pick as "<tab>:<name>"
+    // (tab 0 UF8, 1 UC1, 2 UF1; the name as Bindings.cpp spells it) is picked
+    // once, exactly as a press on the surface picks it. Not a setting: nothing
+    // writes it but that script, and it is emptied as it is read.
+    if (const char* dbg = GetExtState("rea_sixty", "debug_bindings_pick"); dbg && *dbg) {
+        const std::string want = dbg;
+        SetExtState("rea_sixty", "debug_bindings_pick", "", false);
+        const size_t colon = want.find(':');
+        if (colon != std::string::npos) {
+            const ButtonId id = fromName(want.substr(colon + 1).c_str());
+            if (id != ButtonId::None) reasixty_bindingsPick(std::atoi(want.c_str()), static_cast<int>(id));
+        }
+    }
     if (const int pick = g_bindingsPick.exchange(-1); pick >= 0) {
         s_selected    = static_cast<ButtonId>(pick & 0xFFFF);
         s_tabSaved    = std::clamp((pick >> 16) & 0xFF, 0, 2);
