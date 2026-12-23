@@ -18,9 +18,21 @@ Ziel: das Settings-Fenster und der Learn-HUD sollen für v1.0 als Web-Fenster ko
 ## Folgerung für den Bau
 Die Seite meldet, ob gerade ein Eingabefeld den Fokus hat. Nur dann sagt `hwnd_info` „Textfeld“ und der Haken reicht die Taste ans Fenster. Sonst bleiben REAPERs Kürzel wirksam, auch wenn das Settings-Fenster vorne ist.
 
+## Stufe 1: Schale und About (gleicher Tag)
+- `src/webui/LocalPageServer` (nur 127.0.0.1, Port vom System, Token im Pfad, Host/Origin geprüft, läuft nur bei offenem Fenster; der Server-Thread fasst REAPER nie an), `WebUi.cpp`, `WebUiWindow_{mac.mm,win.cpp,linux.cpp}`, `Model_About.cpp`, Seite in `extension/webui/` (eingebettet).
+- Aktion „Rea-Sixty: Settings (web, in progress)“. Das ImGui-Fenster bleibt das Settings-Fenster, bis alle Seiten umgezogen sind.
+- Rail und Suche aus den Tabellen des alten Fensters (`settingsRailForWeb`, `settingsSearchForWeb`).
+- Tests: `test_webui_server` (Loopback), `tools/check_webui_labels.py` in der CI (jeder Text einer umgezogenen Seite muss in der Web-Seite stehen), `tools/webui_demo` (Seite ohne REAPER).
+- Frank, erster Blick am Mac: mittlere Spalte sass tiefer (WebKit und CSS-Spalten), weisses Blitzen beim Öffnen. Behoben: Karten verteilt das Skript, die Web-Ansicht malt vor der Seite nichts Eigenes.
+
+## Gemessen unter Linux (Ubuntu 24.04, REAPER 7.65)
+- REAPERs `libSwell.so` importiert kein GTK-Symbol, nur GDK: kein Web-Fenster im REAPER-Prozess. Entschieden: eigenes Fenster über Chrome/Chromium (`--app=`), sonst Tab im Standard-Browser.
+- Das Fenster öffnet und zeigt die Seite aus REAPER.
+- ⛔ Der gestartete Browser erbte REAPERs Sockets und hielt sie nach REAPERs Ende (auch Port 49900 der Stream-Deck-Brücke). Behoben: Sockets des Servers nicht vererbbar, der Browser-Prozess schliesst alles Geerbte. ⛔ Dabei rief `close(fd)` im Namespace mit eigenem `close(int)` die falsche Funktion; es muss `::close` heissen.
+- Vorbestehend, nicht angefasst: `reasixty_openUrl` (`xdg-open` über `system()`) vererbt dieselben Sockets, wenn dabei ein Browser neu startet.
+
 ## Offen
-- Windows und Linux am Testrechner messen (WebView2 in REAPERs Prozess; unter Linux, welche Wege zu einer Web-Ansicht es gibt). Gebaut ist beides, CI grün.
-- Linux: REAPER zeichnet über GDK 3 mit eigenem Ereignis-Handler (`swell-generic-gdk.cpp`). Ein GTK-Fenster im selben Prozess würde ihn ersetzen, darum dort voraussichtlich Browser oder eigener Prozess.
+- Windows am Testrechner messen (WebView2 in REAPERs Prozess).
 - Entschieden: Focused-Track-Panel und Mode-Banner bleiben ReaImGui und bekommen nur die neuen Farben.
 
-Commits: `09f096bd`, `fc251a0a`, `fc27d65d`.
+Commits: `09f096bd`, `fc251a0a`, `fc27d65d`, `a5eaaaed`, `31595d18`, `8ab01f58`, `516502a1`, `e282f654`.

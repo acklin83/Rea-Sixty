@@ -1,0 +1,152 @@
+#pragma once
+//
+// A settings pane as a list of controls, written ONCE.
+//
+// A pane's describe() names its controls in the order the ImGui pane draws them,
+// each with its current value and the function that sets it. Run with a Json it
+// writes the pane's state; run with a message of the page it finds the control
+// the message is for and calls its setter. So what the page shows and what a
+// click does come from the same line, and a condition (`if (overlayOn)`) decides
+// both at once: a control that is not shown cannot be set.
+//
+//     void describe(Form& f) {
+//         f.section("Theme");
+//         f.radio("theme", "", reasixty_theme(), {"Dark", "Light"}, [](int v) { reasixty_setTheme(v); });
+//     }
+//
+#include "WebUiModel.h"
+
+#include <functional>
+#include <initializer_list>
+#include <string>
+#include <vector>
+
+namespace uf8::webui {
+
+class Form {
+  public:
+    // Writes the pane's state: one object, {"form":[...]}.
+    explicit Form(Json& out) : out_(&out) { out.obj(); out.key("form").arr(); }
+    // Applies one message of the page.
+    explicit Form(const Msg& m) : msg_(&m) {}
+    ~Form() { if (out_) out_->endArr().endObj(); }
+    Form(const Form&)            = delete;
+    Form& operator=(const Form&) = delete;
+
+    // A card with this heading; `help` explains the whole section.
+    void section(const char* title, const char* help = nullptr)
+    {
+        if (!out_) return;
+        item("section").kv("title", title).kv("help", help ? help : "").endObj();
+    }
+    // Grey text under a control (a status, a hint).
+    void note(const std::string& text, int indent = 0)
+    {
+        if (!out_) return;
+        item("note").kv("text", text).kv("indent", indent).endObj();
+    }
+    // Plain text. `same`: on the line of the control before it.
+    void text(const std::string& text, int indent = 0, bool same = false)
+    {
+        if (!out_) return;
+        item("text").kv("text", text).kv("indent", indent).kv("same", same).endObj();
+    }
+    void toggle(const char* id, const char* label, bool v, const std::function<void(bool)>& set,
+                const char* tip = nullptr, int indent = 0)
+    {
+        if (out_) { head("toggle", id, label, tip, indent).kv("v", v).endObj(); return; }
+        if (mine(id)) set(msg_->on);
+    }
+    // 0xRRGGBB.
+    void color(const char* id, const char* label, int rgb, const std::function<void(int)>& set, int indent = 0)
+    {
+        if (out_) { head("color", id, label, nullptr, indent).kv("v", rgb & 0xFFFFFF).endObj(); return; }
+        if (mine(id)) set(static_cast<int>(msg_->num) & 0xFFFFFF);
+    }
+    // A slider with its value field. `decimals` 0 = whole numbers.
+    void slider(const char* id, const char* label, double v, double lo, double hi, int decimals,
+                const std::function<void(double)>& set, const char* tip = nullptr, int indent = 0)
+    {
+        if (out_) {
+            head("slider", id, label, tip, indent).kv("v", v).kv("min", lo).kv("max", hi).kv("dec", decimals).endObj();
+            return;
+        }
+        if (!mine(id)) return;
+        double x = msg_->num;
+        if (x < lo) x = lo;
+        if (x > hi) x = hi;
+        set(x);
+    }
+    // A number typed in. `decimals` as the slider's.
+    void number(const char* id, const char* label, double v, int decimals, const std::function<void(double)>& set,
+                const char* tip = nullptr, int indent = 0)
+    {
+        if (out_) { head("number", id, label, tip, indent).kv("v", v).kv("dec", decimals).endObj(); return; }
+        if (mine(id)) set(msg_->num);
+    }
+    // One of a few, side by side. `label` may be "".
+    void radio(const char* id, const char* label, int v, std::initializer_list<const char*> options,
+               const std::function<void(int)>& set, const char* tip = nullptr, int indent = 0)
+    {
+        if (out_) {
+            head("radio", id, label, tip, indent).kv("v", v).key("options").arr();
+            for (const char* o : options) out_->str(o);
+            out_->endArr().endObj();
+            return;
+        }
+        if (mine(id) && msg_->num >= 0 && msg_->num < static_cast<double>(options.size())) set(static_cast<int>(msg_->num));
+    }
+    struct Option {
+        std::string text;
+        bool        off = false;   // listed, but not to choose
+    };
+    // One of a list, folded up.
+    void combo(const char* id, const char* label, int v, const std::vector<Option>& options,
+               const std::function<void(int)>& set, const char* tip = nullptr, int indent = 0)
+    {
+        if (out_) {
+            head("combo", id, label, tip, indent).kv("v", v).key("options").arr();
+            for (const Option& o : options) out_->obj().kv("t", o.text).kv("off", o.off).endObj();
+            out_->endArr().endObj();
+            return;
+        }
+        if (!mine(id)) return;
+        const int i = static_cast<int>(msg_->num);
+        if (i >= 0 && i < static_cast<int>(options.size()) && !options[static_cast<size_t>(i)].off) set(i);
+    }
+    // `same`: on the line of the control before it.
+    void button(const char* id, const char* label, const std::function<void()>& press, bool same = false,
+                const char* tip = nullptr, int indent = 0)
+    {
+        if (out_) { head("button", id, label, tip, indent).kv("same", same).endObj(); return; }
+        if (mine(id)) press();
+    }
+
+  private:
+    Json& item(const char* kind) { return out_->obj().kv("k", kind); }
+    Json& head(const char* kind, const char* id, const char* label, const char* tip, int indent)
+    {
+        return item(kind).kv("id", id).kv("label", label ? label : "").kv("tip", tip ? tip : "").kv("indent", indent);
+    }
+    // The message is for this control, and nothing before it took it.
+    bool mine(const char* id)
+    {
+        if (done_ || !msg_ || msg_->id != id) return false;
+        done_ = true;
+        return true;
+    }
+
+    Json*      out_  = nullptr;
+    const Msg* msg_  = nullptr;
+    bool       done_ = false;
+};
+
+// A pane that is a Form: its model is these two lines.
+#define UF8_WEBUI_FORM_MODEL(name, paneId, describeFn)                              \
+    namespace {                                                                    \
+    void name##State(Json& o) { Form f(o); describeFn(f); }                        \
+    void name##Act(const Msg& m) { Form f(m); describeFn(f); }                     \
+    }                                                                              \
+    const PageModel name{paneId, name##State, name##Act};
+
+} // namespace uf8::webui

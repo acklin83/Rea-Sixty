@@ -1,10 +1,9 @@
 #include "WebUi.h"
 
 #include "LocalPageServer.h"
-#include "WebUiModel.h"
+#include "WebUiPages.h"
 #include "WebUiWindow.h"
 
-#include "../JsonTree.h"
 #include "../LogPath.h"
 
 #include "reaper_plugin.h"
@@ -26,82 +25,20 @@
 #include <mutex>
 #include <string>
 
-// main.cpp: 0 Vanilla, 1 Dark, 2 Light (SettingsScreen_General.cpp).
+// main.cpp: 0 Vanilla, 1 Dark, 2 Light.
 int reasixty_theme();
-
-namespace uf8 {
-// MixerWindow.cpp: the ImGui window's own two tables, so the web window cannot
-// drift from it.
-void settingsRailForWeb(void (*row)(const char* label, const char* id, bool separatorBefore, void* user), void* user);
-void settingsSearchForWeb(const char* query,
-                          void (*hit)(const char* label, const char* second, const char* crumb, const char* paneId,
-                                      void* user),
-                          void* user);
-} // namespace uf8
 
 namespace uf8::webui {
 
-// ── Json ──────────────────────────────────────────────────────────────────────
-
-Json& Json::num(double v)
-{
-    sep();
-    char buf[40];
-    if (std::isfinite(v) && v == std::floor(v) && std::fabs(v) < 1e15) snprintf(buf, sizeof(buf), "%lld", static_cast<long long>(v));
-    else if (std::isfinite(v))                                        snprintf(buf, sizeof(buf), "%.9g", v);
-    else                                                              snprintf(buf, sizeof(buf), "0");
-    s_ += buf;
-    return *this;
-}
-
-void Json::quote(const std::string& v)
-{
-    s_ += '"';
-    for (const char ch : v) {
-        const auto c = static_cast<unsigned char>(ch);
-        switch (c) {
-            case '"':  s_ += "\\\""; break;
-            case '\\': s_ += "\\\\"; break;
-            case '\n': s_ += "\\n"; break;
-            case '\r': s_ += "\\r"; break;
-            case '\t': s_ += "\\t"; break;
-            default:
-                if (c < 0x20) {
-                    char u[8];
-                    snprintf(u, sizeof(u), "\\u%04x", c);
-                    s_ += u;
-                } else {
-                    s_ += ch;   // UTF-8 goes through as it is
-                }
-        }
-    }
-    s_ += '"';
-}
-
 namespace {
-
-// ── The panes that have moved ─────────────────────────────────────────────────
-
-const PageModel* const kModels[] = {
-    &kAboutModel,
-};
-
-const PageModel* modelFor(const std::string& id)
-{
-    for (const PageModel* m : kModels)
-        if (id == m->id) return m;
-    return nullptr;
-}
 
 // ── State of the shell (main thread) ──────────────────────────────────────────
 
 LocalPageServer g_server;
 std::string     g_url;
-std::string     g_page  = "about";   // the pane the page shows
-std::string     g_query;             // the rail's search field
+Shell           g_shell;             // the pane shown, the search text, the keyboard
 bool            g_timerOn = false;
 bool            g_hooksOn = false;
-bool            g_textFocus = false; // a field of the page has the keyboard
 bool            g_browser = false;   // Linux: the page is in a browser, not in a window of ours
 std::chrono::steady_clock::time_point g_lastPage;
 std::mutex      g_logMx;
@@ -116,13 +53,13 @@ void tick();
 
 int accelProc(MSG*, accelerator_register_t*)
 {
-    return (g_textFocus && window::isKey()) ? -1 : 0;   // -1: pass the key on to the window
+    return (g_shell.textFocus && window::isKey()) ? -1 : 0;   // -1: pass the key on to the window
 }
 accelerator_register_t g_accel{accelProc, TRUE, nullptr};
 
 int hwndInfoProc(HWND, INT_PTR infoType)
 {
-    if (!g_textFocus || !window::isKey()) return 0;     // not a window of mine
+    if (!g_shell.textFocus || !window::isKey()) return 0;     // not a window of mine
     return (infoType == 0 || infoType == 1) ? 1 : 0;    // a text field; skip the global hotkey
 }
 
@@ -159,94 +96,9 @@ bool serve(const std::string& name, Asset& a)
     return false;
 }
 
-// ── State for the page ────────────────────────────────────────────────────────
-
-void railRow(const char* label, const char* id, bool separatorBefore, void* user)
-{
-    auto& o = *static_cast<Json*>(user);
-    o.obj();
-    o.kv("label", label);
-    o.kv("id", id);
-    o.kv("sep", separatorBefore);
-    o.kv("built", modelFor(id) != nullptr);
-    o.endObj();
-}
-
-void searchHit(const char* label, const char* second, const char* crumb, const char* paneId, void* user)
-{
-    auto& o = *static_cast<Json*>(user);
-    o.obj();
-    o.kv("label", label);
-    o.kv("second", second);
-    o.kv("crumb", crumb);
-    o.kv("pane", paneId);
-    o.kv("built", modelFor(paneId) != nullptr);
-    o.endObj();
-}
-
-std::string buildState()
-{
-    Json o;
-    o.obj();
-    o.kv("t", "state");
-    o.key("shell").obj();
-    o.kv("platform", window::platName());
-    o.kv("theme", reasixty_theme() == 2 ? "light" : "dark");
-    o.kv("page", g_page);
-    o.kv("query", g_query);
-    o.key("rail").arr();
-    uf8::settingsRailForWeb(railRow, &o);
-    o.endArr();
-    o.key("hits").arr();
-    if (!g_query.empty()) uf8::settingsSearchForWeb(g_query.c_str(), searchHit, &o);
-    o.endArr();
-    o.endObj();
-    o.key("data");
-    if (const PageModel* m = modelFor(g_page)) m->state(o);
-    else                                       o.obj().endObj();
-    o.endObj();
-    return o.text();
-}
-
-// ── Messages of the page ──────────────────────────────────────────────────────
-
-std::string field(wdl_json_element* o, const char* k)
-{
-    if (!o) return {};
-    wdl_json_element* v = o->get_item_by_name(k);
-    if (!v) return {};
-    const char* s = v->get_string_value(true);
-    return s ? std::string(s) : std::string();
-}
-
-void handle(const std::string& text)
-{
-    wdl_json_parser p;
-    wdl_json_element* root = p.parse(text.c_str(), static_cast<int>(text.size()));
-    JsonTreeGuard rootGuard{p, root};
-    if (!root || !root->is_object()) return;
-    Msg m;
-    m.t    = field(root, "t");
-    m.page = field(root, "page");
-    m.id   = field(root, "id");
-    m.str  = field(root, "v");
-    m.num  = atof(m.str.c_str());
-    m.on   = m.str == "true" || m.str == "1";
-
-    if (m.t == "page") {
-        if (modelFor(m.id)) g_page = m.id;
-    } else if (m.t == "focus") {
-        g_textFocus = m.on;
-    } else if (m.t == "search") {
-        g_query = m.str;
-    } else if (m.t == "set" || m.t == "act") {
-        if (const PageModel* model = modelFor(m.page)) model->act(m);
-    }
-}
-
 void stopAll()
 {
-    g_textFocus = false;
+    g_shell.textFocus = false;
     g_browser = false;
     hooks(false);
     timer(false);
@@ -256,9 +108,9 @@ void stopAll()
 
 void tick()
 {
-    for (const std::string& msg : g_server.takeMessages()) handle(msg);
+    for (const std::string& msg : g_server.takeMessages()) handleMessage(msg, g_shell);
     if (!g_server.running()) return;
-    g_server.publish(buildState());
+    g_server.publish(buildState(g_shell, window::platName()));
 
     // In a browser nobody tells us the tab closed: nothing listens once no page
     // has been connected for a minute.
@@ -295,7 +147,7 @@ void logLine(const char* fmt, ...)
 
 void closed(int)
 {
-    g_textFocus = false;
+    g_shell.textFocus = false;
     for (int i = 0; i < kWindows; ++i)
         if (visible(i)) return;
     stopAll();
@@ -321,10 +173,10 @@ void toggleSettings()
             return;
         }
     }
-    g_query.clear();
-    g_textFocus = false;
+    g_shell.query.clear();
+    g_shell.textFocus = false;
     // The page has its state the moment it connects.
-    g_server.publish(buildState());
+    g_server.publish(buildState(g_shell, window::platName()));
     // The theme rides in the address, so the first thing drawn has its colour.
     const std::string url = g_url + (reasixty_theme() == 2 ? "?theme=light" : "?theme=dark");
     const bool own = window::open(window::kSettings, url, "Rea-Sixty", 1240, 860);

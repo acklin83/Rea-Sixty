@@ -64,5 +64,6 @@ struct PageModel {
 };
 
 extern const PageModel kAboutModel;
+extern const PageModel kAppearanceModel;
 
 } // namespace uf8::webui

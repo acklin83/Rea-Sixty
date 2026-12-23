@@ -1,13 +1,14 @@
-// The web settings window's page without REAPER: the real embedded page from the
-// real server (src/webui/LocalPageServer), with a state written out by hand, so
-// the page can be looked at in a browser. Prints the address, then every message
-// the page sends. Ends when stdin closes or after the seconds given as argument.
+// The web settings window without REAPER: the real embedded page, the real server
+// (src/webui/LocalPageServer) and the real panes (src/webui/WebUiPages, Model_*),
+// with stand-ins for the extension's functions (tools/webui_demo_stubs.cpp). A
+// pane can be looked at in a browser and clicked through; what it sets lands in
+// the stand-ins and comes back in the next state, as it would from REAPER.
 //
-//   webui_demo [seconds] [mac]
+//   webui_demo [seconds] [mac|windows|linux] [pane]
 //
-// With "mac" the state has neither the Windows nor the Linux card, as on a Mac.
-//
+// Prints the address, then every message the page sends. Ends after `seconds`.
 #include "webui/LocalPageServer.h"
+#include "webui/WebUiPages.h"
 
 #include "webui_app_css.h"
 #include "webui_app_js.h"
@@ -32,68 +33,27 @@ static bool serve(const std::string& name, Asset& a)
     return false;
 }
 
-static bool g_macOnly = false;
-
-static std::string state(bool light, bool console, const std::string& query, const std::string& setupMsg)
-{
-    static const char* const kRail[][2] = {
-        {"Devices", "devices"}, {"Appearance", "appearance"}, {"Behaviour", "behaviour"}, {"Bindings", "bindings"},
-        {"Modes", "modes"}, {"FX Learn", "fxlearn"}, {"Favourites", "favourites"}, {"Selection Sets", "selectionsets"},
-        {"Sticky Pot", "stickypot"}, {"Parameter Groups", "parametergroups"}, {"Exchange", "exchange"},
-        {"Manual", "manual"}, {"About", "about"},
-    };
-    std::string s = "{\"t\":\"state\",\"shell\":{\"platform\":\"demo\",\"theme\":\"";
-    s += light ? "light" : "dark";
-    s += "\",\"page\":\"about\",\"query\":\"" + query + "\",\"rail\":[";
-    for (int i = 0; i < 13; ++i) {
-        const std::string id = kRail[i][1];
-        s += std::string(i ? "," : "") + "{\"label\":\"" + kRail[i][0] + "\",\"id\":\"" + id + "\",\"sep\":"
-           + (id == "exchange" ? "true" : "false") + ",\"built\":" + (id == "about" ? "true" : "false") + "}";
-    }
-    s += "],\"hits\":[";
-    if (!query.empty() && query != "zzz")
-        s += "{\"label\":\"Versions\",\"second\":\"About\",\"crumb\":\"About \xE2\x80\xBA Versions\",\"pane\":\"about\",\"built\":true},"
-             "{\"label\":\"Console output\",\"second\":\"Devices \xE2\x80\xBA Diagnostics\",\"crumb\":\"Devices \xE2\x80\xBA Diagnostics \xE2\x80\xBA Console output\",\"pane\":\"devices\",\"built\":false}";
-    s += "]},\"data\":{\"commits\":3111,\"version\":\"v0.0.0-demo\",\"codename\":\"Demo\",\"build\":\"Dec 23 2026 18:00:00\","
-         "\"reaper\":\"7.86/demo\",\"repo\":\"https://github.com/acklin83/Rea-Sixty\",\"setupMsg\":\"" + setupMsg + "\",\"console\":";
-    s += console ? "true" : "false";
-    s += ",\"logFrames\":\"/tmp/reaper_uf8_frames.log\",\"logColors\":\"/tmp/reaper_uf8_colors.log\","
-         "\"reveal\":\"Reveal log folder in Finder\"";
-    if (!g_macOnly)
-        s += ",\"win\":{\"status\":\"UF8: not connected\\nUC1: not connected\\nUF1: not connected\",\"busy\":false,\"msg\":\"\"},"
-             "\"udev\":{\"msg\":\"\"}";
-    s += "}}";
-    return s;
-}
-
 int main(int argc, char** argv)
 {
     const int seconds = argc > 1 ? std::atoi(argv[1]) : 600;
-    g_macOnly = argc > 2 && std::string(argv[2]) == "mac";
+    const std::string platform = argc > 2 ? argv[2] : "mac";
+    uf8::webui::Shell shell;
+    if (argc > 3) shell.page = argv[3];
+
     uf8::webui::LocalPageServer srv;
     const std::string url = srv.start(serve, [](const std::string& line) { std::printf("log: %s\n", line.c_str()); std::fflush(stdout); });
     if (url.empty()) { std::printf("no socket\n"); return 1; }
     std::printf("%s\n", url.c_str());
     std::fflush(stdout);
 
-    bool light = false, console = false;
-    std::string query, setupMsg;
-    srv.publish(state(light, console, query, setupMsg));
     const auto until = std::chrono::steady_clock::now() + std::chrono::seconds(seconds);
     while (std::chrono::steady_clock::now() < until) {
         for (const std::string& m : srv.takeMessages()) {
             std::printf("page: %s\n", m.c_str());
             std::fflush(stdout);
-            // Just enough of the extension's side to see the page react.
-            if (m.find("\"t\":\"search\"") != std::string::npos) {
-                const size_t at = m.find("\"v\":\"");
-                query = at == std::string::npos ? "" : m.substr(at + 5, m.find('"', at + 5) - at - 5);
-            }
-            if (m.find("\"id\":\"console\"") != std::string::npos) console = m.find("\"v\":true") != std::string::npos;
-            if (m.find("\"id\":\"factory\"") != std::string::npos) setupMsg = "Factory defaults restored.";
-            if (m.find("\"id\":\"site\"") != std::string::npos) light = !light;   // the demo's theme switch
-            srv.publish(state(light, console, query, setupMsg));
+            uf8::webui::handleMessage(m, shell);
         }
+        srv.publish(uf8::webui::buildState(shell, platform.c_str()));
         std::this_thread::sleep_for(std::chrono::milliseconds(30));
     }
     srv.stop();

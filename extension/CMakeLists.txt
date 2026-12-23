@@ -499,7 +499,9 @@ add_library(reaper_uf8 MODULE
     orc/WebSocket.cpp
     "${WDL_DIR}/WDL/sha.cpp"
     src/webui/WebUi.cpp
+    src/webui/WebUiPages.cpp
     src/webui/Model_About.cpp
+    src/webui/Model_Appearance.cpp
     src/webui/WebUiWindow_win.cpp
     src/webui/WebUiWindow_linux.cpp
 )
@@ -1382,12 +1384,16 @@ target_link_libraries(test_webui_server PRIVATE Threads::Threads)
 add_test(NAME webui_server COMMAND test_webui_server)
 # The web settings window's page without REAPER (tools/webui_demo.cpp): the real
 # embedded page from the real server, to look at in a browser. Built on request.
-add_executable(webui_demo EXCLUDE_FROM_ALL tools/webui_demo.cpp
-    src/webui/LocalPageServer.cpp orc/WebSocket.cpp
+add_executable(webui_demo EXCLUDE_FROM_ALL tools/webui_demo.cpp tools/webui_demo_stubs.cpp
+    src/webui/LocalPageServer.cpp src/webui/WebUiPages.cpp
+    src/webui/Model_About.cpp src/webui/Model_Appearance.cpp
+    orc/WebSocket.cpp src/LogPath.cpp
     src/Sha256.cpp "${WDL_DIR}/WDL/sha.cpp")
-target_include_directories(webui_demo PRIVATE src orc "${WDL_DIR}" ${CMAKE_CURRENT_BINARY_DIR}/generated)
+target_include_directories(webui_demo PRIVATE src orc "${WDL_DIR}" "${REAPER_SDK_DIR}/sdk"
+    ${CMAKE_CURRENT_BINARY_DIR}/generated)
+target_compile_definitions(webui_demo PRIVATE WDL_NO_DEFINE_MINMAX)
 target_link_libraries(webui_demo PRIVATE Threads::Threads)
-add_dependencies(webui_demo reasixty_webui_gen)
+add_dependencies(webui_demo reasixty_webui_gen reasixty_commit_count_gen)
 
 foreach(t test_orc_keys test_orc_handover test_orc_phones test_orc_websocket
           test_rme_osc test_rme_input test_rme_softkeys test_rme_face test_webui_server)

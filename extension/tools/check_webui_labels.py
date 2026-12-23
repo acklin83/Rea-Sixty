@@ -27,6 +27,12 @@ PANES = {
         ["webui/app.js", "src/webui/Model_About.cpp"],
         {"rea_sixty", "dev_probes", "0", "reaper_uf8_frames.log", "reaper_uf8_colors.log"},
     ),
+    "appearance": (
+        "src/SettingsScreen_General.cpp", "void SettingsScreen::drawAppearance",
+        ["webui/app.js", "src/webui/Model_Appearance.cpp"],
+        # "Vanilla": the web window has Dark and Light only (Frank 23.12.2026).
+        {"rea_sixty", "settings_reopen_last_tab", "Vanilla"},
+    ),
 }
 
 LITERAL = re.compile(r'"((?:[^"\\\n]|\\.)*)"')
@@ -91,6 +97,14 @@ def literals(body: str):
     return out
 
 
+def page_text(path: Path) -> str:
+    """What a file of the web page says: a script as it is, a C++ model by its literals."""
+    text = path.read_text(encoding="utf-8")
+    if path.suffix == ".cpp":
+        return " ".join(" ".join(lit.split()) for lit in literals(text))
+    return " ".join(text.split())
+
+
 def readable(text: str) -> str:
     text = text.split("##")[0]              # ImGui ids are never shown
     text = re.split(r"%[-0-9.]*[a-zA-Z]", text)[0]   # up to the first placeholder
@@ -102,7 +116,7 @@ def main() -> int:
     for pane, (src_file, signature, page_files, skip) in PANES.items():
         src = (ROOT / src_file).read_text(encoding="utf-8", errors="replace")
         body = without_dev_probes(function_body(src, signature))
-        page = " ".join(" ".join((ROOT / f).read_text(encoding="utf-8").split()) for f in page_files)
+        page = " ".join(page_text(ROOT / f) for f in page_files)
         seen = set()
         for lit in literals(body):
             text = readable(lit)

@@ -190,9 +190,117 @@ PAGES.about = () => {
   };
 };
 
+// ── A pane that is a list of controls ────────────────────────────────────────
+// The extension describes the pane (src/webui/WebUiForm.h): sections, and in
+// each the controls in order. A section is a card. The elements are built when
+// the LIST changes (a control appears or goes) and only updated otherwise, so a
+// field keeps its cursor while values come in.
+const tipMark = text => { const t = el('i', 'tip', '?'); t.title = text; return t; };
+function formPage(pageId) {
+  const root = el('div', 'cols');
+  const set = (id, v) => send({ t: 'set', page: pageId, id, v });
+  let shape = '', cards = [], parts = [];
+  const make = it => {
+    const line = el('div', 'fl'); line.style.paddingLeft = (it.indent || 0) * 20 + 'px';
+    let update = () => {};
+    if (it.k === 'note' || it.k === 'text') {
+      const p = el('p', it.k === 'note' ? 'note' : 'txt'); line.appendChild(p);
+      update = d => { p.textContent = d.text.trim(); };
+    } else if (it.k === 'toggle') {
+      const b = toggle('', on => set(it.id, on)); line.appendChild(b);
+      update = d => { b.lastChild.textContent = d.label; b.set(d.v); };
+    } else if (it.k === 'button') {
+      const b = btn('', '', () => send({ t: 'act', page: pageId, id: it.id })); line.appendChild(b);
+      update = d => { b.textContent = d.label; };
+    } else if (it.k === 'color') {
+      const lab = el('span', 'lbl'), c = el('input', 'sw'); c.type = 'color';
+      c.oninput = () => set(it.id, parseInt(c.value.slice(1), 16));
+      line.append(c, lab);
+      update = d => { lab.textContent = d.label; const hex = '#' + d.v.toString(16).padStart(6, '0'); if (c.value !== hex) c.value = hex; };
+    } else if (it.k === 'slider') {
+      const lab = el('span', 'lbl'), r = el('input'), n = el('input', 'num'); r.type = 'range'; n.type = 'text'; n.inputMode = 'decimal';
+      let dec = 0;
+      r.oninput = () => { n.value = (+r.value).toFixed(dec); set(it.id, +r.value); };
+      n.onchange = () => { const v = parseFloat(n.value.replace(',', '.')); if (!isNaN(v)) set(it.id, v); };
+      n.onkeydown = e => { if (e.key === 'Enter') n.blur(); };
+      line.classList.add('sl'); line.append(lab, r, n);
+      update = d => {
+        dec = d.dec; lab.textContent = d.label; r.min = d.min; r.max = d.max; r.step = dec ? Math.pow(10, -dec) : 1;
+        if (document.activeElement !== r) r.value = d.v;
+        if (document.activeElement !== n) n.value = d.v.toFixed(dec);
+      };
+    } else if (it.k === 'number') {
+      const lab = el('span', 'lbl'), n = el('input', 'num'); n.type = 'text'; n.inputMode = 'decimal';
+      let dec = 0;
+      n.onchange = () => { const v = parseFloat(n.value.replace(',', '.')); if (!isNaN(v)) set(it.id, v); };
+      n.onkeydown = e => { if (e.key === 'Enter') n.blur(); };
+      line.append(n, lab);
+      update = d => { dec = d.dec; lab.textContent = d.label; if (document.activeElement !== n) n.value = d.v.toFixed(dec); };
+    } else if (it.k === 'radio') {
+      const lab = el('span', 'lbl'), seg = el('span', 'seg'); line.append(lab, seg);
+      let opts = '';
+      update = d => {
+        lab.textContent = d.label; lab.style.display = d.label ? '' : 'none';
+        if (opts !== d.options.join('\n')) {
+          opts = d.options.join('\n'); seg.textContent = '';
+          d.options.forEach((o, i) => { const b = el('button', '', o); b.onclick = () => set(it.id, i); seg.appendChild(b); });
+        }
+        [...seg.children].forEach((b, i) => b.classList.toggle('on', i === d.v));
+      };
+    } else if (it.k === 'combo') {
+      const lab = el('span', 'lbl'), sel = el('select', 'sel');
+      sel.onchange = () => set(it.id, sel.selectedIndex);
+      line.append(lab, sel);
+      let opts = '';
+      update = d => {
+        lab.textContent = d.label; lab.style.display = d.label ? '' : 'none';
+        const key = JSON.stringify(d.options);
+        if (opts !== key) {
+          opts = key; sel.textContent = '';
+          for (const o of d.options) { const e = el('option', '', o.t); e.disabled = !!o.off; sel.appendChild(e); }
+        }
+        if (document.activeElement !== sel) sel.selectedIndex = d.v;
+      };
+    }
+    let tip = null;
+    return { line, update: d => { update(d); if (d.tip && !tip) { tip = tipMark(d.tip); line.appendChild(tip); } if (tip) tip.title = d.tip || ''; } };
+  };
+  return {
+    root,
+    get cards() { return cards; },
+    reflow() { delete root.dataset.flow; flow(root, cards); },
+    update(d) {
+      const form = d.form || [];
+      const now = form.map((it, i) => it.k + ':' + (it.id || (it.k === 'section' ? it.title : i)) + ':' + (it.same ? 1 : 0)).join('|');
+      if (now !== shape) {
+        shape = now; cards = []; parts = [];
+        let card = null, last = null;
+        for (const it of form) {
+          if (it.k === 'section') {
+            const h = el('h3', '', it.title); if (it.help) h.appendChild(tipMark(it.help));
+            card = el('div', 'card'); card.appendChild(h); cards.push(card); parts.push(null); last = null;
+            continue;
+          }
+          if (!card) { card = el('div', 'card'); cards.push(card); }
+          const part = make(it);
+          if (it.same && last) { last.classList.add('row'); while (part.line.firstChild) last.appendChild(part.line.firstChild); }
+          else { card.appendChild(part.line); last = part.line; }
+          parts.push(part);
+        }
+        delete root.dataset.flow;
+      }
+      form.forEach((it, i) => { if (parts[i]) parts[i].update(it); });
+      flow(root, cards);
+    },
+  };
+}
+PAGES.appearance = () => formPage('appearance');
+
 function render() {
   const sh = state.shell;
   document.documentElement.dataset.theme = sh.theme;
+  // Appearance, Font Size: the ImGui window draws 12, 14 or 18 px; the page scales alike.
+  document.body.style.zoom = [12 / 14, 1, 18 / 14][sh.font] || 1;
   renderRail(sh);
   if (built !== sh.page) {
     built = sh.page;

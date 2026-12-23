@@ -1,0 +1,30 @@
+#pragma once
+//
+// The panes of the web settings window, without a socket, a window or REAPER's
+// API: which pane has moved, the state the page is sent, and what a message of
+// the page does. WebUi.cpp runs this inside REAPER; tools/webui_demo.cpp runs
+// the same code with stand-ins for the extension's functions, so a pane can be
+// looked at and clicked through without REAPER.
+//
+// ⛔ MAIN THREAD ONLY inside REAPER (WebUiModel.h).
+//
+#include "WebUiModel.h"
+
+#include <string>
+
+namespace uf8::webui {
+
+// What the shell remembers between two messages.
+struct Shell {
+    std::string page  = "about";   // the pane the page shows
+    std::string query;             // the rail's search field
+    bool        textFocus = false; // a field of the page has the keyboard
+};
+
+// The whole state for the page: the shell (rail, search hits, theme) and the
+// shown pane's data. `platform`: "mac", "windows", "linux".
+std::string buildState(const Shell& sh, const char* platform);
+// One message of the page.
+void handleMessage(const std::string& text, Shell& sh);
+
+} // namespace uf8::webui
