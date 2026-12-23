@@ -20766,14 +20766,19 @@ void drawFxLearnUndoButtons_(ImGui_Context* ctx)
     auto one = [&](const char* label, bool can, int req, const char* tip) {
         // Off = dark button, grey text, no hover light. Grey text alone on the
         // default blue button was unreadable (Frank 23.12., screenshot).
+        // On = white text, always (Frank 23.12.).
+        int popN = 1;
         if (!can) {
             ImGui_PushStyleColor(ctx, ImGui_Col_Button,        0x252A33FF);
             ImGui_PushStyleColor(ctx, ImGui_Col_ButtonHovered, 0x252A33FF);
             ImGui_PushStyleColor(ctx, ImGui_Col_ButtonActive,  0x252A33FF);
             ImGui_PushStyleColor(ctx, ImGui_Col_Text,          0x6A6E78FF);
+            popN = 4;
+        } else {
+            ImGui_PushStyleColor(ctx, ImGui_Col_Text,          0xFFFFFFFF);
         }
         if (ImGui_Button(ctx, label, nullptr, nullptr) && can) g_fxlUndoReq = req;
-        if (!can) { int popN = 4; ImGui_PopStyleColor(ctx, &popN); }
+        ImGui_PopStyleColor(ctx, &popN);
         if (ImGui_IsItemHovered(ctx, nullptr)) ImGui_SetTooltip(ctx, tip);
     };
     one("Undo##fxl_undo", canU, +1, "Undo the last change in FX Learn.");
