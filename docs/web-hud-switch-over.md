@@ -1,44 +1,57 @@
-# Making the web Learn-HUD the HUD: what that commit changes
+# The web Learn-HUD is the HUD: what the switch-over changed
 
-From the build of stage 5 (lines as of `e93964e4`; find the functions by name).
-Until then the Lua HUD stays the HUD and the web window opens only with
-ExtState `rea_sixty` / `web_wip` = 1.
+Stage 7 of the GUI rebuild, second step, 24.12.2026. Until then the Learn-HUD
+existed twice: the Lua companion `extension/scripts/rea_sixty_assignment_hud_imgui.lua`
+(ReaImGui, started as a ReaScript) and the web window "Rea-Sixty Learn-HUD",
+which had its own action. The web window is the HUD now and the script is gone.
+The last commit that has the script is `47aa82e3`:
 
-`extension/src/main.cpp`
-- `reasixty_setAssignmentHud`: open and close the web window instead of
-  `reasixty_syncAssignmentHudRun()`; every toggle goes through here.
-- `reasixty_assignmentHudRunning`: answer `uf8::webui::hudShown()` instead of
-  `hud_imgui_running`.
-- `reasixty_toggleAssignmentHud`, `reasixty_deployAssignmentHudLua`,
-  `assignmentHudLuaPath_`, `reasixty_syncAssignmentHudRun`: delete.
-- The auto-start one-shot that calls the sync: drop it. The reconcile after it
-  stays and then follows the window's close box.
-- The toggle request, the built-in `learn_hud_toggle` and its action: unchanged.
-- `hudWebTick_`, `g_hudWebShown`, `hudOpen_()`: the handover goes and the two
-  flags become one. Keep the open/close bookkeeping (session count, Touch to
-  Learn off, clearing the request keys).
-- `hudAlive`: `hudShown()` only.
-- The `hud_cmd` ExtState drain goes; `hudRunCommand_` stays.
-- The action "Rea-Sixty: Learn-HUD (web, in progress)" goes (descriptor, command
-  id, dispatch, registration).
-- The lamp reads `g_hudEnabled`; fine once that follows the window.
-- `#include "assignment_hud_lua.h"` goes.
-- Add `rea_sixty_assignment_hud_imgui.lua` to `kLegacy`, so the old script is
-  removed from users' Scripts folder.
+    git show 47aa82e3:extension/scripts/rea_sixty_assignment_hud_imgui.lua
 
-Elsewhere
-- `extension/src/webui/WebUi.cpp` `toggleHud`: remove the `web_wip` gate;
-  `WebUi.h` comment.
-- `extension/CMakeLists.txt`: the script's embed rule and its dependency go.
-- `extension/scripts/rea_sixty_assignment_hud_imgui.lua`: delete.
-- `extension/scripts/rea_sixty_focused_panel_imgui.lua`: the "HUD" button runs
-  `_REASIXTY_LEARN_HUD_TOGGLE`; no change.
-- `extension/src/Bindings.cpp`: `learn_hud_toggle` (Shift+360 as shipped,
-  labels); no change.
-- `extension/tools/check_webui_labels.py` (`HUD_LUA`, `hud_lua()`): goes with
-  the script.
-- `docs/USER-MANUAL.md`: the Learn-HUD chapter (ReaImGui, docking) and its
-  pictures.
+## One door, one flag
 
-Not built in the web HUD: docking (a web window cannot be docked), remembering
-the window's place and size under Linux (there it is the browser's window).
+- `reasixty_setAssignmentHud(bool)` (`main.cpp`) opens and closes the window,
+  sets `g_hudEnabled`, writes `hud_on` and does what starts and ends with a HUD
+  (`hudWebOpened_`: Touch to Learn off, geometry published anew, a new session
+  for the page; `hudWebClosed_`: the request keys, `hud_ctx_layer`,
+  `hud_touch_learn`, `hud_uf8_tab`, `hud_uf1_tab` cleared).
+- Every toggle ends there: the HUD key and Shift+360 (built-in
+  `learn_hud_toggle`), the action `_REASIXTY_LEARN_HUD_TOGGLE` (the focused
+  panel's "HUD" button runs it), the page's "Close HUD" (`hudweb::close`), and
+  the window's close box (`hudWebTick_`).
+- `g_hudEnabled` is the one truth "the HUD is on". `g_hudWebShown` and
+  `hudOpen_()` are gone; `hudweb::live()` answers from the flag.
+- `hudWebTick_` runs once a tick before the HUD key's request is acted on: a HUD
+  whose page has gone is turned off through the same door.
+
+## Linux, where the page is in a browser
+
+- A closed tab is noticed when its page stops saying it is there: the HUD goes
+  off a few seconds after the tab (`pageThere`, 6 s).
+- A HUD just turned on waits up to a minute for its page to show up once (the
+  browser has to start).
+- The tab cannot be closed from the extension. Turned off by the HUD key or by
+  "Close HUD", the HUD is off (lamp, `hud_on`, payloads, Touch to Learn, the
+  UF8's Plug-in Mode held by the tab), and the tab that stays behind is no HUD:
+  it tells the extension nothing and a click in it does nothing. Turning the HUD
+  on again finds the tab and opens no second one.
+
+## What went
+
+- The script, its embed rule in `extension/CMakeLists.txt`, its launcher,
+  deploy and sync functions and the auto-start one-shot in `main.cpp`.
+- ExtState `hud_imgui_running` (the script's RUN key) and the `hud_cmd` drain
+  (the page calls `hudRunCommand_` directly). `hud_imgui_rect`, the script's
+  window place, is no longer read or written; an old value stays in users'
+  `reaper-extstate.ini`.
+- The action "Rea-Sixty: Learn-HUD (web, in progress)" (`REASIXTY_WEB_HUD`).
+- The script-against-web comparison in `tools/check_webui_labels.py`; a comment
+  there says where the HUD's texts came from.
+- The old script file is deleted from users' `Scripts/rea-sixty/` at load
+  (`kLegacy`). The REAPER action earlier builds registered for it stays in the
+  action list and finds no file.
+
+## Not in the web HUD
+
+Docking (a web window cannot be docked), and under Linux remembering the
+window's place and size (there it is the browser's window).
