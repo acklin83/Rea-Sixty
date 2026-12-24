@@ -32,6 +32,7 @@
 #include <cctype>
 #include <chrono>
 #include <cstdio>
+#include <cstring>
 #include <iterator>
 #include <map>
 #include <string>
