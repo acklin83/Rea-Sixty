@@ -12,6 +12,11 @@
 // (debug_fxl_surface=menu:cs_26) asks a pane to open something once; it is set
 // again when the page connects, because a page that connects shuts what is open.
 //
+// pane "hud": the Learn-HUD's window (look at it with "&view=hud" after the
+// address's "?theme=dark"). Its starts and what it opens once are listed in
+// tools/webui_demo_stubs_hud.cpp: `webui_demo 60 mac hud hud_imgui_view=mockup
+// hud_imgui_params=1 debug_hud=tab:uf8,menu:uf8:0:2`.
+//
 // Prints the address, then every message the page sends. Ends after `seconds`.
 #include "webui/LocalPageServer.h"
 #include "webui/WebUiPages.h"
