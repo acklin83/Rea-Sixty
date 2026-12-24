@@ -1,0 +1,1 @@
+/usr/bin/c++ -O3 -DNDEBUG -arch arm64 -Wl,-search_paths_first -Wl,-headerpad_max_install_names CMakeFiles/test_plugin_key.dir/tests/test_plugin_key.cpp.o CMakeFiles/test_plugin_key.dir/src/PluginMap.cpp.o CMakeFiles/test_plugin_key.dir/src/LogPath.cpp.o -o test_plugin_key

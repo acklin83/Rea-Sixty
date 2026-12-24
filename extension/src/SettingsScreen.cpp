@@ -39,6 +39,7 @@
 #include "webui/FxLearnBackend.h"
 #include "webui/BindingsBackend_SoftKeys.h"
 #include "webui/FxLearnBackend_Surface.h"
+#include "webui/HudBackend.h"
 #include "HttpClient.h"     // in-app "Publish to exchange" upload
 #include "reaper_imgui_functions.h"
 #include "reaper_plugin_functions.h"
@@ -31775,6 +31776,115 @@ void curveClose() { g_curveShown = false; }
 
 } // namespace fxlweb
 // ---- end of the web settings window's FX Learn (webui/FxLearnBackend.h) -------
+
+// ---- for the Learn-HUD's web window (webui/HudBackend.h) -----------------------
+// The two things the HUD's page needs from this file beyond what publishHud_
+// sends it: the name the device drawing knows a UC1 control by, and the curve
+// editor. Everything else of a HUD is behind its commands (hudRunCommand_ in
+// main.cpp, which calls the hud…_ functions above).
+namespace hudweb {
+
+std::string uc1Slot(int idx)
+{
+    if (idx < 0 || idx >= kUc1ControlsCount) return {};
+    // (The table's own type: this namespace has a Uc1Control of its own, the page's.)
+    const auto& c = kUc1Controls[idx];
+    return (c.domain == uf8::Domain::BusComp ? "bc_" : "cs_") + std::to_string(c.linkIdx);
+}
+
+namespace {
+
+uf8::KnobTravel hudTravel_(const Detail& d)
+{
+    uf8::KnobTravel sl;
+    sl.rangeMin    = static_cast<float>(d.rmin);
+    sl.rangeMax    = static_cast<float>(d.rmax);
+    sl.sensitivity = static_cast<float>(d.sens);
+    for (const auto& pt : d.curve) sl.curvePoints.emplace_back(static_cast<float>(pt.first), static_cast<float>(pt.second));
+    return sl;
+}
+
+// Runs one of the curve editor's rules (fxlCurve…_) on a HUD control.
+// ⇨ The rules write to the editor's ONE target (g_curveEditorTarget), which the
+// settings windows' curve editor may be standing on. So the HUD borrows it for
+// the length of one call, as hudBridgeSlot_ borrows g_editingMatch, and puts it
+// back: both windows can have their editor open. What the rule sets goes out
+// as the HUD's own commands, the way the script sends them.
+template <class F>
+void hudCurveRun_(const CurveTarget& t, const Detail& d, F&& fn)
+{
+    const uf8::KnobTravel sl = hudTravel_(d);
+    CurveEditorTarget mine;
+    mine.read = [sl](uf8::KnobTravel& out) { out = sl; return true; };
+    mine.isBipolar = [bipolar = d.pol == 1] { return bipolar; };
+    mine.setCurvePoints = [t](std::vector<std::pair<float, float>> pts) {
+        std::string csv;
+        char one[48];
+        for (size_t i = 0; i < pts.size(); ++i) {
+            snprintf(one, sizeof(one), "%s%.4f:%.4f", i ? "," : "", pts[i].first, pts[i].second);
+            csv += one;
+        }
+        char head[64];
+        if (t.device == 2)      snprintf(head, sizeof(head), "uf1curve;%d;%d;", t.a, t.b);
+        else if (t.device == 1) snprintf(head, sizeof(head), "uf8curve;%d;", t.a);
+        else                    snprintf(head, sizeof(head), "curve;%d;%d;", t.a, t.b);
+        command(head + csv);
+    };
+    mine.setSensitivity = [t](float v) {
+        char cmd[96];
+        if (t.device == 2)      snprintf(cmd, sizeof(cmd), "uf1field;%d;%d;3;%.6f", t.a, t.b, static_cast<double>(v));
+        else if (t.device == 1) snprintf(cmd, sizeof(cmd), "uf8field;%d;3;%.6f", t.a, static_cast<double>(v));
+        else                    snprintf(cmd, sizeof(cmd), "field;%d;%d;3;%.6f", t.a, t.b, static_cast<double>(v));
+        command(cmd);
+    };
+    CurveEditorTarget theirs = std::move(g_curveEditorTarget);
+    g_curveEditorTarget = std::move(mine);
+    fn(sl);
+    g_curveEditorTarget = std::move(theirs);
+}
+
+} // namespace
+
+fxlweb::Curve curveShape(const Detail& d)
+{
+    fxlweb::Curve out;
+    const uf8::KnobTravel sl = hudTravel_(d);
+    out.valid       = true;
+    out.sensitivity = sl.sensitivity;
+    out.stepped     = d.stepped;
+    if (out.stepped) return out;
+    for (const auto& pt : sl.curvePoints) out.points.emplace_back(pt.first, fxlCurveCanvasNorm_(sl, pt.second));
+    out.endLow  = fxlCurveCanvasNorm_(sl, sl.rangeMin);
+    out.endHigh = fxlCurveCanvasNorm_(sl, sl.rangeMax);
+    return out;
+}
+void curveAddPoint(const CurveTarget& t, const Detail& d, double across, double up)
+{
+    if (d.stepped) return;
+    hudCurveRun_(t, d, [&](const uf8::KnobTravel& sl) { fxlCurveAddPoint_(sl, static_cast<float>(across), static_cast<float>(up)); });
+}
+void curveMovePoint(const CurveTarget& t, const Detail& d, int point, double across, double up)
+{
+    if (d.stepped) return;
+    hudCurveRun_(t, d, [&](const uf8::KnobTravel& sl) { fxlCurveMovePoint_(sl, point, static_cast<float>(across), static_cast<float>(up)); });
+}
+void curveRemovePoint(const CurveTarget& t, const Detail& d, int point)
+{
+    if (d.stepped) return;
+    hudCurveRun_(t, d, [&](const uf8::KnobTravel& sl) { fxlCurveRemovePoint_(sl, point); });
+}
+void curvePreset(const CurveTarget& t, const Detail& d, int which)
+{
+    if (d.stepped || which < kFxlCurveLinear || which > kFxlCurveResetAll) return;
+    hudCurveRun_(t, d, [&](const uf8::KnobTravel& sl) { fxlCurvePreset_(sl, which); });
+}
+void curveSetSensitivity(const CurveTarget& t, double v)
+{
+    hudCurveRun_(t, Detail{}, [&](const uf8::KnobTravel&) { fxlCurveSetSensitivity_(v); });
+}
+
+} // namespace hudweb
+// ---- end of the Learn-HUD's web window (webui/HudBackend.h) --------------------
 
 // ---- Modes ---------------------------------------------------------------
 // Per-Selection-Mode tweaks. Each section enables behaviour that only

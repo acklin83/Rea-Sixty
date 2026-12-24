@@ -37,6 +37,7 @@
 #include "ChildProcess.h"
 #include "webui/WebSpike.h"
 #include "webui/WebUi.h"
+#include "webui/HudBackend.h"
 #include "reaper_plugin_functions.h"
 
 // Host-OS modifier-key polling for Alt-drag snap-back. REAPER's SDK
@@ -5336,6 +5337,15 @@ static const NamedFavSet* setForTrack_(bool cs, MediaTrack* tr)
 // running companion polls "hud_imgui_running". Default off.
 std::atomic<bool> g_hudEnabled{false};
 std::atomic<bool> g_hudAutoStartDone{false};
+// ⇨ THE LEARN-HUD'S WEB WINDOW IS SHOWN (webui/HudBackend.h; set by
+// hudWebTick_). It is a HUD as the Lua companion is one: it needs the same
+// payloads published, its commands and learns run in the same block of
+// onTimerBody_, and what an open HUD means for the surfaces (the soft-keys
+// reach an empty V-Pot bank, its UF8 tab holds Plug-in Mode) it means too.
+// g_hudEnabled stays the Lua HUD's own flag: it starts and stops the script and
+// lights the HUD key. hudOpen_() is "a HUD is open, either one".
+std::atomic<bool> g_hudWebShown{false};
+static inline bool hudOpen_() { return g_hudEnabled.load() || g_hudWebShown.load(); }
 // HUD "Touch-to-Learn" (UC1): when on, moving a bindable UC1 control arms a HUD
 // learn for it (instead of performing its action) — hardware parity with
 // clicking the control in the mockup. Mirror of the ExtState "hud_touch_learn",
@@ -19974,7 +19984,7 @@ struct TickSection_ {
 
 void publishHud_()
 {
-    if (!g_hudEnabled.load()) return;
+    if (!hudOpen_()) return;
     if (!g_hudGeomPublished) {
         const std::string geom = reasixty_hudGeometryUc1();
         SetExtState("rea_sixty", "hud_geom_uc1", geom.c_str(), false);
@@ -28474,7 +28484,7 @@ static void onUf8InputUnit_(const uint8_t* dataIn, size_t lenIn, int unit)
                         rightRow = unit == 1 && uf8PmSpread_(uctx.map->uf8);
                     }
                     if (rightRow) {
-                        if ((anyAssigned || g_hudEnabled.load() || g_hudTouchLearn.load())
+                        if ((anyAssigned || hudOpen_() || g_hudTouchLearn.load())
                             && g_softKeyBankRight.exchange(target) != target) {
                             g_softKeyDirty.store(true);
                             g_bankDirty.store(true);
@@ -28491,7 +28501,7 @@ static void onUf8InputUnit_(const uint8_t* dataIn, size_t lenIn, int unit)
                     // empty banks too — otherwise you can't reach an empty bank on
                     // the hardware to fill it. Frank 2026-06-17 (HUD UF8 Phase 2)
                     // + 2026-06-20 (Touch-to-Learn). HUD-off/learn-off unchanged.
-                    if ((anyAssigned || g_hudEnabled.load() || g_hudTouchLearn.load())
+                    if ((anyAssigned || hudOpen_() || g_hudTouchLearn.load())
                         && g_softKeyBank.exchange(target) != target) {
                         g_softKeyDirty.store(true);
                         g_bankDirty.store(true);
@@ -42183,7 +42193,7 @@ void pushZonesForVisibleSlots()
                 // (Frank 2026-06-20) — same learn gate as that navigation.
                 // Outside learn, empty banks stay dark.
                 const bool learnActive =
-                    g_hudTouchLearn.load() || g_hudEnabled.load();
+                    g_hudTouchLearn.load() || hudOpen_();
                 if (isActive && (bankAssigned || learnActive)) {
                     tssk = uf8::TopSoftKeyState::On;
                     ledCacheKey = 10;
@@ -47531,6 +47541,1073 @@ static void uc1LaneInputPeak_(MediaTrack* tr, double t, int sr, int nSamp,
     }
 }
 
+// ---- the Learn-HUD's commands -------------------------------------------------
+// One command of a HUD, acted on at once: "learn;12", "uf8bind;0;3;17",
+// "feelapply;4;0;2". The Lua companion writes its commands to ExtState
+// "hud_cmd", which onTimerBody_ drains into this; the Learn-HUD's web window
+// (webui/HudBackend.h, hudweb::command) calls it with the same text. So a verb
+// resolves its target, binds and republishes the same way from either HUD.
+// Main thread only.
+static void hudRunCommand_(const std::string& s)
+{
+    if (s.rfind("learn;", 0) == 0) {
+        const int idx = std::atoi(s.c_str() + 6);
+        MediaTrack* bootTr = nullptr; int bootFx = -1;
+        if (hudCursorUnlearnedFx_(bootTr, bootFx)) {
+            // Surface is pointed at a virgin FX → arm CREATE-NEW (null
+            // targets ⇒ create-mode); the wiggle on that FX builds a
+            // fresh map in the clicked control's domain.
+            reasixty_hudArmLearn(idx, nullptr, -1, nullptr, -1);
+        } else {
+            MediaTrack* csTr = nullptr; MediaTrack* bcTr = nullptr;
+            int csFx = -1, bcFx = -1;
+            activeCsBcTargets_(csTr, csFx, bcTr, bcFx);
+            reasixty_hudArmLearn(idx, csTr, csFx, bcTr, bcFx);
+        }
+    } else if (s.rfind("csfav;", 0) == 0) {
+        // "csfav;<slot>" — assign the focused track's active CS to
+        // favourite slot 0..7, or clear it when slot < 0. Resolves the
+        // live CS identity (rename-safe) so built-in AND user CS strips
+        // can both be favourited from the HUD. Frank 2026-06-20.
+        const int slot = std::atoi(s.c_str() + 6);
+        MediaTrack* csTr = nullptr; MediaTrack* bcTr = nullptr;
+        int csFx = -1, bcFx = -1;
+        activeCsBcTargets_(csTr, csFx, bcTr, bcFx);
+        if (csTr && ValidatePtr2(nullptr, csTr, "MediaTrack*")) {
+            const uc1::UC1Bindings cb = uc1::lookupBindingsOnTrack(csTr);
+            char ident[256];
+            if (cb.channelFxIdx >= 0
+                && uf8::fxIdentityName(csTr, cb.channelFxIdx,
+                                       ident, sizeof(ident))) {
+                if (slot < 0) favClearCsFavByName(ident);
+                else          favSetCsFav(slot, ident, ident);
+                g_hudCsFavPublished.clear();   // force re-publish
+                publishHud_();
+            }
+        }
+    } else if (s.rfind("bcfav;", 0) == 0) {
+        // "bcfav;<slot>" — assign the focused track's active BC to slot
+        // 0..7, clear when slot < 0. Mirror of csfav. Phase 4b.
+        const int slot = std::atoi(s.c_str() + 6);
+        MediaTrack* csTr = nullptr; MediaTrack* bcTr = nullptr;
+        int csFx = -1, bcFx = -1;
+        activeCsBcTargets_(csTr, csFx, bcTr, bcFx);
+        if (bcTr && ValidatePtr2(nullptr, bcTr, "MediaTrack*")) {
+            const uc1::UC1Bindings cb = uc1::lookupBindingsOnTrack(bcTr);
+            char ident[256];
+            if (cb.busCompFxIdx >= 0
+                && uf8::fxIdentityName(bcTr, cb.busCompFxIdx,
+                                       ident, sizeof(ident))) {
+                if (slot < 0) favClearBcFavByName(ident);
+                else          favSetBcFav(slot, ident, ident);
+                g_hudBcFavPublished.clear();   // force re-publish
+                publishHud_();
+            }
+        }
+    } else if (s.rfind("favmode;", 0) == 0) {
+        // "favmode;<cs|bc>;<0|1>" — per-domain copy/own from the HUD CS/BC
+        // tab toggle (Frank 2026-06-26). Inline store + persist (the
+        // accessors are defined further down the file).
+        const std::string rest = s.substr(8);
+        const bool isCs = rest.rfind("cs;", 0) == 0;
+        const bool own  = rest.size() >= 4 && rest[3] == '1';
+        if (isCs) { g_csFavOwnSettings.store(own);
+            SetExtState("rea_sixty", "cs_fav_own_settings", own ? "1" : "0", true); }
+        else      { g_bcFavOwnSettings.store(own);
+            SetExtState("rea_sixty", "bc_fav_own_settings", own ? "1" : "0", true); }
+        g_hudFavModePublished.clear();
+        g_overlayFavPublished.clear();
+        publishHud_();
+    } else if (s.rfind("setshort;", 0) == 0) {
+        // "setshort;<dom>;<text>" — set the active plug-in's Kurzname
+        // (displayShort) for domain c=CS / b=BC / u=UF8 / 1=UF1, from the
+        // HUD's inline editor. Resolves the live FX identity (rename-safe)
+        // and writes the USER map's short label; no-op for built-in/
+        // unmapped FX. Frank 2026-06-24, UF1 added 2026-08-14.
+        const auto d1 = s.find(';');
+        const auto d2 = s.find(';', d1 + 1);
+        if (d1 != std::string::npos && d2 != std::string::npos) {
+            const char dom = s[d1 + 1];
+            const std::string text = s.substr(d2 + 1);
+            MediaTrack* tr = nullptr; int fx = -1;
+            if (dom == 'u') {
+                const void* m = nullptr;
+                resolveFocusedUf8Target_(tr, fx, m, nullptr);
+            } else if (dom == '1') {
+                // Same resolver the UF1 tab and the hardware use, so the
+                // rename lands on the plug-in the tab is showing.
+                MediaTrack* u1 = nullptr; int u1Fx = -1;
+                if (uf1ResolveCsFx_(uf1FocusedTrack_(), u1, u1Fx) >= 0) {
+                    tr = u1; fx = u1Fx;
+                }
+            } else {
+                MediaTrack* csTr = nullptr; MediaTrack* bcTr = nullptr;
+                int csFx = -1, bcFx = -1;
+                activeCsBcTargets_(csTr, csFx, bcTr, bcFx);
+                if (dom == 'b') { tr = bcTr; fx = bcFx; }
+                else            { tr = csTr; fx = csFx; }
+            }
+            char ident[256];
+            if (tr && fx >= 0
+                && ValidatePtr2(nullptr, tr, "MediaTrack*")
+                && uf8::fxIdentityName(tr, fx, ident, sizeof(ident))
+                && reasixty_hudSetShort(uf8::fxPluginKey(tr, fx).c_str(), text.c_str())) {
+                g_hudShortPublished.clear();   // force re-publish
+                publishHud_();
+            }
+        }
+    } else if (s.rfind("bind;", 0) == 0) {
+        // "bind;<idx>;<param>" — direct assign from the param list
+        // (no wiggle). Resolves the domain target from the control idx
+        // and writes the param onto the active modifier layer.
+        const auto semi = s.find(';', 5);
+        if (semi != std::string::npos) {
+            const int idx   = std::atoi(s.c_str() + 5);
+            const int param = std::atoi(s.c_str() + semi + 1);
+            MediaTrack* csTr = nullptr; MediaTrack* bcTr = nullptr;
+            int csFx = -1, bcFx = -1;
+            activeCsBcTargets_(csTr, csFx, bcTr, bcFx);
+            if (reasixty_hudBindParam(idx, param,
+                                      reasixty_fxLearnActiveLayer(),
+                                      csTr, csFx, bcTr, bcFx)) {
+                g_hudAssignPublished.clear();   // force re-publish
+                publishHud_();
+            }
+        }
+    } else if (s.rfind("unbind;", 0) == 0) {
+        // "unbind;<idx>;<layer>" — clear the control's mapping on the
+        // GIVEN modifier layer. Layer captured HUD-side at menu-open
+        // (see rename below for the why). Old "unbind;<idx>" falls back
+        // to the live layer.
+        const int idx = std::atoi(s.c_str() + 7);
+        const auto semi = s.find(';', 7);
+        const int layer = (semi != std::string::npos)
+            ? std::atoi(s.c_str() + semi + 1)
+            : reasixty_fxLearnActiveLayer();
+        MediaTrack* csTr = nullptr; MediaTrack* bcTr = nullptr;
+        int csFx = -1, bcFx = -1;
+        activeCsBcTargets_(csTr, csFx, bcTr, bcFx);
+        if (reasixty_hudUnbind(idx, layer,
+                               csTr, csFx, bcTr, bcFx)) {
+            g_hudAssignPublished.clear();   // force re-publish
+            publishHud_();
+        }
+    } else if (s.rfind("invert;", 0) == 0) {
+        // "invert;<idx>;<layer>" — toggle invert on the GIVEN layer.
+        // Layer captured at menu-open (see rename); old "invert;<idx>"
+        // falls back to the live layer.
+        const int idx = std::atoi(s.c_str() + 7);
+        const auto semi = s.find(';', 7);
+        const int layer = (semi != std::string::npos)
+            ? std::atoi(s.c_str() + semi + 1)
+            : reasixty_fxLearnActiveLayer();
+        MediaTrack* csTr = nullptr; MediaTrack* bcTr = nullptr;
+        int csFx = -1, bcFx = -1;
+        activeCsBcTargets_(csTr, csFx, bcTr, bcFx);
+        if (reasixty_hudInvert(idx, layer,
+                               csTr, csFx, bcTr, bcFx)) {
+            g_hudAssignPublished.clear();   // force re-publish
+            publishHud_();
+        }
+    } else if (s.rfind("alapply;", 0) == 0) {
+        // "alapply;<spec>" — apply the AutoLearn rows the user ticked.
+        // The spec carries the bindings themselves, not row indices, so
+        // a map that moved under the panel cannot shift what a tick
+        // meant. See hudApplyAutoLearn_.
+        // "alapply;<mode>;<spec>" — the mode is the tab the proposals
+        // were made for, so the apply lands on the same plug-in the
+        // panel was describing.
+        MediaTrack* csTr = nullptr; MediaTrack* bcTr = nullptr;
+        int csFx = -1, bcFx = -1;
+        activeCsBcTargets_(csTr, csFx, bcTr, bcFx);
+        const int alMode = std::atoi(s.c_str() + 8);
+        const auto alSemi = s.find(';', 8);
+        MediaTrack* alTr = csTr; int alFx = csFx;
+        if (alMode == 1) { alTr = bcTr; alFx = bcFx; }
+        // ⛔ THE VIRGIN FX WINS HERE TOO — THIRD TIME TODAY. The
+        // publisher had this exact hole (proposals for a plug-in nobody
+        // was looking at) and so did this apply: it took the bootstrap
+        // only when NO CS/BC target existed, so with any mapped strip
+        // alive in the session the ticked rows were written into THAT
+        // map. The HUD, correctly on the unmapped plug-in, then showed
+        // an empty mockup and the work looked lost (Frank 2026-09-04:
+        // "nach AutoLearn apply keine zuordnungen"). Whenever the HUD is
+        // bootstrapping, every path that resolves a target must resolve
+        // the same one.
+        MediaTrack* vTr = nullptr; int vFx = -1;
+        const bool alBoot = hudCursorUnlearnedFx_(vTr, vFx);
+        if (alMode >= 2) {
+            // The UF8 / UF1 targets are published for the HUD; read them
+            // back rather than resolving them a second, divergent way.
+            const char* t = GetExtState("rea_sixty",
+                alMode == 2 ? "hud_uf8_target" : "hud_uf1_target");
+            int tn = -1, tf = -1;
+            if (t && std::sscanf(t, "%d;%d", &tn, &tf) == 2 && tn >= 0 && tf >= 0) {
+                alTr = (tn == 0) ? GetMasterTrack(nullptr)
+                                 : GetTrack(nullptr, tn - 1);
+                alFx = tf;
+            } else { alTr = nullptr; alFx = -1; }
+        } else if (alBoot) {
+            alTr = vTr; alFx = vFx;
+        }
+        if (alSemi != std::string::npos
+            && reasixty_hudApplyAutoLearn(alTr, alFx, alMode,
+                                          s.c_str() + alSemi + 1)) {
+            g_hudAssignPublished.clear();     // the mockup changed
+            g_hudUsedByPublished.clear();     // and the where-used column
+            g_hudAutoLearnPublished.clear();  // and the proposals age out
+            publishHud_();
+        }
+    } else if (s.rfind("extfunc;", 0) == 0) {
+        // "extfunc;<slot>;<param>" — assign (or clear, param -1) one of
+        // the ten EXT FUNCS slots on the CS target's map. The HUD picks
+        // a param in its list and clicks the cell, the same two-step the
+        // mockup's controls already use; no wiggle, because an EXT FUNC
+        // has no physical control to touch.
+        const auto semi = s.find(';', 8);
+        if (semi != std::string::npos) {
+            MediaTrack* csTr = nullptr; MediaTrack* bcTr = nullptr;
+            int csFx = -1, bcFx = -1;
+            activeCsBcTargets_(csTr, csFx, bcTr, bcFx);
+            const int slot  = std::atoi(s.c_str() + 8);
+            const int param = std::atoi(s.c_str() + semi + 1);
+            if (reasixty_hudSetExtFunc(csTr, csFx, slot, param, nullptr)) {
+                g_hudExtFuncsPublished.clear();   // force re-publish
+                g_hudUsedByPublished.clear();     // the column changed too
+                publishHud_();
+            }
+        }
+    } else if (s.rfind("extlearn;", 0) == 0) {
+        // "extlearn;<slot>" — arm (or with -1 cancel) a wiggle-learn on one
+        // EXT FUNCS slot of the CS target's map (22.09.).
+        MediaTrack* csTr = nullptr; MediaTrack* bcTr = nullptr;
+        int csFx = -1, bcFx = -1;
+        activeCsBcTargets_(csTr, csFx, bcTr, bcFx);
+        reasixty_hudExtArmLearn(csTr, csFx, std::atoi(s.c_str() + 9));
+        publishHud_();
+    } else if (s.rfind("extfuncname;", 0) == 0) {
+        // "extfuncname;<slot>;<name>" — the user label, which is also the
+        // LCD header and (truncated) the carousel entry. Everything after
+        // the second ';' is the name, so it may contain semicolons.
+        const auto semi = s.find(';', 12);
+        if (semi != std::string::npos) {
+            MediaTrack* csTr = nullptr; MediaTrack* bcTr = nullptr;
+            int csFx = -1, bcFx = -1;
+            activeCsBcTargets_(csTr, csFx, bcTr, bcFx);
+            const int slot = std::atoi(s.c_str() + 12);
+            const std::string nm = s.substr(semi + 1);
+            if (reasixty_hudSetExtFunc(csTr, csFx, slot, -2, nm.c_str())) {
+                g_hudExtFuncsPublished.clear();
+                g_hudUsedByPublished.clear();
+                publishHud_();
+            }
+        }
+    } else if (s.rfind("rename;", 0) == 0) {
+        // "rename;<idx>;<layer>;<label>" — set the control's display
+        // override on the GIVEN modifier layer (empty label reverts to
+        // the default). The layer is captured HUD-side when the context
+        // menu OPENS (right-click, modifier still held): typing the
+        // rename into the native dialog releases the modifier, so
+        // reading the LIVE layer here collapsed to Normal and the rename
+        // landed on the wrong layer (Frank 2026-06-17). Same root cause
+        // + fix shape as the wiggle-learn arm-time latch (g_hudLearnLayer).
+        // Old 2-field "rename;<idx>;<label>" still parses (live-layer
+        // fallback) for forward/backward script-dylib mismatch safety.
+        const auto semi1 = s.find(';', 7);
+        if (semi1 != std::string::npos) {
+            const int idx = std::atoi(s.c_str() + 7);
+            const auto semi2 = s.find(';', semi1 + 1);
+            int         layer;
+            std::string label;
+            if (semi2 != std::string::npos) {
+                layer = std::atoi(s.c_str() + semi1 + 1);
+                label = s.substr(semi2 + 1);
+            } else {
+                layer = reasixty_fxLearnActiveLayer();
+                label = s.substr(semi1 + 1);
+            }
+            MediaTrack* csTr = nullptr; MediaTrack* bcTr = nullptr;
+            int csFx = -1, bcFx = -1;
+            activeCsBcTargets_(csTr, csFx, bcTr, bcFx);
+            if (reasixty_hudRename(idx, layer,
+                                   label.c_str(), csTr, csFx, bcTr, bcFx)) {
+                g_hudAssignPublished.clear();   // force re-publish
+                publishHud_();
+            }
+        }
+    } else if (s.rfind("field;", 0) == 0) {
+        // "field;<idx>;<layer>;<field>;<value>" — set one knob-tuning
+        // field (polarity / range / sensitivity / push-reset / capture
+        // / reset). Layer captured HUD-side at menu-open (like invert).
+        int idx = -1, layer = 0, field = -1; double v = 0.0;
+        if (std::sscanf(s.c_str(), "field;%d;%d;%d;%lf",
+                        &idx, &layer, &field, &v) == 4) {
+            MediaTrack* csTr = nullptr; MediaTrack* bcTr = nullptr;
+            int csFx = -1, bcFx = -1;
+            activeCsBcTargets_(csTr, csFx, bcTr, bcFx);
+            if (reasixty_hudSetField(idx, layer, field, v,
+                                     csTr, csFx, bcTr, bcFx)) {
+                g_hudAssignPublished.clear();
+                g_hudDetailPublished.clear();
+                publishHud_();
+            }
+        }
+    } else if (s.rfind("curve;", 0) == 0) {
+        // "curve;<idx>;<layer>;<t0:v0,t1:v1,…>" — set the knob's curve
+        // breakpoints (empty CSV = linear).
+        int idx = -1, layer = 0;
+        if (std::sscanf(s.c_str(), "curve;%d;%d", &idx, &layer) == 2) {
+            const auto c1 = s.find(';', 6);
+            const auto c2 = (c1 == std::string::npos)
+                              ? std::string::npos : s.find(';', c1 + 1);
+            const std::string csv = (c2 != std::string::npos)
+                                      ? s.substr(c2 + 1) : std::string();
+            MediaTrack* csTr = nullptr; MediaTrack* bcTr = nullptr;
+            int csFx = -1, bcFx = -1;
+            activeCsBcTargets_(csTr, csFx, bcTr, bcFx);
+            if (reasixty_hudSetCurve(idx, layer, csv.c_str(),
+                                     csTr, csFx, bcTr, bcFx)) {
+                g_hudDetailPublished.clear();
+                publishHud_();
+            }
+        }
+    } else if (s.rfind("feelsave;", 0) == 0) {
+        // "feelsave;<idx>;<layer>;<slot>;<name>" — save the control's
+        // current feel into a global preset slot.
+        int idx = -1, layer = 0, slot = -1;
+        if (std::sscanf(s.c_str(), "feelsave;%d;%d;%d",
+                        &idx, &layer, &slot) == 3) {
+            const auto c1 = s.find(';', 9);
+            const auto c2 = (c1 == std::string::npos)
+                              ? std::string::npos : s.find(';', c1 + 1);
+            const auto c3 = (c2 == std::string::npos)
+                              ? std::string::npos : s.find(';', c2 + 1);
+            const std::string name = (c3 != std::string::npos)
+                                       ? s.substr(c3 + 1) : std::string();
+            MediaTrack* csTr = nullptr; MediaTrack* bcTr = nullptr;
+            int csFx = -1, bcFx = -1;
+            activeCsBcTargets_(csTr, csFx, bcTr, bcFx);
+            if (reasixty_hudFeelSave(idx, layer, slot, name.c_str(),
+                                     csTr, csFx, bcTr, bcFx)) {
+                g_hudFeelPublished.clear();
+                publishHud_();
+            }
+        }
+    } else if (s.rfind("feelapply;", 0) == 0) {
+        // "feelapply;<idx>;<layer>;<slot>" — apply a preset onto the
+        // control (overwrites invert/range/sens/curve/polarity/dn).
+        int idx = -1, layer = 0, slot = -1;
+        if (std::sscanf(s.c_str(), "feelapply;%d;%d;%d",
+                        &idx, &layer, &slot) == 3) {
+            MediaTrack* csTr = nullptr; MediaTrack* bcTr = nullptr;
+            int csFx = -1, bcFx = -1;
+            activeCsBcTargets_(csTr, csFx, bcTr, bcFx);
+            if (reasixty_hudFeelApply(idx, layer, slot,
+                                      csTr, csFx, bcTr, bcFx)) {
+                g_hudAssignPublished.clear();
+                g_hudDetailPublished.clear();
+                publishHud_();
+            }
+        }
+    } else if (s.rfind("feelclear;", 0) == 0) {
+        // "feelclear;<slot>" — mark a global feel-preset slot unused.
+        int slot = -1;
+        if (std::sscanf(s.c_str(), "feelclear;%d", &slot) == 1) {
+            if (reasixty_hudFeelClear(slot)) {
+                g_hudFeelPublished.clear();
+                publishHud_();
+            }
+        }
+    } else if (s.rfind("push", 0) == 0
+               && (s.rfind("pushtoggle;", 0) == 0
+                || s.rfind("pushmove;",   0) == 0
+                || s.rfind("pushremove;", 0) == 0
+                || s.rfind("pushreset;",  0) == 0
+                || s.rfind("pushadd;",    0) == 0)) {
+        // Button push-cycle edits. All carry idx;layer first.
+        MediaTrack* csTr = nullptr; MediaTrack* bcTr = nullptr;
+        int csFx = -1, bcFx = -1;
+        activeCsBcTargets_(csTr, csFx, bcTr, bcFx);
+        bool changed = false;
+        int idx = -1, layer = 0;
+        if (s.rfind("pushtoggle;", 0) == 0) {
+            int st = -1;
+            if (std::sscanf(s.c_str(), "pushtoggle;%d;%d;%d",
+                            &idx, &layer, &st) == 3)
+                changed = reasixty_hudPushToggle(idx, layer, st,
+                                                 csTr, bcTr);
+        } else if (s.rfind("pushmove;", 0) == 0) {
+            int st = -1, dir = 0;
+            if (std::sscanf(s.c_str(), "pushmove;%d;%d;%d;%d",
+                            &idx, &layer, &st, &dir) == 4)
+                changed = reasixty_hudPushMove(idx, layer, st, dir,
+                                               csTr, bcTr);
+        } else if (s.rfind("pushremove;", 0) == 0) {
+            int st = -1;
+            if (std::sscanf(s.c_str(), "pushremove;%d;%d;%d",
+                            &idx, &layer, &st) == 3)
+                changed = reasixty_hudPushRemove(idx, layer, st,
+                                                 csTr, bcTr);
+        } else if (s.rfind("pushreset;", 0) == 0) {
+            if (std::sscanf(s.c_str(), "pushreset;%d;%d",
+                            &idx, &layer) == 2)
+                changed = reasixty_hudPushReset(idx, layer, csTr, bcTr);
+        } else { // pushadd;<idx>;<layer>;<param>;<norm>
+            int param = -1; double norm = 0.0;
+            if (std::sscanf(s.c_str(), "pushadd;%d;%d;%d;%lf",
+                            &idx, &layer, &param, &norm) == 4)
+                changed = reasixty_hudPushAdd(idx, layer, param, norm,
+                                              csTr, bcTr);
+        }
+        // ⇨ AND TIME THE ROUND TRIP, because "it takes two seconds"
+        // has to be pinned on one side of the wire. This logs what the
+        // EXTENSION spent: from the command arriving to the fresh
+        // payload being published. If this says 30 ms and the tick is
+        // healthy, the wait is on the companion's side.
+        const int64_t cmdT0 = nowMs_();
+        if (changed) {
+            g_hudAssignPublished.clear();   // ring/label may change
+            g_hudPushPublished.clear();     // re-publish the editor data
+            publishHud_();
+        }
+        // The per-click line that measured this is gone: it did its
+        // job (11 ms handled, 790 ms waiting for the tick) and a log
+        // entry per click is noise once the answer is known. The
+        // slow-tick breakdown stays — it only writes above 300 ms, so a
+        // healthy session is silent.
+        (void)cmdT0;
+    } else if (s.rfind("uf8learn;", 0) == 0) {
+        // "uf8learn;<kind>;<strip>" — arm a UF8 cell learn. kind = HUD
+        // encoding (0=V-Pot 1=Fader 2=Solo 3=Cut 4=Sel). Banks live.
+        const auto semi = s.find(';', 9);
+        if (semi != std::string::npos) {
+            const int kind  = std::atoi(s.c_str() + 9);
+            const int strip = std::atoi(s.c_str() + semi + 1);
+            MediaTrack* tr = nullptr; int fx = -1; const void* mp = nullptr;
+            resolveFocusedUf8Target_(tr, fx, mp);
+            const int fb = std::clamp(g_uf8FaderBank.load(),
+                                      0, uf8::kUserUf8FaderBankCount - 1);
+            const int vb = std::clamp(g_softKeyBank.load(),
+                                      0, uf8::kUserUf8VpotBankCount - 1);
+            // Fresh GUI grid-click arm → default to continuous (Value);
+            // a subsequent HW V-Pot PRESS flags Toggle (Frank 2026-06-20).
+            g_uf8HwLearnAsToggle.store(false);
+            if (mp) {
+                reasixty_hudUf8ArmLearn(kind, strip, fb, vb, tr, fx, false);
+            } else {
+                // No uf8Mode map → bootstrap: arm CREATE-NEW if a virgin
+                // FX is under the cursor (the wiggle defines the plug-in).
+                MediaTrack* vTr = nullptr; int vFx = -1;
+                const bool boot = hudCursorUnlearnedFx_(vTr, vFx);
+                reasixty_hudUf8ArmLearn(kind, strip, fb, vb, vTr, vFx, boot);
+            }
+        }
+    } else if (s.rfind("uf8bind;", 0) == 0) {
+        // "uf8bind;<kind>;<strip>;<param>" — software bind from the UF8
+        // Parameter List (pick a param → click a cell, no wiggle). Binds
+        // into the focused track's UF8 map, or bootstraps one if virgin.
+        const auto c1 = s.find(';', 8);
+        const auto c2 = (c1 == std::string::npos)
+                            ? std::string::npos : s.find(';', c1 + 1);
+        if (c1 != std::string::npos && c2 != std::string::npos) {
+            const int kind  = std::atoi(s.c_str() + 8);
+            const int strip = std::atoi(s.c_str() + c1 + 1);
+            const int param = std::atoi(s.c_str() + c2 + 1);
+            MediaTrack* tr = nullptr; int fx = -1; const void* mp = nullptr;
+            resolveFocusedUf8Target_(tr, fx, mp);
+            const int fb = std::clamp(g_uf8FaderBank.load(),
+                                      0, uf8::kUserUf8FaderBankCount - 1);
+            const int vb = std::clamp(g_softKeyBank.load(),
+                                      0, uf8::kUserUf8VpotBankCount - 1);
+            MediaTrack* bindTr = tr; int bindFx = fx;
+            if (!mp) {   // virgin → the cursor FX defines the new UF8 map
+                MediaTrack* vTr = nullptr; int vFx = -1;
+                if (hudCursorUnlearnedFx_(vTr, vFx)) { bindTr = vTr; bindFx = vFx; }
+            }
+            if (reasixty_hudUf8BindParam(kind, strip, fb, vb, param,
+                                         bindTr, bindFx)) {
+                g_hudUf8AssignPublished.clear();
+                publishHud_();
+            }
+        }
+    } else if (s.rfind("uf8vmode;", 0) == 0) {
+        // "uf8vmode;<strip>;<mode>" — set a V-Pot cell's mode
+        // (0 = Value, 1 = Toggle). Banks live.
+        const auto semi = s.find(';', 9);
+        if (semi != std::string::npos) {
+            const int strip = std::atoi(s.c_str() + 9);
+            const int mode  = std::atoi(s.c_str() + semi + 1);
+            MediaTrack* tr = nullptr; int fx = -1; const void* mp = nullptr;
+            resolveFocusedUf8Target_(tr, fx, mp);
+            const int fb = std::clamp(g_uf8FaderBank.load(),
+                                      0, uf8::kUserUf8FaderBankCount - 1);
+            const int vb = std::clamp(g_softKeyBank.load(),
+                                      0, uf8::kUserUf8VpotBankCount - 1);
+            if (reasixty_hudUf8VpotMode(strip, fb, vb, mode, tr, fx)) {
+                g_hudUf8AssignPublished.clear();
+                g_hudUf8DetailPublished.clear();
+                publishHud_();
+            }
+        }
+    } else if (s.rfind("uf8field;", 0) == 0) {
+        // "uf8field;<strip>;<field>;<value>" — V-Pot tuning (same field
+        // ids as the UC1 "field;" verb). Banks + target resolved live.
+        int strip = -1, field = -1; double v = 0.0;
+        if (std::sscanf(s.c_str(), "uf8field;%d;%d;%lf",
+                        &strip, &field, &v) == 3) {
+            MediaTrack* tr = nullptr; int fx = -1; const void* mp = nullptr;
+            resolveFocusedUf8Target_(tr, fx, mp);
+            const int fb = std::clamp(g_uf8FaderBank.load(),
+                                      0, uf8::kUserUf8FaderBankCount - 1);
+            const int vb = std::clamp(g_softKeyBank.load(),
+                                      0, uf8::kUserUf8VpotBankCount - 1);
+            if (reasixty_hudUf8SetField(strip, fb, vb, field, v, tr, fx)) {
+                g_hudUf8AssignPublished.clear();
+                g_hudUf8DetailPublished.clear();
+                publishHud_();
+            }
+        }
+    } else if (s.rfind("uf1", 0) == 0
+               && (s.rfind("uf1learn;", 0) == 0 || s.rfind("uf1unbind;", 0) == 0
+                || s.rfind("uf1invert;", 0) == 0 || s.rfind("uf1rename;", 0) == 0)) {
+        // UF1 plugin-mode verbs (v11): "uf1<verb>;<pos>;<sk>[;<label>]".
+        // The target is resolved live (uf1ResolveCsFx_) rather than carried
+        // in the command, so it always addresses whatever the UF1 is
+        // actually showing — the same rule the UF8 verbs follow.
+        int pos = -1, sk = 0;
+        const char* semi = std::strchr(s.c_str(), ';');
+        if (semi && std::sscanf(semi + 1, "%d;%d", &pos, &sk) == 2 && pos >= 0) {
+            MediaTrack* u1Tr = nullptr; int u1Fx = -1;
+            if (uf1ResolveCsFx_(uf1FocusedTrack_(), u1Tr, u1Fx) >= 0) {
+                bool changed = false;
+                if (s.rfind("uf1learn;", 0) == 0) {
+                    reasixty_uf1ArmLearn(sk != 0, pos, u1Tr, u1Fx);
+                } else if (s.rfind("uf1unbind;", 0) == 0) {
+                    changed = reasixty_hudUf1Unbind(u1Tr, u1Fx, sk != 0, pos);
+                } else if (s.rfind("uf1invert;", 0) == 0) {
+                    changed = reasixty_hudUf1Invert(u1Tr, u1Fx, sk != 0, pos);
+                } else {                                   // uf1rename
+                    // Label is everything after the 3rd ';' — a param name
+                    // may itself contain ';', so don't sscanf it.
+                    const char* p2 = std::strchr(semi + 1, ';');
+                    const char* p3 = p2 ? std::strchr(p2 + 1, ';') : nullptr;
+                    changed = reasixty_hudUf1Label(u1Tr, u1Fx, sk != 0, pos,
+                                                   p3 ? p3 + 1 : "");
+                }
+                if (changed) {
+                    g_hudUf1AssignPublished.clear();   // force re-publish
+                    g_hudUf1DetailPublished.clear();
+                    g_pageDirty.store(true);           // repaint the UF1
+                    publishHud_();
+                }
+            }
+        }
+    } else if (s.rfind("uf1field;", 0) == 0) {
+        // "uf1field;<pos>;<sk>;<field>;<value>" — V-Pot tuning, the same
+        // field ids as the UC1 "field;" and UF8 "uf8field;" verbs. No
+        // layer argument: the UF1 map is layer-free. Target live.
+        int pos = -1, sk = 0, field = -1; double v = 0.0;
+        if (std::sscanf(s.c_str(), "uf1field;%d;%d;%d;%lf",
+                        &pos, &sk, &field, &v) == 4 && pos >= 0) {
+            MediaTrack* u1Tr = nullptr; int u1Fx = -1;
+            if (uf1ResolveCsFx_(uf1FocusedTrack_(), u1Tr, u1Fx) >= 0
+                && reasixty_hudUf1SetField(u1Tr, u1Fx, sk != 0, pos,
+                                           field, v)) {
+                g_hudUf1AssignPublished.clear();
+                g_hudUf1DetailPublished.clear();
+                g_pageDirty.store(true);
+                publishHud_();
+            }
+        }
+    } else if (s.rfind("uf1curve;", 0) == 0) {
+        // "uf1curve;<pos>;<sk>;<t0:v0,…>" — TWO numeric fields, so the
+        // CSV starts after the second ';' past the verb.
+        int pos = -1, sk = 0;
+        if (std::sscanf(s.c_str(), "uf1curve;%d;%d", &pos, &sk) == 2
+            && pos >= 0) {
+            const auto c1 = s.find(';', 9);
+            const auto c2 = (c1 == std::string::npos)
+                              ? std::string::npos : s.find(';', c1 + 1);
+            const std::string csv = (c2 != std::string::npos)
+                                      ? s.substr(c2 + 1) : std::string();
+            MediaTrack* u1Tr = nullptr; int u1Fx = -1;
+            if (uf1ResolveCsFx_(uf1FocusedTrack_(), u1Tr, u1Fx) >= 0
+                && reasixty_hudUf1SetCurve(u1Tr, u1Fx, sk != 0, pos,
+                                           csv.c_str())) {
+                g_hudUf1DetailPublished.clear();
+                g_pageDirty.store(true);
+                publishHud_();
+            }
+        }
+    } else if (s.rfind("uf1feelsave;", 0) == 0) {
+        // "uf1feelsave;<pos>;<sk>;<slot>;<name>" — three numerics, then
+        // the free-text name.
+        int pos = -1, sk = 0, slot = -1;
+        if (std::sscanf(s.c_str(), "uf1feelsave;%d;%d;%d",
+                        &pos, &sk, &slot) == 3 && pos >= 0) {
+            const auto c1 = s.find(';', 12);
+            const auto c2 = (c1 == std::string::npos)
+                              ? std::string::npos : s.find(';', c1 + 1);
+            const auto c3 = (c2 == std::string::npos)
+                              ? std::string::npos : s.find(';', c2 + 1);
+            const std::string name = (c3 != std::string::npos)
+                                       ? s.substr(c3 + 1) : std::string();
+            MediaTrack* u1Tr = nullptr; int u1Fx = -1;
+            if (uf1ResolveCsFx_(uf1FocusedTrack_(), u1Tr, u1Fx) >= 0
+                && reasixty_hudUf1FeelSave(u1Tr, u1Fx, sk != 0, pos,
+                                           slot, name.c_str())) {
+                g_hudFeelPublished.clear();
+                publishHud_();
+            }
+        }
+    } else if (s.rfind("uf1feelapply;", 0) == 0) {
+        // "uf1feelapply;<pos>;<sk>;<slot>". Clearing a preset reuses the
+        // global "feelclear;<slot>" verb, like the UF8 tab does.
+        int pos = -1, sk = 0, slot = -1;
+        if (std::sscanf(s.c_str(), "uf1feelapply;%d;%d;%d",
+                        &pos, &sk, &slot) == 3 && pos >= 0) {
+            MediaTrack* u1Tr = nullptr; int u1Fx = -1;
+            if (uf1ResolveCsFx_(uf1FocusedTrack_(), u1Tr, u1Fx) >= 0
+                && reasixty_hudUf1FeelApply(u1Tr, u1Fx, sk != 0, pos,
+                                            slot)) {
+                g_hudUf1AssignPublished.clear();
+                g_hudUf1DetailPublished.clear();
+                g_pageDirty.store(true);
+                publishHud_();
+            }
+        }
+    } else if (s.rfind("uf1ledcol;", 0) == 0) {
+        // "uf1ledcol;<pos>;<RRGGBB>" — per-soft-key LED colour (v12);
+        // 0 clears the override back to the state-only bytes.
+        int pos = -1; unsigned int rgb = 0;
+        if (std::sscanf(s.c_str(), "uf1ledcol;%d;%x", &pos, &rgb) == 2
+            && pos >= 0) {
+            MediaTrack* u1Tr = nullptr; int u1Fx = -1;
+            if (uf1ResolveCsFx_(uf1FocusedTrack_(), u1Tr, u1Fx) >= 0
+                && reasixty_hudUf1LedRgb(u1Tr, u1Fx, pos, rgb)) {
+                g_hudUf1AssignPublished.clear();
+                g_pageDirty.store(true);       // re-render the key LED
+                publishHud_();
+            }
+        }
+    } else if (s == "uf1cancel") {
+        // Disarm a UF1 learn from the HUD. Without this the tab could
+        // only ARM one — clicking the armed cell re-armed it and there
+        // was no way out (Frank 2026-08-09 "HUD Listening kann nicht
+        // abgebrochen werden"). The Settings cell has always disarmed
+        // on a second click; this is the same escape.
+        reasixty_uf1CancelLearn();
+        g_hudUf1AssignPublished.clear();
+        publishHud_();
+    } else if (s.rfind("uf1eqgraph;", 0) == 0) {
+        // "uf1eqgraph;<0|1|2>" — our EQ curve on the UF1 for this
+        // LEARNED CS, resolved through its UC1 slots. v16: the value is
+        // the tri-state, 0 = follow the global switch / 1 = on / 2 = off.
+        const int on = std::atoi(s.c_str() + 11);
+        MediaTrack* u1Tr = nullptr; int u1Fx = -1;
+        if (uf1ResolveCsFx_(uf1FocusedTrack_(), u1Tr, u1Fx) >= 0
+            && reasixty_hudUf1EqGraph(u1Tr, u1Fx, on)) {
+            g_hudUf1AssignPublished.clear();
+            g_pageDirty.store(true);
+            publishHud_();
+        }
+    } else if (s.rfind("uf1page;", 0) == 0) {
+        // "uf1page;<n>" — page the UF1 onto page n. The Learn-HUD's page
+        // row moves the device exactly as the FX-Learn pane's does, so the
+        // two renderers of the same row behave the same (Frank 2026-08-26:
+        // "hud und learn gleich!"). The HUD never sends the SPARE page: the
+        // device has no such page and the painter clamps g_uf1CsPage back to
+        // the map's count, which is what used to drag the view off it.
+        const int pg = std::atoi(s.c_str() + 8);
+        if (pg >= 0) {
+            reasixty_setUf1CsPage(pg);
+            g_pageDirty.store(true);
+            publishHud_();
+        }
+    } else if (s.rfind("uf1fill", 0) == 0) {
+        // "uf1fill[;<mode>]" — whole-layer actions on the UF1 map:
+        // 0 = append what the UC1 lacks, 1 = replace with it,
+        // 2 = mirror the UC1 mapping, 3 = unbind all. Bare "uf1fill"
+        // stays append, which is what it meant before the modes.
+        const auto semi = s.find(';');
+        const int mode = (semi != std::string::npos)
+                           ? std::atoi(s.c_str() + semi + 1) : 0;
+        MediaTrack* u1Tr = nullptr; int u1Fx = -1;
+        if (uf1ResolveCsFx_(uf1FocusedTrack_(), u1Tr, u1Fx) >= 0
+            && reasixty_hudUf1FillRest(u1Tr, u1Fx, mode) > 0) {
+            g_hudUf1AssignPublished.clear();
+            g_hudUf1DetailPublished.clear();
+            g_pageDirty.store(true);
+            publishHud_();
+        }
+    } else if (s.rfind("uf1bind;", 0) == 0) {
+        // "uf1bind;<pos>;<sk>;<param>" — the Parameter List's software
+        // bind, the twin of uf8bind. Click-to-learn needs the hardware;
+        // this is how the UF1 tab binds without touching the surface.
+        int pos = -1, sk = 0, param = -1;
+        if (std::sscanf(s.c_str(), "uf1bind;%d;%d;%d", &pos, &sk, &param) == 3
+            && pos >= 0 && param >= 0) {
+            MediaTrack* u1Tr = nullptr; int u1Fx = -1;
+            if (uf1ResolveCsFx_(uf1FocusedTrack_(), u1Tr, u1Fx) >= 0
+                && reasixty_hudUf1BindParam(u1Tr, u1Fx, sk != 0, pos, param)) {
+                g_hudUf1AssignPublished.clear();
+                g_hudUf1DetailPublished.clear();
+                g_pageDirty.store(true);
+                publishHud_();
+            }
+        }
+    } else if (s.rfind("uf1special;", 0) == 0) {
+        // "uf1special;<pos>;<n>" — fixed non-parameter soft-key action
+        // (v14): 0 = plug-in param, 1 = HQ, 2 = A/B, 3 = Strip Mode,
+        // 4 = Strip Mode + GUI. Mirrors the Settings cell's picker.
+        int pos = -1, sp = 0;
+        if (std::sscanf(s.c_str(), "uf1special;%d;%d", &pos, &sp) == 2
+            && pos >= 0) {
+            MediaTrack* u1Tr = nullptr; int u1Fx = -1;
+            if (uf1ResolveCsFx_(uf1FocusedTrack_(), u1Tr, u1Fx) >= 0
+                && reasixty_hudUf1Special(u1Tr, u1Fx, pos, sp)) {
+                g_hudUf1AssignPublished.clear();
+                g_pageDirty.store(true);   // label + LED change
+                publishHud_();
+            }
+        }
+    } else if (s.rfind("uf1touc1;", 0) == 0) {
+        // "uf1touc1;<pos>;<sk>;<linkIdx>;<layer>" — copy this UF1
+        // position's param + feel onto a PICKED UC1 slot, on the layer
+        // that was live when the menu opened. The UF1 slot stays.
+        int pos = -1, sk = 0, linkIdx = -1, layer = 0;
+        if (std::sscanf(s.c_str(), "uf1touc1;%d;%d;%d;%d",
+                        &pos, &sk, &linkIdx, &layer) == 4
+            && pos >= 0 && linkIdx >= 0) {
+            MediaTrack* u1Tr = nullptr; int u1Fx = -1;
+            if (uf1ResolveCsFx_(uf1FocusedTrack_(), u1Tr, u1Fx) >= 0
+                && reasixty_hudUf1SendToUc1(u1Tr, u1Fx, sk != 0, pos,
+                                            linkIdx, layer)) {
+                g_hudAssignPublished.clear();     // the UC1 tab changed
+                g_hudDetailPublished.clear();
+                g_hudUf1Uc1Published.clear();
+                g_pageDirty.store(true);
+                publishHud_();
+            }
+        }
+    } else if (s.rfind("uf1push", 0) == 0) {
+        // UF1 soft-key push-cycle edits — position-keyed, target live:
+        //   uf1pushtoggle;<pos>;<stepIdx>
+        //   uf1pushmove;<pos>;<stepIdx>;<dir>
+        //   uf1pushremove;<pos>;<stepIdx>
+        //   uf1pushreset;<pos>
+        //   uf1pushadd;<pos>;<param>;<norm>
+        MediaTrack* u1Tr = nullptr; int u1Fx = -1;
+        if (uf1ResolveCsFx_(uf1FocusedTrack_(), u1Tr, u1Fx) >= 0) {
+            bool changed = false;
+            int pos = -1, stepIdx = -1, dir = 0, param = -1;
+            double norm = 0.0;
+            if (s.rfind("uf1pushtoggle;", 0) == 0) {
+                if (std::sscanf(s.c_str(), "uf1pushtoggle;%d;%d",
+                                &pos, &stepIdx) == 2)
+                    changed = reasixty_hudUf1PushToggle(pos, stepIdx,
+                                                        u1Tr, u1Fx);
+            } else if (s.rfind("uf1pushmove;", 0) == 0) {
+                if (std::sscanf(s.c_str(), "uf1pushmove;%d;%d;%d",
+                                &pos, &stepIdx, &dir) == 3)
+                    changed = reasixty_hudUf1PushMove(pos, stepIdx, dir,
+                                                      u1Tr, u1Fx);
+            } else if (s.rfind("uf1pushremove;", 0) == 0) {
+                if (std::sscanf(s.c_str(), "uf1pushremove;%d;%d",
+                                &pos, &stepIdx) == 2)
+                    changed = reasixty_hudUf1PushRemove(pos, stepIdx,
+                                                        u1Tr, u1Fx);
+            } else if (s.rfind("uf1pushreset;", 0) == 0) {
+                if (std::sscanf(s.c_str(), "uf1pushreset;%d", &pos) == 1)
+                    changed = reasixty_hudUf1PushReset(pos, u1Tr, u1Fx);
+            } else if (s.rfind("uf1pushadd;", 0) == 0) {
+                if (std::sscanf(s.c_str(), "uf1pushadd;%d;%d;%lf",
+                                &pos, &param, &norm) == 3)
+                    changed = reasixty_hudUf1PushAdd(pos, param, norm,
+                                                     u1Tr, u1Fx);
+            }
+            if (changed) {
+                g_hudUf1AssignPublished.clear();
+                g_hudUf1DetailPublished.clear();
+                g_hudUf1PushPublished.clear();
+                g_pageDirty.store(true);
+                publishHud_();
+            }
+        }
+    } else if (s.rfind("uf8curve;", 0) == 0) {
+        // "uf8curve;<strip>;<t0:v0,…>" — V-Pot curve breakpoints.
+        // ⚠ ONE numeric field, so the CSV starts after the FIRST ';'
+        // past the verb. Reading it after the second (copied from the
+        // UC1 "curve;<idx>;<layer>;<csv>" verb, which has two) made
+        // every breakpoint edit send an EMPTY curve — the editor
+        // silently reset the curve it was drawing.
+        int strip = -1;
+        if (std::sscanf(s.c_str(), "uf8curve;%d", &strip) == 1) {
+            const auto c1 = s.find(';', 9);
+            const std::string csv = (c1 != std::string::npos)
+                                      ? s.substr(c1 + 1) : std::string();
+            MediaTrack* tr = nullptr; int fx = -1; const void* mp = nullptr;
+            resolveFocusedUf8Target_(tr, fx, mp);
+            const int fb = std::clamp(g_uf8FaderBank.load(),
+                                      0, uf8::kUserUf8FaderBankCount - 1);
+            const int vb = std::clamp(g_softKeyBank.load(),
+                                      0, uf8::kUserUf8VpotBankCount - 1);
+            if (reasixty_hudUf8SetCurve(strip, fb, vb, csv.c_str(),
+                                        tr, fx)) {
+                g_hudUf8DetailPublished.clear();
+                publishHud_();
+            }
+        }
+    } else if (s.rfind("uf8push", 0) == 0) {
+        // UF8 V-Pot step-cycle edits — strip-keyed; fb/vb/tr/fx live.
+        //   uf8pushtoggle;<strip>;<stepIdx>
+        //   uf8pushmove;<strip>;<stepIdx>;<dir>
+        //   uf8pushremove;<strip>;<stepIdx>
+        //   uf8pushreset;<strip>
+        //   uf8pushadd;<strip>;<param>;<norm>
+        MediaTrack* tr = nullptr; int fx = -1; const void* mp = nullptr;
+        resolveFocusedUf8Target_(tr, fx, mp);
+        const int fb = std::clamp(g_uf8FaderBank.load(),
+                                  0, uf8::kUserUf8FaderBankCount - 1);
+        const int vb = std::clamp(g_softKeyBank.load(),
+                                  0, uf8::kUserUf8VpotBankCount - 1);
+        bool changed = false;
+        int strip = -1, stepIdx = -1, dir = 0, param = -1;
+        double norm = 0.0;
+        if (s.rfind("uf8pushtoggle;", 0) == 0) {
+            if (std::sscanf(s.c_str(), "uf8pushtoggle;%d;%d",
+                            &strip, &stepIdx) == 2)
+                changed = reasixty_hudUf8PushToggle(strip, fb, vb,
+                                                    stepIdx, tr, fx);
+        } else if (s.rfind("uf8pushmove;", 0) == 0) {
+            if (std::sscanf(s.c_str(), "uf8pushmove;%d;%d;%d",
+                            &strip, &stepIdx, &dir) == 3)
+                changed = reasixty_hudUf8PushMove(strip, fb, vb,
+                                                  stepIdx, dir, tr, fx);
+        } else if (s.rfind("uf8pushremove;", 0) == 0) {
+            if (std::sscanf(s.c_str(), "uf8pushremove;%d;%d",
+                            &strip, &stepIdx) == 2)
+                changed = reasixty_hudUf8PushRemove(strip, fb, vb,
+                                                    stepIdx, tr, fx);
+        } else if (s.rfind("uf8pushreset;", 0) == 0) {
+            if (std::sscanf(s.c_str(), "uf8pushreset;%d", &strip) == 1)
+                changed = reasixty_hudUf8PushReset(strip, fb, vb, tr, fx);
+        } else if (s.rfind("uf8pushadd;", 0) == 0) {
+            if (std::sscanf(s.c_str(), "uf8pushadd;%d;%d;%lf",
+                            &strip, &param, &norm) == 3)
+                changed = reasixty_hudUf8PushAdd(strip, fb, vb,
+                                                 param, norm, tr, fx);
+        }
+        if (changed) {
+            g_hudUf8AssignPublished.clear();
+            g_hudUf8DetailPublished.clear();
+            g_hudUf8PushPublished.clear();
+            publishHud_();
+        }
+    } else if (s.rfind("uf8feelsave;", 0) == 0) {
+        // "uf8feelsave;<strip>;<slot>;<name>" — save V-Pot feel.
+        int strip = -1, slot = -1;
+        if (std::sscanf(s.c_str(), "uf8feelsave;%d;%d",
+                        &strip, &slot) == 2) {
+            const auto c1 = s.find(';', 12);
+            const auto c2 = (c1 == std::string::npos)
+                              ? std::string::npos : s.find(';', c1 + 1);
+            const std::string name = (c2 != std::string::npos)
+                                       ? s.substr(c2 + 1) : std::string();
+            MediaTrack* tr = nullptr; int fx = -1; const void* mp = nullptr;
+            resolveFocusedUf8Target_(tr, fx, mp);
+            const int fb = std::clamp(g_uf8FaderBank.load(),
+                                      0, uf8::kUserUf8FaderBankCount - 1);
+            const int vb = std::clamp(g_softKeyBank.load(),
+                                      0, uf8::kUserUf8VpotBankCount - 1);
+            if (reasixty_hudUf8FeelSave(strip, fb, vb, slot,
+                                        name.c_str(), tr, fx)) {
+                g_hudFeelPublished.clear();
+                publishHud_();
+            }
+        }
+    } else if (s.rfind("uf8feelapply;", 0) == 0) {
+        // "uf8feelapply;<strip>;<slot>" — apply feel to V-Pot.
+        int strip = -1, slot = -1;
+        if (std::sscanf(s.c_str(), "uf8feelapply;%d;%d",
+                        &strip, &slot) == 2) {
+            MediaTrack* tr = nullptr; int fx = -1; const void* mp = nullptr;
+            resolveFocusedUf8Target_(tr, fx, mp);
+            const int fb = std::clamp(g_uf8FaderBank.load(),
+                                      0, uf8::kUserUf8FaderBankCount - 1);
+            const int vb = std::clamp(g_softKeyBank.load(),
+                                      0, uf8::kUserUf8VpotBankCount - 1);
+            if (reasixty_hudUf8FeelApply(strip, fb, vb, slot, tr, fx)) {
+                g_hudUf8AssignPublished.clear();
+                g_hudUf8DetailPublished.clear();
+                publishHud_();
+            }
+        }
+    } else if (s.rfind("uf8bankname;", 0) == 0) {
+        // "uf8bankname;<bank>;<label>" — rename a V-Pot bank (empty
+        // label clears it). Per V-Pot bank, not fader-bank-scoped.
+        const auto semi = s.find(';', 12);
+        if (semi != std::string::npos) {
+            const int bank = std::atoi(s.c_str() + 12);
+            const std::string label = s.substr(semi + 1);
+            MediaTrack* tr = nullptr; int fx = -1; const void* mp = nullptr;
+            resolveFocusedUf8Target_(tr, fx, mp);
+            if (reasixty_hudUf8BankLabel(bank, label.c_str(), tr, fx)) {
+                g_hudUf8BanksPublished.clear();
+                publishHud_();
+            }
+        }
+    } else if (s.rfind("uf8bankcolour;", 0) == 0) {
+        // "uf8bankcolour;<bank>;<RRGGBB>" — set the V-Pot bank's
+        // Top-Soft-Key LED colour (hex). Per V-Pot bank, like the label.
+        const auto semi = s.find(';', 14);
+        if (semi != std::string::npos) {
+            const int bank = std::atoi(s.c_str() + 14);
+            const unsigned int rgb = static_cast<unsigned int>(
+                std::strtoul(s.c_str() + semi + 1, nullptr, 16)) & 0x00FFFFFFu;
+            MediaTrack* tr = nullptr; int fx = -1; const void* mp = nullptr;
+            resolveFocusedUf8Target_(tr, fx, mp);
+            if (reasixty_hudUf8BankColour(bank, rgb, tr, fx)) {
+                g_hudUf8BanksPublished.clear();
+                publishHud_();
+            }
+        }
+    } else if (s.rfind("uf8stripcolfill;", 0) == 0) {
+        // "uf8stripcolfill;<RRGGBB>" — one display colour-bar colour for
+        // all 8 strips of the active bank (FX-Learn "Fill all"). 0=clear.
+        const unsigned int rgb = static_cast<unsigned int>(
+            std::strtoul(s.c_str() + 16, nullptr, 16)) & 0x00FFFFFFu;
+        MediaTrack* tr = nullptr; int fx = -1; const void* mp = nullptr;
+        resolveFocusedUf8Target_(tr, fx, mp);
+        const int fb = std::clamp(g_uf8FaderBank.load(),
+                                  0, uf8::kUserUf8FaderBankCount - 1);
+        const int vb = std::clamp(g_softKeyBank.load(),
+                                  0, uf8::kUserUf8VpotBankCount - 1);
+        if (reasixty_hudUf8FillStripColours(rgb, fb, vb, tr, fx)) {
+            g_hudUf8StripColsPublished.clear();
+            publishHud_();
+        }
+    } else if (s.rfind("uf8stripcol;", 0) == 0) {
+        // "uf8stripcol;<strip>;<RRGGBB>" — set ONE strip's display
+        // colour bar (HUD colour-bar left-click). 0 = clear. Right-click
+        // fills all via uf8stripcolfill above.
+        const auto semi = s.find(';', 12);
+        if (semi != std::string::npos) {
+            const int strip = std::atoi(s.c_str() + 12);
+            const unsigned int rgb = static_cast<unsigned int>(
+                std::strtoul(s.c_str() + semi + 1, nullptr, 16)) & 0x00FFFFFFu;
+            MediaTrack* tr = nullptr; int fx = -1; const void* mp = nullptr;
+            resolveFocusedUf8Target_(tr, fx, mp);
+            const int fb = std::clamp(g_uf8FaderBank.load(),
+                                      0, uf8::kUserUf8FaderBankCount - 1);
+            const int vb = std::clamp(g_softKeyBank.load(),
+                                      0, uf8::kUserUf8VpotBankCount - 1);
+            if (reasixty_hudUf8SetStripColour(strip, rgb, fb, vb, tr, fx)) {
+                g_hudUf8StripColsPublished.clear();
+                publishHud_();
+            }
+        }
+    } else if (s.rfind("uf8cancel", 0) == 0) {
+        reasixty_hudUf8CancelLearn();
+    } else if (s.rfind("uf8bank;", 0) == 0) {
+        // "uf8bank;<N>" — HUD clicked the V-Pot bank row → switch the
+        // live Top-Soft-Key bank (mirrors the hardware soft-key press,
+        // but unconditional so empty banks are reachable for mapping).
+        const int b = std::clamp(std::atoi(s.c_str() + 8),
+                                 0, uf8::kUserUf8VpotBankCount - 1);
+        if (g_softKeyBank.exchange(b) != b) {
+            g_softKeyDirty.store(true);
+            g_bankDirty.store(true);
+            char buf[8]; snprintf(buf, sizeof(buf), "%d", b);
+            SetExtState("ReaSixty", "softKeyBank", buf, true);
+            g_hudUf8AssignPublished.clear();   // grid follows the new bank
+            publishHud_();
+        }
+    } else if (s.rfind("uf8unbind;", 0) == 0
+            || s.rfind("uf8invert;", 0) == 0
+            || s.rfind("uf8fill;",   0) == 0) {
+        // "uf8unbind;<kind>;<strip>" / "uf8invert;…" / "uf8fill;…"
+        const bool isUnbind = (s.rfind("uf8unbind;", 0) == 0);
+        const bool isInvert = (s.rfind("uf8invert;", 0) == 0);
+        const auto col1 = s.find(';');                 // after the verb
+        const auto col2 = s.find(';', col1 + 1);
+        if (col1 != std::string::npos && col2 != std::string::npos) {
+            const int kind  = std::atoi(s.c_str() + col1 + 1);
+            const int strip = std::atoi(s.c_str() + col2 + 1);
+            MediaTrack* tr = nullptr; int fx = -1; const void* mp = nullptr;
+            resolveFocusedUf8Target_(tr, fx, mp);
+            const int fb = std::clamp(g_uf8FaderBank.load(),
+                                      0, uf8::kUserUf8FaderBankCount - 1);
+            const int vb = std::clamp(g_softKeyBank.load(),
+                                      0, uf8::kUserUf8VpotBankCount - 1);
+            bool changed = false;
+            if (isUnbind)      changed = reasixty_hudUf8Unbind(kind, strip, fb, vb, tr, fx);
+            else if (isInvert) changed = reasixty_hudUf8Invert(kind, strip, fb, vb, tr, fx);
+            else               changed = reasixty_hudUf8FillSeq(kind, strip, fb, vb, tr, fx) > 0;
+            if (changed) {
+                g_hudUf8AssignPublished.clear();   // force re-publish
+                publishHud_();
+            }
+        }
+    } else if (s.rfind("cancel", 0) == 0) {
+        reasixty_hudCancelLearn();
+    }
+}
+
+// ---- the Learn-HUD's web window (webui/HudBackend.h) ---------------------------
+// What the window needs from this file: its place beside the Lua companion
+// (hudWebTick_, here), the commands of a HUD (hudRunCommand_, above), and the
+// two things only REAPER can tell it (the parameters of the plug-in its drawer
+// lists, the track the UC1's displays fall back to). Everything a HUD shows is
+// published by publishHud_; the window reads it where the script reads it
+// (webui/HudWire.cpp).
+static int g_hudWebSession = 0;
+
+// Once a tick, before the HUD's block of onTimerBody_.
+// ⇨ ONE HUD AT A TIME. The two share what they tell the extension (the tab they
+// are on, which menu wants a step list, Touch to Learn), so the one opened last
+// is the HUD and the other goes: the window stops the script as the HUD key
+// would, and the script starting closes the window.
+static void hudWebTick_()
+{
+    const bool shown = uf8::webui::hudShown();
+    // The script took over while the page could not be shut (a browser's tab,
+    // under Linux): the tab is no HUD again before it has gone.
+    static bool s_yielded = false;
+    if (!shown) s_yielded = false;
+    if (shown && !g_hudWebShown.load() && !s_yielded) {
+        if (g_hudEnabled.load()) reasixty_setAssignmentHud(false);
+        else if (reasixty_assignmentHudRunning()) SetExtState("rea_sixty", "hud_imgui_running", "0", false);
+        // It starts as the script does: Touch to Learn off, the geometry sent anew.
+        SetExtState("rea_sixty", "hud_touch_learn", "0", false);
+        g_hudGeomPublished = false;
+        ++g_hudWebSession;
+        g_hudWebShown.store(true);
+        publishHud_();
+        return;
+    }
+    if (!g_hudWebShown.load()) return;
+    const bool script = reasixty_assignmentHudRunning();
+    if (shown && !script) return;
+    if (shown && !uf8::webui::closeHud()) s_yielded = true;
+    g_hudWebShown.store(false);
+    // What the window asked for goes with it; the script asks anew every frame.
+    for (const char* key : {"hud_al_req", "hud_push_req", "hud_uf8_push_req", "hud_uf1_push_req", "hud_uf1_uc1_req"})
+        SetExtState("rea_sixty", key, "", false);
+    SetExtState("rea_sixty", "hud_ctx_layer", "-1", false);
+    // ... and, unless the script is the HUD now, what its shutdown() leaves:
+    // Touch to Learn off, no tab that holds the UF8 in Plug-in Mode or keeps
+    // the UC1 from arming.
+    if (!script) {
+        for (const char* key : {"hud_touch_learn", "hud_uf8_tab", "hud_uf1_tab"})
+            SetExtState("rea_sixty", key, "0", false);
+    }
+}
+
+// (What the window's page calls, hudweb::…, stands after this file's unnamed
+// namespace: "the Learn-HUD's web window, for its page".)
+// ---- end of the Learn-HUD's web window (webui/HudBackend.h) --------------------
+
 static void midiProbeTick_();   // MIDI CC layer probe, defined beside hookCommand2
 
 void onTimerBody_()
@@ -48545,7 +49622,8 @@ void onTimerBody_()
         sslcore::objTestRun(nm.c_str());
     }
 
-    if (g_hudEnabled.load() || g_hudTouchLearn.load()) {
+    hudWebTick_();
+    if (hudOpen_() || g_hudTouchLearn.load()) {
         // Mirror the Touch-to-Learn mode toggle (set by the HUD's menu).
         if (const char* tl = GetExtState("rea_sixty", "hud_touch_learn"))
             g_hudTouchLearn.store(tl[0] == '1');
@@ -48568,7 +49646,7 @@ void onTimerBody_()
             // offen?"). The RUN key is the honest signal: the script sets it on
             // start and clears it in every close path.
             const char* hudRun = GetExtState("rea_sixty", "hud_imgui_running");
-            const bool  hudAlive = (hudRun && hudRun[0] == '1');
+            const bool  hudAlive = (hudRun && hudRun[0] == '1') || g_hudWebShown.load();
             const char* utp = GetExtState("rea_sixty", "hud_uf8_tab");
             bool uf8Tab = (utp && utp[0] == '1');
             if (!hudAlive) {
@@ -48685,1008 +49763,7 @@ void onTimerBody_()
         if (const char* cmd = GetExtState("rea_sixty", "hud_cmd"); cmd && *cmd) {
             const std::string s = cmd;
             SetExtState("rea_sixty", "hud_cmd", "", false);   // consume
-            if (s.rfind("learn;", 0) == 0) {
-                const int idx = std::atoi(s.c_str() + 6);
-                MediaTrack* bootTr = nullptr; int bootFx = -1;
-                if (hudCursorUnlearnedFx_(bootTr, bootFx)) {
-                    // Surface is pointed at a virgin FX → arm CREATE-NEW (null
-                    // targets ⇒ create-mode); the wiggle on that FX builds a
-                    // fresh map in the clicked control's domain.
-                    reasixty_hudArmLearn(idx, nullptr, -1, nullptr, -1);
-                } else {
-                    MediaTrack* csTr = nullptr; MediaTrack* bcTr = nullptr;
-                    int csFx = -1, bcFx = -1;
-                    activeCsBcTargets_(csTr, csFx, bcTr, bcFx);
-                    reasixty_hudArmLearn(idx, csTr, csFx, bcTr, bcFx);
-                }
-            } else if (s.rfind("csfav;", 0) == 0) {
-                // "csfav;<slot>" — assign the focused track's active CS to
-                // favourite slot 0..7, or clear it when slot < 0. Resolves the
-                // live CS identity (rename-safe) so built-in AND user CS strips
-                // can both be favourited from the HUD. Frank 2026-06-20.
-                const int slot = std::atoi(s.c_str() + 6);
-                MediaTrack* csTr = nullptr; MediaTrack* bcTr = nullptr;
-                int csFx = -1, bcFx = -1;
-                activeCsBcTargets_(csTr, csFx, bcTr, bcFx);
-                if (csTr && ValidatePtr2(nullptr, csTr, "MediaTrack*")) {
-                    const uc1::UC1Bindings cb = uc1::lookupBindingsOnTrack(csTr);
-                    char ident[256];
-                    if (cb.channelFxIdx >= 0
-                        && uf8::fxIdentityName(csTr, cb.channelFxIdx,
-                                               ident, sizeof(ident))) {
-                        if (slot < 0) favClearCsFavByName(ident);
-                        else          favSetCsFav(slot, ident, ident);
-                        g_hudCsFavPublished.clear();   // force re-publish
-                        publishHud_();
-                    }
-                }
-            } else if (s.rfind("bcfav;", 0) == 0) {
-                // "bcfav;<slot>" — assign the focused track's active BC to slot
-                // 0..7, clear when slot < 0. Mirror of csfav. Phase 4b.
-                const int slot = std::atoi(s.c_str() + 6);
-                MediaTrack* csTr = nullptr; MediaTrack* bcTr = nullptr;
-                int csFx = -1, bcFx = -1;
-                activeCsBcTargets_(csTr, csFx, bcTr, bcFx);
-                if (bcTr && ValidatePtr2(nullptr, bcTr, "MediaTrack*")) {
-                    const uc1::UC1Bindings cb = uc1::lookupBindingsOnTrack(bcTr);
-                    char ident[256];
-                    if (cb.busCompFxIdx >= 0
-                        && uf8::fxIdentityName(bcTr, cb.busCompFxIdx,
-                                               ident, sizeof(ident))) {
-                        if (slot < 0) favClearBcFavByName(ident);
-                        else          favSetBcFav(slot, ident, ident);
-                        g_hudBcFavPublished.clear();   // force re-publish
-                        publishHud_();
-                    }
-                }
-            } else if (s.rfind("favmode;", 0) == 0) {
-                // "favmode;<cs|bc>;<0|1>" — per-domain copy/own from the HUD CS/BC
-                // tab toggle (Frank 2026-06-26). Inline store + persist (the
-                // accessors are defined further down the file).
-                const std::string rest = s.substr(8);
-                const bool isCs = rest.rfind("cs;", 0) == 0;
-                const bool own  = rest.size() >= 4 && rest[3] == '1';
-                if (isCs) { g_csFavOwnSettings.store(own);
-                    SetExtState("rea_sixty", "cs_fav_own_settings", own ? "1" : "0", true); }
-                else      { g_bcFavOwnSettings.store(own);
-                    SetExtState("rea_sixty", "bc_fav_own_settings", own ? "1" : "0", true); }
-                g_hudFavModePublished.clear();
-                g_overlayFavPublished.clear();
-                publishHud_();
-            } else if (s.rfind("setshort;", 0) == 0) {
-                // "setshort;<dom>;<text>" — set the active plug-in's Kurzname
-                // (displayShort) for domain c=CS / b=BC / u=UF8 / 1=UF1, from the
-                // HUD's inline editor. Resolves the live FX identity (rename-safe)
-                // and writes the USER map's short label; no-op for built-in/
-                // unmapped FX. Frank 2026-06-24, UF1 added 2026-08-14.
-                const auto d1 = s.find(';');
-                const auto d2 = s.find(';', d1 + 1);
-                if (d1 != std::string::npos && d2 != std::string::npos) {
-                    const char dom = s[d1 + 1];
-                    const std::string text = s.substr(d2 + 1);
-                    MediaTrack* tr = nullptr; int fx = -1;
-                    if (dom == 'u') {
-                        const void* m = nullptr;
-                        resolveFocusedUf8Target_(tr, fx, m, nullptr);
-                    } else if (dom == '1') {
-                        // Same resolver the UF1 tab and the hardware use, so the
-                        // rename lands on the plug-in the tab is showing.
-                        MediaTrack* u1 = nullptr; int u1Fx = -1;
-                        if (uf1ResolveCsFx_(uf1FocusedTrack_(), u1, u1Fx) >= 0) {
-                            tr = u1; fx = u1Fx;
-                        }
-                    } else {
-                        MediaTrack* csTr = nullptr; MediaTrack* bcTr = nullptr;
-                        int csFx = -1, bcFx = -1;
-                        activeCsBcTargets_(csTr, csFx, bcTr, bcFx);
-                        if (dom == 'b') { tr = bcTr; fx = bcFx; }
-                        else            { tr = csTr; fx = csFx; }
-                    }
-                    char ident[256];
-                    if (tr && fx >= 0
-                        && ValidatePtr2(nullptr, tr, "MediaTrack*")
-                        && uf8::fxIdentityName(tr, fx, ident, sizeof(ident))
-                        && reasixty_hudSetShort(uf8::fxPluginKey(tr, fx).c_str(), text.c_str())) {
-                        g_hudShortPublished.clear();   // force re-publish
-                        publishHud_();
-                    }
-                }
-            } else if (s.rfind("bind;", 0) == 0) {
-                // "bind;<idx>;<param>" — direct assign from the param list
-                // (no wiggle). Resolves the domain target from the control idx
-                // and writes the param onto the active modifier layer.
-                const auto semi = s.find(';', 5);
-                if (semi != std::string::npos) {
-                    const int idx   = std::atoi(s.c_str() + 5);
-                    const int param = std::atoi(s.c_str() + semi + 1);
-                    MediaTrack* csTr = nullptr; MediaTrack* bcTr = nullptr;
-                    int csFx = -1, bcFx = -1;
-                    activeCsBcTargets_(csTr, csFx, bcTr, bcFx);
-                    if (reasixty_hudBindParam(idx, param,
-                                              reasixty_fxLearnActiveLayer(),
-                                              csTr, csFx, bcTr, bcFx)) {
-                        g_hudAssignPublished.clear();   // force re-publish
-                        publishHud_();
-                    }
-                }
-            } else if (s.rfind("unbind;", 0) == 0) {
-                // "unbind;<idx>;<layer>" — clear the control's mapping on the
-                // GIVEN modifier layer. Layer captured HUD-side at menu-open
-                // (see rename below for the why). Old "unbind;<idx>" falls back
-                // to the live layer.
-                const int idx = std::atoi(s.c_str() + 7);
-                const auto semi = s.find(';', 7);
-                const int layer = (semi != std::string::npos)
-                    ? std::atoi(s.c_str() + semi + 1)
-                    : reasixty_fxLearnActiveLayer();
-                MediaTrack* csTr = nullptr; MediaTrack* bcTr = nullptr;
-                int csFx = -1, bcFx = -1;
-                activeCsBcTargets_(csTr, csFx, bcTr, bcFx);
-                if (reasixty_hudUnbind(idx, layer,
-                                       csTr, csFx, bcTr, bcFx)) {
-                    g_hudAssignPublished.clear();   // force re-publish
-                    publishHud_();
-                }
-            } else if (s.rfind("invert;", 0) == 0) {
-                // "invert;<idx>;<layer>" — toggle invert on the GIVEN layer.
-                // Layer captured at menu-open (see rename); old "invert;<idx>"
-                // falls back to the live layer.
-                const int idx = std::atoi(s.c_str() + 7);
-                const auto semi = s.find(';', 7);
-                const int layer = (semi != std::string::npos)
-                    ? std::atoi(s.c_str() + semi + 1)
-                    : reasixty_fxLearnActiveLayer();
-                MediaTrack* csTr = nullptr; MediaTrack* bcTr = nullptr;
-                int csFx = -1, bcFx = -1;
-                activeCsBcTargets_(csTr, csFx, bcTr, bcFx);
-                if (reasixty_hudInvert(idx, layer,
-                                       csTr, csFx, bcTr, bcFx)) {
-                    g_hudAssignPublished.clear();   // force re-publish
-                    publishHud_();
-                }
-            } else if (s.rfind("alapply;", 0) == 0) {
-                // "alapply;<spec>" — apply the AutoLearn rows the user ticked.
-                // The spec carries the bindings themselves, not row indices, so
-                // a map that moved under the panel cannot shift what a tick
-                // meant. See hudApplyAutoLearn_.
-                // "alapply;<mode>;<spec>" — the mode is the tab the proposals
-                // were made for, so the apply lands on the same plug-in the
-                // panel was describing.
-                MediaTrack* csTr = nullptr; MediaTrack* bcTr = nullptr;
-                int csFx = -1, bcFx = -1;
-                activeCsBcTargets_(csTr, csFx, bcTr, bcFx);
-                const int alMode = std::atoi(s.c_str() + 8);
-                const auto alSemi = s.find(';', 8);
-                MediaTrack* alTr = csTr; int alFx = csFx;
-                if (alMode == 1) { alTr = bcTr; alFx = bcFx; }
-                // ⛔ THE VIRGIN FX WINS HERE TOO — THIRD TIME TODAY. The
-                // publisher had this exact hole (proposals for a plug-in nobody
-                // was looking at) and so did this apply: it took the bootstrap
-                // only when NO CS/BC target existed, so with any mapped strip
-                // alive in the session the ticked rows were written into THAT
-                // map. The HUD, correctly on the unmapped plug-in, then showed
-                // an empty mockup and the work looked lost (Frank 2026-09-04:
-                // "nach AutoLearn apply keine zuordnungen"). Whenever the HUD is
-                // bootstrapping, every path that resolves a target must resolve
-                // the same one.
-                MediaTrack* vTr = nullptr; int vFx = -1;
-                const bool alBoot = hudCursorUnlearnedFx_(vTr, vFx);
-                if (alMode >= 2) {
-                    // The UF8 / UF1 targets are published for the HUD; read them
-                    // back rather than resolving them a second, divergent way.
-                    const char* t = GetExtState("rea_sixty",
-                        alMode == 2 ? "hud_uf8_target" : "hud_uf1_target");
-                    int tn = -1, tf = -1;
-                    if (t && std::sscanf(t, "%d;%d", &tn, &tf) == 2 && tn >= 0 && tf >= 0) {
-                        alTr = (tn == 0) ? GetMasterTrack(nullptr)
-                                         : GetTrack(nullptr, tn - 1);
-                        alFx = tf;
-                    } else { alTr = nullptr; alFx = -1; }
-                } else if (alBoot) {
-                    alTr = vTr; alFx = vFx;
-                }
-                if (alSemi != std::string::npos
-                    && reasixty_hudApplyAutoLearn(alTr, alFx, alMode,
-                                                  s.c_str() + alSemi + 1)) {
-                    g_hudAssignPublished.clear();     // the mockup changed
-                    g_hudUsedByPublished.clear();     // and the where-used column
-                    g_hudAutoLearnPublished.clear();  // and the proposals age out
-                    publishHud_();
-                }
-            } else if (s.rfind("extfunc;", 0) == 0) {
-                // "extfunc;<slot>;<param>" — assign (or clear, param -1) one of
-                // the ten EXT FUNCS slots on the CS target's map. The HUD picks
-                // a param in its list and clicks the cell, the same two-step the
-                // mockup's controls already use; no wiggle, because an EXT FUNC
-                // has no physical control to touch.
-                const auto semi = s.find(';', 8);
-                if (semi != std::string::npos) {
-                    MediaTrack* csTr = nullptr; MediaTrack* bcTr = nullptr;
-                    int csFx = -1, bcFx = -1;
-                    activeCsBcTargets_(csTr, csFx, bcTr, bcFx);
-                    const int slot  = std::atoi(s.c_str() + 8);
-                    const int param = std::atoi(s.c_str() + semi + 1);
-                    if (reasixty_hudSetExtFunc(csTr, csFx, slot, param, nullptr)) {
-                        g_hudExtFuncsPublished.clear();   // force re-publish
-                        g_hudUsedByPublished.clear();     // the column changed too
-                        publishHud_();
-                    }
-                }
-            } else if (s.rfind("extlearn;", 0) == 0) {
-                // "extlearn;<slot>" — arm (or with -1 cancel) a wiggle-learn on one
-                // EXT FUNCS slot of the CS target's map (22.09.).
-                MediaTrack* csTr = nullptr; MediaTrack* bcTr = nullptr;
-                int csFx = -1, bcFx = -1;
-                activeCsBcTargets_(csTr, csFx, bcTr, bcFx);
-                reasixty_hudExtArmLearn(csTr, csFx, std::atoi(s.c_str() + 9));
-                publishHud_();
-            } else if (s.rfind("extfuncname;", 0) == 0) {
-                // "extfuncname;<slot>;<name>" — the user label, which is also the
-                // LCD header and (truncated) the carousel entry. Everything after
-                // the second ';' is the name, so it may contain semicolons.
-                const auto semi = s.find(';', 12);
-                if (semi != std::string::npos) {
-                    MediaTrack* csTr = nullptr; MediaTrack* bcTr = nullptr;
-                    int csFx = -1, bcFx = -1;
-                    activeCsBcTargets_(csTr, csFx, bcTr, bcFx);
-                    const int slot = std::atoi(s.c_str() + 12);
-                    const std::string nm = s.substr(semi + 1);
-                    if (reasixty_hudSetExtFunc(csTr, csFx, slot, -2, nm.c_str())) {
-                        g_hudExtFuncsPublished.clear();
-                        g_hudUsedByPublished.clear();
-                        publishHud_();
-                    }
-                }
-            } else if (s.rfind("rename;", 0) == 0) {
-                // "rename;<idx>;<layer>;<label>" — set the control's display
-                // override on the GIVEN modifier layer (empty label reverts to
-                // the default). The layer is captured HUD-side when the context
-                // menu OPENS (right-click, modifier still held): typing the
-                // rename into the native dialog releases the modifier, so
-                // reading the LIVE layer here collapsed to Normal and the rename
-                // landed on the wrong layer (Frank 2026-06-17). Same root cause
-                // + fix shape as the wiggle-learn arm-time latch (g_hudLearnLayer).
-                // Old 2-field "rename;<idx>;<label>" still parses (live-layer
-                // fallback) for forward/backward script-dylib mismatch safety.
-                const auto semi1 = s.find(';', 7);
-                if (semi1 != std::string::npos) {
-                    const int idx = std::atoi(s.c_str() + 7);
-                    const auto semi2 = s.find(';', semi1 + 1);
-                    int         layer;
-                    std::string label;
-                    if (semi2 != std::string::npos) {
-                        layer = std::atoi(s.c_str() + semi1 + 1);
-                        label = s.substr(semi2 + 1);
-                    } else {
-                        layer = reasixty_fxLearnActiveLayer();
-                        label = s.substr(semi1 + 1);
-                    }
-                    MediaTrack* csTr = nullptr; MediaTrack* bcTr = nullptr;
-                    int csFx = -1, bcFx = -1;
-                    activeCsBcTargets_(csTr, csFx, bcTr, bcFx);
-                    if (reasixty_hudRename(idx, layer,
-                                           label.c_str(), csTr, csFx, bcTr, bcFx)) {
-                        g_hudAssignPublished.clear();   // force re-publish
-                        publishHud_();
-                    }
-                }
-            } else if (s.rfind("field;", 0) == 0) {
-                // "field;<idx>;<layer>;<field>;<value>" — set one knob-tuning
-                // field (polarity / range / sensitivity / push-reset / capture
-                // / reset). Layer captured HUD-side at menu-open (like invert).
-                int idx = -1, layer = 0, field = -1; double v = 0.0;
-                if (std::sscanf(s.c_str(), "field;%d;%d;%d;%lf",
-                                &idx, &layer, &field, &v) == 4) {
-                    MediaTrack* csTr = nullptr; MediaTrack* bcTr = nullptr;
-                    int csFx = -1, bcFx = -1;
-                    activeCsBcTargets_(csTr, csFx, bcTr, bcFx);
-                    if (reasixty_hudSetField(idx, layer, field, v,
-                                             csTr, csFx, bcTr, bcFx)) {
-                        g_hudAssignPublished.clear();
-                        g_hudDetailPublished.clear();
-                        publishHud_();
-                    }
-                }
-            } else if (s.rfind("curve;", 0) == 0) {
-                // "curve;<idx>;<layer>;<t0:v0,t1:v1,…>" — set the knob's curve
-                // breakpoints (empty CSV = linear).
-                int idx = -1, layer = 0;
-                if (std::sscanf(s.c_str(), "curve;%d;%d", &idx, &layer) == 2) {
-                    const auto c1 = s.find(';', 6);
-                    const auto c2 = (c1 == std::string::npos)
-                                      ? std::string::npos : s.find(';', c1 + 1);
-                    const std::string csv = (c2 != std::string::npos)
-                                              ? s.substr(c2 + 1) : std::string();
-                    MediaTrack* csTr = nullptr; MediaTrack* bcTr = nullptr;
-                    int csFx = -1, bcFx = -1;
-                    activeCsBcTargets_(csTr, csFx, bcTr, bcFx);
-                    if (reasixty_hudSetCurve(idx, layer, csv.c_str(),
-                                             csTr, csFx, bcTr, bcFx)) {
-                        g_hudDetailPublished.clear();
-                        publishHud_();
-                    }
-                }
-            } else if (s.rfind("feelsave;", 0) == 0) {
-                // "feelsave;<idx>;<layer>;<slot>;<name>" — save the control's
-                // current feel into a global preset slot.
-                int idx = -1, layer = 0, slot = -1;
-                if (std::sscanf(s.c_str(), "feelsave;%d;%d;%d",
-                                &idx, &layer, &slot) == 3) {
-                    const auto c1 = s.find(';', 9);
-                    const auto c2 = (c1 == std::string::npos)
-                                      ? std::string::npos : s.find(';', c1 + 1);
-                    const auto c3 = (c2 == std::string::npos)
-                                      ? std::string::npos : s.find(';', c2 + 1);
-                    const std::string name = (c3 != std::string::npos)
-                                               ? s.substr(c3 + 1) : std::string();
-                    MediaTrack* csTr = nullptr; MediaTrack* bcTr = nullptr;
-                    int csFx = -1, bcFx = -1;
-                    activeCsBcTargets_(csTr, csFx, bcTr, bcFx);
-                    if (reasixty_hudFeelSave(idx, layer, slot, name.c_str(),
-                                             csTr, csFx, bcTr, bcFx)) {
-                        g_hudFeelPublished.clear();
-                        publishHud_();
-                    }
-                }
-            } else if (s.rfind("feelapply;", 0) == 0) {
-                // "feelapply;<idx>;<layer>;<slot>" — apply a preset onto the
-                // control (overwrites invert/range/sens/curve/polarity/dn).
-                int idx = -1, layer = 0, slot = -1;
-                if (std::sscanf(s.c_str(), "feelapply;%d;%d;%d",
-                                &idx, &layer, &slot) == 3) {
-                    MediaTrack* csTr = nullptr; MediaTrack* bcTr = nullptr;
-                    int csFx = -1, bcFx = -1;
-                    activeCsBcTargets_(csTr, csFx, bcTr, bcFx);
-                    if (reasixty_hudFeelApply(idx, layer, slot,
-                                              csTr, csFx, bcTr, bcFx)) {
-                        g_hudAssignPublished.clear();
-                        g_hudDetailPublished.clear();
-                        publishHud_();
-                    }
-                }
-            } else if (s.rfind("feelclear;", 0) == 0) {
-                // "feelclear;<slot>" — mark a global feel-preset slot unused.
-                int slot = -1;
-                if (std::sscanf(s.c_str(), "feelclear;%d", &slot) == 1) {
-                    if (reasixty_hudFeelClear(slot)) {
-                        g_hudFeelPublished.clear();
-                        publishHud_();
-                    }
-                }
-            } else if (s.rfind("push", 0) == 0
-                       && (s.rfind("pushtoggle;", 0) == 0
-                        || s.rfind("pushmove;",   0) == 0
-                        || s.rfind("pushremove;", 0) == 0
-                        || s.rfind("pushreset;",  0) == 0
-                        || s.rfind("pushadd;",    0) == 0)) {
-                // Button push-cycle edits. All carry idx;layer first.
-                MediaTrack* csTr = nullptr; MediaTrack* bcTr = nullptr;
-                int csFx = -1, bcFx = -1;
-                activeCsBcTargets_(csTr, csFx, bcTr, bcFx);
-                bool changed = false;
-                int idx = -1, layer = 0;
-                if (s.rfind("pushtoggle;", 0) == 0) {
-                    int st = -1;
-                    if (std::sscanf(s.c_str(), "pushtoggle;%d;%d;%d",
-                                    &idx, &layer, &st) == 3)
-                        changed = reasixty_hudPushToggle(idx, layer, st,
-                                                         csTr, bcTr);
-                } else if (s.rfind("pushmove;", 0) == 0) {
-                    int st = -1, dir = 0;
-                    if (std::sscanf(s.c_str(), "pushmove;%d;%d;%d;%d",
-                                    &idx, &layer, &st, &dir) == 4)
-                        changed = reasixty_hudPushMove(idx, layer, st, dir,
-                                                       csTr, bcTr);
-                } else if (s.rfind("pushremove;", 0) == 0) {
-                    int st = -1;
-                    if (std::sscanf(s.c_str(), "pushremove;%d;%d;%d",
-                                    &idx, &layer, &st) == 3)
-                        changed = reasixty_hudPushRemove(idx, layer, st,
-                                                         csTr, bcTr);
-                } else if (s.rfind("pushreset;", 0) == 0) {
-                    if (std::sscanf(s.c_str(), "pushreset;%d;%d",
-                                    &idx, &layer) == 2)
-                        changed = reasixty_hudPushReset(idx, layer, csTr, bcTr);
-                } else { // pushadd;<idx>;<layer>;<param>;<norm>
-                    int param = -1; double norm = 0.0;
-                    if (std::sscanf(s.c_str(), "pushadd;%d;%d;%d;%lf",
-                                    &idx, &layer, &param, &norm) == 4)
-                        changed = reasixty_hudPushAdd(idx, layer, param, norm,
-                                                      csTr, bcTr);
-                }
-                // ⇨ AND TIME THE ROUND TRIP, because "it takes two seconds"
-                // has to be pinned on one side of the wire. This logs what the
-                // EXTENSION spent: from the command arriving to the fresh
-                // payload being published. If this says 30 ms and the tick is
-                // healthy, the wait is on the companion's side.
-                const int64_t cmdT0 = nowMs_();
-                if (changed) {
-                    g_hudAssignPublished.clear();   // ring/label may change
-                    g_hudPushPublished.clear();     // re-publish the editor data
-                    publishHud_();
-                }
-                // The per-click line that measured this is gone: it did its
-                // job (11 ms handled, 790 ms waiting for the tick) and a log
-                // entry per click is noise once the answer is known. The
-                // slow-tick breakdown stays — it only writes above 300 ms, so a
-                // healthy session is silent.
-                (void)cmdT0;
-            } else if (s.rfind("uf8learn;", 0) == 0) {
-                // "uf8learn;<kind>;<strip>" — arm a UF8 cell learn. kind = HUD
-                // encoding (0=V-Pot 1=Fader 2=Solo 3=Cut 4=Sel). Banks live.
-                const auto semi = s.find(';', 9);
-                if (semi != std::string::npos) {
-                    const int kind  = std::atoi(s.c_str() + 9);
-                    const int strip = std::atoi(s.c_str() + semi + 1);
-                    MediaTrack* tr = nullptr; int fx = -1; const void* mp = nullptr;
-                    resolveFocusedUf8Target_(tr, fx, mp);
-                    const int fb = std::clamp(g_uf8FaderBank.load(),
-                                              0, uf8::kUserUf8FaderBankCount - 1);
-                    const int vb = std::clamp(g_softKeyBank.load(),
-                                              0, uf8::kUserUf8VpotBankCount - 1);
-                    // Fresh GUI grid-click arm → default to continuous (Value);
-                    // a subsequent HW V-Pot PRESS flags Toggle (Frank 2026-06-20).
-                    g_uf8HwLearnAsToggle.store(false);
-                    if (mp) {
-                        reasixty_hudUf8ArmLearn(kind, strip, fb, vb, tr, fx, false);
-                    } else {
-                        // No uf8Mode map → bootstrap: arm CREATE-NEW if a virgin
-                        // FX is under the cursor (the wiggle defines the plug-in).
-                        MediaTrack* vTr = nullptr; int vFx = -1;
-                        const bool boot = hudCursorUnlearnedFx_(vTr, vFx);
-                        reasixty_hudUf8ArmLearn(kind, strip, fb, vb, vTr, vFx, boot);
-                    }
-                }
-            } else if (s.rfind("uf8bind;", 0) == 0) {
-                // "uf8bind;<kind>;<strip>;<param>" — software bind from the UF8
-                // Parameter List (pick a param → click a cell, no wiggle). Binds
-                // into the focused track's UF8 map, or bootstraps one if virgin.
-                const auto c1 = s.find(';', 8);
-                const auto c2 = (c1 == std::string::npos)
-                                    ? std::string::npos : s.find(';', c1 + 1);
-                if (c1 != std::string::npos && c2 != std::string::npos) {
-                    const int kind  = std::atoi(s.c_str() + 8);
-                    const int strip = std::atoi(s.c_str() + c1 + 1);
-                    const int param = std::atoi(s.c_str() + c2 + 1);
-                    MediaTrack* tr = nullptr; int fx = -1; const void* mp = nullptr;
-                    resolveFocusedUf8Target_(tr, fx, mp);
-                    const int fb = std::clamp(g_uf8FaderBank.load(),
-                                              0, uf8::kUserUf8FaderBankCount - 1);
-                    const int vb = std::clamp(g_softKeyBank.load(),
-                                              0, uf8::kUserUf8VpotBankCount - 1);
-                    MediaTrack* bindTr = tr; int bindFx = fx;
-                    if (!mp) {   // virgin → the cursor FX defines the new UF8 map
-                        MediaTrack* vTr = nullptr; int vFx = -1;
-                        if (hudCursorUnlearnedFx_(vTr, vFx)) { bindTr = vTr; bindFx = vFx; }
-                    }
-                    if (reasixty_hudUf8BindParam(kind, strip, fb, vb, param,
-                                                 bindTr, bindFx)) {
-                        g_hudUf8AssignPublished.clear();
-                        publishHud_();
-                    }
-                }
-            } else if (s.rfind("uf8vmode;", 0) == 0) {
-                // "uf8vmode;<strip>;<mode>" — set a V-Pot cell's mode
-                // (0 = Value, 1 = Toggle). Banks live.
-                const auto semi = s.find(';', 9);
-                if (semi != std::string::npos) {
-                    const int strip = std::atoi(s.c_str() + 9);
-                    const int mode  = std::atoi(s.c_str() + semi + 1);
-                    MediaTrack* tr = nullptr; int fx = -1; const void* mp = nullptr;
-                    resolveFocusedUf8Target_(tr, fx, mp);
-                    const int fb = std::clamp(g_uf8FaderBank.load(),
-                                              0, uf8::kUserUf8FaderBankCount - 1);
-                    const int vb = std::clamp(g_softKeyBank.load(),
-                                              0, uf8::kUserUf8VpotBankCount - 1);
-                    if (reasixty_hudUf8VpotMode(strip, fb, vb, mode, tr, fx)) {
-                        g_hudUf8AssignPublished.clear();
-                        g_hudUf8DetailPublished.clear();
-                        publishHud_();
-                    }
-                }
-            } else if (s.rfind("uf8field;", 0) == 0) {
-                // "uf8field;<strip>;<field>;<value>" — V-Pot tuning (same field
-                // ids as the UC1 "field;" verb). Banks + target resolved live.
-                int strip = -1, field = -1; double v = 0.0;
-                if (std::sscanf(s.c_str(), "uf8field;%d;%d;%lf",
-                                &strip, &field, &v) == 3) {
-                    MediaTrack* tr = nullptr; int fx = -1; const void* mp = nullptr;
-                    resolveFocusedUf8Target_(tr, fx, mp);
-                    const int fb = std::clamp(g_uf8FaderBank.load(),
-                                              0, uf8::kUserUf8FaderBankCount - 1);
-                    const int vb = std::clamp(g_softKeyBank.load(),
-                                              0, uf8::kUserUf8VpotBankCount - 1);
-                    if (reasixty_hudUf8SetField(strip, fb, vb, field, v, tr, fx)) {
-                        g_hudUf8AssignPublished.clear();
-                        g_hudUf8DetailPublished.clear();
-                        publishHud_();
-                    }
-                }
-            } else if (s.rfind("uf1", 0) == 0
-                       && (s.rfind("uf1learn;", 0) == 0 || s.rfind("uf1unbind;", 0) == 0
-                        || s.rfind("uf1invert;", 0) == 0 || s.rfind("uf1rename;", 0) == 0)) {
-                // UF1 plugin-mode verbs (v11): "uf1<verb>;<pos>;<sk>[;<label>]".
-                // The target is resolved live (uf1ResolveCsFx_) rather than carried
-                // in the command, so it always addresses whatever the UF1 is
-                // actually showing — the same rule the UF8 verbs follow.
-                int pos = -1, sk = 0;
-                const char* semi = std::strchr(s.c_str(), ';');
-                if (semi && std::sscanf(semi + 1, "%d;%d", &pos, &sk) == 2 && pos >= 0) {
-                    MediaTrack* u1Tr = nullptr; int u1Fx = -1;
-                    if (uf1ResolveCsFx_(uf1FocusedTrack_(), u1Tr, u1Fx) >= 0) {
-                        bool changed = false;
-                        if (s.rfind("uf1learn;", 0) == 0) {
-                            reasixty_uf1ArmLearn(sk != 0, pos, u1Tr, u1Fx);
-                        } else if (s.rfind("uf1unbind;", 0) == 0) {
-                            changed = reasixty_hudUf1Unbind(u1Tr, u1Fx, sk != 0, pos);
-                        } else if (s.rfind("uf1invert;", 0) == 0) {
-                            changed = reasixty_hudUf1Invert(u1Tr, u1Fx, sk != 0, pos);
-                        } else {                                   // uf1rename
-                            // Label is everything after the 3rd ';' — a param name
-                            // may itself contain ';', so don't sscanf it.
-                            const char* p2 = std::strchr(semi + 1, ';');
-                            const char* p3 = p2 ? std::strchr(p2 + 1, ';') : nullptr;
-                            changed = reasixty_hudUf1Label(u1Tr, u1Fx, sk != 0, pos,
-                                                           p3 ? p3 + 1 : "");
-                        }
-                        if (changed) {
-                            g_hudUf1AssignPublished.clear();   // force re-publish
-                            g_hudUf1DetailPublished.clear();
-                            g_pageDirty.store(true);           // repaint the UF1
-                            publishHud_();
-                        }
-                    }
-                }
-            } else if (s.rfind("uf1field;", 0) == 0) {
-                // "uf1field;<pos>;<sk>;<field>;<value>" — V-Pot tuning, the same
-                // field ids as the UC1 "field;" and UF8 "uf8field;" verbs. No
-                // layer argument: the UF1 map is layer-free. Target live.
-                int pos = -1, sk = 0, field = -1; double v = 0.0;
-                if (std::sscanf(s.c_str(), "uf1field;%d;%d;%d;%lf",
-                                &pos, &sk, &field, &v) == 4 && pos >= 0) {
-                    MediaTrack* u1Tr = nullptr; int u1Fx = -1;
-                    if (uf1ResolveCsFx_(uf1FocusedTrack_(), u1Tr, u1Fx) >= 0
-                        && reasixty_hudUf1SetField(u1Tr, u1Fx, sk != 0, pos,
-                                                   field, v)) {
-                        g_hudUf1AssignPublished.clear();
-                        g_hudUf1DetailPublished.clear();
-                        g_pageDirty.store(true);
-                        publishHud_();
-                    }
-                }
-            } else if (s.rfind("uf1curve;", 0) == 0) {
-                // "uf1curve;<pos>;<sk>;<t0:v0,…>" — TWO numeric fields, so the
-                // CSV starts after the second ';' past the verb.
-                int pos = -1, sk = 0;
-                if (std::sscanf(s.c_str(), "uf1curve;%d;%d", &pos, &sk) == 2
-                    && pos >= 0) {
-                    const auto c1 = s.find(';', 9);
-                    const auto c2 = (c1 == std::string::npos)
-                                      ? std::string::npos : s.find(';', c1 + 1);
-                    const std::string csv = (c2 != std::string::npos)
-                                              ? s.substr(c2 + 1) : std::string();
-                    MediaTrack* u1Tr = nullptr; int u1Fx = -1;
-                    if (uf1ResolveCsFx_(uf1FocusedTrack_(), u1Tr, u1Fx) >= 0
-                        && reasixty_hudUf1SetCurve(u1Tr, u1Fx, sk != 0, pos,
-                                                   csv.c_str())) {
-                        g_hudUf1DetailPublished.clear();
-                        g_pageDirty.store(true);
-                        publishHud_();
-                    }
-                }
-            } else if (s.rfind("uf1feelsave;", 0) == 0) {
-                // "uf1feelsave;<pos>;<sk>;<slot>;<name>" — three numerics, then
-                // the free-text name.
-                int pos = -1, sk = 0, slot = -1;
-                if (std::sscanf(s.c_str(), "uf1feelsave;%d;%d;%d",
-                                &pos, &sk, &slot) == 3 && pos >= 0) {
-                    const auto c1 = s.find(';', 12);
-                    const auto c2 = (c1 == std::string::npos)
-                                      ? std::string::npos : s.find(';', c1 + 1);
-                    const auto c3 = (c2 == std::string::npos)
-                                      ? std::string::npos : s.find(';', c2 + 1);
-                    const std::string name = (c3 != std::string::npos)
-                                               ? s.substr(c3 + 1) : std::string();
-                    MediaTrack* u1Tr = nullptr; int u1Fx = -1;
-                    if (uf1ResolveCsFx_(uf1FocusedTrack_(), u1Tr, u1Fx) >= 0
-                        && reasixty_hudUf1FeelSave(u1Tr, u1Fx, sk != 0, pos,
-                                                   slot, name.c_str())) {
-                        g_hudFeelPublished.clear();
-                        publishHud_();
-                    }
-                }
-            } else if (s.rfind("uf1feelapply;", 0) == 0) {
-                // "uf1feelapply;<pos>;<sk>;<slot>". Clearing a preset reuses the
-                // global "feelclear;<slot>" verb, like the UF8 tab does.
-                int pos = -1, sk = 0, slot = -1;
-                if (std::sscanf(s.c_str(), "uf1feelapply;%d;%d;%d",
-                                &pos, &sk, &slot) == 3 && pos >= 0) {
-                    MediaTrack* u1Tr = nullptr; int u1Fx = -1;
-                    if (uf1ResolveCsFx_(uf1FocusedTrack_(), u1Tr, u1Fx) >= 0
-                        && reasixty_hudUf1FeelApply(u1Tr, u1Fx, sk != 0, pos,
-                                                    slot)) {
-                        g_hudUf1AssignPublished.clear();
-                        g_hudUf1DetailPublished.clear();
-                        g_pageDirty.store(true);
-                        publishHud_();
-                    }
-                }
-            } else if (s.rfind("uf1ledcol;", 0) == 0) {
-                // "uf1ledcol;<pos>;<RRGGBB>" — per-soft-key LED colour (v12);
-                // 0 clears the override back to the state-only bytes.
-                int pos = -1; unsigned int rgb = 0;
-                if (std::sscanf(s.c_str(), "uf1ledcol;%d;%x", &pos, &rgb) == 2
-                    && pos >= 0) {
-                    MediaTrack* u1Tr = nullptr; int u1Fx = -1;
-                    if (uf1ResolveCsFx_(uf1FocusedTrack_(), u1Tr, u1Fx) >= 0
-                        && reasixty_hudUf1LedRgb(u1Tr, u1Fx, pos, rgb)) {
-                        g_hudUf1AssignPublished.clear();
-                        g_pageDirty.store(true);       // re-render the key LED
-                        publishHud_();
-                    }
-                }
-            } else if (s == "uf1cancel") {
-                // Disarm a UF1 learn from the HUD. Without this the tab could
-                // only ARM one — clicking the armed cell re-armed it and there
-                // was no way out (Frank 2026-08-09 "HUD Listening kann nicht
-                // abgebrochen werden"). The Settings cell has always disarmed
-                // on a second click; this is the same escape.
-                reasixty_uf1CancelLearn();
-                g_hudUf1AssignPublished.clear();
-                publishHud_();
-            } else if (s.rfind("uf1eqgraph;", 0) == 0) {
-                // "uf1eqgraph;<0|1|2>" — our EQ curve on the UF1 for this
-                // LEARNED CS, resolved through its UC1 slots. v16: the value is
-                // the tri-state, 0 = follow the global switch / 1 = on / 2 = off.
-                const int on = std::atoi(s.c_str() + 11);
-                MediaTrack* u1Tr = nullptr; int u1Fx = -1;
-                if (uf1ResolveCsFx_(uf1FocusedTrack_(), u1Tr, u1Fx) >= 0
-                    && reasixty_hudUf1EqGraph(u1Tr, u1Fx, on)) {
-                    g_hudUf1AssignPublished.clear();
-                    g_pageDirty.store(true);
-                    publishHud_();
-                }
-            } else if (s.rfind("uf1page;", 0) == 0) {
-                // "uf1page;<n>" — page the UF1 onto page n. The Learn-HUD's page
-                // row moves the device exactly as the FX-Learn pane's does, so the
-                // two renderers of the same row behave the same (Frank 2026-08-26:
-                // "hud und learn gleich!"). The HUD never sends the SPARE page: the
-                // device has no such page and the painter clamps g_uf1CsPage back to
-                // the map's count, which is what used to drag the view off it.
-                const int pg = std::atoi(s.c_str() + 8);
-                if (pg >= 0) {
-                    reasixty_setUf1CsPage(pg);
-                    g_pageDirty.store(true);
-                    publishHud_();
-                }
-            } else if (s.rfind("uf1fill", 0) == 0) {
-                // "uf1fill[;<mode>]" — whole-layer actions on the UF1 map:
-                // 0 = append what the UC1 lacks, 1 = replace with it,
-                // 2 = mirror the UC1 mapping, 3 = unbind all. Bare "uf1fill"
-                // stays append, which is what it meant before the modes.
-                const auto semi = s.find(';');
-                const int mode = (semi != std::string::npos)
-                                   ? std::atoi(s.c_str() + semi + 1) : 0;
-                MediaTrack* u1Tr = nullptr; int u1Fx = -1;
-                if (uf1ResolveCsFx_(uf1FocusedTrack_(), u1Tr, u1Fx) >= 0
-                    && reasixty_hudUf1FillRest(u1Tr, u1Fx, mode) > 0) {
-                    g_hudUf1AssignPublished.clear();
-                    g_hudUf1DetailPublished.clear();
-                    g_pageDirty.store(true);
-                    publishHud_();
-                }
-            } else if (s.rfind("uf1bind;", 0) == 0) {
-                // "uf1bind;<pos>;<sk>;<param>" — the Parameter List's software
-                // bind, the twin of uf8bind. Click-to-learn needs the hardware;
-                // this is how the UF1 tab binds without touching the surface.
-                int pos = -1, sk = 0, param = -1;
-                if (std::sscanf(s.c_str(), "uf1bind;%d;%d;%d", &pos, &sk, &param) == 3
-                    && pos >= 0 && param >= 0) {
-                    MediaTrack* u1Tr = nullptr; int u1Fx = -1;
-                    if (uf1ResolveCsFx_(uf1FocusedTrack_(), u1Tr, u1Fx) >= 0
-                        && reasixty_hudUf1BindParam(u1Tr, u1Fx, sk != 0, pos, param)) {
-                        g_hudUf1AssignPublished.clear();
-                        g_hudUf1DetailPublished.clear();
-                        g_pageDirty.store(true);
-                        publishHud_();
-                    }
-                }
-            } else if (s.rfind("uf1special;", 0) == 0) {
-                // "uf1special;<pos>;<n>" — fixed non-parameter soft-key action
-                // (v14): 0 = plug-in param, 1 = HQ, 2 = A/B, 3 = Strip Mode,
-                // 4 = Strip Mode + GUI. Mirrors the Settings cell's picker.
-                int pos = -1, sp = 0;
-                if (std::sscanf(s.c_str(), "uf1special;%d;%d", &pos, &sp) == 2
-                    && pos >= 0) {
-                    MediaTrack* u1Tr = nullptr; int u1Fx = -1;
-                    if (uf1ResolveCsFx_(uf1FocusedTrack_(), u1Tr, u1Fx) >= 0
-                        && reasixty_hudUf1Special(u1Tr, u1Fx, pos, sp)) {
-                        g_hudUf1AssignPublished.clear();
-                        g_pageDirty.store(true);   // label + LED change
-                        publishHud_();
-                    }
-                }
-            } else if (s.rfind("uf1touc1;", 0) == 0) {
-                // "uf1touc1;<pos>;<sk>;<linkIdx>;<layer>" — copy this UF1
-                // position's param + feel onto a PICKED UC1 slot, on the layer
-                // that was live when the menu opened. The UF1 slot stays.
-                int pos = -1, sk = 0, linkIdx = -1, layer = 0;
-                if (std::sscanf(s.c_str(), "uf1touc1;%d;%d;%d;%d",
-                                &pos, &sk, &linkIdx, &layer) == 4
-                    && pos >= 0 && linkIdx >= 0) {
-                    MediaTrack* u1Tr = nullptr; int u1Fx = -1;
-                    if (uf1ResolveCsFx_(uf1FocusedTrack_(), u1Tr, u1Fx) >= 0
-                        && reasixty_hudUf1SendToUc1(u1Tr, u1Fx, sk != 0, pos,
-                                                    linkIdx, layer)) {
-                        g_hudAssignPublished.clear();     // the UC1 tab changed
-                        g_hudDetailPublished.clear();
-                        g_hudUf1Uc1Published.clear();
-                        g_pageDirty.store(true);
-                        publishHud_();
-                    }
-                }
-            } else if (s.rfind("uf1push", 0) == 0) {
-                // UF1 soft-key push-cycle edits — position-keyed, target live:
-                //   uf1pushtoggle;<pos>;<stepIdx>
-                //   uf1pushmove;<pos>;<stepIdx>;<dir>
-                //   uf1pushremove;<pos>;<stepIdx>
-                //   uf1pushreset;<pos>
-                //   uf1pushadd;<pos>;<param>;<norm>
-                MediaTrack* u1Tr = nullptr; int u1Fx = -1;
-                if (uf1ResolveCsFx_(uf1FocusedTrack_(), u1Tr, u1Fx) >= 0) {
-                    bool changed = false;
-                    int pos = -1, stepIdx = -1, dir = 0, param = -1;
-                    double norm = 0.0;
-                    if (s.rfind("uf1pushtoggle;", 0) == 0) {
-                        if (std::sscanf(s.c_str(), "uf1pushtoggle;%d;%d",
-                                        &pos, &stepIdx) == 2)
-                            changed = reasixty_hudUf1PushToggle(pos, stepIdx,
-                                                                u1Tr, u1Fx);
-                    } else if (s.rfind("uf1pushmove;", 0) == 0) {
-                        if (std::sscanf(s.c_str(), "uf1pushmove;%d;%d;%d",
-                                        &pos, &stepIdx, &dir) == 3)
-                            changed = reasixty_hudUf1PushMove(pos, stepIdx, dir,
-                                                              u1Tr, u1Fx);
-                    } else if (s.rfind("uf1pushremove;", 0) == 0) {
-                        if (std::sscanf(s.c_str(), "uf1pushremove;%d;%d",
-                                        &pos, &stepIdx) == 2)
-                            changed = reasixty_hudUf1PushRemove(pos, stepIdx,
-                                                                u1Tr, u1Fx);
-                    } else if (s.rfind("uf1pushreset;", 0) == 0) {
-                        if (std::sscanf(s.c_str(), "uf1pushreset;%d", &pos) == 1)
-                            changed = reasixty_hudUf1PushReset(pos, u1Tr, u1Fx);
-                    } else if (s.rfind("uf1pushadd;", 0) == 0) {
-                        if (std::sscanf(s.c_str(), "uf1pushadd;%d;%d;%lf",
-                                        &pos, &param, &norm) == 3)
-                            changed = reasixty_hudUf1PushAdd(pos, param, norm,
-                                                             u1Tr, u1Fx);
-                    }
-                    if (changed) {
-                        g_hudUf1AssignPublished.clear();
-                        g_hudUf1DetailPublished.clear();
-                        g_hudUf1PushPublished.clear();
-                        g_pageDirty.store(true);
-                        publishHud_();
-                    }
-                }
-            } else if (s.rfind("uf8curve;", 0) == 0) {
-                // "uf8curve;<strip>;<t0:v0,…>" — V-Pot curve breakpoints.
-                // ⚠ ONE numeric field, so the CSV starts after the FIRST ';'
-                // past the verb. Reading it after the second (copied from the
-                // UC1 "curve;<idx>;<layer>;<csv>" verb, which has two) made
-                // every breakpoint edit send an EMPTY curve — the editor
-                // silently reset the curve it was drawing.
-                int strip = -1;
-                if (std::sscanf(s.c_str(), "uf8curve;%d", &strip) == 1) {
-                    const auto c1 = s.find(';', 9);
-                    const std::string csv = (c1 != std::string::npos)
-                                              ? s.substr(c1 + 1) : std::string();
-                    MediaTrack* tr = nullptr; int fx = -1; const void* mp = nullptr;
-                    resolveFocusedUf8Target_(tr, fx, mp);
-                    const int fb = std::clamp(g_uf8FaderBank.load(),
-                                              0, uf8::kUserUf8FaderBankCount - 1);
-                    const int vb = std::clamp(g_softKeyBank.load(),
-                                              0, uf8::kUserUf8VpotBankCount - 1);
-                    if (reasixty_hudUf8SetCurve(strip, fb, vb, csv.c_str(),
-                                                tr, fx)) {
-                        g_hudUf8DetailPublished.clear();
-                        publishHud_();
-                    }
-                }
-            } else if (s.rfind("uf8push", 0) == 0) {
-                // UF8 V-Pot step-cycle edits — strip-keyed; fb/vb/tr/fx live.
-                //   uf8pushtoggle;<strip>;<stepIdx>
-                //   uf8pushmove;<strip>;<stepIdx>;<dir>
-                //   uf8pushremove;<strip>;<stepIdx>
-                //   uf8pushreset;<strip>
-                //   uf8pushadd;<strip>;<param>;<norm>
-                MediaTrack* tr = nullptr; int fx = -1; const void* mp = nullptr;
-                resolveFocusedUf8Target_(tr, fx, mp);
-                const int fb = std::clamp(g_uf8FaderBank.load(),
-                                          0, uf8::kUserUf8FaderBankCount - 1);
-                const int vb = std::clamp(g_softKeyBank.load(),
-                                          0, uf8::kUserUf8VpotBankCount - 1);
-                bool changed = false;
-                int strip = -1, stepIdx = -1, dir = 0, param = -1;
-                double norm = 0.0;
-                if (s.rfind("uf8pushtoggle;", 0) == 0) {
-                    if (std::sscanf(s.c_str(), "uf8pushtoggle;%d;%d",
-                                    &strip, &stepIdx) == 2)
-                        changed = reasixty_hudUf8PushToggle(strip, fb, vb,
-                                                            stepIdx, tr, fx);
-                } else if (s.rfind("uf8pushmove;", 0) == 0) {
-                    if (std::sscanf(s.c_str(), "uf8pushmove;%d;%d;%d",
-                                    &strip, &stepIdx, &dir) == 3)
-                        changed = reasixty_hudUf8PushMove(strip, fb, vb,
-                                                          stepIdx, dir, tr, fx);
-                } else if (s.rfind("uf8pushremove;", 0) == 0) {
-                    if (std::sscanf(s.c_str(), "uf8pushremove;%d;%d",
-                                    &strip, &stepIdx) == 2)
-                        changed = reasixty_hudUf8PushRemove(strip, fb, vb,
-                                                            stepIdx, tr, fx);
-                } else if (s.rfind("uf8pushreset;", 0) == 0) {
-                    if (std::sscanf(s.c_str(), "uf8pushreset;%d", &strip) == 1)
-                        changed = reasixty_hudUf8PushReset(strip, fb, vb, tr, fx);
-                } else if (s.rfind("uf8pushadd;", 0) == 0) {
-                    if (std::sscanf(s.c_str(), "uf8pushadd;%d;%d;%lf",
-                                    &strip, &param, &norm) == 3)
-                        changed = reasixty_hudUf8PushAdd(strip, fb, vb,
-                                                         param, norm, tr, fx);
-                }
-                if (changed) {
-                    g_hudUf8AssignPublished.clear();
-                    g_hudUf8DetailPublished.clear();
-                    g_hudUf8PushPublished.clear();
-                    publishHud_();
-                }
-            } else if (s.rfind("uf8feelsave;", 0) == 0) {
-                // "uf8feelsave;<strip>;<slot>;<name>" — save V-Pot feel.
-                int strip = -1, slot = -1;
-                if (std::sscanf(s.c_str(), "uf8feelsave;%d;%d",
-                                &strip, &slot) == 2) {
-                    const auto c1 = s.find(';', 12);
-                    const auto c2 = (c1 == std::string::npos)
-                                      ? std::string::npos : s.find(';', c1 + 1);
-                    const std::string name = (c2 != std::string::npos)
-                                               ? s.substr(c2 + 1) : std::string();
-                    MediaTrack* tr = nullptr; int fx = -1; const void* mp = nullptr;
-                    resolveFocusedUf8Target_(tr, fx, mp);
-                    const int fb = std::clamp(g_uf8FaderBank.load(),
-                                              0, uf8::kUserUf8FaderBankCount - 1);
-                    const int vb = std::clamp(g_softKeyBank.load(),
-                                              0, uf8::kUserUf8VpotBankCount - 1);
-                    if (reasixty_hudUf8FeelSave(strip, fb, vb, slot,
-                                                name.c_str(), tr, fx)) {
-                        g_hudFeelPublished.clear();
-                        publishHud_();
-                    }
-                }
-            } else if (s.rfind("uf8feelapply;", 0) == 0) {
-                // "uf8feelapply;<strip>;<slot>" — apply feel to V-Pot.
-                int strip = -1, slot = -1;
-                if (std::sscanf(s.c_str(), "uf8feelapply;%d;%d",
-                                &strip, &slot) == 2) {
-                    MediaTrack* tr = nullptr; int fx = -1; const void* mp = nullptr;
-                    resolveFocusedUf8Target_(tr, fx, mp);
-                    const int fb = std::clamp(g_uf8FaderBank.load(),
-                                              0, uf8::kUserUf8FaderBankCount - 1);
-                    const int vb = std::clamp(g_softKeyBank.load(),
-                                              0, uf8::kUserUf8VpotBankCount - 1);
-                    if (reasixty_hudUf8FeelApply(strip, fb, vb, slot, tr, fx)) {
-                        g_hudUf8AssignPublished.clear();
-                        g_hudUf8DetailPublished.clear();
-                        publishHud_();
-                    }
-                }
-            } else if (s.rfind("uf8bankname;", 0) == 0) {
-                // "uf8bankname;<bank>;<label>" — rename a V-Pot bank (empty
-                // label clears it). Per V-Pot bank, not fader-bank-scoped.
-                const auto semi = s.find(';', 12);
-                if (semi != std::string::npos) {
-                    const int bank = std::atoi(s.c_str() + 12);
-                    const std::string label = s.substr(semi + 1);
-                    MediaTrack* tr = nullptr; int fx = -1; const void* mp = nullptr;
-                    resolveFocusedUf8Target_(tr, fx, mp);
-                    if (reasixty_hudUf8BankLabel(bank, label.c_str(), tr, fx)) {
-                        g_hudUf8BanksPublished.clear();
-                        publishHud_();
-                    }
-                }
-            } else if (s.rfind("uf8bankcolour;", 0) == 0) {
-                // "uf8bankcolour;<bank>;<RRGGBB>" — set the V-Pot bank's
-                // Top-Soft-Key LED colour (hex). Per V-Pot bank, like the label.
-                const auto semi = s.find(';', 14);
-                if (semi != std::string::npos) {
-                    const int bank = std::atoi(s.c_str() + 14);
-                    const unsigned int rgb = static_cast<unsigned int>(
-                        std::strtoul(s.c_str() + semi + 1, nullptr, 16)) & 0x00FFFFFFu;
-                    MediaTrack* tr = nullptr; int fx = -1; const void* mp = nullptr;
-                    resolveFocusedUf8Target_(tr, fx, mp);
-                    if (reasixty_hudUf8BankColour(bank, rgb, tr, fx)) {
-                        g_hudUf8BanksPublished.clear();
-                        publishHud_();
-                    }
-                }
-            } else if (s.rfind("uf8stripcolfill;", 0) == 0) {
-                // "uf8stripcolfill;<RRGGBB>" — one display colour-bar colour for
-                // all 8 strips of the active bank (FX-Learn "Fill all"). 0=clear.
-                const unsigned int rgb = static_cast<unsigned int>(
-                    std::strtoul(s.c_str() + 16, nullptr, 16)) & 0x00FFFFFFu;
-                MediaTrack* tr = nullptr; int fx = -1; const void* mp = nullptr;
-                resolveFocusedUf8Target_(tr, fx, mp);
-                const int fb = std::clamp(g_uf8FaderBank.load(),
-                                          0, uf8::kUserUf8FaderBankCount - 1);
-                const int vb = std::clamp(g_softKeyBank.load(),
-                                          0, uf8::kUserUf8VpotBankCount - 1);
-                if (reasixty_hudUf8FillStripColours(rgb, fb, vb, tr, fx)) {
-                    g_hudUf8StripColsPublished.clear();
-                    publishHud_();
-                }
-            } else if (s.rfind("uf8stripcol;", 0) == 0) {
-                // "uf8stripcol;<strip>;<RRGGBB>" — set ONE strip's display
-                // colour bar (HUD colour-bar left-click). 0 = clear. Right-click
-                // fills all via uf8stripcolfill above.
-                const auto semi = s.find(';', 12);
-                if (semi != std::string::npos) {
-                    const int strip = std::atoi(s.c_str() + 12);
-                    const unsigned int rgb = static_cast<unsigned int>(
-                        std::strtoul(s.c_str() + semi + 1, nullptr, 16)) & 0x00FFFFFFu;
-                    MediaTrack* tr = nullptr; int fx = -1; const void* mp = nullptr;
-                    resolveFocusedUf8Target_(tr, fx, mp);
-                    const int fb = std::clamp(g_uf8FaderBank.load(),
-                                              0, uf8::kUserUf8FaderBankCount - 1);
-                    const int vb = std::clamp(g_softKeyBank.load(),
-                                              0, uf8::kUserUf8VpotBankCount - 1);
-                    if (reasixty_hudUf8SetStripColour(strip, rgb, fb, vb, tr, fx)) {
-                        g_hudUf8StripColsPublished.clear();
-                        publishHud_();
-                    }
-                }
-            } else if (s.rfind("uf8cancel", 0) == 0) {
-                reasixty_hudUf8CancelLearn();
-            } else if (s.rfind("uf8bank;", 0) == 0) {
-                // "uf8bank;<N>" — HUD clicked the V-Pot bank row → switch the
-                // live Top-Soft-Key bank (mirrors the hardware soft-key press,
-                // but unconditional so empty banks are reachable for mapping).
-                const int b = std::clamp(std::atoi(s.c_str() + 8),
-                                         0, uf8::kUserUf8VpotBankCount - 1);
-                if (g_softKeyBank.exchange(b) != b) {
-                    g_softKeyDirty.store(true);
-                    g_bankDirty.store(true);
-                    char buf[8]; snprintf(buf, sizeof(buf), "%d", b);
-                    SetExtState("ReaSixty", "softKeyBank", buf, true);
-                    g_hudUf8AssignPublished.clear();   // grid follows the new bank
-                    publishHud_();
-                }
-            } else if (s.rfind("uf8unbind;", 0) == 0
-                    || s.rfind("uf8invert;", 0) == 0
-                    || s.rfind("uf8fill;",   0) == 0) {
-                // "uf8unbind;<kind>;<strip>" / "uf8invert;…" / "uf8fill;…"
-                const bool isUnbind = (s.rfind("uf8unbind;", 0) == 0);
-                const bool isInvert = (s.rfind("uf8invert;", 0) == 0);
-                const auto col1 = s.find(';');                 // after the verb
-                const auto col2 = s.find(';', col1 + 1);
-                if (col1 != std::string::npos && col2 != std::string::npos) {
-                    const int kind  = std::atoi(s.c_str() + col1 + 1);
-                    const int strip = std::atoi(s.c_str() + col2 + 1);
-                    MediaTrack* tr = nullptr; int fx = -1; const void* mp = nullptr;
-                    resolveFocusedUf8Target_(tr, fx, mp);
-                    const int fb = std::clamp(g_uf8FaderBank.load(),
-                                              0, uf8::kUserUf8FaderBankCount - 1);
-                    const int vb = std::clamp(g_softKeyBank.load(),
-                                              0, uf8::kUserUf8VpotBankCount - 1);
-                    bool changed = false;
-                    if (isUnbind)      changed = reasixty_hudUf8Unbind(kind, strip, fb, vb, tr, fx);
-                    else if (isInvert) changed = reasixty_hudUf8Invert(kind, strip, fb, vb, tr, fx);
-                    else               changed = reasixty_hudUf8FillSeq(kind, strip, fb, vb, tr, fx) > 0;
-                    if (changed) {
-                        g_hudUf8AssignPublished.clear();   // force re-publish
-                        publishHud_();
-                    }
-                }
-            } else if (s.rfind("cancel", 0) == 0) {
-                reasixty_hudCancelLearn();
-            }
+            hudRunCommand_(s);
         }
         // Touch-to-Learn: a bindable UC1 control was moved while the mode is on
         // → arm a learn for it (same path as a mockup click), so the next
@@ -52636,6 +52713,122 @@ int toggleActionState(int command)
 }
 
 } // anonymous
+
+// ---- the Learn-HUD's web window, for its page (webui/HudBackend.h) -------------
+// Outside the unnamed namespace so the page's model links against them; what
+// they front (hudRunCommand_, the payloads publishHud_ last published,
+// hudWebTick_) is above, at "the Learn-HUD's web window". Main thread only.
+namespace uf8::hudweb {
+
+bool live() { return g_hudWebShown.load(); }
+
+int session() { return g_hudWebSession; }
+
+void command(const std::string& cmd)
+{
+    if (!cmd.empty()) hudRunCommand_(cmd);
+}
+
+void close()
+{
+    uf8::webui::closeHud();
+}
+
+// ⇨ The plug-in a tab's drawer lists is the one publishHud_ named for it, read
+// back and not resolved a second way: "hud_uf8_target" and "hud_uf1_target" on
+// the two device tabs, "hud_target" on the Channel Strip and Bus Comp tabs.
+// ⛔ THE VIRGIN PLUG-IN IS THE TARGET WHILE IT IS BEING BOOTSTRAPPED. hud_target
+// is empty then, on purpose, and "hud_boot" carries its place
+// ("1;<track>;<fx>;<short>"): without it the list refuses to show the very
+// plug-in the banner offers to map (hud-boot-target-must-win).
+const Params& params(const std::string& tab)
+{
+    static Params      s_list;
+    static MediaTrack* s_tr = nullptr;
+    static int         s_fx = -1, s_count = -1;
+    static std::string s_name;
+    auto none = [&]() -> const Params& {
+        if (s_list.has) {
+            const int gen = s_list.gen + 1;
+            s_list = Params{};
+            s_list.gen = gen;
+        }
+        return s_list;
+    };
+    int trN = -1, fx = -1;
+    if (tab == "uf8" || tab == "uf1") {
+        const std::string& raw = (tab == "uf1") ? g_hudUf1TargetPublished : g_hudUf8TargetPublished;
+        if (std::sscanf(raw.c_str(), "%d;%d", &trN, &fx) != 2) return none();
+    } else {
+        int csN = -1, csFx = -1, bcN = -1, bcFx = -1;
+        if (std::sscanf(g_hudTargetPublished.c_str(), "%d;%d;%d;%d", &csN, &csFx, &bcN, &bcFx) == 4) {
+            if (tab == "cs") { trN = csN; fx = csFx; }
+            else             { trN = bcN; fx = bcFx; }
+        }
+        if (trN < 0 || fx < 0) {
+            int bTr = -1, bFx = -1;
+            if (std::sscanf(g_hudBootPublished.c_str(), "1;%d;%d;", &bTr, &bFx) == 2) { trN = bTr; fx = bFx; }
+        }
+    }
+    if (trN < 0 || fx < 0) return none();
+    MediaTrack* tr = (trN == 0) ? GetMasterTrack(nullptr) : GetTrack(nullptr, trN - 1);
+    if (!tr || fx >= TrackFX_GetCount(tr)) return none();
+    // ⛔ The key carries the plug-in, not only its slot: a CS/BC Switch puts
+    // another plug-in on the same track and the same index (g_fxIdentityGen).
+    char nm[512] = {0};
+    TrackFX_GetFXName(tr, fx, nm, sizeof(nm));
+    const int count = TrackFX_GetNumParams(tr, fx);
+    // A rename wins over the factory name, as on the surfaces.
+    std::string shown = fxUserRename_(tr, fx);
+    if (shown.empty()) shown = nm;
+    if (s_list.has && tr == s_tr && fx == s_fx && count == s_count && s_name == nm) {
+        s_list.fxName = shown;
+        return s_list;
+    }
+    s_tr = tr; s_fx = fx; s_count = count; s_name = nm;
+    Params list;
+    list.has    = true;
+    list.gen    = s_list.gen + 1;
+    list.fxName = shown;
+    list.rows.reserve(static_cast<size_t>(count > 0 ? count : 0));
+    for (int p = 0; p < count; ++p) {
+        char pn[256] = {0};
+        TrackFX_GetParamName(tr, fx, p, pn, sizeof(pn));
+        list.rows.push_back({p, pn[0] ? std::string(pn) : ("Param " + std::to_string(p))});
+    }
+    s_list = std::move(list);
+    return s_list;
+}
+
+// The script's own fallback, for the moment the extension has published no
+// LCD: the track last touched, its number and its name, and no third line.
+Lcd lcdFallback()
+{
+    Lcd l;
+    l.has = true;
+    MediaTrack* tr = GetLastTouchedTrack();
+    if (!tr) {
+        l.seg = "--"; l.line1 = "TRACK"; l.line2 = "(no track)";
+        return l;
+    }
+    const int num = static_cast<int>(GetMediaTrackInfo_Value(tr, "IP_TRACKNUMBER"));
+    char nm[256] = {0};
+    GetSetMediaTrackInfo_String(tr, "P_NAME", nm, false);
+    l.line2 = nm;
+    if (num == -1) {
+        l.seg = "M"; l.line1 = "MASTER";
+        if (l.line2.empty()) l.line2 = "Master";
+    } else {
+        char seg[8];
+        snprintf(seg, sizeof(seg), "%03d", num);
+        l.seg = seg; l.line1 = "TRACK";
+        if (l.line2.empty()) l.line2 = "Track " + std::to_string(num);
+    }
+    return l;
+}
+
+} // namespace uf8::hudweb
+// ---- end of the Learn-HUD's web window, for its page ----------------------------
 
 // ---- Solo/Mute button modifier modes (external linkage) ---------------
 // Defined outside the anonymous namespace so UC1Surface.cpp links against

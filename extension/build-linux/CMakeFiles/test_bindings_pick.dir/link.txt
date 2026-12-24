@@ -1,0 +1,1 @@
+/usr/bin/c++ -fsigned-char -O3 -DNDEBUG CMakeFiles/test_bindings_pick.dir/tests/test_bindings_pick.cpp.o -o test_bindings_pick 

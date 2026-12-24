@@ -1,0 +1,44 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>CFBundleName</key>            <string>ORC</string>
+    <key>CFBundleDisplayName</key>     <string>ORC</string>
+    <key>CFBundleExecutable</key>      <string>ORC</string>
+    <key>CFBundleIdentifier</key>      <string>ch.stoersender.orc</string>
+    <key>CFBundlePackageType</key>     <string>APPL</string>
+    <key>CFBundleShortVersionString</key> <string>1.8.3</string>
+    <key>CFBundleVersion</key>         <string>19</string>
+    <key>NSHighResolutionCapable</key> <true/>
+    <!-- Rendered from the wordmark at build time (tools/orc_icon.cpp). -->
+    <key>CFBundleIconFile</key>        <string>ORC</string>
+    <!-- Launch at login needs SMAppService, macOS 13.0 and later. The binary is
+         built for 13.0 as well (-mmacosx-version-min in CMakeLists.txt). -->
+    <key>LSMinimumSystemVersion</key>  <string>13.0</string>
+    <key>NSHumanReadableCopyright</key> <string>© 2026 Frank Acklin</string>
+    <!-- No Dock icon and no menu bar of its own: ORC lives in the status bar.
+         The surface is the instrument, this is the thing that says who holds
+         it. NSApplicationActivationPolicyAccessory in OrcApp.mm says the same
+         for a build run straight out of the build directory. -->
+    <key>LSUIElement</key>             <true/>
+    <!-- Studio Control's window loads ORC's own page over the loopback. -->
+    <key>NSAppTransportSecurity</key>
+    <dict><key>NSAllowsLocalNetworking</key><true/></dict>
+    <!-- .orcext, only in a build with extensions (CMakeLists.txt, ORC_DOCUMENT_TYPES). -->
+    <key>CFBundleDocumentTypes</key>
+    <array><dict>
+        <key>CFBundleTypeName</key>     <string>ORC Extension</string>
+        <key>CFBundleTypeRole</key>     <string>Viewer</string>
+        <key>LSHandlerRank</key>        <string>Owner</string>
+        <key>LSItemContentTypes</key>   <array><string>ch.stoersender.orc.extension</string></array>
+    </dict></array>
+    <key>UTExportedTypeDeclarations</key>
+    <array><dict>
+        <key>UTTypeIdentifier</key>     <string>ch.stoersender.orc.extension</string>
+        <key>UTTypeDescription</key>    <string>ORC Extension</string>
+        <key>UTTypeConformsTo</key>     <array><string>public.data</string></array>
+        <key>UTTypeTagSpecification</key>
+        <dict><key>public.filename-extension</key><array><string>orcext</string></array></dict>
+    </dict></array>
+</dict>
+</plist>

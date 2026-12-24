@@ -1,0 +1,1 @@
+/usr/bin/c++ -fsigned-char -O3 -DNDEBUG CMakeFiles/test_mcp_folder_collapse.dir/tests/test_mcp_folder_collapse.cpp.o -o test_mcp_folder_collapse 

@@ -1,0 +1,46 @@
+{
+	"sources" : 
+	[
+		{
+			"file" : "/Users/stoersender/Documents/dev/Rea-Sixty/extension/build-ext/_deps/orc_luau-subbuild/CMakeFiles/orc_luau-populate"
+		},
+		{
+			"file" : "/Users/stoersender/Documents/dev/Rea-Sixty/extension/build-ext/_deps/orc_luau-subbuild/CMakeFiles/orc_luau-populate.rule"
+		},
+		{
+			"file" : "/Users/stoersender/Documents/dev/Rea-Sixty/extension/build-ext/_deps/orc_luau-subbuild/CMakeFiles/orc_luau-populate-complete.rule"
+		},
+		{
+			"file" : "/Users/stoersender/Documents/dev/Rea-Sixty/extension/build-ext/_deps/orc_luau-subbuild/orc_luau-populate-prefix/src/orc_luau-populate-stamp/orc_luau-populate-build.rule"
+		},
+		{
+			"file" : "/Users/stoersender/Documents/dev/Rea-Sixty/extension/build-ext/_deps/orc_luau-subbuild/orc_luau-populate-prefix/src/orc_luau-populate-stamp/orc_luau-populate-configure.rule"
+		},
+		{
+			"file" : "/Users/stoersender/Documents/dev/Rea-Sixty/extension/build-ext/_deps/orc_luau-subbuild/orc_luau-populate-prefix/src/orc_luau-populate-stamp/orc_luau-populate-download.rule"
+		},
+		{
+			"file" : "/Users/stoersender/Documents/dev/Rea-Sixty/extension/build-ext/_deps/orc_luau-subbuild/orc_luau-populate-prefix/src/orc_luau-populate-stamp/orc_luau-populate-install.rule"
+		},
+		{
+			"file" : "/Users/stoersender/Documents/dev/Rea-Sixty/extension/build-ext/_deps/orc_luau-subbuild/orc_luau-populate-prefix/src/orc_luau-populate-stamp/orc_luau-populate-mkdir.rule"
+		},
+		{
+			"file" : "/Users/stoersender/Documents/dev/Rea-Sixty/extension/build-ext/_deps/orc_luau-subbuild/orc_luau-populate-prefix/src/orc_luau-populate-stamp/orc_luau-populate-patch.rule"
+		},
+		{
+			"file" : "/Users/stoersender/Documents/dev/Rea-Sixty/extension/build-ext/_deps/orc_luau-subbuild/orc_luau-populate-prefix/src/orc_luau-populate-stamp/orc_luau-populate-test.rule"
+		},
+		{
+			"file" : "/Users/stoersender/Documents/dev/Rea-Sixty/extension/build-ext/_deps/orc_luau-subbuild/orc_luau-populate-prefix/src/orc_luau-populate-stamp/orc_luau-populate-update.rule"
+		}
+	],
+	"target" : 
+	{
+		"labels" : 
+		[
+			"orc_luau-populate"
+		],
+		"name" : "orc_luau-populate"
+	}
+}

@@ -1,0 +1,51 @@
+Start testing: Dec 15 13:44 CET
+----------------------------------------------------------
+70/75 Testing: daw_bridge
+70/75 Test: daw_bridge
+Command: "/Users/stoersender/Documents/dev/Rea-Sixty/extension/build-nobridge/test_daw_bridge"
+Directory: /Users/stoersender/Documents/dev/Rea-Sixty/extension/build-nobridge
+"daw_bridge" start time: Dec 15 13:44 CET
+Output:
+----------------------------------------------------------
+[13:44:39.200] DAW: slot 1 connected
+[13:44:39.258] DAW: slot 1 disconnected
+[13:44:39.270] ORC: app part of ch.test.lights connected
+[13:44:39.283] ORC: app part of ch.test.lights connected
+[13:44:39.283] ORC: app part of ch.test.lights disconnected
+[13:44:39.284] ORC: app part of ch.test.lights disconnected
+daw_bridge: all passed
+<end of output>
+Test time =   0.59 sec
+----------------------------------------------------------
+Test Passed.
+"daw_bridge" end time: Dec 15 13:44 CET
+"daw_bridge" time elapsed: 00:00:00
+----------------------------------------------------------
+
+74/75 Testing: daw_check
+74/75 Test: daw_check
+Command: "/bin/sh" "/Users/stoersender/Documents/dev/Rea-Sixty/extension/tests/daw_check.sh" "/Users/stoersender/Documents/dev/Rea-Sixty/extension/build-nobridge/daw_check" "/Users/stoersender/Documents/dev/Rea-Sixty/extension/build-nobridge/daw_sim"
+Directory: /Users/stoersender/Documents/dev/Rea-Sixty/extension/build-nobridge
+"daw_check" start time: Dec 15 13:44 CET
+Output:
+----------------------------------------------------------
+daw_check: waiting 8 s for a client on 127.0.0.1:49931
+[13:44:40.454] DAW: slot 1 connected
+ok    hello: slot 1, "Sim" 1.0
+ok    owns: name, rgb, fader, pan, mute, solo, sel, arm, meter, focus, sends, transport, actions
+ok    8 strip(s) sent
+ok    a fader move from the surface came back
+ok    CUT from the surface came back
+ok    the new window from track 5 was filled
+ok    no line answered with "error"
+ok    no value for a field not in owns
+daw_check: 0 FAIL, 0 WARN
+<end of output>
+Test time =   1.56 sec
+----------------------------------------------------------
+Test Passed.
+"daw_check" end time: Dec 15 13:44 CET
+"daw_check" time elapsed: 00:00:01
+----------------------------------------------------------
+
+End testing: Dec 15 13:44 CET

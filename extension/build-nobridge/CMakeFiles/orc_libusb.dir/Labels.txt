@@ -1,0 +1,13 @@
+# Target labels
+ orc_libusb
+# Source files and their labels
+/Users/stoersender/Documents/dev/Rea-Sixty/extension/build-nobridge/CMakeFiles/orc_libusb
+/Users/stoersender/Documents/dev/Rea-Sixty/extension/build-nobridge/CMakeFiles/orc_libusb.rule
+/Users/stoersender/Documents/dev/Rea-Sixty/extension/build-nobridge/CMakeFiles/orc_libusb-complete.rule
+/Users/stoersender/Documents/dev/Rea-Sixty/extension/build-nobridge/orc-libusb/src/orc_libusb-stamp/orc_libusb-build.rule
+/Users/stoersender/Documents/dev/Rea-Sixty/extension/build-nobridge/orc-libusb/src/orc_libusb-stamp/orc_libusb-configure.rule
+/Users/stoersender/Documents/dev/Rea-Sixty/extension/build-nobridge/orc-libusb/src/orc_libusb-stamp/orc_libusb-download.rule
+/Users/stoersender/Documents/dev/Rea-Sixty/extension/build-nobridge/orc-libusb/src/orc_libusb-stamp/orc_libusb-install.rule
+/Users/stoersender/Documents/dev/Rea-Sixty/extension/build-nobridge/orc-libusb/src/orc_libusb-stamp/orc_libusb-mkdir.rule
+/Users/stoersender/Documents/dev/Rea-Sixty/extension/build-nobridge/orc-libusb/src/orc_libusb-stamp/orc_libusb-patch.rule
+/Users/stoersender/Documents/dev/Rea-Sixty/extension/build-nobridge/orc-libusb/src/orc_libusb-stamp/orc_libusb-update.rule

@@ -1,0 +1,1 @@
+/usr/bin/c++ -fsigned-char -O3 -DNDEBUG CMakeFiles/orcext.dir/tools/orcext.cpp.o CMakeFiles/orcext.dir/orc/ExtPackage.cpp.o CMakeFiles/orcext.dir/orc/ExtManifest.cpp.o CMakeFiles/orcext.dir/orc/ExtPermit.cpp.o CMakeFiles/orcext.dir/src/Sha256.cpp.o -o orcext  -ldl liborc_zlib.a /usr/lib/aarch64-linux-gnu/libusb-1.0.so 

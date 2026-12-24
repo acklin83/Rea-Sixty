@@ -12,6 +12,11 @@
 // (debug_fxl_surface=menu:cs_26) asks a pane to open something once; it is set
 // again when the page connects, because a page that connects shuts what is open.
 //
+// pane "hud": the Learn-HUD's window (look at it with "&view=hud" after the
+// address's "?theme=dark"). Its starts and what it opens once are listed in
+// tools/webui_demo_stubs_hud.cpp: `webui_demo 60 mac hud hud_imgui_view=mockup
+// hud_imgui_params=1 debug_hud=tab:uf8,menu:uf8:0:2`.
+//
 // Prints the address, then every message the page sends. Ends after `seconds`.
 #include "webui/LocalPageServer.h"
 #include "webui/WebUiPages.h"
@@ -28,6 +33,8 @@
 #include "webui_softkeys_js.h"
 #include "webui_fxlearn_css.h"
 #include "webui_fxlearn_js.h"
+#include "webui_hud_css.h"
+#include "webui_hud_js.h"
 #include "webui_index_html.h"
 
 #include <chrono>
@@ -54,6 +61,8 @@ static bool serve(const std::string& name, Asset& a)
     if (name == "softkeys.js")   { a = {"text/javascript; charset=utf-8", b::kWebUiSoftkeysJsBytes, b::kWebUiSoftkeysJsSize}; return true; }
     if (name == "fxlearn.css")   { a = {"text/css; charset=utf-8", b::kWebUiFxlearnCssBytes, b::kWebUiFxlearnCssSize}; return true; }
     if (name == "fxlearn.js")    { a = {"text/javascript; charset=utf-8", b::kWebUiFxlearnJsBytes, b::kWebUiFxlearnJsSize}; return true; }
+    if (name == "hud.css")       { a = {"text/css; charset=utf-8", b::kWebUiHudCssBytes, b::kWebUiHudCssSize}; return true; }
+    if (name == "hud.js")        { a = {"text/javascript; charset=utf-8", b::kWebUiHudJsBytes, b::kWebUiHudJsSize}; return true; }
     if (name == "archivo.woff2") { a = {"font/woff2", b::kWebUiArchivoWoff2Bytes, b::kWebUiArchivoWoff2Size}; return true; }
     return false;
 }

@@ -1,0 +1,1 @@
+/usr/bin/c++ -fsigned-char -O3 -DNDEBUG CMakeFiles/test_ssl_meter.dir/tests/test_ssl_meter.cpp.o CMakeFiles/test_ssl_meter.dir/src/SslMeterProtocol.cpp.o -o test_ssl_meter 

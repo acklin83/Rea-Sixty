@@ -1,0 +1,46 @@
+{
+	"sources" : 
+	[
+		{
+			"file" : "/src/extension/build-linux/_deps/orc_luau-subbuild/CMakeFiles/orc_luau-populate"
+		},
+		{
+			"file" : "/src/extension/build-linux/_deps/orc_luau-subbuild/CMakeFiles/orc_luau-populate.rule"
+		},
+		{
+			"file" : "/src/extension/build-linux/_deps/orc_luau-subbuild/CMakeFiles/orc_luau-populate-complete.rule"
+		},
+		{
+			"file" : "/src/extension/build-linux/_deps/orc_luau-subbuild/orc_luau-populate-prefix/src/orc_luau-populate-stamp/orc_luau-populate-build.rule"
+		},
+		{
+			"file" : "/src/extension/build-linux/_deps/orc_luau-subbuild/orc_luau-populate-prefix/src/orc_luau-populate-stamp/orc_luau-populate-configure.rule"
+		},
+		{
+			"file" : "/src/extension/build-linux/_deps/orc_luau-subbuild/orc_luau-populate-prefix/src/orc_luau-populate-stamp/orc_luau-populate-download.rule"
+		},
+		{
+			"file" : "/src/extension/build-linux/_deps/orc_luau-subbuild/orc_luau-populate-prefix/src/orc_luau-populate-stamp/orc_luau-populate-install.rule"
+		},
+		{
+			"file" : "/src/extension/build-linux/_deps/orc_luau-subbuild/orc_luau-populate-prefix/src/orc_luau-populate-stamp/orc_luau-populate-mkdir.rule"
+		},
+		{
+			"file" : "/src/extension/build-linux/_deps/orc_luau-subbuild/orc_luau-populate-prefix/src/orc_luau-populate-stamp/orc_luau-populate-patch.rule"
+		},
+		{
+			"file" : "/src/extension/build-linux/_deps/orc_luau-subbuild/orc_luau-populate-prefix/src/orc_luau-populate-stamp/orc_luau-populate-test.rule"
+		},
+		{
+			"file" : "/src/extension/build-linux/_deps/orc_luau-subbuild/orc_luau-populate-prefix/src/orc_luau-populate-stamp/orc_luau-populate-update.rule"
+		}
+	],
+	"target" : 
+	{
+		"labels" : 
+		[
+			"orc_luau-populate"
+		],
+		"name" : "orc_luau-populate"
+	}
+}

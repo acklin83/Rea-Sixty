@@ -1,0 +1,1 @@
+/usr/bin/c++ -fsigned-char -O3 -DNDEBUG CMakeFiles/test_project_scoped.dir/tests/test_project_scoped.cpp.o -o test_project_scoped 

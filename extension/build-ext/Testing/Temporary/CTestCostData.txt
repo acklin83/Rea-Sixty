@@ -1,0 +1,26 @@
+orc_settings 2 0.414757
+ext_permissions 2 0.00105621
+ext_package 1 0.144728
+ext_install 2 0.0205365
+ext_market 2 0.356162
+ext_host 0 0
+ext_moved 0 0
+ext_net 0 0
+ext_net_https 0 0
+ext_face 0 0
+ext_example 0 0
+ext_luau_obs_proto 0 0
+ext_luau_dyna 0 0
+ext_luau_hue 0 0
+ext_surfaces 0 0
+---
+ext_host
+ext_moved
+ext_net
+ext_net_https
+ext_face
+ext_example
+ext_luau_obs_proto
+ext_luau_dyna
+ext_luau_hue
+ext_surfaces

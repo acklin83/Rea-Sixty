@@ -1,0 +1,13 @@
+{
+  "id": "ch.stoersender.obs",
+  "name": "OBS",
+  "version": "1.0.1",
+  "api": 1,
+  "minOrc": "2.0.0",
+  "author": "Störsender Studio",
+  "license": "MIT",
+  "main": "main.luau",
+  "permissions": {
+    "net": [ { "host": "user:host", "ports": [ "user:port" ] } ]
+  }
+}

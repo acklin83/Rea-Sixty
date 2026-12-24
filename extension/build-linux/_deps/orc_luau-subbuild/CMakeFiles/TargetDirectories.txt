@@ -1,0 +1,3 @@
+/src/extension/build-linux/_deps/orc_luau-subbuild/CMakeFiles/orc_luau-populate.dir
+/src/extension/build-linux/_deps/orc_luau-subbuild/CMakeFiles/edit_cache.dir
+/src/extension/build-linux/_deps/orc_luau-subbuild/CMakeFiles/rebuild_cache.dir

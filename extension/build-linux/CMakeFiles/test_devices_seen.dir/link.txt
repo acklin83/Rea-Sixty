@@ -1,0 +1,1 @@
+/usr/bin/c++ -fsigned-char -O3 -DNDEBUG CMakeFiles/test_devices_seen.dir/tests/test_devices_seen.cpp.o -o test_devices_seen 

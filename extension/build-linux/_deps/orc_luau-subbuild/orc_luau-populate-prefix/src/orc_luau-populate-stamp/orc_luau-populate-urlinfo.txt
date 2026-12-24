@@ -1,0 +1,3 @@
+repository='external project URL'
+module='https://github.com/luau-lang/luau/archive/refs/tags/0.749.tar.gz'
+tag='SHA256=ba0305786382ea428a79cf6db3a89fef7ae56e129e188cd7d0d791949c21f031'

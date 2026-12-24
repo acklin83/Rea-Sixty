@@ -1,0 +1,1 @@
+/usr/bin/c++ -fsigned-char -O3 -DNDEBUG CMakeFiles/test_surface_sleep.dir/tests/test_surface_sleep.cpp.o CMakeFiles/test_surface_sleep.dir/src/UF1Protocol.cpp.o CMakeFiles/test_surface_sleep.dir/src/Protocol.cpp.o -o test_surface_sleep 

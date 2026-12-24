@@ -1,0 +1,1 @@
+/usr/bin/c++ -O3 -DNDEBUG -arch arm64 -Wl,-search_paths_first -Wl,-headerpad_max_install_names CMakeFiles/test_dynamount.dir/tests/test_dynamount.cpp.o CMakeFiles/test_dynamount.dir/src/DynaMountClient.cpp.o CMakeFiles/test_dynamount.dir/src/DynaMountManager.cpp.o -o test_dynamount

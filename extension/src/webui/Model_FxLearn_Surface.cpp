@@ -97,41 +97,15 @@ bool dialog(Form& f, const FxlSurfaceUi& ui, int which, const std::string& id, c
     return open;
 }
 
-// One of a few, side by side, each with what it says while the pointer rests
-// on it and what a control dragged over it and held opens (webui/fxlearn.js).
-struct SegOption {
-    std::string text, tip, dwell;
-};
+// The shared kinds under the names this file has always called them by.
+using SegOption = FxlSegOption;
 void seg(Form& f, const std::string& id, int v, const std::vector<SegOption>& options, const std::function<void(int)>& set)
 {
-    const int n = static_cast<int>(options.size());
-    f.custom("fxlseg", id.c_str(),
-             [&](Json& o) {
-                 o.kv("v", v).key("options").arr();
-                 for (const SegOption& s : options) o.obj().kv("t", s.text).kv("tip", s.tip).kv("dw", s.dwell).endObj();
-                 o.endArr();
-             },
-             [set, n](const Msg& m) {
-                 const int i = static_cast<int>(m.num);
-                 if (i >= 0 && i < n) set(i);
-             });
+    fxlSeg(f, id, v, options, set);
 }
-
-// The ten colours of a key, each a button: one click sets it.
 void swatches(Form& f, const std::string& id, int current, const std::function<void(int)>& pick)
 {
-    const std::vector<int> colours = bw::ledPalette();
-    const int n = static_cast<int>(colours.size());
-    f.custom("fxlswatches", id.c_str(),
-             [&](Json& o) {
-                 o.kv("v", current).key("colors").arr();
-                 for (const int c : colours) o.num(c & 0xFFFFFF);
-                 o.endArr();
-             },
-             [pick, n](const Msg& m) {
-                 const int i = static_cast<int>(m.num);
-                 if (i >= 0 && i < n) pick(i);
-             });
+    fxlSwatches(f, id, current, pick);
 }
 // Where `rgb` stands among the key colours, -1 = it is none of them.
 int paletteIndex(int rgb)
@@ -142,17 +116,14 @@ int paletteIndex(int rgb)
     return -1;
 }
 
-// The page's keys while this part is shown (webui/fxlearn.js): ESC, Enter
-// where `enter` asks for it, and whether a field has the keyboard.
 void keys(Form& f, const std::string& id, bool listening, bool enter, const std::function<void(const std::string&)>& got)
 {
-    f.custom("fxlkeys", id.c_str(), [&](Json& o) { o.kv("listen", listening).kv("enter", enter); },
-             [got](const Msg& m) { got(m.str); });
+    fxlKeys(f, id, listening, enter, got);
 }
 
 // ── The drawing ──────────────────────────────────────────────────────────────
 
-void writeSurface(Json& o, const bw::Surface& s)
+void writeSurface(Json& o, const bw::Surface& s, const FxlSurfaceLcd* lcd)
 {
     o.kv("dev", kDeviceIds[s.device]).kv("part", s.part);
     o.key("tiles").obj();
@@ -170,8 +141,11 @@ void writeSurface(Json& o, const bw::Surface& s)
         o.key(c.slot.c_str()).obj().kv("fam", c.family).kv("from", c.dragFrom).kv("move", c.dragMove).kv("copy", c.dragCopy).endObj();
     }
     o.endObj().endObj();
-    // What the UC1's two displays show, as in the Bindings pane.
-    o.key("lcd").obj().key("uc1").obj().kv("seg", "001").key("lines").arr().str("MAIN").str("Track Name").str("Stereo Bus").endArr().endObj().endObj();
+    // What the UC1's two displays show: what the caller says, or as in the Bindings pane.
+    o.key("lcd").obj().key("uc1").obj();
+    if (lcd) o.kv("seg", lcd->seg).key("lines").arr().str(lcd->lines[0]).str(lcd->lines[1]).str(lcd->lines[2]).endArr();
+    else     o.kv("seg", "001").key("lines").arr().str("MAIN").str("Track Name").str("Stereo Bus").endArr();
+    o.endObj().endObj();
 }
 
 // A right click on a control: its menu, if it has one right now.
@@ -221,8 +195,7 @@ void surfaceAct(const std::string& p, FxlSurfaceUi& ui, int device, const std::s
 void drawing(Form& f, const std::string& p, FxlSurfaceUi& ui, const bw::Surface& s)
 {
     const int device = s.device;
-    f.custom("fxlsurface", (p + "surf").c_str(), [&s](Json& o) { writeSurface(o, s); },
-             [&p, &ui, device](const Msg& m) { surfaceAct(p, ui, device, m.str); });
+    fxlSurfaceDrawing(f, p + "surf", s, [&p, &ui, device](const std::string& what) { surfaceAct(p, ui, device, what); });
 }
 
 // "Unbind all", which asks first.
@@ -398,25 +371,11 @@ void stepList(Form& f, const std::string& k, const std::string& slot)
     const bw::Steps s = bw::steps(slot);
     if (!s.rows.empty()) {
         f.note("Drag \xE2\x89\xA1 to reorder \xC2\xB7 untick to exclude:");
-        const int n = static_cast<int>(s.rows.size());
-        f.custom("fxlsteps", (k + "steps").c_str(),
-                 [&](Json& o) {
-                     o.key("rows").arr();
-                     for (const bw::StepRow& r : s.rows) o.obj().kv("t", r.text).kv("on", r.enabled).kv("x", r.removable).endObj();
-                     o.endArr();
-                 },
-                 [slot, n](const Msg& m) {
-                     // "t:<line>:<0|1>" ticks, "x:<line>" removes, "m:<from>:<to>" moves.
-                     const std::string& v = m.str;
-                     if (v.size() < 3 || v[1] != ':') return;
-                     const int    a     = std::atoi(v.c_str() + 2);
-                     const size_t colon = v.find(':', 2);
-                     const int    b     = colon == std::string::npos ? -1 : std::atoi(v.c_str() + colon + 1);
-                     if (a < 0 || a >= n) return;
-                     if (v[0] == 't')                           bw::stepSetEnabled(slot, a, b != 0);
-                     else if (v[0] == 'x')                      bw::stepRemove(slot, a);
-                     else if (v[0] == 'm' && b >= 0 && b < n)   bw::stepMove(slot, a, b);
-                 });
+        fxlStepRows(f, k + "steps", s.rows, [slot](char what, int a, int b) {
+            if (what == 't')      bw::stepSetEnabled(slot, a, b != 0);
+            else if (what == 'x') bw::stepRemove(slot, a);
+            else if (what == 'm') bw::stepMove(slot, a, b);
+        });
         if (f.done()) return;
         if (!s.resetLabel.empty()) f.button((k + "stepreset").c_str(), s.resetLabel.c_str(), [slot] { bw::stepReset(slot); });
         if (f.done()) return;
@@ -851,29 +810,11 @@ void curveEditor(Form& f, const std::string& p, FxlSurfaceUi& ui)
         return;
     }
     f.text("Knob travel curve:");
-    const int n = static_cast<int>(c.points.size());
-    f.custom("fxlcurve", (k + "canvas").c_str(),
-             [&](Json& o) {
-                 o.kv("lo", c.endLow).kv("hi", c.endHigh).key("pts").arr();
-                 for (const auto& pt : c.points) o.arr().num(pt.first).num(pt.second).endArr();
-                 o.endArr();
-             },
-             [n](const Msg& m) {
-                 // "a:<across>:<up>" adds, "m:<point>:<across>:<up>" moves, "r:<point>" removes.
-                 const std::string& v = m.str;
-                 if (v.size() < 3 || v[1] != ':') return;
-                 std::vector<double> num;
-                 for (size_t at = 2; at <= v.size();) {
-                     const size_t colon = v.find(':', at);
-                     num.push_back(atof(v.substr(at, colon == std::string::npos ? std::string::npos : colon - at).c_str()));
-                     if (colon == std::string::npos) break;
-                     at = colon + 1;
-                 }
-                 const int point = num.empty() ? -1 : static_cast<int>(num[0]);
-                 if (v[0] == 'a' && num.size() == 2)                                    bw::curveAddPoint(num[0], num[1]);
-                 else if (v[0] == 'm' && num.size() == 3 && point >= 0 && point < n)   bw::curveMovePoint(point, num[1], num[2]);
-                 else if (v[0] == 'r' && num.size() == 1 && point >= 0 && point < n)   bw::curveRemovePoint(point);
-             });
+    fxlCurveCanvas(f, k + "canvas", c, [](char what, int point, double across, double up) {
+        if (what == 'a')      bw::curveAddPoint(across, up);
+        else if (what == 'm') bw::curveMovePoint(point, across, up);
+        else if (what == 'r') bw::curveRemovePoint(point);
+    });
     if (f.done()) return;
     f.button((k + "linear").c_str(), "Linear", [] { bw::curvePreset(0); });
     f.button((k + "log").c_str(), "Log", [] { bw::curvePreset(1); }, /*same*/ true);
@@ -933,6 +874,101 @@ void debugOpenOnce(const std::string& p, FxlSurfaceUi& ui, int device)
 }
 
 } // namespace
+
+// ── What a second window draws too (Model_FxLearn.h) ─────────────────────────
+
+void fxlSeg(Form& f, const std::string& id, int v, const std::vector<FxlSegOption>& options, const std::function<void(int)>& set)
+{
+    const int n = static_cast<int>(options.size());
+    f.custom("fxlseg", id.c_str(),
+             [&](Json& o) {
+                 o.kv("v", v).key("options").arr();
+                 for (const FxlSegOption& s : options) o.obj().kv("t", s.text).kv("tip", s.tip).kv("dw", s.dwell).endObj();
+                 o.endArr();
+             },
+             [set, n](const Msg& m) {
+                 const int i = static_cast<int>(m.num);
+                 if (i >= 0 && i < n) set(i);
+             });
+}
+
+void fxlSwatches(Form& f, const std::string& id, int current, const std::function<void(int)>& pick)
+{
+    const std::vector<int> colours = bw::ledPalette();
+    const int n = static_cast<int>(colours.size());
+    f.custom("fxlswatches", id.c_str(),
+             [&](Json& o) {
+                 o.kv("v", current).key("colors").arr();
+                 for (const int c : colours) o.num(c & 0xFFFFFF);
+                 o.endArr();
+             },
+             [pick, n](const Msg& m) {
+                 const int i = static_cast<int>(m.num);
+                 if (i >= 0 && i < n) pick(i);
+             });
+}
+
+void fxlKeys(Form& f, const std::string& id, bool listening, bool enter, const std::function<void(const std::string&)>& got)
+{
+    f.custom("fxlkeys", id.c_str(), [&](Json& o) { o.kv("listen", listening).kv("enter", enter); },
+             [got](const Msg& m) { got(m.str); });
+}
+
+void fxlSurfaceDrawing(Form& f, const std::string& id, const bw::Surface& s, const std::function<void(const std::string&)>& act,
+                       const FxlSurfaceLcd* lcd)
+{
+    f.custom("fxlsurface", id.c_str(), [&s, lcd](Json& o) { writeSurface(o, s, lcd); }, [act](const Msg& m) { act(m.str); });
+}
+
+void fxlStepRows(Form& f, const std::string& id, const std::vector<bw::StepRow>& rows, const std::function<void(char, int, int)>& act)
+{
+    const int n = static_cast<int>(rows.size());
+    f.custom("fxlsteps", id.c_str(),
+             [&](Json& o) {
+                 o.key("rows").arr();
+                 for (const bw::StepRow& r : rows) o.obj().kv("t", r.text).kv("on", r.enabled).kv("x", r.removable).endObj();
+                 o.endArr();
+             },
+             [act, n](const Msg& m) {
+                 // "t:<line>:<0|1>" ticks, "x:<line>" removes, "m:<from>:<to>" moves.
+                 const std::string& v = m.str;
+                 if (v.size() < 3 || v[1] != ':') return;
+                 const int    a     = std::atoi(v.c_str() + 2);
+                 const size_t colon = v.find(':', 2);
+                 const int    b     = colon == std::string::npos ? -1 : std::atoi(v.c_str() + colon + 1);
+                 if (a < 0 || a >= n) return;
+                 if (v[0] == 't')                           act('t', a, b);
+                 else if (v[0] == 'x')                      act('x', a, -1);
+                 else if (v[0] == 'm' && b >= 0 && b < n)   act('m', a, b);
+             });
+}
+
+void fxlCurveCanvas(Form& f, const std::string& id, const bw::Curve& c, const std::function<void(char, int, double, double)>& act)
+{
+    const int n = static_cast<int>(c.points.size());
+    f.custom("fxlcurve", id.c_str(),
+             [&](Json& o) {
+                 o.kv("lo", c.endLow).kv("hi", c.endHigh).key("pts").arr();
+                 for (const auto& pt : c.points) o.arr().num(pt.first).num(pt.second).endArr();
+                 o.endArr();
+             },
+             [act, n](const Msg& m) {
+                 // "a:<across>:<up>" adds, "m:<point>:<across>:<up>" moves, "r:<point>" removes.
+                 const std::string& v = m.str;
+                 if (v.size() < 3 || v[1] != ':') return;
+                 std::vector<double> num;
+                 for (size_t at = 2; at <= v.size();) {
+                     const size_t colon = v.find(':', at);
+                     num.push_back(atof(v.substr(at, colon == std::string::npos ? std::string::npos : colon - at).c_str()));
+                     if (colon == std::string::npos) break;
+                     at = colon + 1;
+                 }
+                 const int point = num.empty() ? -1 : static_cast<int>(num[0]);
+                 if (v[0] == 'a' && num.size() == 2)                                    act('a', -1, num[0], num[1]);
+                 else if (v[0] == 'm' && num.size() == 3 && point >= 0 && point < n)   act('m', point, num[1], num[2]);
+                 else if (v[0] == 'r' && num.size() == 1 && point >= 0 && point < n)   act('r', point, 0, 0);
+             });
+}
 
 void fxLearnSurfaceWide(Form& f, int device, const std::string& p, FxlSurfaceUi& ui)
 {

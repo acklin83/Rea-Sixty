@@ -1,0 +1,1 @@
+/usr/bin/c++ -fsigned-char -O3 -DNDEBUG CMakeFiles/test_uf8_frames.dir/tests/test_uf8_frames.cpp.o -o test_uf8_frames 

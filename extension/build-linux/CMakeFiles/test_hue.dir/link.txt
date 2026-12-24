@@ -1,0 +1,1 @@
+/usr/bin/c++ -fsigned-char -O3 -DNDEBUG CMakeFiles/test_hue.dir/tests/test_hue.cpp.o CMakeFiles/test_hue.dir/src/HueColor.cpp.o CMakeFiles/test_hue.dir/src/HueClient.cpp.o CMakeFiles/test_hue.dir/src/HueManager.cpp.o CMakeFiles/test_hue.dir/src/linux_http.cpp.o -o test_hue  -ldl 

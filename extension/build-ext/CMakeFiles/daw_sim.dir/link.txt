@@ -1,0 +1,1 @@
+/usr/bin/c++ -O3 -DNDEBUG -arch arm64 -Wl,-search_paths_first -Wl,-headerpad_max_install_names -mmacosx-version-min=13.0 CMakeFiles/daw_sim.dir/tools/daw_sim.cpp.o -o daw_sim

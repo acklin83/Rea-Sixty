@@ -1,0 +1,1 @@
+/usr/bin/c++ -fsigned-char -O3 -DNDEBUG CMakeFiles/test_uf8_fader.dir/tests/test_uf8_fader.cpp.o CMakeFiles/test_uf8_fader.dir/src/Protocol.cpp.o -o test_uf8_fader 

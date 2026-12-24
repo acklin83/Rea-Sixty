@@ -1,0 +1,43 @@
+{
+	"sources" : 
+	[
+		{
+			"file" : "/Users/stoersender/Documents/dev/Rea-Sixty/extension/build-nobridge/CMakeFiles/orc_libusb"
+		},
+		{
+			"file" : "/Users/stoersender/Documents/dev/Rea-Sixty/extension/build-nobridge/CMakeFiles/orc_libusb.rule"
+		},
+		{
+			"file" : "/Users/stoersender/Documents/dev/Rea-Sixty/extension/build-nobridge/CMakeFiles/orc_libusb-complete.rule"
+		},
+		{
+			"file" : "/Users/stoersender/Documents/dev/Rea-Sixty/extension/build-nobridge/orc-libusb/src/orc_libusb-stamp/orc_libusb-build.rule"
+		},
+		{
+			"file" : "/Users/stoersender/Documents/dev/Rea-Sixty/extension/build-nobridge/orc-libusb/src/orc_libusb-stamp/orc_libusb-configure.rule"
+		},
+		{
+			"file" : "/Users/stoersender/Documents/dev/Rea-Sixty/extension/build-nobridge/orc-libusb/src/orc_libusb-stamp/orc_libusb-download.rule"
+		},
+		{
+			"file" : "/Users/stoersender/Documents/dev/Rea-Sixty/extension/build-nobridge/orc-libusb/src/orc_libusb-stamp/orc_libusb-install.rule"
+		},
+		{
+			"file" : "/Users/stoersender/Documents/dev/Rea-Sixty/extension/build-nobridge/orc-libusb/src/orc_libusb-stamp/orc_libusb-mkdir.rule"
+		},
+		{
+			"file" : "/Users/stoersender/Documents/dev/Rea-Sixty/extension/build-nobridge/orc-libusb/src/orc_libusb-stamp/orc_libusb-patch.rule"
+		},
+		{
+			"file" : "/Users/stoersender/Documents/dev/Rea-Sixty/extension/build-nobridge/orc-libusb/src/orc_libusb-stamp/orc_libusb-update.rule"
+		}
+	],
+	"target" : 
+	{
+		"labels" : 
+		[
+			"orc_libusb"
+		],
+		"name" : "orc_libusb"
+	}
+}

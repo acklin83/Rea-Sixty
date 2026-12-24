@@ -1,0 +1,43 @@
+file(REMOVE_RECURSE
+  "CMakeFiles/test_uf8_rme.dir/src/LogPath.cpp.o"
+  "CMakeFiles/test_uf8_rme.dir/src/LogPath.cpp.o.d"
+  "CMakeFiles/test_uf8_rme.dir/src/Protocol.cpp.o"
+  "CMakeFiles/test_uf8_rme.dir/src/Protocol.cpp.o.d"
+  "CMakeFiles/test_uf8_rme.dir/src/RmeFace.cpp.o"
+  "CMakeFiles/test_uf8_rme.dir/src/RmeFace.cpp.o.d"
+  "CMakeFiles/test_uf8_rme.dir/src/RmeInput.cpp.o"
+  "CMakeFiles/test_uf8_rme.dir/src/RmeInput.cpp.o.d"
+  "CMakeFiles/test_uf8_rme.dir/src/RmeManager.cpp.o"
+  "CMakeFiles/test_uf8_rme.dir/src/RmeManager.cpp.o.d"
+  "CMakeFiles/test_uf8_rme.dir/src/RmeNames.cpp.o"
+  "CMakeFiles/test_uf8_rme.dir/src/RmeNames.cpp.o.d"
+  "CMakeFiles/test_uf8_rme.dir/src/RmeOsc.cpp.o"
+  "CMakeFiles/test_uf8_rme.dir/src/RmeOsc.cpp.o.d"
+  "CMakeFiles/test_uf8_rme.dir/src/RmeState.cpp.o"
+  "CMakeFiles/test_uf8_rme.dir/src/RmeState.cpp.o.d"
+  "CMakeFiles/test_uf8_rme.dir/src/RmeStrip.cpp.o"
+  "CMakeFiles/test_uf8_rme.dir/src/RmeStrip.cpp.o.d"
+  "CMakeFiles/test_uf8_rme.dir/src/RmeUf1.cpp.o"
+  "CMakeFiles/test_uf8_rme.dir/src/RmeUf1.cpp.o.d"
+  "CMakeFiles/test_uf8_rme.dir/src/TrackName.cpp.o"
+  "CMakeFiles/test_uf8_rme.dir/src/TrackName.cpp.o.d"
+  "CMakeFiles/test_uf8_rme.dir/src/UF1Protocol.cpp.o"
+  "CMakeFiles/test_uf8_rme.dir/src/UF1Protocol.cpp.o.d"
+  "CMakeFiles/test_uf8_rme.dir/src/Uf1EqCurve.cpp.o"
+  "CMakeFiles/test_uf8_rme.dir/src/Uf1EqCurve.cpp.o.d"
+  "CMakeFiles/test_uf8_rme.dir/src/Uf1Spread.cpp.o"
+  "CMakeFiles/test_uf8_rme.dir/src/Uf1Spread.cpp.o.d"
+  "CMakeFiles/test_uf8_rme.dir/src/Uf1Text.cpp.o"
+  "CMakeFiles/test_uf8_rme.dir/src/Uf1Text.cpp.o.d"
+  "CMakeFiles/test_uf8_rme.dir/src/Uf8Rme.cpp.o"
+  "CMakeFiles/test_uf8_rme.dir/src/Uf8Rme.cpp.o.d"
+  "CMakeFiles/test_uf8_rme.dir/tests/test_uf8_rme.cpp.o"
+  "CMakeFiles/test_uf8_rme.dir/tests/test_uf8_rme.cpp.o.d"
+  "test_uf8_rme"
+  "test_uf8_rme.pdb"
+)
+
+# Per-language clean rules from dependency scanning.
+foreach(lang CXX)
+  include(CMakeFiles/test_uf8_rme.dir/cmake_clean_${lang}.cmake OPTIONAL)
+endforeach()

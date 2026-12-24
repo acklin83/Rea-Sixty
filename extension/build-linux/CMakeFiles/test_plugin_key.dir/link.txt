@@ -1,0 +1,1 @@
+/usr/bin/c++ -fsigned-char -O3 -DNDEBUG CMakeFiles/test_plugin_key.dir/tests/test_plugin_key.cpp.o CMakeFiles/test_plugin_key.dir/src/PluginMap.cpp.o CMakeFiles/test_plugin_key.dir/src/LogPath.cpp.o -o test_plugin_key 

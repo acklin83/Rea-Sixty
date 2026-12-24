@@ -1,0 +1,1 @@
+/usr/bin/c++ -fsigned-char -O3 -DNDEBUG CMakeFiles/test_ext_permissions.dir/tests/test_ext_permissions.cpp.o CMakeFiles/test_ext_permissions.dir/orc/ExtPermit.cpp.o CMakeFiles/test_ext_permissions.dir/orc/ExtManifest.cpp.o CMakeFiles/test_ext_permissions.dir/src/Sha256.cpp.o -o test_ext_permissions  -ldl /usr/lib/aarch64-linux-gnu/libusb-1.0.so 

@@ -1,0 +1,2059 @@
+Start testing: Dec 17 18:30 CET
+----------------------------------------------------------
+79/80 Testing: daw_check
+79/80 Test: daw_check
+Command: "/bin/sh" "/Users/stoersender/Documents/dev/Rea-Sixty/extension/tests/daw_check.sh" "/Users/stoersender/Documents/dev/Rea-Sixty/extension/build-orc2/daw_check" "/Users/stoersender/Documents/dev/Rea-Sixty/extension/build-orc2/daw_sim"
+Directory: /Users/stoersender/Documents/dev/Rea-Sixty/extension/build-orc2
+"daw_check" start time: Dec 17 18:30 CET
+Output:
+----------------------------------------------------------
+daw_check: waiting 8 s for a client on 127.0.0.1:49931
+[18:30:49.912] DAW: slot 1 connected
+ok    hello: slot 1, "Sim" 1.0
+ok    owns: name, rgb, fader, pan, mute, solo, sel, arm, meter, focus, sends, transport, actions, strip
+ok    8 strip(s) sent
+ok    a fader move from the surface came back
+ok    CUT from the surface came back
+ok    the new window from track 5 was filled
+ok    no line answered with "error"
+ok    no value for a field not in owns
+daw_check: 0 FAIL, 0 WARN
+<end of output>
+Test time =   1.40 sec
+----------------------------------------------------------
+Test Passed.
+"daw_check" end time: Dec 17 18:30 CET
+"daw_check" time elapsed: 00:00:01
+----------------------------------------------------------
+
+59/80 Testing: ext_net
+59/80 Test: ext_net
+Command: "/Users/stoersender/Documents/dev/Rea-Sixty/extension/build-orc2/test_ext_net"
+Directory: /Users/stoersender/Documents/dev/Rea-Sixty/extension/build-orc2
+"ext_net" start time: Dec 17 18:30 CET
+Output:
+----------------------------------------------------------
+ext net: https skipped (no ORC_EXT_HTTPS_PORT)
+ext net: all passed
+<end of output>
+Test time =   1.45 sec
+----------------------------------------------------------
+Test Passed.
+"ext_net" end time: Dec 17 18:30 CET
+"ext_net" time elapsed: 00:00:01
+----------------------------------------------------------
+
+60/80 Testing: ext_net_https
+60/80 Test: ext_net_https
+Command: "/opt/homebrew/Frameworks/Python.framework/Versions/3.14/bin/python3.14" "/Users/stoersender/Documents/dev/Rea-Sixty/extension/tests/ext_https.py" "/Users/stoersender/Documents/dev/Rea-Sixty/extension/build-orc2/test_ext_net" "/Users/stoersender/Documents/dev/Rea-Sixty/extension/build-orc2/ext_https_scratch"
+Directory: /Users/stoersender/Documents/dev/Rea-Sixty/extension/build-orc2
+"ext_net_https" start time: Dec 17 18:30 CET
+Output:
+----------------------------------------------------------
+ext net: https checked on port 54037
+ext net: all passed
+<end of output>
+Test time =   2.14 sec
+----------------------------------------------------------
+Test Passed.
+"ext_net_https" end time: Dec 17 18:30 CET
+"ext_net_https" time elapsed: 00:00:02
+----------------------------------------------------------
+
+57/80 Testing: ext_host
+57/80 Test: ext_host
+Command: "/Users/stoersender/Documents/dev/Rea-Sixty/extension/build-orc2/test_ext_host"
+Directory: /Users/stoersender/Documents/dev/Rea-Sixty/extension/build-orc2
+"ext_host" start time: Dec 17 18:30 CET
+Output:
+----------------------------------------------------------
+ext_host: all passed
+<end of output>
+Test time =   1.01 sec
+----------------------------------------------------------
+Test Passed.
+"ext_host" end time: Dec 17 18:30 CET
+"ext_host" time elapsed: 00:00:01
+----------------------------------------------------------
+
+55/80 Testing: orc_settings
+55/80 Test: orc_settings
+Command: "/Users/stoersender/Documents/dev/Rea-Sixty/extension/build-orc2/test_orc_settings"
+Directory: /Users/stoersender/Documents/dev/Rea-Sixty/extension/build-orc2
+"orc_settings" start time: Dec 17 18:30 CET
+Output:
+----------------------------------------------------------
+[18:30:50.893] MoreMe: page on port 54107
+[18:30:50.945] MoreMe: new PIN, phones asked again
+[18:30:51.014] Settings: refused a request from 127.0.0.1
+[18:30:51.014] Settings: refused a request from 127.0.0.1
+[18:30:51.014] Settings: refused a request from 127.0.0.1
+[18:30:51.343] Settings: no page for 0 s, closing the server
+test_orc_settings: ok
+<end of output>
+Test time =   1.21 sec
+----------------------------------------------------------
+Test Passed.
+"orc_settings" end time: Dec 17 18:30 CET
+"orc_settings" time elapsed: 00:00:01
+----------------------------------------------------------
+
+64/80 Testing: ext_market
+64/80 Test: ext_market
+Command: "/Users/stoersender/Documents/dev/Rea-Sixty/extension/build-orc2/test_ext_market" "/Users/stoersender/Documents/dev/Rea-Sixty/extension/build-orc2/ext_market_scratch"
+Directory: /Users/stoersender/Documents/dev/Rea-Sixty/extension/build-orc2
+"ext_market" start time: Dec 17 18:30 CET
+Output:
+----------------------------------------------------------
+ext_market ok
+<end of output>
+Test time =   0.71 sec
+----------------------------------------------------------
+Test Passed.
+"ext_market" end time: Dec 17 18:30 CET
+"ext_market" time elapsed: 00:00:00
+----------------------------------------------------------
+
+66/80 Testing: ext_example
+66/80 Test: ext_example
+Command: "/Users/stoersender/Documents/dev/Rea-Sixty/extension/build-orc2/ext_sim" "/Users/stoersender/Documents/dev/Rea-Sixty/extension/orc/examples/ch.stoersender.example" "/Users/stoersender/Documents/dev/Rea-Sixty/extension/tests/ext_example.sim"
+Directory: /Users/stoersender/Documents/dev/Rea-Sixty/extension/build-orc2
+"ext_example" start time: Dec 17 18:30 CET
+Output:
+----------------------------------------------------------
+  log: started 1.0.0
+ch.stoersender.example 1.0.0: running
+  action reset: All levels to 50%
+  action freeze: Freeze the levels (toggle)
+key   |[--]All  [--]All  [--]All  [  ]     [  ]     [  ]     [  ]     [--]Live 
+name  |Level 1  Level 2  Level 3  Level 4  Level 5  Level 6  Level 7  Level 8  
+value |                                                                        
+ring  |50%      50%      50%      50%      50%      50%      50%      50%      
+meter |||||     ||||     ||||     ||||     ||||     ||||     ||||     ||||     
+SOLO  |--       --       --       --       --       --       --       --       
+CUT   |--       --       --       --       --       --       --       --       
+SEL   |--       --       --       --       --       --       --       --       
+fader |50%      50%      50%      50%      50%      50%      50%      50%      
+line  |50%      50%      50%      50%      50%      50%      50%      50%      
+soft  |All 0    All 50   All 100                                      Live     
+> expect running
+> expect name 1 Level 1
+> expect value 1 50%
+> expect readout 1 50%
+> expect fader 1 50
+> expect softlabel 1 All 0
+> expect softkey 1 dim
+> fader 2 0.25
+key   |[--]All  [--]All  [--]All  [  ]     [  ]     [  ]     [  ]     [--]Live 
+name  |Level 1  Level 2  Level 3  Level 4  Level 5  Level 6  Level 7  Level 8  
+value |                                                                        
+ring  |50%      25%      50%      50%      50%      50%      50%      50%      
+meter |||||     ||       ||||     ||||     ||||     ||||     ||||     ||||     
+SOLO  |--       --       --       --       --       --       --       --       
+CUT   |--       --       --       --       --       --       --       --       
+SEL   |--       --       --       --       --       --       --       --       
+fader |50%      25%      50%      50%      50%      50%      50%      50%      
+line  |50%      25%      50%      50%      50%      50%      50%      50%      
+soft  |All 0    All 50   All 100                                      Live     
+> expect value 2 25%
+> expect fader 2 25
+> vpot 2 5
+key   |[--]All  [--]All  [--]All  [  ]     [  ]     [  ]     [  ]     [--]Live 
+name  |Level 1  Level 2  Level 3  Level 4  Level 5  Level 6  Level 7  Level 8  
+value |                                                                        
+ring  |50%      30%      50%      50%      50%      50%      50%      50%      
+meter |||||     ||       ||||     ||||     ||||     ||||     ||||     ||||     
+SOLO  |--       --       --       --       --       --       --       --       
+CUT   |--       --       --       --       --       --       --       --       
+SEL   |--       --       --       --       --       --       --       --       
+fader |50%      30%      50%      50%      50%      50%      50%      50%      
+line  |50%      30%      50%      50%      50%      50%      50%      50%      
+soft  |All 0    All 50   All 100                                      Live     
+> expect value 2 30%
+> key 3 solo
+key   |[--]All  [--]All  [--]All  [  ]     [  ]     [  ]     [  ]     [--]Live 
+name  |Level 1  Level 2  Level 3  Level 4  Level 5  Level 6  Level 7  Level 8  
+value |                                                                        
+ring  |50%      30%      100%     50%      50%      50%      50%      50%      
+meter |||||     ||       |||||||  ||||     ||||     ||||     ||||     ||||     
+SOLO  |--       --       ##       --       --       --       --       --       
+CUT   |--       --       --       --       --       --       --       --       
+SEL   |--       --       --       --       --       --       --       --       
+fader |50%      30%      100%     50%      50%      50%      50%      50%      
+line  |50%      30%      100%     50%      50%      50%      50%      50%      
+soft  |All 0    All 50   All 100                                      Live     
+> expect value 3 100%
+> expect solo 3 on
+> key 3 cut
+key   |[--]All  [--]All  [--]All  [  ]     [  ]     [  ]     [  ]     [--]Live 
+name  |Level 1  Level 2  Level 3  Level 4  Level 5  Level 6  Level 7  Level 8  
+value |                                                                        
+ring  |50%      30%      0%       50%      50%      50%      50%      50%      
+meter |||||     ||                ||||     ||||     ||||     ||||     ||||     
+SOLO  |--       --       --       --       --       --       --       --       
+CUT   |--       --       ##       --       --       --       --       --       
+SEL   |--       --       --       --       --       --       --       --       
+fader |50%      30%      0%       50%      50%      50%      50%      50%      
+line  |50%      30%      0%       50%      50%      50%      50%      50%      
+soft  |All 0    All 50   All 100                                      Live     
+> expect cut 3 on
+> expect solo 3 dim
+> key 4 sel
+key   |[--]All  [--]All  [--]All  [  ]     [  ]     [  ]     [  ]     [--]Live 
+name  |Level 1  Level 2  Level 3  Level 4  Level 5  Level 6  Level 7  Level 8  
+value |                                                                        
+ring  |50%      30%      0%       50%      50%      50%      50%      50%      
+meter |||||     ||                ||||     ||||     ||||     ||||     ||||     
+SOLO  |--       --       --       --       --       --       --       --       
+CUT   |--       --       ##       --       --       --       --       --       
+SEL   |--       --       --       ##       --       --       --       --       
+fader |50%      30%      0%       50%      50%      50%      50%      50%      
+line  |50%      30%      0%       50%      50%      50%      50%      50%      
+soft  |All 0    All 50   All 100                                      Live     
+> expect sel 4 on
+> key 4 push
+key   |[--]All  [--]All  [--]All  [  ]     [  ]     [  ]     [  ]     [--]Live 
+name  |Level 1  Level 2  Level 3  Level 4  Level 5  Level 6  Level 7  Level 8  
+value |                                                                        
+ring  |50%      30%      0%       50%      50%      50%      50%      50%      
+meter |||||     ||                ||||     ||||     ||||     ||||     ||||     
+SOLO  |--       --       --       --       --       --       --       --       
+CUT   |--       --       ##       --       --       --       --       --       
+SEL   |--       --       --       ##       --       --       --       --       
+fader |50%      30%      0%       50%      50%      50%      50%      50%      
+line  |50%      30%      0%       50%      50%      50%      50%      50%      
+soft  |All 0    All 50   All 100                                      Live     
+> expect value 4 50%
+> soft 3
+key   |[--]All  [--]All  [--]All  [  ]     [  ]     [  ]     [  ]     [--]Live 
+name  |Level 1  Level 2  Level 3  Level 4  Level 5  Level 6  Level 7  Level 8  
+value |                                                                        
+ring  |100%     100%     100%     100%     100%     100%     100%     100%     
+meter ||||||||  |||||||  |||||||  |||||||  |||||||  |||||||  |||||||  |||||||  
+SOLO  |##       ##       ##       ##       ##       ##       ##       ##       
+CUT   |--       --       --       --       --       --       --       --       
+SEL   |--       --       --       ##       --       --       --       --       
+fader |100%     100%     100%     100%     100%     100%     100%     100%     
+line  |100%     100%     100%     100%     100%     100%     100%     100%     
+soft  |All 0    All 50   All 100                                      Live     
+> expect value 8 100%
+> action reset
+key   |[--]All  [--]All  [--]All  [  ]     [  ]     [  ]     [  ]     [--]Live 
+name  |Level 1  Level 2  Level 3  Level 4  Level 5  Level 6  Level 7  Level 8  
+value |                                                                        
+ring  |50%      50%      50%      50%      50%      50%      50%      50%      
+meter |||||     ||||     ||||     ||||     ||||     ||||     ||||     ||||     
+SOLO  |--       --       --       --       --       --       --       --       
+CUT   |--       --       --       --       --       --       --       --       
+SEL   |--       --       --       ##       --       --       --       --       
+fader |50%      50%      50%      50%      50%      50%      50%      50%      
+line  |50%      50%      50%      50%      50%      50%      50%      50%      
+soft  |All 0    All 50   All 100                                      Live     
+> expect value 1 50%
+> expect action freeze off
+> action freeze
+key   |[--]All  [--]All  [--]All  [  ]     [  ]     [  ]     [  ]     [##]Froz 
+name  |Level 1  Level 2  Level 3  Level 4  Level 5  Level 6  Level 7  Level 8  
+value |                                                                        
+ring  |50%      50%      50%      50%      50%      50%      50%      50%      
+meter |||||     ||||     ||||     ||||     ||||     ||||     ||||     ||||     
+SOLO  |--       --       --       --       --       --       --       --       
+CUT   |--       --       --       --       --       --       --       --       
+SEL   |--       --       --       ##       --       --       --       --       
+fader |50%      50%      50%      50%      50%      50%      50%      50%      
+line  |50%      50%      50%      50%      50%      50%      50%      50%      
+soft  |All 0    All 50   All 100                                      Frozen   
+> expect action freeze on
+> expect softkey 8 on
+> expect softlabel 8 Frozen
+> fader 1 0.1
+key   |[--]All  [--]All  [--]All  [  ]     [  ]     [  ]     [  ]     [##]Froz 
+name  |Level 1  Level 2  Level 3  Level 4  Level 5  Level 6  Level 7  Level 8  
+value |                                                                        
+ring  |50%      50%      50%      50%      50%      50%      50%      50%      
+meter |||||     ||||     ||||     ||||     ||||     ||||     ||||     ||||     
+SOLO  |--       --       --       --       --       --       --       --       
+CUT   |--       --       --       --       --       --       --       --       
+SEL   |--       --       --       ##       --       --       --       --       
+fader |50%      50%      50%      50%      50%      50%      50%      50%      
+line  |50%      50%      50%      50%      50%      50%      50%      50%      
+soft  |All 0    All 50   All 100                                      Frozen   
+> expect value 1 50%
+> expect fader 1 50
+> soft 8
+key   |[--]All  [--]All  [--]All  [  ]     [  ]     [  ]     [  ]     [--]Live 
+name  |Level 1  Level 2  Level 3  Level 4  Level 5  Level 6  Level 7  Level 8  
+value |                                                                        
+ring  |50%      50%      50%      50%      50%      50%      50%      50%      
+meter |||||     ||||     ||||     ||||     ||||     ||||     ||||     ||||     
+SOLO  |--       --       --       --       --       --       --       --       
+CUT   |--       --       --       --       --       --       --       --       
+SEL   |--       --       --       ##       --       --       --       --       
+fader |50%      50%      50%      50%      50%      50%      50%      50%      
+line  |50%      50%      50%      50%      50%      50%      50%      50%      
+soft  |All 0    All 50   All 100                                      Live     
+> expect action freeze off
+> expect lamp flip dim
+> button flip
+key   |[--]All  [--]All  [--]All  [  ]     [  ]     [  ]     [  ]     [##]Froz 
+name  |Level 1  Level 2  Level 3  Level 4  Level 5  Level 6  Level 7  Level 8  
+value |                                                                        
+ring  |50%      50%      50%      50%      50%      50%      50%      50%      
+meter |||||     ||||     ||||     ||||     ||||     ||||     ||||     ||||     
+SOLO  |--       --       --       --       --       --       --       --       
+CUT   |--       --       --       --       --       --       --       --       
+SEL   |--       --       --       ##       --       --       --       --       
+fader |50%      50%      50%      50%      50%      50%      50%      50%      
+line  |50%      50%      50%      50%      50%      50%      50%      50%      
+soft  |All 0    All 50   All 100                                      Frozen   
+> expect action freeze on
+> expect lamp flip on
+> button flip
+key   |[--]All  [--]All  [--]All  [  ]     [  ]     [  ]     [  ]     [--]Live 
+name  |Level 1  Level 2  Level 3  Level 4  Level 5  Level 6  Level 7  Level 8  
+value |                                                                        
+ring  |50%      50%      50%      50%      50%      50%      50%      50%      
+meter |||||     ||||     ||||     ||||     ||||     ||||     ||||     ||||     
+SOLO  |--       --       --       --       --       --       --       --       
+CUT   |--       --       --       --       --       --       --       --       
+SEL   |--       --       --       ##       --       --       --       --       
+fader |50%      50%      50%      50%      50%      50%      50%      50%      
+line  |50%      50%      50%      50%      50%      50%      50%      50%      
+soft  |All 0    All 50   All 100                                      Live     
+> expect lamp flip dim
+> channel 10
+key   |[--]All  [--]All  [--]All  [  ]     [  ]     [  ]     [  ]     [--]Live 
+name  |Level 1  Level 2  Level 3  Level 4  Level 5  Level 6  Level 7  Level 8  
+value |                                                                        
+ring  |60%      60%      60%      60%      60%      60%      60%      60%      
+meter |||||     ||||     ||||     ||||     ||||     ||||     ||||     ||||     
+SOLO  |--       --       --       --       --       --       --       --       
+CUT   |--       --       --       --       --       --       --       --       
+SEL   |--       --       --       ##       --       --       --       --       
+fader |60%      60%      60%      60%      60%      60%      60%      60%      
+line  |60%      60%      60%      60%      60%      60%      60%      60%      
+soft  |All 0    All 50   All 100                                      Live     
+> expect value 1 60%
+> expect value 8 60%
+> channel -10
+key   |[--]All  [--]All  [--]All  [  ]     [  ]     [  ]     [  ]     [--]Live 
+name  |Level 1  Level 2  Level 3  Level 4  Level 5  Level 6  Level 7  Level 8  
+value |                                                                        
+ring  |50%      50%      50%      50%      50%      50%      50%      50%      
+meter |||||     ||||     ||||     ||||     ||||     ||||     ||||     ||||     
+SOLO  |--       --       --       --       --       --       --       --       
+CUT   |--       --       --       --       --       --       --       --       
+SEL   |--       --       --       ##       --       --       --       --       
+fader |50%      50%      50%      50%      50%      50%      50%      50%      
+line  |50%      50%      50%      50%      50%      50%      50%      50%      
+soft  |All 0    All 50   All 100                                      Live     
+> expect value 1 50%
+> expect lamp quick1 off
+> set showPercent 0
+key   |[--]All  [--]All  [--]All  [  ]     [  ]     [  ]     [  ]     [--]Live 
+name  |Level 1  Level 2  Level 3  Level 4  Level 5  Level 6  Level 7  Level 8  
+value |                                                                        
+ring  |50%      50%      50%      50%      50%      50%      50%      50%      
+meter |||||     ||||     ||||     ||||     ||||     ||||     ||||     ||||     
+SOLO  |--       --       --       --       --       --       --       --       
+CUT   |--       --       --       --       --       --       --       --       
+SEL   |--       --       --       ##       --       --       --       --       
+fader |50%      50%      50%      50%      50%      50%      50%      50%      
+line  |0.50     0.50     0.50     0.50     0.50     0.50     0.50     0.50     
+soft  |All 0    All 50   All 100                                      Live     
+> expect value 1 0.50
+> expect setting showPercent 0
+> set colour Green
+key   |[--]All  [--]All  [--]All  [  ]     [  ]     [  ]     [  ]     [--]Live 
+name  |Level 1  Level 2  Level 3  Level 4  Level 5  Level 6  Level 7  Level 8  
+value |                                                                        
+ring  |50%      50%      50%      50%      50%      50%      50%      50%      
+meter |||||     ||||     ||||     ||||     ||||     ||||     ||||     ||||     
+SOLO  |--       --       --       --       --       --       --       --       
+CUT   |--       --       --       --       --       --       --       --       
+SEL   |--       --       --       ##       --       --       --       --       
+fader |50%      50%      50%      50%      50%      50%      50%      50%      
+line  |0.50     0.50     0.50     0.50     0.50     0.50     0.50     0.50     
+soft  |All 0    All 50   All 100                                      Live     
+> expect setting colour Green
+> press reset
+key   |[--]All  [--]All  [--]All  [  ]     [  ]     [  ]     [  ]     [--]Live 
+name  |Level 1  Level 2  Level 3  Level 4  Level 5  Level 6  Level 7  Level 8  
+value |                                                                        
+ring  |50%      50%      50%      50%      50%      50%      50%      50%      
+meter |||||     ||||     ||||     ||||     ||||     ||||     ||||     ||||     
+SOLO  |--       --       --       --       --       --       --       --       
+CUT   |--       --       --       --       --       --       --       --       
+SEL   |--       --       --       ##       --       --       --       --       
+fader |50%      50%      50%      50%      50%      50%      50%      50%      
+line  |0.50     0.50     0.50     0.50     0.50     0.50     0.50     0.50     
+soft  |All 0    All 50   All 100                                      Live     
+> wait 600
+key   |[--]All  [--]All  [--]All  [  ]     [  ]     [  ]     [  ]     [--]Live 
+name  |Level 1  Level 2  Level 3  Level 4  Level 5  Level 6  Level 7  Level 8  
+value |                                                                        
+ring  |50%      50%      50%      50%      50%      50%      50%      50%      
+meter |||||     ||||     ||||     ||||     ||||     ||||     ||||     ||||     
+SOLO  |--       --       --       --       --       --       --       --       
+CUT   |--       --       --       --       --       --       --       --       
+SEL   |--       --       --       ##       --       --       --       --       
+fader |50%      50%      50%      50%      50%      50%      50%      50%      
+line  |0.50     0.50     0.50     0.50     0.50     0.50     0.50     0.50     
+soft  |All 0    All 50   All 100                                      Live     
+> expect status average 50%
+> uf1 show
+UF1   | Level 1  50%  50%  50% | Example 1/8 | time 50
+  pot 1 Level 1  50%             soft 1 All 0        dim
+  pot 2 Level 2  50%             soft 2 All 50       dim
+  pot 3 Level 3  50%             soft 3 All 100      dim
+  pot 4 Level 4  50%             soft 4 Live         dim
+> expect uf1 name Level 1
+> expect uf1 title Example
+> expect uf1 subtitle 1/8
+> expect uf1 potname 2 Level 2
+> expect uf1 softlabel 4 Live
+> expect uf1 fader 50
+> uf1 fader 0.25
+UF1   | Level 1  25%  25%  25% | Example 1/8 | time 25
+  pot 1 Level 1  25%             soft 1 All 0        dim
+  pot 2 Level 2  50%             soft 2 All 50       dim
+  pot 3 Level 3  50%             soft 3 All 100      dim
+  pot 4 Level 4  50%             soft 4 Live         dim
+> expect uf1 value 25%
+> expect value 1 0.25
+> uf1 jog 2
+UF1   | Level 3  50%  50%  50% | Example 3/8 | time 50
+  pot 1 Level 1  25%             soft 1 All 0        dim
+  pot 2 Level 2  50%             soft 2 All 50       dim
+  pot 3 Level 3  50%             soft 3 All 100      dim
+  pot 4 Level 4  50%             soft 4 Live         dim
+> expect uf1 name Level 3
+> expect uf1 subtitle 3/8
+> uf1 faderpot 10
+UF1   | Level 3  60%  60%  60% | Example 3/8 | time 60
+  pot 1 Level 1  25%             soft 1 All 0        dim
+  pot 2 Level 2  50%             soft 2 All 50       dim
+  pot 3 Level 3  60%             soft 3 All 100      dim
+  pot 4 Level 4  50%             soft 4 Live         dim
+> expect uf1 readout 60%
+> uf1 vpot 1 5
+UF1   | Level 3  60%  60%  60% | Example 3/8 | time 60
+  pot 1 Level 1  30%             soft 1 All 0        dim
+  pot 2 Level 2  50%             soft 2 All 50       dim
+  pot 3 Level 3  60%             soft 3 All 100      dim
+  pot 4 Level 4  50%             soft 4 Live         dim
+> expect uf1 potvalue 1 30%
+> uf1 button solo
+UF1   | Level 3  100%  100%  100% | Example 3/8 | time 100
+  pot 1 Level 1  30%             soft 1 All 0        dim
+  pot 2 Level 2  50%             soft 2 All 50       dim
+  pot 3 Level 3  100%            soft 3 All 100      dim
+  pot 4 Level 4  50%             soft 4 Live         dim
+> expect uf1 solo on
+> expect uf1 time 100
+> uf1 soft 4
+UF1   | Level 3  100%  100%  100% | Example 3/8 | time 100
+  pot 1 Level 1  30%             soft 1 All 0        dim
+  pot 2 Level 2  50%             soft 2 All 50       dim
+  pot 3 Level 3  100%            soft 3 All 100      dim
+  pot 4 Level 4  50%             soft 4 Frozen       on
+> expect uf1 softlamp 4 on
+> expect uf1 lamp flip on
+> expect action freeze on
+> uf1 button flip
+UF1   | Level 3  100%  100%  100% | Example 3/8 | time 100
+  pot 1 Level 1  30%             soft 1 All 0        dim
+  pot 2 Level 2  50%             soft 2 All 50       dim
+  pot 3 Level 3  100%            soft 3 All 100      dim
+  pot 4 Level 4  50%             soft 4 Live         dim
+> expect action freeze off
+> uf1 channel -3
+UF1   | Level 8  50%  50%  50% | Example 8/8 | time 50
+  pot 1 Level 1  30%             soft 1 All 0        dim
+  pot 2 Level 2  50%             soft 2 All 50       dim
+  pot 3 Level 3  100%            soft 3 All 100      dim
+  pot 4 Level 4  50%             soft 4 Live         dim
+> expect uf1 name Level 8
+> uc1 show
+UC1   | Level 7 < Level 8 > Level 1 | Example | 8 | Level 50% | 
+> expect uc1 title Level 8
+> expect uc1 left Level 7
+> expect uc1 right Level 1
+> expect uc1 number 8
+> expect uc1 readout Level 50%
+> expect uc1 ring level 50
+> uc1 knob level 10
+UC1   | Level 7 < Level 8 > Level 1 | Example | 8 | Level 60% | 
+> expect uc1 readout Level 60%
+> expect uc1 ring level 60
+> uc1 button cut
+UC1   | Level 7 < Level 8 > Level 1 | Example | 8 | Level 0% | 
+> expect uc1 lamp cut on
+> expect uc1 lamp solo dim
+> uc1 knob channel 1
+UC1   | Level 8 < Level 1 > Level 2 | Example | 1 | Level 30% | 
+> expect uc1 title Level 1
+> expect log started 1.0.0
+> expect running
+  log: stopped
+<end of output>
+Test time =   1.03 sec
+----------------------------------------------------------
+Test Passed.
+"ext_example" end time: Dec 17 18:30 CET
+"ext_example" time elapsed: 00:00:01
+----------------------------------------------------------
+
+67/80 Testing: ext_stickypot
+67/80 Test: ext_stickypot
+Command: "/Users/stoersender/Documents/dev/Rea-Sixty/extension/build-orc2/ext_sim" "/Users/stoersender/Documents/dev/Rea-Sixty/extension/orc/examples/ch.stoersender.stickypot" "/Users/stoersender/Documents/dev/Rea-Sixty/extension/tests/ext_stickypot.sim"
+Directory: /Users/stoersender/Documents/dev/Rea-Sixty/extension/build-orc2
+"ext_stickypot" start time: Dec 17 18:30 CET
+Output:
+----------------------------------------------------------
+ext_sim allows its permissions (ORC asks the user):
+  log: started 1.0.0
+  - Reads what the DAW connected to ORC shows and works its faders, keys and transport.
+ch.stoersender.stickypot 1.0.0: running
+key   |[  ]     [  ]     [  ]     [  ]     [  ]     [  ]     [  ]     [--]Pin  
+name  |                                                                        
+value |                                                                        
+ring  |                                                                        
+meter |                                                                        
+SOLO  |--       --       --       --       --       --       --       --       
+CUT   |--       --       --       --       --       --       --       --       
+SEL   |--       --       --       --       --       --       --       --       
+fader |?        ?        ?        ?        ?        ?        ?        ?        
+line  |                                                                        
+soft  |                                                               Pin      
+> expect running
+> daw hello Sim
+key   |[  ]     [  ]     [  ]     [  ]     [  ]     [  ]     [  ]     [--]Pin  
+name  |                                                                        
+value |                                                                        
+ring  |                                                                        
+meter |                                                                        
+SOLO  |--       --       --       --       --       --       --       --       
+CUT   |--       --       --       --       --       --       --       --       
+SEL   |--       --       --       --       --       --       --       --       
+fader |?        ?        ?        ?        ?        ?        ?        ?        
+line  |                                                                        
+soft  |                                                               Pin      
+> daw line {"ev":"ch","strip":0,"id":"t1","name":"Kick","pan":0.5}
+key   |[  ]     [  ]     [  ]     [  ]     [  ]     [  ]     [  ]     [--]Pin  
+name  |Kick                                                                    
+value |                                                                        
+ring  |50%                                                                     
+meter |                                                                        
+SOLO  |--       --       --       --       --       --       --       --       
+CUT   |--       --       --       --       --       --       --       --       
+SEL   |--       --       --       --       --       --       --       --       
+fader |0%       ?        ?        ?        ?        ?        ?        ?        
+line  |                                                                        
+soft  |                                                               Pin      
+> daw line {"ev":"ch","strip":2,"id":"t3","name":"Vox","pan":0.5}
+key   |[  ]     [  ]     [  ]     [  ]     [  ]     [  ]     [  ]     [--]Pin  
+name  |Kick              Vox                                                   
+value |                                                                        
+ring  |50%               50%                                                   
+meter |                                                                        
+SOLO  |--       --       --       --       --       --       --       --       
+CUT   |--       --       --       --       --       --       --       --       
+SEL   |--       --       --       --       --       --       --       --       
+fader |0%       ?        0%       ?        ?        ?        ?        ?        
+line  |                                                                        
+soft  |                                                               Pin      
+> expect name 1 Kick
+> expect name 3 Vox
+> soft 8
+key   |[  ]     [  ]     [  ]     [  ]     [  ]     [  ]     [  ]     [##]Touc 
+name  |Kick              Vox                                                   
+value |                                                                        
+ring  |50%               50%                                                   
+meter |                                                                        
+SOLO  |--       --       --       --       --       --       --       --       
+CUT   |--       --       --       --       --       --       --       --       
+SEL   |--       --       --       --       --       --       --       --       
+fader |0%       ?        0%       ?        ?        ?        ?        ?        
+line  |                                                                        
+soft  |                                                               Touch!   
+> expect softlabel 8 Touch!
+> daw ext {"touched":{"track":"t3","param":7,"name":"Thresh","text":"-12dB","value":0.4}}
+key   |[  ]     [  ]     [  ]     [  ]     [  ]     [  ]     [  ]     [--]Pin  
+name  |Kick              Vox                                                   
+value |                                                                        
+ring  |50%               40%                                                   
+meter |                                                                        
+SOLO  |--       --       --       --       --       --       --       --       
+CUT   |--       --       --       --       --       --       --       --       
+SEL   |--       --       --       --       --       --       --       --       
+fader |0%       ?        0%       ?        ?        ?        ?        ?        
+line  |                  Thresh -                                              
+soft  |                                                               Pin      
+> expect softlabel 8 Pin
+> expect value 3 Thresh -12dB
+> vpot 3 2
+key   |[  ]     [  ]     [  ]     [  ]     [  ]     [  ]     [  ]     [--]Pin  
+name  |Kick              Vox                                                   
+value |                                                                        
+ring  |50%               40%                                                   
+meter |                                                                        
+SOLO  |--       --       --       --       --       --       --       --       
+CUT   |--       --       --       --       --       --       --       --       
+SEL   |--       --       --       --       --       --       --       --       
+fader |0%       ?        0%       ?        ?        ?        ?        ?        
+line  |                  Thresh -                                              
+soft  |                                                               Pin      
+> expect daw sent "turn"
+> vpot 1 3
+key   |[  ]     [  ]     [  ]     [  ]     [  ]     [  ]     [  ]     [--]Pin  
+name  |Kick              Vox                                                   
+value |                                                                        
+ring  |53%               40%                                                   
+meter |                                                                        
+SOLO  |--       --       --       --       --       --       --       --       
+CUT   |--       --       --       --       --       --       --       --       
+SEL   |--       --       --       --       --       --       --       --       
+fader |0%       ?        0%       ?        ?        ?        ?        ?        
+line  |                  Thresh -                                              
+soft  |                                                               Pin      
+> expect daw pan 1 53
+> expect daw pan 3 50
+> daw ext {"value":{"track":"t3","param":7,"text":"-10dB","value":0.5}}
+key   |[  ]     [  ]     [  ]     [  ]     [  ]     [  ]     [  ]     [--]Pin  
+name  |Kick              Vox                                                   
+value |                                                                        
+ring  |53%               50%                                                   
+meter |                                                                        
+SOLO  |--       --       --       --       --       --       --       --       
+CUT   |--       --       --       --       --       --       --       --       
+SEL   |--       --       --       --       --       --       --       --       
+fader |0%       ?        0%       ?        ?        ?        ?        ?        
+line  |                  Thresh -                                              
+soft  |                                                               Pin      
+> expect value 3 Thresh -10dB
+> key 3 push
+key   |[  ]     [  ]     [  ]     [  ]     [  ]     [  ]     [  ]     [--]Pin  
+name  |Kick              Vox                                                   
+value |                                                                        
+ring  |53%               50%                                                   
+meter |                                                                        
+SOLO  |--       --       --       --       --       --       --       --       
+CUT   |--       --       --       --       --       --       --       --       
+SEL   |--       --       --       --       --       --       --       --       
+fader |0%       ?        0%       ?        ?        ?        ?        ?        
+line  |                  Thresh -                                              
+soft  |                                                               Pin      
+> expect daw sent "reset"
+> key 3 push down
+key   |[  ]     [  ]     [  ]     [  ]     [  ]     [  ]     [  ]     [--]Pin  
+name  |Kick              Vox                                                   
+value |                                                                        
+ring  |53%               50%                                                   
+meter |                                                                        
+SOLO  |--       --       --       --       --       --       --       --       
+CUT   |--       --       --       --       --       --       --       --       
+SEL   |--       --       --       --       --       --       --       --       
+fader |0%       ?        0%       ?        ?        ?        ?        ?        
+line  |                  Thresh -                                              
+soft  |                                                               Pin      
+> wait 700
+key   |[  ]     [  ]     [  ]     [  ]     [  ]     [  ]     [  ]     [--]Pin  
+name  |Kick              Vox                                                   
+value |                                                                        
+ring  |53%               50%                                                   
+meter |                                                                        
+SOLO  |--       --       --       --       --       --       --       --       
+CUT   |--       --       --       --       --       --       --       --       
+SEL   |--       --       --       --       --       --       --       --       
+fader |0%       ?        0%       ?        ?        ?        ?        ?        
+line  |                  Thresh -                                              
+soft  |                                                               Pin      
+> key 3 push up
+key   |[  ]     [  ]     [  ]     [  ]     [  ]     [  ]     [  ]     [--]Pin  
+name  |Kick              Vox                                                   
+value |                                                                        
+ring  |53%               50%                                                   
+meter |                                                                        
+SOLO  |--       --       --       --       --       --       --       --       
+CUT   |--       --       --       --       --       --       --       --       
+SEL   |--       --       --       --       --       --       --       --       
+fader |0%       ?        0%       ?        ?        ?        ?        ?        
+line  |                                                                        
+soft  |                                                               Pin      
+> expect value 3 
+> vpot 3 1
+key   |[  ]     [  ]     [  ]     [  ]     [  ]     [  ]     [  ]     [--]Pin  
+name  |Kick              Vox                                                   
+value |                                                                        
+ring  |53%               51%                                                   
+meter |                                                                        
+SOLO  |--       --       --       --       --       --       --       --       
+CUT   |--       --       --       --       --       --       --       --       
+SEL   |--       --       --       --       --       --       --       --       
+fader |0%       ?        0%       ?        ?        ?        ?        ?        
+line  |                                                                        
+soft  |                                                               Pin      
+> expect daw pan 3 51
+  log: stopped
+<end of output>
+Test time =   0.75 sec
+----------------------------------------------------------
+Test Passed.
+"ext_stickypot" end time: Dec 17 18:30 CET
+"ext_stickypot" time elapsed: 00:00:00
+----------------------------------------------------------
+
+28/80 Testing: ws_high_fd
+28/80 Test: ws_high_fd
+Command: "/Users/stoersender/Documents/dev/Rea-Sixty/extension/build-orc2/test_ws_high_fd"
+Directory: /Users/stoersender/Documents/dev/Rea-Sixty/extension/build-orc2
+"ws_high_fd" start time: Dec 17 18:30 CET
+Output:
+----------------------------------------------------------
+ws_high_fd: OK
+<end of output>
+Test time =   0.31 sec
+----------------------------------------------------------
+Test Passed.
+"ws_high_fd" end time: Dec 17 18:30 CET
+"ws_high_fd" time elapsed: 00:00:00
+----------------------------------------------------------
+
+17/80 Testing: softkey_drop
+17/80 Test: softkey_drop
+Command: "/Users/stoersender/Documents/dev/Rea-Sixty/extension/build-orc2/test_softkey_drop"
+Directory: /Users/stoersender/Documents/dev/Rea-Sixty/extension/build-orc2
+"softkey_drop" start time: Dec 17 18:30 CET
+Output:
+----------------------------------------------------------
+softkey_drop: all passed
+<end of output>
+Test time =   0.34 sec
+----------------------------------------------------------
+Test Passed.
+"softkey_drop" end time: Dec 17 18:30 CET
+"softkey_drop" time elapsed: 00:00:00
+----------------------------------------------------------
+
+48/80 Testing: orc_handover
+48/80 Test: orc_handover
+Command: "/Users/stoersender/Documents/dev/Rea-Sixty/extension/build-orc2/test_orc_handover"
+Directory: /Users/stoersender/Documents/dev/Rea-Sixty/extension/build-orc2
+"orc_handover" start time: Dec 17 18:30 CET
+Output:
+----------------------------------------------------------
+replace: 0 failed, 0 torn, 0 not opened, of 4204 reads
+orc_handover: all passed
+<end of output>
+Test time =   0.18 sec
+----------------------------------------------------------
+Test Passed.
+"orc_handover" end time: Dec 17 18:30 CET
+"orc_handover" time elapsed: 00:00:00
+----------------------------------------------------------
+
+21/80 Testing: uf8_enc_keys
+21/80 Test: uf8_enc_keys
+Command: "/Users/stoersender/Documents/dev/Rea-Sixty/extension/build-orc2/test_uf8_enc_keys"
+Directory: /Users/stoersender/Documents/dev/Rea-Sixty/extension/build-orc2
+"uf8_enc_keys" start time: Dec 17 18:30 CET
+Output:
+----------------------------------------------------------
+uf8_enc_keys: all passed
+<end of output>
+Test time =   0.14 sec
+----------------------------------------------------------
+Test Passed.
+"uf8_enc_keys" end time: Dec 17 18:30 CET
+"uf8_enc_keys" time elapsed: 00:00:00
+----------------------------------------------------------
+
+63/80 Testing: ext_install
+63/80 Test: ext_install
+Command: "/Users/stoersender/Documents/dev/Rea-Sixty/extension/build-orc2/test_ext_install" "/Users/stoersender/Documents/dev/Rea-Sixty/extension/build-orc2/ext_install_scratch"
+Directory: /Users/stoersender/Documents/dev/Rea-Sixty/extension/build-orc2
+"ext_install" start time: Dec 17 18:30 CET
+Output:
+----------------------------------------------------------
+ext_install ok
+<end of output>
+Test time =   0.05 sec
+----------------------------------------------------------
+Test Passed.
+"ext_install" end time: Dec 17 18:30 CET
+"ext_install" time elapsed: 00:00:00
+----------------------------------------------------------
+
+65/80 Testing: ext_face
+65/80 Test: ext_face
+Command: "/Users/stoersender/Documents/dev/Rea-Sixty/extension/build-orc2/test_ext_face"
+Directory: /Users/stoersender/Documents/dev/Rea-Sixty/extension/build-orc2
+"ext_face" start time: Dec 17 18:30 CET
+Output:
+----------------------------------------------------------
+ext_face: all passed
+<end of output>
+Test time =   0.26 sec
+----------------------------------------------------------
+Test Passed.
+"ext_face" end time: Dec 17 18:30 CET
+"ext_face" time elapsed: 00:00:00
+----------------------------------------------------------
+
+52/80 Testing: rme_softkeys
+52/80 Test: rme_softkeys
+Command: "/Users/stoersender/Documents/dev/Rea-Sixty/extension/build-orc2/test_rme_softkeys"
+Directory: /Users/stoersender/Documents/dev/Rea-Sixty/extension/build-orc2
+"rme_softkeys" start time: Dec 17 18:30 CET
+Output:
+----------------------------------------------------------
+rme_softkeys: all passed
+<end of output>
+Test time =   0.03 sec
+----------------------------------------------------------
+Test Passed.
+"rme_softkeys" end time: Dec 17 18:30 CET
+"rme_softkeys" time elapsed: 00:00:00
+----------------------------------------------------------
+
+75/80 Testing: daw_bridge
+75/80 Test: daw_bridge
+Command: "/Users/stoersender/Documents/dev/Rea-Sixty/extension/build-orc2/test_daw_bridge"
+Directory: /Users/stoersender/Documents/dev/Rea-Sixty/extension/build-orc2
+"daw_bridge" start time: Dec 17 18:30 CET
+Output:
+----------------------------------------------------------
+[18:30:52.589] DAW: slot 1 connected
+[18:30:52.637] DAW: slot 1 disconnected
+[18:30:52.648] ORC: app part of ch.test.lights connected
+[18:30:52.654] ORC: app part of ch.test.lights connected
+[18:30:52.654] ORC: app part of ch.test.lights disconnected
+[18:30:52.654] ORC: app part of ch.test.lights disconnected
+daw_bridge: all passed
+<end of output>
+Test time =   0.25 sec
+----------------------------------------------------------
+Test Passed.
+"daw_bridge" end time: Dec 17 18:30 CET
+"daw_bridge" time elapsed: 00:00:00
+----------------------------------------------------------
+
+16/80 Testing: midi_cc_bindings
+16/80 Test: midi_cc_bindings
+Command: "/Users/stoersender/Documents/dev/Rea-Sixty/extension/build-orc2/test_midi_cc_bindings"
+Directory: /Users/stoersender/Documents/dev/Rea-Sixty/extension/build-orc2
+"midi_cc_bindings" start time: Dec 17 18:30 CET
+Output:
+----------------------------------------------------------
+midi_cc_bindings: all passed
+<end of output>
+Test time =   0.03 sec
+----------------------------------------------------------
+Test Passed.
+"midi_cc_bindings" end time: Dec 17 18:30 CET
+"midi_cc_bindings" time elapsed: 00:00:00
+----------------------------------------------------------
+
+80/80 Testing: uc1_rme
+80/80 Test: uc1_rme
+Command: "/Users/stoersender/Documents/dev/Rea-Sixty/extension/build-orc2/test_uc1_rme"
+Directory: /Users/stoersender/Documents/dev/Rea-Sixty/extension/build-orc2
+"uc1_rme" start time: Dec 17 18:30 CET
+Output:
+----------------------------------------------------------
+uc1_rme: all passed
+<end of output>
+Test time =   0.01 sec
+----------------------------------------------------------
+Test Passed.
+"uc1_rme" end time: Dec 17 18:30 CET
+"uc1_rme" time elapsed: 00:00:00
+----------------------------------------------------------
+
+22/80 Testing: uf1_jog_user
+22/80 Test: uf1_jog_user
+Command: "/Users/stoersender/Documents/dev/Rea-Sixty/extension/build-orc2/test_uf1_jog_user"
+Directory: /Users/stoersender/Documents/dev/Rea-Sixty/extension/build-orc2
+"uf1_jog_user" start time: Dec 17 18:30 CET
+Output:
+----------------------------------------------------------
+uf1_jog_user: ok
+<end of output>
+Test time =   0.03 sec
+----------------------------------------------------------
+Test Passed.
+"uf1_jog_user" end time: Dec 17 18:30 CET
+"uf1_jog_user" time elapsed: 00:00:00
+----------------------------------------------------------
+
+3/80 Testing: action_sections
+3/80 Test: action_sections
+Command: "/Users/stoersender/Documents/dev/Rea-Sixty/extension/build-orc2/test_action_sections"
+Directory: /Users/stoersender/Documents/dev/Rea-Sixty/extension/build-orc2
+"action_sections" start time: Dec 17 18:30 CET
+Output:
+----------------------------------------------------------
+action_sections: all passed
+<end of output>
+Test time =   0.02 sec
+----------------------------------------------------------
+Test Passed.
+"action_sections" end time: Dec 17 18:30 CET
+"action_sections" time elapsed: 00:00:00
+----------------------------------------------------------
+
+47/80 Testing: orc_keys
+47/80 Test: orc_keys
+Command: "/Users/stoersender/Documents/dev/Rea-Sixty/extension/build-orc2/test_orc_keys"
+Directory: /Users/stoersender/Documents/dev/Rea-Sixty/extension/build-orc2
+"orc_keys" start time: Dec 17 18:30 CET
+Output:
+----------------------------------------------------------
+orc_keys: all passed
+<end of output>
+Test time =   0.01 sec
+----------------------------------------------------------
+Test Passed.
+"orc_keys" end time: Dec 17 18:30 CET
+"orc_keys" time elapsed: 00:00:00
+----------------------------------------------------------
+
+56/80 Testing: uf8_faces
+56/80 Test: uf8_faces
+Command: "/Users/stoersender/Documents/dev/Rea-Sixty/extension/build-orc2/test_uf8_faces"
+Directory: /Users/stoersender/Documents/dev/Rea-Sixty/extension/build-orc2
+"uf8_faces" start time: Dec 17 18:30 CET
+Output:
+----------------------------------------------------------
+uf8_faces: all passed
+<end of output>
+Test time =   0.17 sec
+----------------------------------------------------------
+Test Passed.
+"uf8_faces" end time: Dec 17 18:30 CET
+"uf8_faces" time elapsed: 00:00:00
+----------------------------------------------------------
+
+49/80 Testing: orc_phones
+49/80 Test: orc_phones
+Command: "/Users/stoersender/Documents/dev/Rea-Sixty/extension/build-orc2/test_orc_phones"
+Directory: /Users/stoersender/Documents/dev/Rea-Sixty/extension/build-orc2
+"orc_phones" start time: Dec 17 18:30 CET
+Output:
+----------------------------------------------------------
+test_orc_phones: ok
+<end of output>
+Test time =   0.00 sec
+----------------------------------------------------------
+Test Passed.
+"orc_phones" end time: Dec 17 18:30 CET
+"orc_phones" time elapsed: 00:00:00
+----------------------------------------------------------
+
+18/80 Testing: sidecar_keys
+18/80 Test: sidecar_keys
+Command: "/Users/stoersender/Documents/dev/Rea-Sixty/extension/build-orc2/test_sidecar_keys"
+Directory: /Users/stoersender/Documents/dev/Rea-Sixty/extension/build-orc2
+"sidecar_keys" start time: Dec 17 18:30 CET
+Output:
+----------------------------------------------------------
+sidecar_keys: all passed
+<end of output>
+Test time =   0.01 sec
+----------------------------------------------------------
+Test Passed.
+"sidecar_keys" end time: Dec 17 18:30 CET
+"sidecar_keys" time elapsed: 00:00:00
+----------------------------------------------------------
+
+68/80 Testing: ext_overlays
+68/80 Test: ext_overlays
+Command: "/Users/stoersender/Documents/dev/Rea-Sixty/extension/build-orc2/ext_sim" "/Users/stoersender/Documents/dev/Rea-Sixty/extension/tests/ext_fixtures/ch.test.overlays" "/Users/stoersender/Documents/dev/Rea-Sixty/extension/tests/ext_overlays.sim"
+Directory: /Users/stoersender/Documents/dev/Rea-Sixty/extension/build-orc2
+"ext_overlays" start time: Dec 17 18:30 CET
+Output:
+----------------------------------------------------------
+  log: started 1.0.0
+ch.test.overlays 1.0.0: running
+(no UF8 face)
+> expect running
+> uf1 vpot 2 3
+UF1   |       - |   | time 
+  pot 1                          soft 1              off
+  pot 2 Pin      3               soft 2              off
+  pot 3                          soft 3              off
+  pot 4                          soft 4              off
+> expect uf1 potvalue 2 3
+> expect uf1 potname 2 Pin
+> uf1 vpot 1 5
+  (pot 1 is not the overlay's: it stays with what is under it)
+UF1   |       - |   | time 
+  pot 1                          soft 1              off
+  pot 2 Pin      3               soft 2              off
+  pot 3                          soft 3              off
+  pot 4                          soft 4              off
+> expect uf1 potvalue 2 3
+> uf1 button play
+  log: uf1 play
+UF1   |       - |   | time 
+  pot 1                          soft 1              off
+  pot 2 Pin      3               soft 2              off
+  pot 3                          soft 3              off
+  pot 4                          soft 4              off
+> expect log uf1 play
+> uf1 button stop
+  (stop is not the overlay's: it stays with what is under it)
+UF1   |       - |   | time 
+  pot 1                          soft 1              off
+  pot 2 Pin      3               soft 2              off
+  pot 3                          soft 3              off
+  pot 4                          soft 4              off
+> uc1 knob level 2
+  log: uc1 level 2
+UC1   |  <  >  |  | 0 |  | 
+> expect log uc1 level 2
+> uc1 knob hfGain 1
+  (hfGain is not the overlay's: it stays with what is under it)
+UC1   |  <  >  |  | 0 |  | 
+> uc1 button solo
+  log: uc1 solo
+UC1   |  <  >  |  | 0 |  | 
+> expect log uc1 solo
+> expect uc1 ring level 25
+  log: stopped
+<end of output>
+Test time =   0.03 sec
+----------------------------------------------------------
+Test Passed.
+"ext_overlays" end time: Dec 17 18:30 CET
+"ext_overlays" time elapsed: 00:00:00
+----------------------------------------------------------
+
+69/80 Testing: ext_meter
+69/80 Test: ext_meter
+Command: "/Users/stoersender/Documents/dev/Rea-Sixty/extension/build-orc2/ext_sim" "/Users/stoersender/Documents/dev/Rea-Sixty/extension/tests/ext_fixtures/ch.test.meter" "/Users/stoersender/Documents/dev/Rea-Sixty/extension/tests/ext_meter.sim"
+Directory: /Users/stoersender/Documents/dev/Rea-Sixty/extension/build-orc2
+"ext_meter" start time: Dec 17 18:30 CET
+Output:
+----------------------------------------------------------
+  log: started 1.0.0
+ch.test.meter 1.0.0: running
+(no UF8 face)
+> expect running
+> uf1 show
+UF1   |       - |   | time 
+  meter overview | -1.0 -3.2 -4.0 - - - | rms -12.0/-12.0 peak -3.0/-4.0 hold -120.0/-120.0 | 1 dots
+  pot 1                          soft 1 VIEW         off
+  pot 2                          soft 2              off
+  pot 3                          soft 3              off
+  pot 4                          soft 4              off
+> expect uf1 screen meter
+> expect uf1 meterview overview
+> expect uf1 readout2 -3.2
+> uf1 soft 1
+UF1   |       - |   | time 
+  meter analogue | -1.0 -3.2 -4.0 - - - | vu 0.0/0.0 max -20.0/-20.0
+  pot 1                          soft 1 VIEW         off
+  pot 2                          soft 2              off
+  pot 3                          soft 3              off
+  pot 4                          soft 4              off
+> expect uf1 meterview analogue
+> uf1 soft 1
+UF1   |       - |   | time 
+  meter rta | -1.0 -3.2 -4.0 - - - | -120..0 dB, band 1000 Hz
+  pot 1                          soft 1 VIEW         off
+  pot 2                          soft 2              off
+  pot 3                          soft 3              off
+  pot 4                          soft 4              off
+> expect uf1 meterview rta
+> uf1 soft 1
+UF1   |       - |   | time 
+  meter loudness | -1.0 -3.2 -4.0 - - - | -23.0 LUFS | 2 columns, target -23.0
+  pot 1                          soft 1 VIEW         off
+  pot 2                          soft 2              off
+  pot 3                          soft 3              off
+  pot 4                          soft 4              off
+> expect uf1 meterview loudness
+> expect uf1 softlabel 1 VIEW
+  log: stopped
+<end of output>
+Test time =   0.02 sec
+----------------------------------------------------------
+Test Passed.
+"ext_meter" end time: Dec 17 18:30 CET
+"ext_meter" time elapsed: 00:00:00
+----------------------------------------------------------
+
+29/80 Testing: uf8_rme
+29/80 Test: uf8_rme
+Command: "/Users/stoersender/Documents/dev/Rea-Sixty/extension/build-orc2/test_uf8_rme"
+Directory: /Users/stoersender/Documents/dev/Rea-Sixty/extension/build-orc2
+"uf8_rme" start time: Dec 17 18:30 CET
+Output:
+----------------------------------------------------------
+uf8_rme: all passed
+<end of output>
+Test time =   0.01 sec
+----------------------------------------------------------
+Test Passed.
+"uf8_rme" end time: Dec 17 18:30 CET
+"uf8_rme" time elapsed: 00:00:00
+----------------------------------------------------------
+
+51/80 Testing: rme_input
+51/80 Test: rme_input
+Command: "/Users/stoersender/Documents/dev/Rea-Sixty/extension/build-orc2/test_rme_input"
+Directory: /Users/stoersender/Documents/dev/Rea-Sixty/extension/build-orc2
+"rme_input" start time: Dec 17 18:30 CET
+Output:
+----------------------------------------------------------
+test_rme_input: all good
+<end of output>
+Test time =   0.00 sec
+----------------------------------------------------------
+Test Passed.
+"rme_input" end time: Dec 17 18:30 CET
+"rme_input" time elapsed: 00:00:00
+----------------------------------------------------------
+
+53/80 Testing: rme_face
+53/80 Test: rme_face
+Command: "/Users/stoersender/Documents/dev/Rea-Sixty/extension/build-orc2/test_rme_face"
+Directory: /Users/stoersender/Documents/dev/Rea-Sixty/extension/build-orc2
+"rme_face" start time: Dec 17 18:30 CET
+Output:
+----------------------------------------------------------
+test_rme_face: all good
+<end of output>
+Test time =   0.01 sec
+----------------------------------------------------------
+Test Passed.
+"rme_face" end time: Dec 17 18:30 CET
+"rme_face" time elapsed: 00:00:00
+----------------------------------------------------------
+
+36/80 Testing: mode_settings
+36/80 Test: mode_settings
+Command: "/Users/stoersender/Documents/dev/Rea-Sixty/extension/build-orc2/test_mode_settings"
+Directory: /Users/stoersender/Documents/dev/Rea-Sixty/extension/build-orc2
+"mode_settings" start time: Dec 17 18:30 CET
+Output:
+----------------------------------------------------------
+mode_settings: all passed
+<end of output>
+Test time =   0.02 sec
+----------------------------------------------------------
+Test Passed.
+"mode_settings" end time: Dec 17 18:30 CET
+"mode_settings" time elapsed: 00:00:00
+----------------------------------------------------------
+
+43/80 Testing: plugin_key
+43/80 Test: plugin_key
+Command: "/Users/stoersender/Documents/dev/Rea-Sixty/extension/build-orc2/test_plugin_key"
+Directory: /Users/stoersender/Documents/dev/Rea-Sixty/extension/build-orc2
+"plugin_key" start time: Dec 17 18:30 CET
+Output:
+----------------------------------------------------------
+test_plugin_key: OK
+<end of output>
+Test time =   0.01 sec
+----------------------------------------------------------
+Test Passed.
+"plugin_key" end time: Dec 17 18:30 CET
+"plugin_key" time elapsed: 00:00:00
+----------------------------------------------------------
+
+19/80 Testing: surface_sleep
+19/80 Test: surface_sleep
+Command: "/Users/stoersender/Documents/dev/Rea-Sixty/extension/build-orc2/test_surface_sleep"
+Directory: /Users/stoersender/Documents/dev/Rea-Sixty/extension/build-orc2
+"surface_sleep" start time: Dec 17 18:30 CET
+Output:
+----------------------------------------------------------
+surface_sleep: all passed
+<end of output>
+Test time =   0.00 sec
+----------------------------------------------------------
+Test Passed.
+"surface_sleep" end time: Dec 17 18:30 CET
+"surface_sleep" time elapsed: 00:00:00
+----------------------------------------------------------
+
+45/80 Testing: autolearn_matrix
+45/80 Test: autolearn_matrix
+Command: "/Users/stoersender/Documents/dev/Rea-Sixty/extension/build-orc2/test_autolearn_matrix"
+Directory: /Users/stoersender/Documents/dev/Rea-Sixty/extension/build-orc2
+"autolearn_matrix" start time: Dec 17 18:30 CET
+Output:
+----------------------------------------------------------
+ok    Delta 16: the Sel row is filled
+ok    Delta 16: Sel carries Mono, the first binary stem
+ok    Delta 16: the fader still carries Volume
+ok    Delta 16: all sixteen channels get their Sel
+ok    Delta 16: Mono is not on a V-Pot bank as well
+ok    Delta 16: Trim keeps its V-Pot bank
+ok    a stem actually called Sel keeps the row
+ok    …and Mono stays on its V-Pot bank
+ok    EQ: took the generic path, not the matrix one
+
+all checks passed
+<end of output>
+Test time =   0.00 sec
+----------------------------------------------------------
+Test Passed.
+"autolearn_matrix" end time: Dec 17 18:30 CET
+"autolearn_matrix" time elapsed: 00:00:00
+----------------------------------------------------------
+
+40/80 Testing: ssl_preset_chunk
+40/80 Test: ssl_preset_chunk
+Command: "/Users/stoersender/Documents/dev/Rea-Sixty/extension/build-orc2/test_ssl_preset_chunk"
+Directory: /Users/stoersender/Documents/dev/Rea-Sixty/extension/build-orc2
+"ssl_preset_chunk" start time: Dec 17 18:30 CET
+Output:
+----------------------------------------------------------
+test_ssl_preset_chunk: all passed
+<end of output>
+Test time =   0.00 sec
+----------------------------------------------------------
+Test Passed.
+"ssl_preset_chunk" end time: Dec 17 18:30 CET
+"ssl_preset_chunk" time elapsed: 00:00:00
+----------------------------------------------------------
+
+70/80 Testing: ext_template
+70/80 Test: ext_template
+Command: "/Users/stoersender/Documents/dev/Rea-Sixty/extension/build-orc2/ext_sim" "/Users/stoersender/Documents/dev/Rea-Sixty/extension/orc/extension-template" "/Users/stoersender/Documents/dev/Rea-Sixty/extension/orc/extension-template/tests/basic.sim"
+Directory: /Users/stoersender/Documents/dev/Rea-Sixty/extension/build-orc2
+"ext_template" start time: Dec 17 18:30 CET
+Output:
+----------------------------------------------------------
+  log: started 1.0.0
+com.example.counter 1.0.0: running
+  action reset: Reset the counter
+key   |[--]Rese [  ]     [  ]     [  ]     [  ]     [  ]     [  ]     [  ]     
+name  |Count                                                                   
+value |                                                                        
+ring  |0%                                                                      
+meter |                                                                        
+SOLO  |--       --       --       --       --       --       --       --       
+CUT   |--       --       --       --       --       --       --       --       
+SEL   |--       --       --       --       --       --       --       --       
+fader |?        ?        ?        ?        ?        ?        ?        ?        
+line  |0                                                                       
+soft  |Reset                                                                   
+> expect running
+> expect name 1 Count
+> vpot 1 3
+key   |[--]Rese [  ]     [  ]     [  ]     [  ]     [  ]     [  ]     [  ]     
+name  |Count                                                                   
+value |                                                                        
+ring  |3%                                                                      
+meter |                                                                        
+SOLO  |--       --       --       --       --       --       --       --       
+CUT   |--       --       --       --       --       --       --       --       
+SEL   |--       --       --       --       --       --       --       --       
+fader |?        ?        ?        ?        ?        ?        ?        ?        
+line  |3                                                                       
+soft  |Reset                                                                   
+> expect value 1 3
+> soft 1
+key   |[--]Rese [  ]     [  ]     [  ]     [  ]     [  ]     [  ]     [  ]     
+name  |Count                                                                   
+value |                                                                        
+ring  |0%                                                                      
+meter |                                                                        
+SOLO  |--       --       --       --       --       --       --       --       
+CUT   |--       --       --       --       --       --       --       --       
+SEL   |--       --       --       --       --       --       --       --       
+fader |?        ?        ?        ?        ?        ?        ?        ?        
+line  |0                                                                       
+soft  |Reset                                                                   
+> expect value 1 0
+> vpot 1 2
+key   |[--]Rese [  ]     [  ]     [  ]     [  ]     [  ]     [  ]     [  ]     
+name  |Count                                                                   
+value |                                                                        
+ring  |2%                                                                      
+meter |                                                                        
+SOLO  |--       --       --       --       --       --       --       --       
+CUT   |--       --       --       --       --       --       --       --       
+SEL   |--       --       --       --       --       --       --       --       
+fader |?        ?        ?        ?        ?        ?        ?        ?        
+line  |2                                                                       
+soft  |Reset                                                                   
+> action reset
+key   |[--]Rese [  ]     [  ]     [  ]     [  ]     [  ]     [  ]     [  ]     
+name  |Count                                                                   
+value |                                                                        
+ring  |0%                                                                      
+meter |                                                                        
+SOLO  |--       --       --       --       --       --       --       --       
+CUT   |--       --       --       --       --       --       --       --       
+SEL   |--       --       --       --       --       --       --       --       
+fader |?        ?        ?        ?        ?        ?        ?        ?        
+line  |0                                                                       
+soft  |Reset                                                                   
+> expect value 1 0
+  log: stopped
+<end of output>
+Test time =   0.02 sec
+----------------------------------------------------------
+Test Passed.
+"ext_template" end time: Dec 17 18:30 CET
+"ext_template" time elapsed: 00:00:00
+----------------------------------------------------------
+
+30/80 Testing: bindings_pick
+30/80 Test: bindings_pick
+Command: "/Users/stoersender/Documents/dev/Rea-Sixty/extension/build-orc2/test_bindings_pick"
+Directory: /Users/stoersender/Documents/dev/Rea-Sixty/extension/build-orc2
+"bindings_pick" start time: Dec 17 18:30 CET
+Output:
+----------------------------------------------------------
+test_bindings_pick: all passed
+<end of output>
+Test time =   0.00 sec
+----------------------------------------------------------
+Test Passed.
+"bindings_pick" end time: Dec 17 18:30 CET
+"bindings_pick" time elapsed: 00:00:00
+----------------------------------------------------------
+
+38/80 Testing: obs
+38/80 Test: obs
+Command: "/Users/stoersender/Documents/dev/Rea-Sixty/extension/build-orc2/test_obs"
+Directory: /Users/stoersender/Documents/dev/Rea-Sixty/extension/build-orc2
+"obs" start time: Dec 17 18:30 CET
+Output:
+----------------------------------------------------------
+test_obs: all good
+<end of output>
+Test time =   0.00 sec
+----------------------------------------------------------
+Test Passed.
+"obs" end time: Dec 17 18:30 CET
+"obs" time elapsed: 00:00:00
+----------------------------------------------------------
+
+34/80 Testing: hue
+34/80 Test: hue
+Command: "/Users/stoersender/Documents/dev/Rea-Sixty/extension/build-orc2/test_hue"
+Directory: /Users/stoersender/Documents/dev/Rea-Sixty/extension/build-orc2
+"hue" start time: Dec 17 18:30 CET
+Output:
+----------------------------------------------------------
+test_hue: all good
+<end of output>
+Test time =   0.01 sec
+----------------------------------------------------------
+Test Passed.
+"hue" end time: Dec 17 18:30 CET
+"hue" time elapsed: 00:00:00
+----------------------------------------------------------
+
+4/80 Testing: jog_grid
+4/80 Test: jog_grid
+Command: "/Users/stoersender/Documents/dev/Rea-Sixty/extension/build-orc2/test_jog_grid"
+Directory: /Users/stoersender/Documents/dev/Rea-Sixty/extension/build-orc2
+"jog_grid" start time: Dec 17 18:30 CET
+Output:
+----------------------------------------------------------
+jog grid ok
+<end of output>
+Test time =   0.00 sec
+----------------------------------------------------------
+Test Passed.
+"jog_grid" end time: Dec 17 18:30 CET
+"jog_grid" time elapsed: 00:00:00
+----------------------------------------------------------
+
+35/80 Testing: uf8_mode_views
+35/80 Test: uf8_mode_views
+Command: "/Users/stoersender/Documents/dev/Rea-Sixty/extension/build-orc2/test_uf8_mode_views"
+Directory: /Users/stoersender/Documents/dev/Rea-Sixty/extension/build-orc2
+"uf8_mode_views" start time: Dec 17 18:30 CET
+Output:
+----------------------------------------------------------
+uf8_mode_views: all passed
+<end of output>
+Test time =   0.00 sec
+----------------------------------------------------------
+Test Passed.
+"uf8_mode_views" end time: Dec 17 18:30 CET
+"uf8_mode_views" time elapsed: 00:00:00
+----------------------------------------------------------
+
+62/80 Testing: ext_package
+62/80 Test: ext_package
+Command: "/Users/stoersender/Documents/dev/Rea-Sixty/extension/build-orc2/test_ext_package" "/Users/stoersender/Documents/dev/Rea-Sixty/extension/build-orc2/ext_package_scratch"
+Directory: /Users/stoersender/Documents/dev/Rea-Sixty/extension/build-orc2
+"ext_package" start time: Dec 17 18:30 CET
+Output:
+----------------------------------------------------------
+ext_package ok
+<end of output>
+Test time =   0.00 sec
+----------------------------------------------------------
+Test Passed.
+"ext_package" end time: Dec 17 18:30 CET
+"ext_package" time elapsed: 00:00:00
+----------------------------------------------------------
+
+33/80 Testing: uf1_meter
+33/80 Test: uf1_meter
+Command: "/Users/stoersender/Documents/dev/Rea-Sixty/extension/build-orc2/test_uf1_meter"
+Directory: /Users/stoersender/Documents/dev/Rea-Sixty/extension/build-orc2
+"uf1_meter" start time: Dec 17 18:30 CET
+Output:
+----------------------------------------------------------
+test_uf1_meter: ok
+<end of output>
+Test time =   0.00 sec
+----------------------------------------------------------
+Test Passed.
+"uf1_meter" end time: Dec 17 18:30 CET
+"uf1_meter" time elapsed: 00:00:00
+----------------------------------------------------------
+
+44/80 Testing: param_groups
+44/80 Test: param_groups
+Command: "/Users/stoersender/Documents/dev/Rea-Sixty/extension/build-orc2/test_param_groups"
+Directory: /Users/stoersender/Documents/dev/Rea-Sixty/extension/build-orc2
+"param_groups" start time: Dec 17 18:30 CET
+Output:
+----------------------------------------------------------
+test_param_groups: OK
+<end of output>
+Test time =   0.00 sec
+----------------------------------------------------------
+Test Passed.
+"param_groups" end time: Dec 17 18:30 CET
+"param_groups" time elapsed: 00:00:00
+----------------------------------------------------------
+
+25/80 Testing: uc1_send_queue
+25/80 Test: uc1_send_queue
+Command: "/Users/stoersender/Documents/dev/Rea-Sixty/extension/build-orc2/test_uc1_send_queue"
+Directory: /Users/stoersender/Documents/dev/Rea-Sixty/extension/build-orc2
+"uc1_send_queue" start time: Dec 17 18:30 CET
+Output:
+----------------------------------------------------------
+test_uc1_send_queue: all passed
+<end of output>
+Test time =   0.00 sec
+----------------------------------------------------------
+Test Passed.
+"uc1_send_queue" end time: Dec 17 18:30 CET
+"uc1_send_queue" time elapsed: 00:00:00
+----------------------------------------------------------
+
+9/80 Testing: project_scoped
+9/80 Test: project_scoped
+Command: "/Users/stoersender/Documents/dev/Rea-Sixty/extension/build-orc2/test_project_scoped"
+Directory: /Users/stoersender/Documents/dev/Rea-Sixty/extension/build-orc2
+"project_scoped" start time: Dec 17 18:30 CET
+Output:
+----------------------------------------------------------
+project_scoped: all passed
+<end of output>
+Test time =   0.00 sec
+----------------------------------------------------------
+Test Passed.
+"project_scoped" end time: Dec 17 18:30 CET
+"project_scoped" time elapsed: 00:00:00
+----------------------------------------------------------
+
+14/80 Testing: lane_model
+14/80 Test: lane_model
+Command: "/Users/stoersender/Documents/dev/Rea-Sixty/extension/build-orc2/test_lane_model"
+Directory: /Users/stoersender/Documents/dev/Rea-Sixty/extension/build-orc2
+"lane_model" start time: Dec 17 18:30 CET
+Output:
+----------------------------------------------------------
+lane_model: all passed
+<end of output>
+Test time =   0.00 sec
+----------------------------------------------------------
+Test Passed.
+"lane_model" end time: Dec 17 18:30 CET
+"lane_model" time elapsed: 00:00:00
+----------------------------------------------------------
+
+42/80 Testing: user_catalog_uf1
+42/80 Test: user_catalog_uf1
+Command: "/Users/stoersender/Documents/dev/Rea-Sixty/extension/build-orc2/test_user_catalog_uf1"
+Directory: /Users/stoersender/Documents/dev/Rea-Sixty/extension/build-orc2
+"user_catalog_uf1" start time: Dec 17 18:30 CET
+Output:
+----------------------------------------------------------
+test_user_catalog_uf1: all passed
+<end of output>
+Test time =   0.00 sec
+----------------------------------------------------------
+Test Passed.
+"user_catalog_uf1" end time: Dec 17 18:30 CET
+"user_catalog_uf1" time elapsed: 00:00:00
+----------------------------------------------------------
+
+78/80 Testing: hui_layer
+78/80 Test: hui_layer
+Command: "/Users/stoersender/Documents/dev/Rea-Sixty/extension/build-orc2/test_hui_layer"
+Directory: /Users/stoersender/Documents/dev/Rea-Sixty/extension/build-orc2
+"hui_layer" start time: Dec 17 18:30 CET
+Output:
+----------------------------------------------------------
+test_hui_layer: ok
+<end of output>
+Test time =   0.00 sec
+----------------------------------------------------------
+Test Passed.
+"hui_layer" end time: Dec 17 18:30 CET
+"hui_layer" time elapsed: 00:00:00
+----------------------------------------------------------
+
+27/80 Testing: dynamount
+27/80 Test: dynamount
+Command: "/Users/stoersender/Documents/dev/Rea-Sixty/extension/build-orc2/test_dynamount"
+Directory: /Users/stoersender/Documents/dev/Rea-Sixty/extension/build-orc2
+"dynamount" start time: Dec 17 18:30 CET
+Output:
+----------------------------------------------------------
+test_dynamount: all passed
+<end of output>
+Test time =   0.00 sec
+----------------------------------------------------------
+Test Passed.
+"dynamount" end time: Dec 17 18:30 CET
+"dynamount" time elapsed: 00:00:00
+----------------------------------------------------------
+
+39/80 Testing: ssl_meter
+39/80 Test: ssl_meter
+Command: "/Users/stoersender/Documents/dev/Rea-Sixty/extension/build-orc2/test_ssl_meter"
+Directory: /Users/stoersender/Documents/dev/Rea-Sixty/extension/build-orc2
+"ssl_meter" start time: Dec 17 18:30 CET
+Output:
+----------------------------------------------------------
+test_ssl_meter: all passed
+<end of output>
+Test time =   0.00 sec
+----------------------------------------------------------
+Test Passed.
+"ssl_meter" end time: Dec 17 18:30 CET
+"ssl_meter" time elapsed: 00:00:00
+----------------------------------------------------------
+
+15/80 Testing: midi_cc_layer
+15/80 Test: midi_cc_layer
+Command: "/Users/stoersender/Documents/dev/Rea-Sixty/extension/build-orc2/test_midi_cc_layer"
+Directory: /Users/stoersender/Documents/dev/Rea-Sixty/extension/build-orc2
+"midi_cc_layer" start time: Dec 17 18:30 CET
+Output:
+----------------------------------------------------------
+midi_cc_layer: all passed
+<end of output>
+Test time =   0.00 sec
+----------------------------------------------------------
+Test Passed.
+"midi_cc_layer" end time: Dec 17 18:30 CET
+"midi_cc_layer" time elapsed: 00:00:00
+----------------------------------------------------------
+
+13/80 Testing: selset_bank
+13/80 Test: selset_bank
+Command: "/Users/stoersender/Documents/dev/Rea-Sixty/extension/build-orc2/test_selset_bank"
+Directory: /Users/stoersender/Documents/dev/Rea-Sixty/extension/build-orc2
+"selset_bank" start time: Dec 17 18:30 CET
+Output:
+----------------------------------------------------------
+selset_bank: all passed
+<end of output>
+Test time =   0.00 sec
+----------------------------------------------------------
+Test Passed.
+"selset_bank" end time: Dec 17 18:30 CET
+"selset_bank" time elapsed: 00:00:00
+----------------------------------------------------------
+
+10/80 Testing: ssl_track_identity
+10/80 Test: ssl_track_identity
+Command: "/Users/stoersender/Documents/dev/Rea-Sixty/extension/build-orc2/test_ssl_track_identity"
+Directory: /Users/stoersender/Documents/dev/Rea-Sixty/extension/build-orc2
+"ssl_track_identity" start time: Dec 17 18:30 CET
+Output:
+----------------------------------------------------------
+ssl_track_identity: all passed
+<end of output>
+Test time =   0.00 sec
+----------------------------------------------------------
+Test Passed.
+"ssl_track_identity" end time: Dec 17 18:30 CET
+"ssl_track_identity" time elapsed: 00:00:00
+----------------------------------------------------------
+
+37/80 Testing: mode_sync
+37/80 Test: mode_sync
+Command: "/Users/stoersender/Documents/dev/Rea-Sixty/extension/build-orc2/test_mode_sync"
+Directory: /Users/stoersender/Documents/dev/Rea-Sixty/extension/build-orc2
+"mode_sync" start time: Dec 17 18:30 CET
+Output:
+----------------------------------------------------------
+mode_sync: all passed
+<end of output>
+Test time =   0.00 sec
+----------------------------------------------------------
+Test Passed.
+"mode_sync" end time: Dec 17 18:30 CET
+"mode_sync" time elapsed: 00:00:00
+----------------------------------------------------------
+
+12/80 Testing: vca_spill
+12/80 Test: vca_spill
+Command: "/Users/stoersender/Documents/dev/Rea-Sixty/extension/build-orc2/test_vca_spill"
+Directory: /Users/stoersender/Documents/dev/Rea-Sixty/extension/build-orc2
+"vca_spill" start time: Dec 17 18:30 CET
+Output:
+----------------------------------------------------------
+vca_spill: all passed
+<end of output>
+Test time =   0.00 sec
+----------------------------------------------------------
+Test Passed.
+"vca_spill" end time: Dec 17 18:30 CET
+"vca_spill" time elapsed: 00:00:00
+----------------------------------------------------------
+
+20/80 Testing: encoder_ring
+20/80 Test: encoder_ring
+Command: "/Users/stoersender/Documents/dev/Rea-Sixty/extension/build-orc2/test_encoder_ring"
+Directory: /Users/stoersender/Documents/dev/Rea-Sixty/extension/build-orc2
+"encoder_ring" start time: Dec 17 18:30 CET
+Output:
+----------------------------------------------------------
+encoder_ring: all passed
+<end of output>
+Test time =   0.00 sec
+----------------------------------------------------------
+Test Passed.
+"encoder_ring" end time: Dec 17 18:30 CET
+"encoder_ring" time elapsed: 00:00:00
+----------------------------------------------------------
+
+50/80 Testing: orc_websocket
+50/80 Test: orc_websocket
+Command: "/Users/stoersender/Documents/dev/Rea-Sixty/extension/build-orc2/test_orc_websocket"
+Directory: /Users/stoersender/Documents/dev/Rea-Sixty/extension/build-orc2
+"orc_websocket" start time: Dec 17 18:30 CET
+Output:
+----------------------------------------------------------
+test_orc_websocket: ok
+<end of output>
+Test time =   0.00 sec
+----------------------------------------------------------
+Test Passed.
+"orc_websocket" end time: Dec 17 18:30 CET
+"orc_websocket" time elapsed: 00:00:00
+----------------------------------------------------------
+
+11/80 Testing: mcp_folder_collapse
+11/80 Test: mcp_folder_collapse
+Command: "/Users/stoersender/Documents/dev/Rea-Sixty/extension/build-orc2/test_mcp_folder_collapse"
+Directory: /Users/stoersender/Documents/dev/Rea-Sixty/extension/build-orc2
+"mcp_folder_collapse" start time: Dec 17 18:30 CET
+Output:
+----------------------------------------------------------
+mcp_folder_collapse: all passed
+<end of output>
+Test time =   0.00 sec
+----------------------------------------------------------
+Test Passed.
+"mcp_folder_collapse" end time: Dec 17 18:30 CET
+"mcp_folder_collapse" time elapsed: 00:00:00
+----------------------------------------------------------
+
+74/80 Testing: ext_surfaces
+74/80 Test: ext_surfaces
+Command: "/Users/stoersender/Documents/dev/Rea-Sixty/extension/build-orc2/test_ext_surfaces"
+Directory: /Users/stoersender/Documents/dev/Rea-Sixty/extension/build-orc2
+"ext_surfaces" start time: Dec 17 18:30 CET
+Output:
+----------------------------------------------------------
+ext_surfaces: all passed
+<end of output>
+Test time =   0.20 sec
+----------------------------------------------------------
+Test Passed.
+"ext_surfaces" end time: Dec 17 18:30 CET
+"ext_surfaces" time elapsed: 00:00:00
+----------------------------------------------------------
+
+23/80 Testing: devices_seen
+23/80 Test: devices_seen
+Command: "/Users/stoersender/Documents/dev/Rea-Sixty/extension/build-orc2/test_devices_seen"
+Directory: /Users/stoersender/Documents/dev/Rea-Sixty/extension/build-orc2
+"devices_seen" start time: Dec 17 18:30 CET
+Output:
+----------------------------------------------------------
+devices_seen: ok
+<end of output>
+Test time =   0.00 sec
+----------------------------------------------------------
+Test Passed.
+"devices_seen" end time: Dec 17 18:30 CET
+"devices_seen" time elapsed: 00:00:00
+----------------------------------------------------------
+
+76/80 Testing: mcu_layer
+76/80 Test: mcu_layer
+Command: "/Users/stoersender/Documents/dev/Rea-Sixty/extension/build-orc2/test_mcu_layer"
+Directory: /Users/stoersender/Documents/dev/Rea-Sixty/extension/build-orc2
+"mcu_layer" start time: Dec 17 18:30 CET
+Output:
+----------------------------------------------------------
+mcu_layer: all passed
+<end of output>
+Test time =   0.00 sec
+----------------------------------------------------------
+Test Passed.
+"mcu_layer" end time: Dec 17 18:30 CET
+"mcu_layer" time elapsed: 00:00:00
+----------------------------------------------------------
+
+24/80 Testing: linux_key_mods
+24/80 Test: linux_key_mods
+Command: "/Users/stoersender/Documents/dev/Rea-Sixty/extension/build-orc2/test_linux_key_mods"
+Directory: /Users/stoersender/Documents/dev/Rea-Sixty/extension/build-orc2
+"linux_key_mods" start time: Dec 17 18:30 CET
+Output:
+----------------------------------------------------------
+linux_key_mods: ok
+<end of output>
+Test time =   0.00 sec
+----------------------------------------------------------
+Test Passed.
+"linux_key_mods" end time: Dec 17 18:30 CET
+"linux_key_mods" time elapsed: 00:00:00
+----------------------------------------------------------
+
+7/80 Testing: uf8_fader
+7/80 Test: uf8_fader
+Command: "/Users/stoersender/Documents/dev/Rea-Sixty/extension/build-orc2/test_uf8_fader"
+Directory: /Users/stoersender/Documents/dev/Rea-Sixty/extension/build-orc2
+"uf8_fader" start time: Dec 17 18:30 CET
+Output:
+----------------------------------------------------------
+uf8_fader: all passed
+<end of output>
+Test time =   0.00 sec
+----------------------------------------------------------
+Test Passed.
+"uf8_fader" end time: Dec 17 18:30 CET
+"uf8_fader" time elapsed: 00:00:00
+----------------------------------------------------------
+
+61/80 Testing: ext_permissions
+61/80 Test: ext_permissions
+Command: "/Users/stoersender/Documents/dev/Rea-Sixty/extension/build-orc2/test_ext_permissions"
+Directory: /Users/stoersender/Documents/dev/Rea-Sixty/extension/build-orc2
+"ext_permissions" start time: Dec 17 18:30 CET
+Output:
+----------------------------------------------------------
+ext permissions: all passed
+<end of output>
+Test time =   0.00 sec
+----------------------------------------------------------
+Test Passed.
+"ext_permissions" end time: Dec 17 18:30 CET
+"ext_permissions" time elapsed: 00:00:00
+----------------------------------------------------------
+
+8/80 Testing: uf8_strips
+8/80 Test: uf8_strips
+Command: "/Users/stoersender/Documents/dev/Rea-Sixty/extension/build-orc2/test_uf8_strips"
+Directory: /Users/stoersender/Documents/dev/Rea-Sixty/extension/build-orc2
+"uf8_strips" start time: Dec 17 18:30 CET
+Output:
+----------------------------------------------------------
+uf8_strips: all passed
+<end of output>
+Test time =   0.00 sec
+----------------------------------------------------------
+Test Passed.
+"uf8_strips" end time: Dec 17 18:30 CET
+"uf8_strips" time elapsed: 00:00:00
+----------------------------------------------------------
+
+72/80 Testing: ext_luau_dyna
+72/80 Test: ext_luau_dyna
+Command: "/Users/stoersender/Documents/dev/Rea-Sixty/extension/build-orc2/ext_sim" "--test" "/Users/stoersender/Documents/dev/Rea-Sixty/extension/orc/extensions/ch.stoersender.dynamount" "/Users/stoersender/Documents/dev/Rea-Sixty/extension/tests/ext/dyna.luau"
+Directory: /Users/stoersender/Documents/dev/Rea-Sixty/extension/build-orc2
+"ext_luau_dyna" start time: Dec 17 18:30 CET
+Output:
+----------------------------------------------------------
+  log: started 1.0.1
+  log: dyna: all passed
+/Users/stoersender/Documents/dev/Rea-Sixty/extension/tests/ext/dyna.luau: passed
+  log: stopped
+<end of output>
+Test time =   0.01 sec
+----------------------------------------------------------
+Test Passed.
+"ext_luau_dyna" end time: Dec 17 18:30 CET
+"ext_luau_dyna" time elapsed: 00:00:00
+----------------------------------------------------------
+
+73/80 Testing: ext_luau_hue
+73/80 Test: ext_luau_hue
+Command: "/Users/stoersender/Documents/dev/Rea-Sixty/extension/build-orc2/ext_sim" "--test" "/Users/stoersender/Documents/dev/Rea-Sixty/extension/orc/extensions/ch.stoersender.hue" "/Users/stoersender/Documents/dev/Rea-Sixty/extension/tests/ext/hue.luau"
+Directory: /Users/stoersender/Documents/dev/Rea-Sixty/extension/build-orc2
+"ext_luau_hue" start time: Dec 17 18:30 CET
+Output:
+----------------------------------------------------------
+  log: started 1.0.1
+  log: hue: all passed
+/Users/stoersender/Documents/dev/Rea-Sixty/extension/tests/ext/hue.luau: passed
+  log: stopped
+<end of output>
+Test time =   0.01 sec
+----------------------------------------------------------
+Test Passed.
+"ext_luau_hue" end time: Dec 17 18:30 CET
+"ext_luau_hue" time elapsed: 00:00:00
+----------------------------------------------------------
+
+71/80 Testing: ext_luau_obs_proto
+71/80 Test: ext_luau_obs_proto
+Command: "/Users/stoersender/Documents/dev/Rea-Sixty/extension/build-orc2/ext_sim" "--test" "/Users/stoersender/Documents/dev/Rea-Sixty/extension/orc/extensions/ch.stoersender.obs" "/Users/stoersender/Documents/dev/Rea-Sixty/extension/tests/ext/obs_proto.luau"
+Directory: /Users/stoersender/Documents/dev/Rea-Sixty/extension/build-orc2
+"ext_luau_obs_proto" start time: Dec 17 18:30 CET
+Output:
+----------------------------------------------------------
+  log: started 1.0.1
+  log: obs proto: all passed
+/Users/stoersender/Documents/dev/Rea-Sixty/extension/tests/ext/obs_proto.luau: passed
+  log: stopped
+<end of output>
+Test time =   0.01 sec
+----------------------------------------------------------
+Test Passed.
+"ext_luau_obs_proto" end time: Dec 17 18:30 CET
+"ext_luau_obs_proto" time elapsed: 00:00:00
+----------------------------------------------------------
+
+5/80 Testing: uf8_units
+5/80 Test: uf8_units
+Command: "/Users/stoersender/Documents/dev/Rea-Sixty/extension/build-orc2/test_uf8_units"
+Directory: /Users/stoersender/Documents/dev/Rea-Sixty/extension/build-orc2
+"uf8_units" start time: Dec 17 18:30 CET
+Output:
+----------------------------------------------------------
+uf8_units: all passed
+<end of output>
+Test time =   0.00 sec
+----------------------------------------------------------
+Test Passed.
+"uf8_units" end time: Dec 17 18:30 CET
+"uf8_units" time elapsed: 00:00:00
+----------------------------------------------------------
+
+32/80 Testing: uf1_eq
+32/80 Test: uf1_eq
+Command: "/Users/stoersender/Documents/dev/Rea-Sixty/extension/build-orc2/test_uf1_eq"
+Directory: /Users/stoersender/Documents/dev/Rea-Sixty/extension/build-orc2
+"uf1_eq" start time: Dec 17 18:30 CET
+Output:
+----------------------------------------------------------
+test_uf1_eq: all checks passed
+<end of output>
+Test time =   0.00 sec
+----------------------------------------------------------
+Test Passed.
+"uf1_eq" end time: Dec 17 18:30 CET
+"uf1_eq" time elapsed: 00:00:00
+----------------------------------------------------------
+
+6/80 Testing: uf8_frames
+6/80 Test: uf8_frames
+Command: "/Users/stoersender/Documents/dev/Rea-Sixty/extension/build-orc2/test_uf8_frames"
+Directory: /Users/stoersender/Documents/dev/Rea-Sixty/extension/build-orc2
+"uf8_frames" start time: Dec 17 18:30 CET
+Output:
+----------------------------------------------------------
+uf8_frames: all passed
+<end of output>
+Test time =   0.00 sec
+----------------------------------------------------------
+Test Passed.
+"uf8_frames" end time: Dec 17 18:30 CET
+"uf8_frames" time elapsed: 00:00:00
+----------------------------------------------------------
+
+1/80 Testing: protocol
+1/80 Test: protocol
+Command: "/Users/stoersender/Documents/dev/Rea-Sixty/extension/build-orc2/test_protocol"
+Directory: /Users/stoersender/Documents/dev/Rea-Sixty/extension/build-orc2
+"protocol" start time: Dec 17 18:30 CET
+Output:
+----------------------------------------------------------
+OK — all checks passed
+<end of output>
+Test time =   0.00 sec
+----------------------------------------------------------
+Test Passed.
+"protocol" end time: Dec 17 18:30 CET
+"protocol" time elapsed: 00:00:00
+----------------------------------------------------------
+
+31/80 Testing: orc_paint
+31/80 Test: orc_paint
+Command: "/Users/stoersender/Documents/dev/Rea-Sixty/extension/build-orc2/test_orc_paint"
+Directory: /Users/stoersender/Documents/dev/Rea-Sixty/extension/build-orc2
+"orc_paint" start time: Dec 17 18:30 CET
+Output:
+----------------------------------------------------------
+test_orc_paint: all checks passed
+<end of output>
+Test time =   0.00 sec
+----------------------------------------------------------
+Test Passed.
+"orc_paint" end time: Dec 17 18:30 CET
+"orc_paint" time elapsed: 00:00:00
+----------------------------------------------------------
+
+77/80 Testing: daw_ump
+77/80 Test: daw_ump
+Command: "/Users/stoersender/Documents/dev/Rea-Sixty/extension/build-orc2/test_daw_ump"
+Directory: /Users/stoersender/Documents/dev/Rea-Sixty/extension/build-orc2
+"daw_ump" start time: Dec 17 18:30 CET
+Output:
+----------------------------------------------------------
+test_daw_ump: ok
+<end of output>
+Test time =   0.00 sec
+----------------------------------------------------------
+Test Passed.
+"daw_ump" end time: Dec 17 18:30 CET
+"daw_ump" time elapsed: 00:00:00
+----------------------------------------------------------
+
+26/80 Testing: uc1_protocol
+26/80 Test: uc1_protocol
+Command: "/Users/stoersender/Documents/dev/Rea-Sixty/extension/build-orc2/test_uc1_protocol"
+Directory: /Users/stoersender/Documents/dev/Rea-Sixty/extension/build-orc2
+"uc1_protocol" start time: Dec 17 18:30 CET
+Output:
+----------------------------------------------------------
+all UC1 protocol tests passed
+<end of output>
+Test time =   0.00 sec
+----------------------------------------------------------
+Test Passed.
+"uc1_protocol" end time: Dec 17 18:30 CET
+"uc1_protocol" time elapsed: 00:00:00
+----------------------------------------------------------
+
+58/80 Testing: ext_moved
+58/80 Test: ext_moved
+Command: "/Users/stoersender/Documents/dev/Rea-Sixty/extension/build-orc2/test_ext_moved"
+Directory: /Users/stoersender/Documents/dev/Rea-Sixty/extension/build-orc2
+"ext_moved" start time: Dec 17 18:30 CET
+Output:
+----------------------------------------------------------
+ext_moved: all passed
+<end of output>
+Test time =   5.71 sec
+----------------------------------------------------------
+Test Passed.
+"ext_moved" end time: Dec 17 18:30 CET
+"ext_moved" time elapsed: 00:00:05
+----------------------------------------------------------
+
+41/80 Testing: sslcore_fd_reclaim
+41/80 Test: sslcore_fd_reclaim
+Command: "/Users/stoersender/Documents/dev/Rea-Sixty/extension/build-orc2/test_sslcore_fd_reclaim"
+Directory: /Users/stoersender/Documents/dev/Rea-Sixty/extension/build-orc2
+"sslcore_fd_reclaim" start time: Dec 17 18:30 CET
+Output:
+----------------------------------------------------------
+sslcore fd reclaim
+  impersonator running                                 ok
+  connect                                              ok
+  dirty close reclaims the worker's sockets            ok  12 -> 12
+  200 connect/kill cycles do not grow the fd table     ok  base 12 -> 12
+  worker survives a connection flood                   ok
+  flood is fully reclaimed afterwards                  ok
+  could push descriptors past FD_SETSIZE               ok  highest 1210
+  connect on a high descriptor                         ok  our end fd 1211
+  a client past FD_SETSIZE is GREETED                  ok  54 bytes back
+  worker still running afterwards                      ok
+all good
+<end of output>
+Test time =   6.05 sec
+----------------------------------------------------------
+Test Passed.
+"sslcore_fd_reclaim" end time: Dec 17 18:30 CET
+"sslcore_fd_reclaim" time elapsed: 00:00:06
+----------------------------------------------------------
+
+2/80 Testing: press_mode
+2/80 Test: press_mode
+Command: "/Users/stoersender/Documents/dev/Rea-Sixty/extension/build-orc2/test_press_mode"
+Directory: /Users/stoersender/Documents/dev/Rea-Sixty/extension/build-orc2
+"press_mode" start time: Dec 17 18:30 CET
+Output:
+----------------------------------------------------------
+press mode ok
+<end of output>
+Test time =  13.06 sec
+----------------------------------------------------------
+Test Passed.
+"press_mode" end time: Dec 17 18:31 CET
+"press_mode" time elapsed: 00:00:13
+----------------------------------------------------------
+
+54/80 Testing: orc_phones_server
+54/80 Test: orc_phones_server
+Command: "/Users/stoersender/Documents/dev/Rea-Sixty/extension/build-orc2/test_orc_phones_server"
+Directory: /Users/stoersender/Documents/dev/Rea-Sixty/extension/build-orc2
+"orc_phones_server" start time: Dec 17 18:30 CET
+Output:
+----------------------------------------------------------
+[18:30:48.904] MoreMe: page on port 54026
+[18:30:48.969] MoreMe: its setup page refused for 127.0.0.1
+[18:30:48.969] MoreMe: its setup page refused for 127.0.0.1
+[18:30:50.488] MoreMe: wrong PIN from 127.0.0.1
+[18:30:50.895] MoreMe: TotalMix shows 1 inputs, 0 playbacks
+[18:30:55.531] MoreMe: TotalMix shows 0 inputs, 0 playbacks
+[18:30:57.162] MoreMe: TotalMix shows 1 inputs, 0 playbacks
+[18:31:00.837] MoreMe: TotalMix shows 2 inputs, 0 playbacks
+[18:31:02.078] MoreMe: new PIN, phones asked again
+[18:31:02.797] MoreMe: page on port 54542
+test_orc_phones_server: ok
+<end of output>
+Test time =  18.87 sec
+----------------------------------------------------------
+Test Passed.
+"orc_phones_server" end time: Dec 17 18:31 CET
+"orc_phones_server" time elapsed: 00:00:18
+----------------------------------------------------------
+
+46/80 Testing: rme_osc
+46/80 Test: rme_osc
+Command: "/Users/stoersender/Documents/dev/Rea-Sixty/extension/build-orc2/test_rme_osc"
+Directory: /Users/stoersender/Documents/dev/Rea-Sixty/extension/build-orc2
+"rme_osc" start time: Dec 17 18:30 CET
+Output:
+----------------------------------------------------------
+test_rme_osc: all checks passed
+<end of output>
+Test time =  20.26 sec
+----------------------------------------------------------
+Test Passed.
+"rme_osc" end time: Dec 17 18:31 CET
+"rme_osc" time elapsed: 00:00:20
+----------------------------------------------------------
+
+End testing: Dec 17 18:31 CET

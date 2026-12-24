@@ -1,0 +1,14 @@
+{
+  "id": "ch.stoersender.dynamount",
+  "name": "DynaMount",
+  "version": "1.0.0",
+  "api": 1,
+  "minOrc": "1.8.3",
+  "author": "Störsender Studio",
+  "license": "MIT",
+  "main": "main.luau",
+  "surfaces": [ "uf8" ],
+  "permissions": {
+    "net": [ { "host": "user:mounts.ip", "ports": [ 80, 5000 ] } ]
+  }
+}

@@ -1,0 +1,1 @@
+/usr/bin/c++ -fsigned-char -O3 -DNDEBUG CMakeFiles/test_ws_high_fd.dir/tests/test_ws_high_fd.cpp.o CMakeFiles/test_ws_high_fd.dir/src/WsClient.cpp.o CMakeFiles/test_ws_high_fd.dir/src/Sha256.cpp.o -o test_ws_high_fd 

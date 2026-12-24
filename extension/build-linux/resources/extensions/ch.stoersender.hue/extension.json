@@ -1,0 +1,14 @@
+{
+  "id": "ch.stoersender.hue",
+  "name": "Hue",
+  "version": "1.0.1",
+  "api": 1,
+  "minOrc": "2.0.0",
+  "author": "Störsender Studio",
+  "license": "MIT",
+  "main": "main.luau",
+  "surfaces": [ "uf8" ],
+  "permissions": {
+    "net": [ { "host": "user:ip", "ports": [ 443 ] }, { "host": "discovery.meethue.com", "ports": [ 443 ] } ]
+  }
+}

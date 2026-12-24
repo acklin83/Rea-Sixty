@@ -1,0 +1,2 @@
+/usr/bin/ar qc liborc_zlib.a CMakeFiles/orc_zlib.dir/vendor/WDL/WDL/zlib/adler32.c.o CMakeFiles/orc_zlib.dir/vendor/WDL/WDL/zlib/crc32.c.o CMakeFiles/orc_zlib.dir/vendor/WDL/WDL/zlib/deflate.c.o CMakeFiles/orc_zlib.dir/vendor/WDL/WDL/zlib/inffast.c.o CMakeFiles/orc_zlib.dir/vendor/WDL/WDL/zlib/inflate.c.o CMakeFiles/orc_zlib.dir/vendor/WDL/WDL/zlib/inftrees.c.o CMakeFiles/orc_zlib.dir/vendor/WDL/WDL/zlib/trees.c.o CMakeFiles/orc_zlib.dir/vendor/WDL/WDL/zlib/zutil.c.o
+/usr/bin/ranlib liborc_zlib.a

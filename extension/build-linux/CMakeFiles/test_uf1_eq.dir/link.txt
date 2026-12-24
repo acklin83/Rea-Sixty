@@ -1,0 +1,1 @@
+/usr/bin/c++ -fsigned-char -O3 -DNDEBUG CMakeFiles/test_uf1_eq.dir/tests/test_uf1_eq.cpp.o CMakeFiles/test_uf1_eq.dir/src/Uf1EqCurve.cpp.o -o test_uf1_eq 

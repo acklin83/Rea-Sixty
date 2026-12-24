@@ -1,0 +1,12 @@
+# This is a generated file and its contents are an internal implementation detail.
+# The download step will be re-executed if anything in this file changes.
+# No other meaning or use of this file is supported.
+
+method=url
+command=/opt/homebrew/bin/cmake;-DCMAKE_MESSAGE_LOG_LEVEL=VERBOSE;-P;/Users/stoersender/Documents/dev/Rea-Sixty/extension/build-nobridge/orc-libusb/src/orc_libusb-stamp/download-orc_libusb.cmake;COMMAND;/opt/homebrew/bin/cmake;-DCMAKE_MESSAGE_LOG_LEVEL=VERBOSE;-P;/Users/stoersender/Documents/dev/Rea-Sixty/extension/build-nobridge/orc-libusb/src/orc_libusb-stamp/verify-orc_libusb.cmake;COMMAND;/opt/homebrew/bin/cmake;-DCMAKE_MESSAGE_LOG_LEVEL=VERBOSE;-P;/Users/stoersender/Documents/dev/Rea-Sixty/extension/build-nobridge/orc-libusb/src/orc_libusb-stamp/extract-orc_libusb.cmake
+source_dir=/Users/stoersender/Documents/dev/Rea-Sixty/extension/build-nobridge/orc-libusb/src/orc_libusb
+work_dir=/Users/stoersender/Documents/dev/Rea-Sixty/extension/build-nobridge/orc-libusb/src
+url(s)=https://github.com/libusb/libusb/releases/download/v1.0.30/libusb-1.0.30.tar.bz2
+hash=SHA256=fea36f34f9156400209595e300840767ab1a385ede1dc7ee893015aea9c6dbaf
+      no_extract=
+

@@ -1,0 +1,1 @@
+cmd='<SOURCE_DIR>/configure;--prefix=<INSTALL_DIR>;--disable-dependency-tracking;--disable-static;CFLAGS=-arch arm64 -arch x86_64 -mmacosx-version-min=13.0 -O2;LDFLAGS=-arch arm64 -arch x86_64 -mmacosx-version-min=13.0 -O2'

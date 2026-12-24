@@ -1,0 +1,1 @@
+/usr/bin/c++ -fsigned-char -O3 -DNDEBUG CMakeFiles/uf8_color_test.dir/tools/uf8_color_test.cpp.o CMakeFiles/uf8_color_test.dir/src/Protocol.cpp.o -o uf8_color_test  /usr/lib/aarch64-linux-gnu/libusb-1.0.so 

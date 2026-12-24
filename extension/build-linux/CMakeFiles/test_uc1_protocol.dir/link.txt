@@ -1,0 +1,1 @@
+/usr/bin/c++ -fsigned-char -O3 -DNDEBUG CMakeFiles/test_uc1_protocol.dir/tests/test_uc1_protocol.cpp.o CMakeFiles/test_uc1_protocol.dir/src/UC1Protocol.cpp.o -o test_uc1_protocol 

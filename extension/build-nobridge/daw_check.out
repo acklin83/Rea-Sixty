@@ -1,0 +1,11 @@
+daw_check: waiting 8 s for a client on 127.0.0.1:49931
+[13:44:40.454] DAW: slot 1 connected
+ok    hello: slot 1, "Sim" 1.0
+ok    owns: name, rgb, fader, pan, mute, solo, sel, arm, meter, focus, sends, transport, actions
+ok    8 strip(s) sent
+ok    a fader move from the surface came back
+ok    CUT from the surface came back
+ok    the new window from track 5 was filled
+ok    no line answered with "error"
+ok    no value for a field not in owns
+daw_check: 0 FAIL, 0 WARN

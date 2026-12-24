@@ -1,0 +1,2009 @@
+<!doctype html>
+<html lang="en"><head>
+<meta charset="utf-8" />
+<meta name="apple-mobile-web-app-capable" content="yes" />
+<meta name="mobile-web-app-capable" content="yes" />
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+<meta name="theme-color" content="#0D0D0D" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1, user-scalable=0, viewport-fit=cover" />
+<title>MoreMe</title>
+<!-- Filled in by ORC as it serves the page (orc/PhonesServer.cpp). -->
+<meta name="moreme-studio" content="">
+<meta name="moreme-version" content="">
+<meta name="moreme-performer" content="">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;700&family=Inter+Tight:wght@700;900&display=swap" rel="stylesheet">
+<style>
+:root{
+  --bg:#0D0D0D; --bg2:#161616; --bg3:#1f1f1f;
+  --fg:#FFFFFF; --fg2:#A8A8A8; --fg3:#666;
+  --accent:#0099FF; --accent2:#0077cc;
+  --red:#690000; --red2:#a00000;
+  --yellow:#f0c000;
+  --green:#3fcf6a;
+  --rad:14px;
+}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent;touch-action:manipulation}
+html,body{margin:0;background:var(--bg);color:var(--fg);font-family:'Inter',system-ui,sans-serif;font-size:16px;overscroll-behavior:none;user-select:none;-webkit-user-select:none;-webkit-text-size-adjust:100%;text-size-adjust:100%}
+html{height:100%}
+body{
+  height:100vh;height:100dvh;
+  display:flex;flex-direction:column;
+  overflow:hidden;
+  touch-action:none;
+  padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+}
+
+/* HEADER */
+.head{flex:none;display:flex;align-items:center;justify-content:space-between;padding:14px 16px 10px;background:var(--bg);z-index:10}
+.brand{font-family:'Inter Tight',sans-serif;font-weight:900;font-style:italic;letter-spacing:-0.02em;font-size:20px;display:flex;align-items:center;gap:8px}
+.brand .dot{width:10px;height:10px;border-radius:50%;background:var(--green);box-shadow:0 0 8px var(--green);transition:background .2s,box-shadow .2s}
+.brand .dot.off{background:var(--red2);box-shadow:0 0 8px var(--red2)}
+.brand .lo,#intro h1 .lo{color:var(--red)}
+.head .who{font-size:16px;color:var(--fg);font-weight:700;text-align:right;line-height:1.2}
+.gear{background:none;border:none;color:var(--fg2);font-size:22px;padding:6px 10px;cursor:pointer}
+
+/* CARDS */
+.wrap{flex:1;min-height:0;overflow-y:auto;-webkit-overflow-scrolling:touch;touch-action:pan-y;padding:0 12px 24px;max-width:680px;width:100%;margin:0 auto}
+.card{background:var(--bg2);border-radius:var(--rad);padding:14px 14px 10px;margin-bottom:10px;position:relative;overflow:hidden}
+.card.master{background:linear-gradient(180deg,#1a2233 0%,var(--bg2) 100%);border:1px solid #223040}
+.card .row1{display:flex;align-items:baseline;justify-content:space-between;margin-bottom:8px;gap:8px;min-height:22px}
+.card .name{font-weight:700;font-size:16px;letter-spacing:-0.01em;flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.card.master .name{font-family:'Inter Tight',sans-serif;font-weight:900;font-style:italic;font-size:16px;letter-spacing:0.05em;text-transform:uppercase;color:var(--mix,var(--accent))}
+.card .db{font-variant-numeric:tabular-nums;font-size:16px;color:var(--fg2);font-weight:500;min-width:70px;text-align:right}
+.card .db.hot{color:var(--yellow)}
+.card .db.clip{color:var(--red2)}
+
+/* FADER */
+.fader{position:relative;height:42px;background:var(--bg3);border-radius:21px;touch-action:manipulation;cursor:pointer;margin-bottom:6px}
+.fader .fill{position:absolute;left:0;top:0;bottom:0;background:linear-gradient(90deg,var(--accent2),var(--accent));border-radius:21px;width:0;pointer-events:none}
+.fader .thumb{position:absolute;top:50%;width:36px;height:36px;border-radius:50%;background:#fff;transform:translate(-50%,-50%);left:0;box-shadow:0 2px 10px rgba(0,0,0,0.4);pointer-events:none;border:2px solid #ddd}
+.fader .nick{position:absolute;top:50%;width:2px;height:14px;background:rgba(255,255,255,0.35);transform:translate(-50%,-50%);pointer-events:none}
+.fader.muted .fill{filter:grayscale(1) brightness(0.5)}
+/* A CHANNEL GROUP: one full fader, its members thinner below it when opened. */
+/* Drawn, not a text arrow: that one was too small and too pale to find (Frank 04.11.2026). */
+.gtoggle{background:none;border:none;padding:0;width:20px;height:28px;display:flex;align-items:center;justify-content:flex-start;cursor:pointer;flex:none;touch-action:manipulation}
+.gtoggle::before{content:'';width:0;height:0;border-style:solid;border-width:7px 0 7px 11px;border-color:transparent transparent transparent var(--fg);transition:transform .12s}
+.card.group.open .gtoggle::before{transform:rotate(90deg)}
+.card.thin{margin-left:16px;padding:6px 12px 7px;margin-bottom:6px}
+/* ⛔ Under the id: #mix.wide .card sets display and won't give way to a class alone. */
+#mix .card.thin.closed{display:none}
+.card.thin .row1{margin-bottom:3px;min-height:0}
+.card.thin .name,.card.thin .db{font-size:13px}
+.card.thin .name{font-weight:600}
+.card.thin .fader{height:24px;border-radius:12px;margin-bottom:4px}
+.card.thin .fader .fill{border-radius:12px}
+.card.thin .fader .thumb{width:22px;height:22px}
+.card.thin .fader .nick{height:10px}
+.card.thin .ctrl{gap:6px}
+.card.thin .pan{height:20px}
+.card.thin .pan .pthumb{width:14px;height:14px}
+.card.thin .btn{width:32px;height:26px;border-radius:8px;font-size:13px}
+/* Strips: thinner, and the same 0 dB height as their neighbours. */
+#mix .card.thin .tick{display:none}
+#mix.wide .card.thin{flex:0 0 70px;margin-left:0;padding:12px 4px 10px;margin-bottom:0}
+#mix.wide .card.thin .row1{min-height:42px;justify-content:flex-start}
+#mix.wide .card.thin .fader{width:40px;height:auto;border-radius:0;margin:8px auto}
+#mix.wide .card.thin .fader .thumb{width:36px;height:18px;border-radius:4px}
+#mix.wide .card.thin .btn{width:100%;height:30px}
+#mix.wide .gtoggle{position:absolute;top:0;left:0;width:30px;height:44px;padding-left:3px;z-index:2}
+#mix.wide .card.group .name{padding-left:8px}
+@media (max-height:500px){
+  #mix.wide .gtoggle{height:36px}
+  #mix.wide .card.thin{flex:0 0 92px;padding:5px}
+  #mix.wide .card.thin .row1{min-height:0}
+  #mix.wide .card.thin .fader{width:26px;margin:9px 0}
+  #mix.wide .card.thin .fader .thumb{width:26px;height:16px}
+}
+/* A muted card folds to one line in the list only. ⛔ A strip stays as it is: mute
+   must not move a fader, and undoing these rules strip by strip missed the thin ones. */
+#mix:not(.wide) .card.muted{padding:6px 14px}
+#mix:not(.wide) .card.muted .row1{margin-bottom:0;min-height:46px;align-items:center;padding-right:54px}
+#mix:not(.wide) .card.muted .fader,#mix:not(.wide) .card.muted .pan,#mix:not(.wide) .card.muted .btn.solo,#mix:not(.wide) .card.muted .db,
+#mix:not(.wide) .card.muted .keys,#mix:not(.wide) .card.muted .fxb,#mix:not(.wide) .card.muted .meter{display:none}
+#mix:not(.wide) .card.muted .ctrl{position:absolute;right:14px;top:50%;transform:translateY(-50%);margin-top:0}
+.card.muted .name{color:var(--fg2)}
+
+/* METERS (Frank 30.10.2026): the level TotalMix reports, under the fader in the
+   list, beside it on the desk. A gradient under a cover that shrinks, so the
+   colours stay where the dB are. -60 .. 0 dB, linear in dB. */
+.meter{display:flex;flex-direction:column;gap:2px;margin:0 2px 6px;pointer-events:none}
+.meter .mb{position:relative;height:4px;border-radius:2px;overflow:hidden;
+  background:linear-gradient(90deg,var(--green) 0 90%,var(--yellow) 90% 99%,var(--red2) 99%)}
+.meter .cv{position:absolute;top:0;right:0;bottom:0;width:100%;background:var(--bg3)}
+.meter .pk{position:absolute;top:0;bottom:0;width:2px;left:0;background:var(--fg);opacity:0}
+.meter .pk.hot{background:var(--yellow)}
+.meter .pk.clip{background:#ff3030}
+.meter.v{display:none}
+#mix.wide .meter.h{display:none}
+#mix.wide .meter.v{display:flex;flex-direction:row;position:absolute;top:0;bottom:0;left:calc(50% + 10px);margin:0;gap:2px}
+#mix.wide .meter.v .mb{width:4px;height:auto;background:linear-gradient(0deg,var(--green) 0 90%,var(--yellow) 90% 99%,var(--red2) 99%)}
+#mix.wide .meter.v .cv{left:0;width:auto;height:100%;top:0;bottom:auto}
+#mix.wide .meter.v .pk{left:0;right:0;width:auto;height:2px;top:auto;bottom:0}
+#mix.meters-off .meter{display:none !important}
+/* "In the fader" (Frank 31.10.2026), TRAPS' channel meter: the level lights
+   the whole track in the channel colour, -60 .. 0 dB, pale at the start, full
+   at the tip, red with a glow above -3 dB. The fader's fill dims to a base, so
+   the level shows strong inside it and pale beyond it. */
+.fader .fm{display:none;position:absolute;inset:0;border-radius:inherit;overflow:hidden;pointer-events:none;flex-direction:column}
+.fader .fm .fl{position:relative;flex:1}
+.fader .fm .lv{position:absolute;left:0;top:0;bottom:0;width:0;border-radius:21px}
+#mix.meters-fader .meter{display:none !important}
+#mix.meters-fader .fader .fm{display:flex}
+#mix.meters-fader .fader .fill{opacity:.45}
+#mix.wide .fader .fm{left:50%;right:auto;width:10px;transform:translateX(-50%);border-radius:5px;flex-direction:row}
+#mix.wide .fader .fm .lv{left:0;right:0;top:auto;bottom:0;width:auto;height:0;border-radius:5px}
+
+/* CONTROLS ROW (pan, mute, solo) */
+.ctrl{display:flex;align-items:center;gap:8px;margin-top:2px}
+.pan{flex:1;height:24px;position:relative;background:var(--bg3);border-radius:12px;touch-action:manipulation;cursor:pointer}
+.pan .pthumb{position:absolute;top:50%;left:50%;width:18px;height:18px;border-radius:50%;background:var(--fg2);transform:translate(-50%,-50%);transition:background .15s;pointer-events:none}
+.pan .center{position:absolute;top:50%;left:50%;width:2px;height:10px;background:rgba(255,255,255,0.2);transform:translate(-50%,-50%);pointer-events:none}
+.pan .plabel{position:absolute;top:50%;font-size:11px;color:var(--fg3);transform:translateY(-50%);pointer-events:none;font-weight:600}
+.pan .plabel.l{left:8px}
+.pan .plabel.r{right:8px}
+.pan.active .pthumb{background:var(--accent)}
+
+.btn{background:var(--bg3);color:var(--fg2);border:none;width:46px;height:46px;border-radius:12px;font-family:'Inter Tight',sans-serif;font-weight:900;font-size:18px;letter-spacing:0.05em;cursor:pointer;transition:background .12s,color .12s,transform .08s;touch-action:manipulation}
+.btn:active{transform:scale(0.94)}
+.btn.mute.on{background:var(--red);color:#fff}
+.btn.solo.on{background:var(--yellow);color:#000}
+
+/* INTRO / SELECT */
+#intro{flex:1;min-height:0;overflow-y:auto;-webkit-overflow-scrolling:touch;touch-action:pan-y;padding:24px 20px;text-align:center}
+#intro .logo{display:block;margin:8px auto 16px;width:180px;height:180px;filter:drop-shadow(0 4px 14px rgba(0,0,0,0.5))}
+#intro h1{font-family:'Inter Tight',sans-serif;font-weight:900;font-style:italic;font-size:32px;margin:8px 0 6px;letter-spacing:-0.02em}
+#intro p{color:var(--fg2);font-size:16px;margin:0 0 24px;line-height:1.5}
+#intro .pick{display:flex;flex-direction:column;gap:8px;max-width:340px;margin:0 auto}
+#intro button.tk{background:var(--bg2);color:var(--fg);border:1px solid #2a2a2a;padding:18px 16px;border-radius:var(--rad);font-size:17px;font-weight:600;cursor:pointer;text-align:left;font-family:inherit;display:flex;align-items:center;gap:12px}
+#intro button.tk:active{background:var(--bg3)}
+#intro button.tk .swatch{width:14px;height:14px;border-radius:50%;background:var(--accent);flex:none}
+#intro button.tk.locked{opacity:0.45}
+#intro button.tk .badge{margin-left:auto;font-size:12px;font-weight:600;color:var(--fg3);background:var(--bg3);border:1px solid #2a2a2a;border-radius:6px;padding:3px 8px;flex:none}
+#intro .empty{color:var(--fg3);padding:40px 20px;font-style:italic;font-size:16px}
+#toast{position:fixed;left:50%;bottom:32px;transform:translateX(-50%);background:#222;color:var(--fg);border:1px solid #3a3a3a;border-radius:10px;padding:12px 18px;font-size:15px;font-weight:600;box-shadow:0 6px 18px rgba(0,0,0,0.5);z-index:50;opacity:0;pointer-events:none;transition:opacity 0.2s;max-width:80vw;text-align:center}
+#toast.show{opacity:1}
+
+/* SETTINGS OVERLAY */
+.overlay{position:fixed;inset:0;background:rgba(0,0,0,0.85);backdrop-filter:blur(6px);z-index:100;display:none;align-items:flex-start;justify-content:center;padding:60px 20px;overflow-y:auto;-webkit-overflow-scrolling:touch;touch-action:pan-y}
+.overlay.open{display:flex}
+.overlay .panel{position:relative;background:var(--bg2);border-radius:var(--rad);padding:20px;width:100%;max-width:380px;margin-bottom:40px}
+.overlay .close{position:absolute;top:12px;right:12px;background:var(--bg3);border:none;border-radius:50%;width:36px;height:36px;color:var(--fg);font-size:16px;cursor:pointer}
+.overlay h2{font-family:'Inter Tight',sans-serif;font-weight:900;font-style:italic;margin:0 0 16px;font-size:22px}
+.overlay label{display:block;font-size:13px;color:var(--fg2);text-transform:uppercase;letter-spacing:0.08em;margin:14px 0 6px}
+.overlay input{width:100%;background:var(--bg3);border:1px solid #2a2a2a;color:var(--fg);padding:12px;border-radius:10px;font:inherit;font-size:16px}
+.overlay .actions{display:flex;gap:8px;margin-top:20px}
+.overlay .actions button{flex:1;background:var(--accent);color:#000;border:none;padding:14px;border-radius:10px;font:inherit;font-size:16px;font-weight:700;cursor:pointer}
+.overlay .actions button.sec{background:var(--bg3);color:var(--fg)}
+.overlay .actions button.danger{background:var(--red);color:#fff}
+.overlay .ver{margin-top:16px;color:var(--fg3);font-size:12px;text-align:center}
+
+/* LOADING */
+.loading{padding:40px 20px;color:var(--fg2);text-align:center;font-style:italic;font-size:16px}
+
+.hidden{display:none !important}
+
+/* ============================================================
+   WIDE / iPad MEDIA VIEW: channels side by side as vertical strips.
+   ============================================================ */
+#mix.wide{
+  display:flex;flex-wrap:nowrap;gap:8px;
+  justify-content:flex-start;align-items:stretch;
+  max-width:none;padding:4px 12px 24px;
+  overflow-x:auto;overflow-y:hidden;-webkit-overflow-scrolling:touch;
+  touch-action:pan-x;
+}
+#mix.wide .card{
+  flex:0 0 88px;height:100%;min-height:320px;margin-bottom:0;padding:12px 8px 10px;
+  display:flex;flex-direction:column;align-items:stretch;
+}
+#mix.wide .card .row1{flex-direction:column;align-items:center;gap:2px;margin-bottom:4px;min-height:0}
+#mix.wide .card .name{flex:none;max-width:100%;text-align:center}
+#mix.wide .card .db{min-width:0;text-align:center}
+
+#mix.wide .fader{width:44px;height:auto;flex:1;min-height:140px;margin:8px auto;background:transparent;border-radius:0;touch-action:none}
+#mix.wide .fader::before{content:'';position:absolute;left:50%;top:0;bottom:0;width:10px;transform:translateX(-50%);background:var(--bg3);border-radius:5px}
+#mix.wide .fader .fill{top:auto;left:50%;right:auto;bottom:0;width:10px;height:0;border-radius:5px;transform:translateX(-50%)}
+#mix.wide .fader .thumb{top:auto;left:50%;bottom:0;width:42px;height:22px;border-radius:5px;background:#2a2a2a;border:1px solid #555;box-shadow:0 1px 4px rgba(0,0,0,0.5);transform:translate(-50%,50%)}
+#mix.wide .fader .thumb::after{content:'';position:absolute;left:8px;right:8px;top:50%;height:2px;background:#888;transform:translateY(-50%)}
+#mix.wide .fader .nick{top:auto;left:50%;bottom:0;width:14px;height:2px;transform:translate(-50%,50%)}
+#mix.wide .card.master .fader .fill{background:linear-gradient(0deg,var(--accent2),var(--accent))}
+
+#mix.wide .ctrl{flex-direction:column;gap:6px;margin-top:6px;align-items:center}
+#mix.wide .btn{width:100%;height:40px}
+
+#mix.wide .pan{width:40px;height:40px;flex:none;border-radius:50%;background:var(--bg3);border:1px solid #333;margin:0 auto;position:relative}
+#mix.wide .pan .plabel{display:none}
+#mix.wide .pan .center{display:none}
+#mix.wide .pan .pthumb{left:50%;bottom:50%;top:auto;width:3px;height:15px;margin-left:-1.5px;border-radius:2px;background:var(--fg);transform-origin:50% 100%;transform:rotate(0deg)}
+#mix.wide .pan.active .pthumb{background:var(--accent)}
+
+/* STICKY MASTER */
+#mix.sticky-master .card.master{position:sticky;top:0;z-index:5;box-shadow:0 6px 14px rgba(0,0,0,0.5)}
+/* Fixed on the right on the strips (Frank 03.11.2026), at the end of the row. */
+#mix.wide.sticky-master .card.master{order:99;margin-left:auto;position:sticky;top:auto;left:auto;right:0;z-index:5;box-shadow:-6px 0 14px rgba(0,0,0,0.5)}
+
+/* PERFORMER: header line, EQ/DYN keys, FX send, dB scale */
+#mix.wide .card.master{border:none;outline:1px solid #223040}
+/* ⛔ The row of strips scrolls sideways, and a finger on pan or FX send went with it
+   (Frank 03.11.2026). These two belong to the finger, as the fader does. */
+#mix.wide .pan,#mix.wide .fxb{touch-action:none}
+/* ⛔ Only the fader gives way. WebKit shrank the name and value when a card ran
+   short, and the fader and its meters ran over them; Chrome doesn't (03.11.2026). */
+#mix.wide .card>.row1,#mix.wide .card>.keys,#mix.wide .card>.fxb,#mix.wide .card>.ctrl{flex:none}
+#mix.wide .fxb{height:32px;border-radius:9px}
+#mix.wide .fxb .ff{border-radius:9px}
+#mix.wide .fxb span{line-height:32px}
+.head .who small{display:block;font-size:12px;font-weight:500;color:var(--fg2)}
+.head .right{display:flex;align-items:center;gap:2px}
+.moon{background:none;border:none;color:var(--fg2);font-size:20px;padding:6px 8px;cursor:pointer}
+.keys{display:flex;gap:6px;margin:6px 0 2px}
+.keys button{flex:1;background:none;border:1px solid var(--accent);color:var(--accent);border-radius:8px;font:inherit;font-size:13px;font-weight:700;padding:6px 0;cursor:pointer}
+.fxb{position:relative;height:18px;background:var(--bg3);border-radius:9px;margin:6px 0 2px;cursor:pointer;touch-action:manipulation}
+.fxb .ff{position:absolute;left:0;top:0;bottom:0;background:var(--green);opacity:.45;border-radius:9px}
+.fxb .ft{position:absolute;top:0;bottom:0;width:14px;margin-left:-7px;background:var(--green);border-radius:5px}
+.fxb span{position:absolute;right:7px;top:0;line-height:18px;font-size:10px;font-weight:700;color:var(--green)}
+.tick{display:none;position:absolute;left:-20px;width:18px;text-align:right;font-size:10px;line-height:10px;margin-bottom:-5px;color:var(--fg3);pointer-events:none}
+#mix.wide .tick{display:block}
+#mix.wide .keys{flex-direction:column;gap:4px}
+#mix .card.nomaster{display:none}
+/* ⇨ A PHONE ON ITS SIDE (Frank 03.11.2026, iPhone in Safari: about 190 px for a
+   card). Stacked, the fader had nothing left and ran over the name. So: name and
+   value on top, the fader over the full height on the left, the keys beside it. */
+@media (max-height:500px){
+  .head{padding:4px 12px 2px}
+  .head .who{font-size:14px}
+  .brand{font-size:16px}
+  .moon,.gear{font-size:18px;padding:2px 6px}
+  #mix.wide{padding:2px 8px 2px;gap:6px}
+  #mix.wide .card{
+    flex:0 0 110px;min-height:0;padding:5px 5px;gap:3px 4px;align-items:stretch;
+    display:grid;grid-template-columns:minmax(0,1fr) 42px;
+    grid-template-rows:auto repeat(6,min-content) 1fr;
+  }
+  #mix.wide .card .row1{grid-column:1 / -1;grid-row:1;margin:0;padding:0;gap:0}
+  #mix.wide .card .name{font-size:12px;line-height:14px;width:100%}
+  #mix.wide .card.master .name{font-size:11px;letter-spacing:0}
+  #mix.wide .card .db{font-size:11px;line-height:13px}
+  #mix.wide .fader{grid-column:1;grid-row:2 / -1;width:26px;min-height:0;height:auto;margin:9px 0 9px 17px}
+  #mix.wide .meter.v{left:calc(100% + 1px);gap:1px}
+  #mix.wide .fader .thumb{width:26px;height:16px}
+  #mix.wide .fader .thumb::after{left:5px;right:5px}
+  .tick{left:-18px;width:15px;font-size:9px}
+  #mix.wide .tick.more{display:none}
+  #mix.wide .keys,#mix.wide .ctrl{display:contents}
+  #mix.wide .keys button,#mix.wide .ctrl>*{grid-column:2}
+  /* FX send over the whole card: beside the fader it was too short to work. Its row
+     is there on every strip, or the faders wouldn't line up. */
+  #mix.wide.has-fx .card{grid-template-rows:auto 24px repeat(5,min-content) 1fr}
+  #mix.wide .fxb{grid-column:1 / -1;grid-row:2;height:24px;margin:0}
+  #mix.wide.has-fx .fader{grid-row:3 / -1}
+  #mix.wide .keys button{padding:0;height:20px;font-size:10px;border-radius:5px}
+  #mix.wide .fxb span{line-height:24px;font-size:10px;right:6px}
+  #mix.wide .pan{width:22px;height:22px;margin:0 auto}
+  #mix.wide .pan .pthumb{height:8px;width:2px;margin-left:-1px}
+  #mix.wide .btn{width:100%;height:22px;font-size:12px;border-radius:5px}
+}
+
+/* MY FADERS, in the settings */
+.my{display:flex;align-items:center;gap:8px;padding:7px 0;border-bottom:1px solid #2a2a2a;font-size:15px}
+.my .n{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.my.off .n{color:var(--fg3)}
+.my .sw{width:12px;height:12px;border-radius:50%;flex:none}
+.my button{background:var(--bg3);border:none;border-radius:6px;color:var(--fg);font:inherit;font-size:13px;padding:5px 9px;cursor:pointer}
+.my .grip{flex:none;width:32px;text-align:center;font-size:20px;line-height:1;color:var(--fg3);cursor:grab;touch-action:none;user-select:none;-webkit-user-select:none;padding:6px 0}
+.my.dragging,.mygrp.dragging{background:var(--bg3);border-radius:8px;outline:1px solid var(--accent)}
+.my.sub{padding-left:32px}
+.my.sub .n{font-size:14px}
+.mygrp.off .my.sub{display:none}
+
+/* STRIP PAGE: EQ and dynamics */
+#strip{position:fixed;inset:0;z-index:90;background:var(--bg);display:none;flex-direction:column;padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)}
+#strip.open{display:flex}
+#strip .bar{flex:none;display:flex;align-items:center;gap:8px;padding:12px 14px}
+#strip .bar b{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:16px}
+#strip .bar button{background:var(--bg3);border:none;border-radius:8px;color:var(--fg);font:inherit;font-size:14px;padding:8px 12px;cursor:pointer}
+#strip .bar button.on{background:var(--accent);color:#000;font-weight:700}
+#strip .body{flex:1;min-height:0;overflow:auto;padding:0 14px 16px;touch-action:pan-y}
+#strip svg{display:block;width:100%;background:var(--bg2);border-radius:12px;touch-action:none;margin-bottom:10px}
+.sl{margin:10px 0}
+.sl .h{display:flex;justify-content:space-between;font-size:13px;color:var(--fg2);margin-bottom:4px}
+.sl .h b{color:var(--fg);font-weight:600}
+.sl .t{position:relative;height:30px;background:var(--bg3);border-radius:15px;touch-action:none;cursor:pointer}
+.sl .t i{position:absolute;left:0;top:0;bottom:0;background:var(--accent);opacity:.5;border-radius:15px}
+.sl .t u{position:absolute;top:3px;width:24px;height:24px;margin-left:-12px;border-radius:50%;background:#fff}
+.seg2{display:inline-flex;background:var(--bg3);border-radius:8px;padding:2px;margin:4px 0 8px}
+.seg2 button{background:none;border:none;border-radius:6px;color:var(--fg2);font:inherit;font-size:13px;padding:5px 12px;cursor:pointer}
+.seg2 button.on{background:var(--accent);color:#000;font-weight:700}
+.grp{font-size:12px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--fg2);margin:18px 0 6px;display:flex;justify-content:space-between;align-items:center}
+.grp button{background:var(--bg3);border:none;border-radius:6px;color:var(--fg2);font:inherit;font-size:12px;padding:4px 10px;text-transform:none;letter-spacing:0;cursor:pointer}
+.grp button.on{background:var(--accent);color:#000;font-weight:700}
+
+/* LIGHT */
+body.light{--bg:#eef0f3;--bg2:#fff;--bg3:#dfe2e7;--fg:#111;--fg2:#555;--fg3:#888}
+body.light .card.master{background:#fff;border-color:#b9d4ea}
+body.light .card.master:not(.muted) .name{color:var(--fg)}
+body.light #mix.wide .fader .thumb{background:#fff;border-color:#999}
+body.light #mix.wide .pan{border-color:#c4c7cc}
+body.light .overlay{background:rgba(255,255,255,.85)}
+body.light .my,body.light .overlay input{border-color:#d0d3d9}
+body.light #intro button.tk{border-color:#d0d3d9}
+body.light #toast{background:#fff;border-color:#c4c7cc}
+</style>
+</head>
+<body>
+
+<div class="head">
+  <div class="brand"><span class="dot" id="connDot"></span><span>More<span class="lo">Me</span></span></div>
+  <div class="who" id="whoBox"></div>
+  <div class="right">
+    <button class="moon" id="moonBtn" aria-label="light or dark">☾</button>
+    <button class="gear" id="gearBtn" aria-label="settings" data-t-aria="settings">⚙</button>
+  </div>
+</div>
+
+<!-- INTRO -->
+<div id="intro" class="hidden">
+  <img class="logo" id="logoImg" src="/logo" alt="">
+  <h1>More<span class="lo">Me</span></h1>
+  <p data-t-html="pick">Wähle deinen Kopfhörer-Mix.<br>Dieses Gerät merkt sich die Wahl.</p>
+  <div class="pick" id="trackPick"><div class="empty" data-t="connecting">Verbinde mit ORC…</div></div>
+</div>
+
+<!-- MAIN MIX -->
+<div id="mix" class="wrap hidden"></div>
+
+<!-- EQ AND DYNAMICS -->
+<div id="strip"><div class="bar"><button id="stripBack"></button><b id="stripName"></b>
+  <span id="stripTabs" style="display:flex;gap:4px"></span></div><div class="body" id="stripBody"></div></div>
+
+<div id="toast"></div>
+
+<!-- SETTINGS OVERLAY -->
+<div class="overlay" id="overlay">
+  <div class="panel">
+    <button class="close" id="setClose" aria-label="close">✕</button>
+    <h2 data-t="settings">Einstellungen</h2>
+    <label data-t="mix" id="setTrackLabel">Kopfhörer-Mix</label>
+    <select id="setTrack" style="width:100%;background:var(--bg3);border:1px solid #2a2a2a;color:var(--fg);padding:12px;border-radius:10px;font:inherit;font-size:16px"></select>
+    <label data-t="view">Ansicht</label>
+    <select id="setLayout" style="width:100%;background:var(--bg3);border:1px solid #2a2a2a;color:var(--fg);padding:12px;border-radius:10px;font:inherit;font-size:16px">
+      <option value="auto" data-t="viewAuto">Automatisch (je nach Gerät)</option>
+      <option value="iphone" data-t="viewPhone">Horizontale Fader</option>
+      <option value="ipad" data-t="viewPad">Senkrechte Fader</option>
+    </select>
+    <label data-t="sticky">Master fixieren</label>
+    <select id="setSticky" style="width:100%;background:var(--bg3);border:1px solid #2a2a2a;color:var(--fg);padding:12px;border-radius:10px;font:inherit;font-size:16px">
+      <option value="0" data-t="stickyOff">Aus (mitscrollen)</option>
+      <option value="1" data-t="stickyOn">An (oben/links angepinnt)</option>
+    </select>
+    <label data-t="meters">Pegelanzeige</label>
+    <select id="setMeters" style="width:100%;background:var(--bg3);border:1px solid #2a2a2a;color:var(--fg);padding:12px;border-radius:10px;font:inherit;font-size:16px">
+      <option value="1" data-t="metersBars">Balken</option>
+      <option value="2" data-t="metersFader">Im Fader</option>
+      <option value="0" data-t="metersOff">Aus</option>
+    </select>
+    <label data-t="language">Sprache</label>
+    <select id="setLang" style="width:100%;background:var(--bg3);border:1px solid #2a2a2a;color:var(--fg);padding:12px;border-radius:10px;font:inherit;font-size:16px">
+      <option value="auto" data-t="langAuto">Automatisch (Sprache des Geräts)</option>
+      <option value="de">Deutsch</option>
+      <option value="en">English</option>
+      <option value="fr">Français</option>
+      <option value="it">Italiano</option>
+      <option value="rm">Rumantsch</option>
+      <option value="tlh">tlhIngan Hol</option>
+    </select>
+    <div class="actions">
+      <button class="sec" id="setCancel" data-t="cancel">Abbrechen</button>
+      <button id="setSave" data-t="save">Speichern</button>
+    </div>
+    <div id="myBox" class="hidden">
+      <label data-t="myFaders">Meine Fader</label>
+      <div id="myList"></div>
+    </div>
+    <div class="actions">
+      <button class="danger" id="setReset" data-t="reset">Gerät zurücksetzen</button>
+    </div>
+    <div class="ver" id="verLabel">MoreMe</div>
+  </div>
+</div>
+
+<script>
+/* ============================================================
+   ORC MoreMe · headphone mix (TotalMix FX Global OSC, through ORC)
+   Browser ⇄ WebSocket ⇄ ORC ⇄ OSC/UDP ⇄ TotalMix
+   stoerme's page (docs/orc-phones-plan.md), 1:1 in layout and behaviour;
+   new: the name, the logo and studio name from ORC, German or English.
+   ============================================================ */
+
+function meta(name){ const m = document.querySelector('meta[name="'+name+'"]'); return m ? m.content : ''; }
+const VERSION = meta('moreme-version');
+const STUDIO = meta('moreme-studio');
+// ⇨ A PERFORMER'S LINK (/p/<id>, docs/moreme-performers-plan.md): this page is
+// theirs, the identity is the link and nothing a device remembers. Preview: in
+// The performers page's frame, with its PIN and without what this device hid.
+const TOKEN = meta('moreme-performer');
+const PREVIEW = !!TOKEN && new URLSearchParams(location.search).has('preview');
+
+const LS = {
+  identity: 'moreme.identity',   // selected mix id
+  layout: 'moreme.layout',       // 'auto' | 'iphone' | 'ipad'
+  sticky: 'moreme.sticky',       // '1' = master pinned
+  pin: 'moreme.pin',             // the studio PIN, once it was accepted
+  lang: 'moreme.lang',           // 'auto' | 'de' | 'en' | 'fr' | 'it' | 'rm' | 'tlh'
+  meters: 'moreme.meters',       // '1' bars, '2' in the fader, '0' off
+  theme: 'moreme.theme'          // 'light', else dark
+};
+// A phone that used the page under its old name keeps its choices. Moved, not
+// copied: a left-over old key would bring the mix back after every reset.
+for (const k of Object.keys(LS)){
+  try {
+    const old = localStorage.getItem('stoerme.' + k);
+    if (old != null && localStorage.getItem(LS[k]) == null) localStorage.setItem(LS[k], old);
+    localStorage.removeItem('stoerme.' + k);
+  } catch(_){}
+}
+
+// ---- Language: picked on this phone, else the phone's own, else English ----
+// (Frank 30.10.2026: German, English, French, Italian, Rumantsch Grischun, and
+// Klingon, "wichtig". No phone reports Klingon, so it is picked by hand only.)
+const LANGS = ['de','en','fr','it','rm','tlh'];
+function pickLang(){
+  const want = localStorage.getItem(LS.lang);
+  if (LANGS.includes(want)) return want;
+  const phone = (navigator.languages && navigator.languages.length) ? navigator.languages : [navigator.language || 'en'];
+  for (const l of phone){
+    const two = String(l || '').toLowerCase().slice(0, 2);
+    if (LANGS.includes(two)) return two;
+  }
+  return 'en';
+}
+let LANG = pickLang();
+const TEXT = {
+  de: {
+    linkUnknown: 'Diesen Link gibt es nicht mehr. Frag im Studio nach dem neuen.', linkNoOutput: 'Dein Kopfhörer ist im Moment keinem Ausgang zugewiesen.',
+    myFaders: 'Meine Fader', hide: 'Ausblenden', show: 'Zeigen', back: 'Zurück', ownOutput: 'Mein Kopfhörer', on: 'An',
+    bass: 'Bass', mid: 'Mitten', treble: 'Höhen', lowCut: 'Low Cut', compression: 'Kompression', volume: 'Lautstärke',
+    title: 'Kopfhörer-Mix',
+    pick: 'Wähle deinen Kopfhörer-Mix.<br>Dieses Gerät merkt sich die Wahl.',
+    connecting: 'Verbinde mit ORC…',
+    settings: 'Einstellungen', mix: 'Kopfhörer-Mix', view: 'Ansicht',
+    viewAuto: 'Automatisch (je nach Gerät)', viewPhone: 'Horizontale Fader', viewPad: 'Senkrechte Fader',
+    sticky: 'Master fixieren', stickyOff: 'Aus (mitscrollen)', stickyOn: 'An (oben/rechts angepinnt)',
+    meters: 'Pegelanzeige', metersBars: 'Balken', metersFader: 'Im Fader', metersOff: 'Aus',
+    cancel: 'Abbrechen', save: 'Speichern', reset: 'Gerät zurücksetzen',
+    wrongPin: 'Falscher PIN',
+    tooMany: (min)=>'Zu viele Versuche. Bitte in ' + min + ' Min. nochmal.',
+    taken: 'Dieser Kopfhörer ist belegt',
+    takenOver: 'Dein Kopfhörer wurde übernommen',
+    noTotalMix: 'ORC da, TotalMix antwortet nicht.',
+    noMixes: 'Keine Kopfhörer-Mixe gefunden.',
+    hintNoOrc: 'Die Seite erreicht den Rechner im Studio nicht.',
+    hintNoTotalMix: 'In TotalMix: OSC einschalten, dann TotalMix neu starten.',
+    hintNoMixes: 'In TotalMix sind keine Phones-Ausgänge eingerichtet.',
+    next: 'Weiter', pinHint: 'Den PIN bekommst du im Studio.',
+    badge: 'belegt', takeOver: (label)=>label + ' ist belegt. Trotzdem übernehmen?',
+    notFound: 'Mix nicht gefunden',
+    notFoundText: 'Dieser Kopfhörer-Mix ist nicht (mehr) konfiguriert. Tippe auf ⚙ um einen anderen zu wählen.',
+    forget: 'Identität löschen?',
+    language: 'Sprache', langAuto: 'Automatisch (Sprache des Geräts)'
+  },
+  en: {
+    linkUnknown: 'This link no longer exists. Ask the studio for the new one.', linkNoOutput: 'Your headphones have no output right now.',
+    myFaders: 'My faders', hide: 'Hide', show: 'Show', back: 'Back', ownOutput: 'My headphones', on: 'On',
+    bass: 'Bass', mid: 'Mid', treble: 'Treble', lowCut: 'Low Cut', compression: 'Compression', volume: 'Volume',
+    title: 'Headphone mix',
+    pick: 'Pick your headphone mix.<br>This device remembers the choice.',
+    connecting: 'Connecting to ORC…',
+    settings: 'Settings', mix: 'Headphone mix', view: 'View',
+    viewAuto: 'Automatic (by device)', viewPhone: 'Horizontal faders', viewPad: 'Vertical faders',
+    sticky: 'Pin the master', stickyOff: 'Off (scrolls along)', stickyOn: 'On (pinned top/right)',
+    meters: 'Meters', metersBars: 'Bars', metersFader: 'In the fader', metersOff: 'Off',
+    cancel: 'Cancel', save: 'Save', reset: 'Reset this device',
+    wrongPin: 'Wrong PIN',
+    tooMany: (min)=>'Too many tries. Try again in ' + min + ' min.',
+    taken: 'This headphone is taken',
+    takenOver: 'Your headphone was taken over',
+    noTotalMix: 'ORC is there, TotalMix does not answer.',
+    noMixes: 'No headphone mixes found.',
+    hintNoOrc: 'This page cannot reach the studio computer.',
+    hintNoTotalMix: 'In TotalMix: switch OSC on, then restart TotalMix.',
+    hintNoMixes: 'TotalMix has no Phones outputs set up.',
+    next: 'Continue', pinHint: 'You get the PIN in the studio.',
+    badge: 'taken', takeOver: (label)=>label + ' is taken. Take it over anyway?',
+    notFound: 'Mix not found',
+    notFoundText: 'This headphone mix is not set up (any more). Tap ⚙ to pick another one.',
+    forget: 'Forget this device?',
+    language: 'Language', langAuto: 'Automatic (the device\'s language)'
+  },
+  fr: {
+    linkUnknown: 'Ce lien n\'existe plus. Demande le nouveau au studio.', linkNoOutput: 'Ton casque n\'a pas de sortie pour le moment.',
+    myFaders: 'Mes faders', hide: 'Masquer', show: 'Afficher', back: 'Retour', ownOutput: 'Mon casque', on: 'Oui',
+    bass: 'Graves', mid: 'Médiums', treble: 'Aigus', lowCut: 'Coupe-bas', compression: 'Compression', volume: 'Volume',
+    title: 'Mix casque',
+    pick: 'Choisis ton mix casque.<br>Cet appareil s\'en souvient.',
+    connecting: 'Connexion à ORC…',
+    settings: 'Réglages', mix: 'Mix casque', view: 'Affichage',
+    viewAuto: 'Automatique (selon l\'appareil)', viewPhone: 'Faders horizontaux', viewPad: 'Faders verticaux',
+    sticky: 'Fixer le master', stickyOff: 'Non (défile avec la page)', stickyOn: 'Oui (épinglé en haut/à droite)',
+    meters: 'Vumètres', metersBars: 'Barres', metersFader: 'Dans le fader', metersOff: 'Non',
+    cancel: 'Annuler', save: 'Enregistrer', reset: 'Réinitialiser cet appareil',
+    wrongPin: 'PIN incorrect',
+    tooMany: (min)=>'Trop d\'essais. Réessaie dans ' + min + ' min.',
+    taken: 'Ce casque est déjà pris',
+    takenOver: 'Quelqu\'un a repris ton casque',
+    noTotalMix: 'ORC est là, TotalMix ne répond pas.',
+    noMixes: 'Aucun mix casque trouvé.',
+    hintNoOrc: 'Cette page n\'atteint pas l\'ordinateur du studio.',
+    hintNoTotalMix: 'Dans TotalMix : active OSC, puis redémarre TotalMix.',
+    hintNoMixes: 'TotalMix n\'a aucune sortie Phones configurée.',
+    next: 'Continuer', pinHint: 'Le PIN, tu l\'obtiens au studio.',
+    badge: 'pris', takeOver: (label)=>label + ' est déjà pris. Le reprendre quand même ?',
+    notFound: 'Mix introuvable',
+    notFoundText: 'Ce mix casque n\'est pas (ou plus) configuré. Touche ⚙ pour en choisir un autre.',
+    forget: 'Oublier cet appareil ?',
+    language: 'Langue', langAuto: 'Automatique (langue de l\'appareil)'
+  },
+  it: {
+    linkUnknown: 'Questo link non esiste più. Chiedi quello nuovo in studio.', linkNoOutput: 'Le tue cuffie al momento non hanno un\'uscita.',
+    myFaders: 'I miei fader', hide: 'Nascondi', show: 'Mostra', back: 'Indietro', ownOutput: 'Le mie cuffie', on: 'Sì',
+    bass: 'Bassi', mid: 'Medi', treble: 'Alti', lowCut: 'Taglio bassi', compression: 'Compressione', volume: 'Volume',
+    title: 'Mix cuffie',
+    pick: 'Scegli il tuo mix cuffie.<br>Questo dispositivo ricorda la scelta.',
+    connecting: 'Connessione a ORC…',
+    settings: 'Impostazioni', mix: 'Mix cuffie', view: 'Vista',
+    viewAuto: 'Automatica (in base al dispositivo)', viewPhone: 'Fader orizzontali', viewPad: 'Fader verticali',
+    sticky: 'Fissa il master', stickyOff: 'No (scorre con la pagina)', stickyOn: 'Sì (fisso in alto/a destra)',
+    meters: 'Indicatori di livello', metersBars: 'Barre', metersFader: 'Nel fader', metersOff: 'No',
+    cancel: 'Annulla', save: 'Salva', reset: 'Reimposta questo dispositivo',
+    wrongPin: 'PIN errato',
+    tooMany: (min)=>'Troppi tentativi. Riprova tra ' + min + ' min.',
+    taken: 'Queste cuffie sono occupate',
+    takenOver: 'Qualcuno ha preso le tue cuffie',
+    noTotalMix: 'ORC c\'è, TotalMix non risponde.',
+    noMixes: 'Nessun mix cuffie trovato.',
+    hintNoOrc: 'Questa pagina non raggiunge il computer dello studio.',
+    hintNoTotalMix: 'In TotalMix: attiva OSC, poi riavvia TotalMix.',
+    hintNoMixes: 'In TotalMix non ci sono uscite Phones configurate.',
+    next: 'Avanti', pinHint: 'Il PIN te lo danno in studio.',
+    badge: 'occupato', takeOver: (label)=>label + ' è occupato. Prenderlo comunque?',
+    notFound: 'Mix non trovato',
+    notFoundText: 'Questo mix cuffie non è (più) configurato. Tocca ⚙ per sceglierne un altro.',
+    forget: 'Dimenticare questo dispositivo?',
+    language: 'Lingua', langAuto: 'Automatica (lingua del dispositivo)'
+  },
+  // Rumantsch Grischun, words checked against the Pledari Grond (30.10.2026);
+  // wants a native speaker's read.
+  rm: {
+    linkUnknown: 'Quest link na exista betg pli. Dumonda en il studio.', linkNoOutput: 'Tes headphones n\'han ussa nagina sortida.',
+    myFaders: 'Mes faders', hide: 'Zuppentar', show: 'Mussar', back: 'Enavos', ownOutput: 'Mes headphones', on: 'Gea',
+    bass: 'Bass', mid: 'Mid', treble: 'Treble', lowCut: 'Low Cut', compression: 'Cumpressiun', volume: 'Volumen',
+    title: 'Mix d\'uregliers',
+    pick: 'Tscherna tes mix d\'uregliers.<br>Quest apparat memorisescha la tscherna.',
+    connecting: 'Colliaziun cun ORC…',
+    settings: 'Preferenzas', mix: 'Mix d\'uregliers', view: 'Vista',
+    viewAuto: 'Automatic (tenor l\'apparat)', viewPhone: 'Faders orizontals', viewPad: 'Faders verticals',
+    sticky: 'Fixar il master', stickyOff: 'Na (scrolla cun la pagina)', stickyOn: 'Gea (fixà sura/a dretga)',
+    meters: 'Indicatur dal livel', metersBars: 'Travs', metersFader: 'En il fader', metersOff: 'Na',
+    cancel: 'Annullar', save: 'Memorisar', reset: 'Definir da nov quest apparat',
+    wrongPin: 'PIN fauss',
+    tooMany: (min)=>'Memia bleras tentativas. Emprova danovamain en ' + min + ' min.',
+    taken: 'Quests uregliers èn occupads',
+    takenOver: 'Insatgi ha surpiglià tes uregliers',
+    noTotalMix: 'ORC è qua, TotalMix na respunda betg.',
+    noMixes: 'Nagins mixs d\'uregliers chattads.',
+    hintNoOrc: 'Questa pagina na cuntanscha betg il calculatur dal studio.',
+    hintNoTotalMix: 'En TotalMix: envida OSC e reavia lura TotalMix.',
+    hintNoMixes: 'TotalMix n\'ha naginas sortidas Phones endrizzadas.',
+    next: 'Vinavant', pinHint: 'Il PIN survegns ti en il studio.',
+    badge: 'occupà', takeOver: (label)=>label + ' è occupà. Tuttina surpigliar?',
+    notFound: 'Mix betg chattà',
+    notFoundText: 'Quest mix d\'uregliers n\'è betg (pli) configurà. Tutga ⚙ per tscherner in auter.',
+    forget: 'Emblidar quest apparat?',
+    language: 'Lingua', langAuto: 'Automatic (lingua da l\'apparat)'
+  },
+  // tlhIngan Hol, from the dictionary in my head; not checked against anything.
+  tlh: {
+    linkUnknown: 'link tu\'lu\'be\'.', linkNoOutput: 'QoQ yIqaw.',
+    myFaders: 'fader wIj', hide: 'So\'', show: 'cha\'', back: 'chegh', ownOutput: 'QoQ wIj', on: 'HIja\'',
+    bass: 'Bass', mid: 'Mid', treble: 'Treble', lowCut: 'Low Cut', compression: 'Compression', volume: 'Volume',
+    title: 'QoQ',
+    pick: 'QoQlIj yIwIv.<br>wIvlIj qaw jan.',
+    connecting: 'ORC vISamlI\'…',
+    settings: 'SeHlaw', mix: 'QoQ', view: 'mIllogh',
+    viewAuto: 'jan wIv', viewPhone: 'iPhone (tetlh)', viewPad: 'iPad (SeHlaw)',
+    sticky: 'master yIngaQmoH', stickyOff: 'ghobe\'', stickyOn: 'HIja\'',
+    meters: 'QoQ juvwI\'', metersBars: 'tlhegh', metersFader: 'faderDaq', metersOff: 'ghobe\'',
+    cancel: 'yImev', save: 'yIpol', reset: 'jan yIchu\'moH',
+    wrongPin: 'PIN Qagh!',
+    tooMany: (min)=>'law\' Qagh! ' + min + ' tup yIloS.',
+    taken: 'QoQvam lo\'lI\' latlh',
+    takenOver: 'QoQlIj nIHta\' latlh!',
+    noTotalMix: 'ORC tu\'lu\'. TotalMix jangbe\'.',
+    noMixes: 'QoQ tu\'lu\'be\'.',
+    hintNoOrc: 'studio De\'wI\' HotlaHbe\' nav.',
+    hintNoTotalMix: 'TotalMix: OSC yIchu\'. TotalMix yItaghqa\'.',
+    hintNoMixes: 'TotalMix Phones tu\'lu\'be\'.',
+    next: 'yIruch!', pinHint: 'studio-Daq PIN DaSuq.',
+    badge: 'lo\'lu\'', takeOver: (label)=>label + ' lo\'lu\'. yItlhap?',
+    notFound: 'QoQ tu\'lu\'be\'',
+    notFoundText: 'QoQvam tu\'lu\'be\'. ⚙ yIHot, latlh yIwIv.',
+    forget: 'jan DalIj\'a\'?',
+    language: 'Hol', langAuto: 'jan Hol'
+  }
+};
+function t(k){ return TEXT[LANG][k]; }
+function identity(){ return TOKEN ? 'perf:'+TOKEN : localStorage.getItem(LS.identity); }
+function setIdentity(v){ if (TOKEN) return; if (v) localStorage.setItem(LS.identity, v); else localStorage.removeItem(LS.identity); }
+function pinNow(){
+  if (PREVIEW) { try { return window.parent.MOREME_PREVIEW_PIN || ''; } catch(_) { return ''; } }
+  return localStorage.getItem(LS.pin) || '';
+}
+function applyLanguage(){
+  document.documentElement.lang = LANG;
+  document.title = 'MoreMe · ' + (STUDIO || t('title'));
+  document.querySelectorAll('[data-t]').forEach(el=>{ el.textContent = t(el.dataset.t); });
+  document.querySelectorAll('[data-t-html]').forEach(el=>{ el.innerHTML = t(el.dataset.tHtml); });
+  document.querySelectorAll('[data-t-aria]').forEach(el=>{ el.setAttribute('aria-label', t(el.dataset.tAria)); });
+  const logo = $('logoImg'); if (logo) logo.alt = STUDIO || 'MoreMe';
+}
+
+// ---- State ----
+let state = {
+  mixes: [],            // [{id,label,bus,color}] from ORC's config
+  tmSeen: false,        // has TotalMix ever answered ORC? (from config)
+  sources: [],          // [{id,label,kind,n,color,max}] from the snapshot
+  mixId: null,          // selected mix id
+  selName: '',
+  recvs: [],            // per-source values, same index order as state.sources: [{vol(amp),pan,mute}]
+  groups: [],           // [{id,label,color,vol,db,mute,solo}] from the snapshot, as shown here
+  allGroups: [],        // the same with those hidden on this phone
+  master: {vol:1, mute:0},
+  lastReplyT: 0,
+  connected: false,
+  needPin: false,       // ORC asked for the PIN (no config until it's right)
+  pendingPin: null,     // typed PIN, stored once ORC accepts it
+  dragSend: null,       // 0=master, -y=source#
+  dragKind: null,       // 'vol'|'pan'
+  panRef: null
+};
+
+// ---- Volume curve (dB-linear, 0 dB lands at pos 0.75) ----
+function posToDb(p){
+  if (p <= 0.001) return -Infinity;
+  if (p < 0.20) return -90 + (p/0.20)*60;
+  if (p < 0.75) return -30 + ((p-0.20)/0.55)*30;
+  return ((p-0.75)/0.25)*12;
+}
+function dbToPos(db){
+  if (!isFinite(db) || db <= -90) return 0;
+  if (db < -30) return ((db+90)/60)*0.20;
+  if (db < 0)   return 0.20 + ((db+30)/30)*0.55;
+  if (db > 12) db = 12;
+  return 0.75 + (db/12)*0.25;
+}
+function ampToDb(a){a=parseFloat(a); return a<=0 ? -Infinity : 20*Math.log10(a);}
+function dbToAmp(db){db=Number(db); if(!isFinite(db)||db<=-150) return 0; if(db>12) db=12; return Math.pow(10, db/20);}
+function ampToPos(a){return dbToPos(ampToDb(a));}
+function posToAmp(p){const db=posToDb(p); return isFinite(db)?dbToAmp(db):0;}
+function fmtDb(db){
+  if (!isFinite(db)) return '−∞';
+  if (Math.abs(db)<0.05) return '0.0 dB';
+  return (db>0?'+':'') + db.toFixed(1) + ' dB';
+}
+// fader ceiling for a card: master/output 0 dB, source = its configured max
+// A group's cards answer to a send number of their own, above the sources' and the master's.
+const GROUP_SEND = 1000;
+const groupOf = sendId => sendId >= GROUP_SEND ? state.groups[sendId-GROUP_SEND] : null;
+function groupsOpen(){ try { return JSON.parse(localStorage.getItem('moreme.groups.'+state.mixId) || '{}'); } catch(_){ return {}; } }
+function setGroupOpen(id, on){
+  const o = groupsOpen();
+  if (on) o[id] = 1; else delete o[id];
+  try { localStorage.setItem('moreme.groups.'+state.mixId, JSON.stringify(o)); } catch(_){}
+}
+function srcMax(sendId){
+  if (sendId === 0) return 0;
+  if (groupOf(sendId)) return 6;
+  const s = state.sources[-sendId-1];
+  return s ? s.max : 6;
+}
+
+// ---- METERS ----
+// What ORC last said per meter ("m" = the mix's output, "in:3" a source), and
+// what is drawn: the bar falls 24 dB a second, the peak line holds 1.5 s.
+const meters = {};
+const METER_FLOOR = -60;
+function meterPref(){ const v = localStorage.getItem(LS.meters); return v === '0' || v === '2' ? v : '1'; }
+function metersOn(){ return meterPref() !== '0'; }
+function meterOf(k){ return meters[k] || (meters[k] = {target:[], shown:[], peak:[], peakT:[]}); }
+function dropMeters(){ for (const k in meters) meters[k].target = meters[k].target.map(()=>METER_FLOOR); }
+function applyMeters(){
+  const on = metersOn();
+  $('mix').classList.toggle('meters-off', !on);
+  $('mix').classList.toggle('meters-fader', meterPref() === '2');
+  if (!on) dropMeters();
+  wsSend({t:'meters', on});
+}
+function meterKey(sendId){
+  if (sendId === 0) return 'm';
+  const s = state.sources[-sendId-1];
+  return s ? s.id : null;
+}
+// One bar per channel side, built when the count changes.
+function drawMeter(el, mt, wide){
+  const n = mt.shown.length;
+  if (el.childElementCount !== n){
+    el.innerHTML = '';
+    for (let i=0;i<n;i++){
+      const b = document.createElement('div'); b.className = 'mb';
+      b.innerHTML = '<div class="cv"></div><div class="pk"></div>';
+      el.appendChild(b);
+    }
+  }
+  for (let i=0;i<n;i++){
+    const b = el.children[i];
+    const pos = Math.max(0, Math.min(1, (mt.shown[i]-METER_FLOOR)/-METER_FLOOR));
+    const pk  = Math.max(0, Math.min(1, (mt.peak[i]-METER_FLOOR)/-METER_FLOOR));
+    const cv = b.firstChild, p = b.lastChild;
+    if (wide){ cv.style.height = ((1-pos)*100)+'%'; cv.style.width = ''; p.style.bottom = 'calc('+(pk*100)+'% - 2px)'; p.style.left = ''; }
+    else     { cv.style.width  = ((1-pos)*100)+'%'; cv.style.height = ''; p.style.left = 'calc('+(pk*100)+'% - 2px)'; p.style.bottom = ''; }
+    p.style.opacity = mt.peak[i] > METER_FLOOR ? '1' : '0';
+    p.classList.toggle('hot',  mt.peak[i] > -6 && mt.peak[i] <= -0.5);
+    p.classList.toggle('clip', mt.peak[i] > -0.5);
+  }
+}
+// "In the fader": one lane per side, TRAPS' gradient and glow in the
+// channel colour. The level rises at once and eases down (TRAPS: a quarter of
+// the way per 60 Hz frame).
+function drawFaderMeter(card, mt, wide, col, dt, fillPos){
+  const fm = card.querySelector('.fm');
+  if (!fm) return;
+  const n = mt.target.length;
+  if (fm.childElementCount !== n){
+    fm.innerHTML = '';
+    for (let i=0;i<n;i++){ const l = document.createElement('div'); l.className = 'fl'; l.innerHTML = '<div class="lv"></div>'; fm.appendChild(l); }
+  }
+  mt.fpos = mt.fpos || [];
+  const ease = 1 - Math.pow(0.75, dt*60);
+  for (let i=0;i<n;i++){
+    const tg = Math.max(0, Math.min(1, (mt.target[i]-METER_FLOOR)/-METER_FLOOR));
+    const cur = mt.fpos[i] || 0;
+    mt.fpos[i] = tg >= cur ? tg : cur + (tg-cur)*ease;
+    const hot = mt.target[i] > -3;
+    const lv = fm.children[i].firstChild;
+    const tip = hot ? '#ff4444' : col;
+    const dir = wide ? '0deg' : '90deg';
+    lv.style.background = 'linear-gradient('+dir+','+col+'44,'+col+'99 70%,'+tip+')';
+    lv.style.boxShadow = '0 0 '+(hot?12:6)+'px '+(hot?'#ff444455':col+'44');
+    if (wide){ lv.style.height = (mt.fpos[i]*100)+'%'; lv.style.width = ''; }
+    else     { lv.style.width  = (mt.fpos[i]*100)+'%'; lv.style.height = ''; }
+    // Strong inside the fader's fill, pale beyond it: the part of the level
+    // past the fader position is masked down.
+    const strong = mt.fpos[i] > 0 ? Math.min(100, fillPos / mt.fpos[i] * 100) : 100;
+    const mask = strong >= 100 ? 'none'
+      : 'linear-gradient('+dir+',#000 '+strong+'%,rgba(0,0,0,.3) '+strong+'%)';
+    lv.style.webkitMaskImage = mask; lv.style.maskImage = mask;
+  }
+}
+function cardFillPos(sendId){
+  if (sendId === 0) return ampToPos(state.master.vol);
+  const gr = groupOf(sendId);
+  if (gr) return ampToPos(gr.vol);
+  const r = state.recvs[-sendId-1];
+  return r ? ampToPos(r.vol) : 0;
+}
+function cardColour(sendId){
+  // The master takes the mix's colour: the performer's, or the output's on Phones 1-4.
+  const m = sendId === 0 ? state.mixes.find(x=>x.id===state.mixId)
+          : groupOf(sendId) || state.sources[-sendId-1];
+  const c = (m && m.color) || '#0099FF';
+  return /^#[0-9a-fA-F]{6}$/.test(c) ? c : '#0099FF';
+}
+let meterLast = 0;
+function meterFrame(t){
+  const dt = meterLast ? Math.min(0.2, (t-meterLast)/1000) : 0;
+  meterLast = t;
+  const root = $('mix');
+  if (metersOn() && !root.classList.contains('hidden')){
+    const wide = root.classList.contains('wide');
+    for (const card of root.querySelectorAll('.card')){
+      const k = meterKey(Number(card.dataset.send));
+      const mt = k && meters[k];
+      if (!mt) continue;
+      const n = mt.target.length;
+      for (let i=0;i<n;i++){
+        const tg = mt.target[i];
+        const sh = mt.shown[i] == null ? METER_FLOOR : mt.shown[i];
+        mt.shown[i] = tg >= sh ? tg : Math.max(tg, sh - 24*dt);
+        if (mt.peak[i] == null || tg >= mt.peak[i]){ mt.peak[i] = tg; mt.peakT[i] = t; }
+        else if (t - mt.peakT[i] > 1500) mt.peak[i] = Math.max(tg, mt.peak[i] - 24*dt);
+      }
+      mt.shown.length = n; mt.peak.length = n;
+      if (meterPref() === '2') {
+        const sid = Number(card.dataset.send);
+        drawFaderMeter(card, mt, wide, cardColour(sid), dt, cardFillPos(sid));
+      }
+      else drawMeter(card.querySelector(wide ? '.meter.v' : '.meter.h'), mt, wide);
+    }
+  }
+  requestAnimationFrame(meterFrame);
+}
+requestAnimationFrame(meterFrame);
+
+// ---- WebSocket data layer ----
+let ws = null;
+function wsConnect(){
+  const proto = location.protocol === 'https:' ? 'wss' : 'ws';
+  let url = (window.MOREME_WS || (proto + '://' + location.host + '/ws'));
+  try { ws = new WebSocket(url); } catch(e){ setTimeout(wsConnect, 1500); return; }
+  ws.onopen = ()=>{ state.lastReplyT = Date.now(); wsSend({t:'hello', pin: pinNow(), performer: TOKEN || undefined}); };
+  ws.onmessage = (e)=>{ state.lastReplyT = Date.now(); try{ handleMsg(JSON.parse(e.data)); }catch(_){} };
+  ws.onclose = ()=>{ ws = null; dropMeters(); setTimeout(wsConnect, 1200); };
+  ws.onerror = ()=>{ try{ ws.close(); }catch(_){} };
+}
+function wsSend(o){ if (ws && ws.readyState === 1) ws.send(JSON.stringify(o)); }
+
+function handleMsg(m){
+  switch (m.t){
+    case 'pin': // ORC wants the PIN (first visit, wrong PIN, or too many tries)
+      state.needPin = true;
+      if (m.wrong){ localStorage.removeItem(LS.pin); showToast(t('wrongPin')); }
+      if (m.wait) showToast(t('tooMany')(Math.ceil(m.wait/60)));
+      state.pendingPin = null;
+      if ($('trackPick')) $('trackPick').dataset.sig = '';
+      updateUI();
+      break;
+    case 'config':
+      if (state.pendingPin){ localStorage.setItem(LS.pin, state.pendingPin); state.pendingPin = null; }
+      if (state.needPin){ state.needPin = false; $('trackPick').dataset.sig = ''; }
+      // ORC curates the channel list; performer only needs the mix list here.
+      // The per-mix source list arrives with the snapshot after we select.
+      state.mixes = m.mixes || [];
+      state.tmSeen = !!m.tmSeen;
+      if (!metersOn()) wsSend({t:'meters', on:false});   // ORC starts every phone with them on
+      state.link = m.link || 'ok';
+      {
+        const want = identity();
+        if (want && state.mixes.some(x=>x.id===want)) wsSend({t:'select', mix:want});
+        // Phones 1-4 and performers don't overlap: a remembered mix of the other
+        // kind is no choice any more, so the list shows again.
+        else if (want && !TOKEN && state.mixes.length && state.mixes[0].id.slice(0,5) !== want.slice(0,5)) setIdentity('');
+      }
+      updateUI();
+      break;
+    case 'snapshot':
+      if (m.mix !== identity()) break;
+      state.mixId = m.mix;
+      state.allSources = (m.sources || []).map(s=>Object.assign({}, s));
+      state.mayHide = !!m.hide;
+      state.sources = applyMine(state.allSources);
+      state.recvs = state.sources.map(s=>{
+        const v = (m.values && m.values[s.id]) || {};
+        return { vol: dbToAmp(v.db != null ? v.db : -300), pan: v.pan || 0, mute: v.mute ? 1 : 0, solo: v.solo ? 1 : 0, fx: v.fx != null ? v.fx : -65 };
+      });
+      state.allGroups = (m.groups || []).map(g=>({ id:g.group, label:g.label, color:g.color, vol:dbToAmp(g.db), db:g.db, mute:g.mute?1:0, solo:g.solo?1:0 }));
+      // Hidden here, moved all the same: what the fader does stays what ORC knows.
+      state.groups = state.allGroups.filter(g=>!(state.mayHide && !PREVIEW && mineGet().hid.includes('group:'+g.id)));
+      state.master.vol = dbToAmp((m.master&&m.master.db) != null ? m.master.db : -300);
+      state.master.mute = (m.master&&m.master.mute) ? 1 : 0;
+      state.master.shown = !(m.master && m.master.shown === 0);
+      state.master.eq  = (m.master && m.master.eq)  || 0;
+      state.master.dyn = (m.master && m.master.dyn) || 0;
+      state.master.al  = (m.master && m.master.al)  || 0;
+      delete $('mix').dataset.sig; // source set may have changed → full rebuild
+      updateUI();
+      break;
+    case 'update':{
+      if (m.mix !== state.mixId) break;
+      const i = state.sources.findIndex(s=>s.id===m.src);
+      if (i < 0) break;
+      const sendId = -(i+1);
+      const r = state.recvs[i] || (state.recvs[i] = {});
+      const dragging = state.dragSend === sendId;
+      if (m.db !== undefined && !(dragging && state.dragKind==='vol')) r.vol = dbToAmp(m.db);
+      if (m.pan !== undefined && !(dragging && state.dragKind==='pan')) r.pan = m.pan;
+      if (m.mute !== undefined) r.mute = m.mute?1:0;
+      if (m.solo !== undefined) r.solo = m.solo?1:0;
+      if (m.fx !== undefined && !(dragging && state.dragKind==='fx')) r.fx = m.fx;
+      break;
+    }
+    case 'group':{
+      if (m.mix !== state.mixId) break;
+      const i = state.groups.findIndex(g=>g.id===m.group);
+      if (i < 0) break;
+      const g = state.groups[i];
+      g.db = m.db; g.mute = m.mute?1:0; g.solo = m.solo?1:0;
+      if (!(state.dragSend === GROUP_SEND+i && state.dragKind==='vol')) g.vol = dbToAmp(m.db);
+      break;
+    }
+    case 'levels':
+      if (m.mix !== state.mixId || !m.lv) break;
+      for (const k in m.lv){
+        const v = m.lv[k];
+        if (!Array.isArray(v)) continue;
+        const mt = meterOf(k);
+        mt.target = v.map(Number);
+      }
+      break;
+    case 'master':
+      if (m.mix !== state.mixId) break;
+      if (m.db !== undefined && !(state.dragSend===0 && state.dragKind==='vol')) state.master.vol = dbToAmp(m.db);
+      if (m.mute !== undefined) state.master.mute = m.mute?1:0;
+      break;
+    case 'strip': stripData(m); break;
+    case 'stripClosed': stripClose(false); break;
+    case 'denied':   // someone else holds this mix: back to the picker
+      setIdentity(''); state.mixId = null;
+      showToast(t('taken'));
+      delete $('mix').dataset.sig; updateUI();
+      break;
+    case 'released': // our mix was taken over by another performer
+      setIdentity(''); state.mixId = null;
+      showToast(t('takenOver'));
+      delete $('mix').dataset.sig; updateUI();
+      break;
+  }
+}
+
+let toastTimer = null;
+function showToast(msg){
+  const t = $('toast'); t.textContent = msg; t.classList.add('show');
+  clearTimeout(toastTimer); toastTimer = setTimeout(()=>t.classList.remove('show'), 3000);
+}
+
+// ---- Connection indicator ----
+function checkConn(){
+  const ok = !!(ws && ws.readyState === 1);
+  if (ok !== state.connected){
+    state.connected = ok;
+    document.getElementById('connDot').classList.toggle('off', !ok);
+    // The waiting text reads `connected`, so a flip has to repaint it. Without
+    // this the page keeps whichever of the two sentences it was born with.
+    const mixEl = $('mix');
+    if (mixEl) delete mixEl.dataset.state;
+    const pickEl = $('trackPick');
+    if (pickEl) pickEl.dataset.sig = '';
+    updateUI();
+  }
+}
+setInterval(checkConn, 400);
+
+// ---- UI helpers ----
+function $(id){return document.getElementById(id);}
+const wideMq = window.matchMedia('(min-width: 700px)');
+function getLayoutPref(){return localStorage.getItem(LS.layout) || 'auto';}
+function getStickyPref(){return localStorage.getItem(LS.sticky) !== '0';}
+// A phone on its side: strips whatever the choice, a list would show two cards.
+const shortMq = window.matchMedia('(max-height: 500px) and (min-width: 700px)');
+function isWide(){
+  if (shortMq.matches) return true;
+  const pref = getLayoutPref();
+  if (pref === 'iphone') return false;
+  if (pref === 'ipad')   return true;
+  return wideMq.matches;
+}
+wideMq.addEventListener('change', updateUI);
+// Turning the phone changes every fader's length: the thumbs follow at once.
+window.addEventListener('resize', updateUI);
+// ⛔ TWO FAILURES, TWO SENTENCES. "Connecting" used to appear whenever the mix
+// list was empty, which is also what a perfectly connected ORC looks like while
+// TotalMix says nothing. It sent Frank looking at the wrong end for an evening
+// (2026-08-27). The dot in the header is ORC; this text is what is behind it.
+function waitingText(){
+  if (!state.connected) return t('connecting');
+  if (!state.tmSeen)    return t('noTotalMix');
+  return t('noMixes');
+}
+function waitingHint(){
+  if (!state.connected) return t('hintNoOrc');
+  if (!state.tmSeen)    return t('hintNoTotalMix');
+  return t('hintNoMixes');
+}
+function escapeHtml(s){return String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));}
+
+function renderPin(){
+  $('intro').classList.remove('hidden');
+  $('mix').classList.add('hidden');
+  delete $('mix').dataset.state;
+  const pick = $('trackPick');
+  if (pick.dataset.sig === 'pin') return; // built once: rebuilding would eat the typing
+  pick.dataset.sig = 'pin';
+  pick.innerHTML = '<form id="pinForm" style="display:flex;flex-direction:column;gap:8px">'
+    + '<input id="pinInput" type="password" inputmode="numeric" autocomplete="off" placeholder="PIN" '
+    + 'style="background:var(--bg2);border:1px solid #2a2a2a;color:var(--fg);padding:16px;border-radius:var(--rad);font:inherit;font-size:20px;text-align:center;letter-spacing:.3em">'
+    + '<button class="tk" type="submit" style="justify-content:center">' + escapeHtml(t('next')) + '</button>'
+    + '<div class="empty" style="padding:8px 0">' + escapeHtml(t('pinHint')) + '</div></form>';
+  $('pinForm').onsubmit = (e)=>{
+    e.preventDefault();
+    const v = $('pinInput').value.trim();
+    if (!v) return;
+    state.pendingPin = v;
+    wsSend({t:'hello', pin:v, performer: TOKEN || undefined});
+  };
+}
+
+function renderIntro(){
+  $('intro').classList.remove('hidden');
+  $('mix').classList.add('hidden');
+  delete $('mix').dataset.state;
+  const pick = $('trackPick');
+  if (!state.mixes.length){
+    pick.innerHTML = '<div class="empty">' + escapeHtml(waitingText())
+                   + '<br><span style="opacity:.6;font-size:.85em">'
+                   + escapeHtml(waitingHint()) + '</span></div>';
+    pick.dataset.sig = '';
+    return;
+  }
+  const sig = state.mixes.map(m=>m.id+':'+m.label+':'+(m.color||'')+':'+(m.locked?1:0)).join('|');
+  if (pick.dataset.sig === sig) return;
+  pick.dataset.sig = sig;
+  pick.innerHTML = '';
+  for (const m of state.mixes){
+    const b = document.createElement('button');
+    b.className = 'tk' + (m.locked ? ' locked' : '');
+    b.innerHTML = '<span class="swatch" style="background:'+(m.color||'var(--accent)')+'"></span><span>'+escapeHtml(m.label)+'</span>'
+                + (m.locked ? '<span class="badge">' + escapeHtml(t('badge')) + '</span>' : '');
+    b.onclick = m.locked
+      ? ()=>{ if (confirm(t('takeOver')(m.label))) chooseMix(m.id, true); }
+      : ()=>chooseMix(m.id);
+    pick.appendChild(b);
+  }
+}
+
+function chooseMix(id, force){
+  setIdentity(id);
+  state.mixId = id;
+  const mix = state.mixes.find(x=>x.id===id);
+  state.selName = mix ? mix.label : id;
+  wsSend({t:'select', mix:id, force:force||undefined});
+  $('intro').classList.add('hidden');
+  $('mix').classList.remove('hidden');
+}
+
+function renderMix(){
+  const root = $('mix');
+  $('intro').classList.add('hidden');
+  root.classList.remove('hidden');
+
+  if (TOKEN && state.link && state.link !== 'ok'){
+    root.classList.remove('wide');
+    const key = state.link === 'unknown' ? 'linkUnknown' : 'linkNoOutput';
+    if (root.dataset.state !== key){
+      root.innerHTML = '<div class="loading">' + escapeHtml(t(key)) + '</div>';
+      root.dataset.state = key;
+    }
+    return;
+  }
+  if (!state.mixes.length){
+    root.classList.remove('wide');
+    if (root.dataset.state !== 'loading'){
+      root.innerHTML = '<div class="loading">' + escapeHtml(waitingText())
+                     + '<br><span style="opacity:.6;font-size:.85em">'
+                     + escapeHtml(waitingHint()) + '</span></div>';
+      root.dataset.state = 'loading';
+    }
+    return;
+  }
+  const want = identity();
+  const mix = state.mixes.find(x=>x.id===want);
+  if (!mix){
+    root.classList.remove('wide');
+    if (root.dataset.state !== 'notfound'){
+      root.innerHTML = '<div class="card"><div class="row1"><div class="name">' + escapeHtml(t('notFound')) + '</div></div><p style="color:var(--fg2);font-size:16px;line-height:1.5">' + escapeHtml(t('notFoundText')) + '</p></div>';
+      root.dataset.state = 'notfound';
+    }
+    return;
+  }
+  state.mixId = mix.id;
+  state.selName = mix.label;
+  delete root.dataset.state;
+  root.classList.toggle('wide', isWide());
+  root.classList.toggle('sticky-master', getStickyPref());
+  root.classList.toggle('has-fx', state.sources.some(s=>s.fx));
+  { // Name, then role and output for a performer.
+    const sub = [mix.role, mix.out].filter(Boolean).join(' · ');
+    const who = escapeHtml(mix.label) + (sub ? '<small>' + escapeHtml(sub) + '</small>' : '');
+    if ($('whoBox').dataset.w !== who){ $('whoBox').dataset.w = who; $('whoBox').innerHTML = who; }
+  }
+
+  const recvCnt = state.sources.length;
+  let sig = 'M' + (state.master.shown === false ? '0' : '') + ':' + (state.master.eq||0) + (state.master.dyn||0) + (state.master.al||0);
+  for (const s of state.sources) sig += '|'+s.id+':'+(s.eq||0)+(s.dyn||0)+(s.fx||0)+(s.group||'');
+  for (const g of state.groups) sig += '|g'+g.id;
+  if (root.dataset.sig !== sig){
+    root.dataset.sig = sig;
+    root.innerHTML = '';
+    root.appendChild(buildCard({master:true}));
+    // ⇨ A GROUP SITS WHERE ITS FIRST MEMBER WOULD, the others join it. Hidden on
+    // this phone or not, the group is there: only the member cards can go.
+    const open = groupsOpen(), placed = new Set();
+    const placeGroup = id => {
+      if (placed.has(id)) return;
+      placed.add(id);
+      const i = state.groups.findIndex(g=>g.id===id);
+      if (i < 0) return;
+      const c = buildCard({group:i});
+      c.classList.toggle('open', !!open[id]);
+      root.appendChild(c);
+      for (let y=1;y<=recvCnt;y++){
+        if (state.sources[y-1].group !== id) continue;
+        const t = buildCard({recv:y});
+        t.classList.add('thin');
+        t.classList.toggle('closed', !open[id]);
+        t.dataset.member = id;
+        root.appendChild(t);
+      }
+    };
+    for (let y=1;y<=recvCnt;y++){
+      const s = state.sources[y-1];
+      if (s.group && state.groups.some(g=>g.id===s.group)) placeGroup(s.group);
+      else root.appendChild(buildCard({recv:y}));
+    }
+    for (const g of state.groups) placeGroup(g.id);
+    alignFaders();
+  } else if (root.dataset.alignW !== (root.classList.contains('wide')?'w':'l')+innerWidth+'x'+innerHeight){
+    alignFaders();
+  }
+  root.dataset.alignW = (root.classList.contains('wide')?'w':'l')+innerWidth+'x'+innerHeight;
+  // The first measure can come before the font: a card that runs over measures again.
+  if (root.classList.contains('wide') && !sideMq.matches
+      && [...root.querySelectorAll('.card')].some(c=>c.scrollHeight > c.clientHeight + 1)) alignFaders();
+  updateCard(root.querySelector('[data-send="0"]'), {master:true});
+  for (let y=1;y<=recvCnt;y++) updateCard(root.querySelector('[data-send="'+(-y)+'"]'), {recv:y});
+  state.groups.forEach((g,i)=>updateCard(root.querySelector('[data-send="'+(GROUP_SEND+i)+'"]'), {group:i}));
+}
+
+// ⇨ ONE LENGTH FOR ALL FADERS, so 0 dB is at the same height on every strip. A strip
+// with EQ, DYN and FX keys under its fader would otherwise have a shorter one than
+// a strip without (Frank 03.11.2026). On a phone on its side the keys sit beside
+// the fader and this has nothing to do.
+const sideMq = window.matchMedia('(max-height: 500px)');
+// ⛔ Turning back upright: on the resize this still says "on its side", alignFaders
+// gives up, and no further resize comes to run it again.
+sideMq.addEventListener('change', alignFaders);
+function alignFaders(){
+  const root = $('mix');
+  const all = [...root.querySelectorAll('.fader')];
+  all.forEach(f=>{ f.style.flex = ''; });
+  if (!root.classList.contains('wide') || sideMq.matches) return;
+  const h = all.map(f=>f.offsetHeight).filter(x=>x>0);
+  if (!h.length) return;
+  const min = Math.min(...h);
+  all.forEach(f=>{ f.style.flex = '0 0 '+min+'px'; });
+}
+
+// dB marks beside a strip's fader, where the fader's own curve puts them.
+function faderTicks(sendId){
+  const max = srcMax(sendId);
+  let o = '';
+  for (const db of [6,0,-6,-12,-24,-40]){
+    if (db > max) continue;
+    // The ones in between give way on a short fader.
+    const more = db === 6 || db === -6;
+    o += '<span class="tick'+(more?' more':'')+'" style="bottom:'+(dbToPos(db)*100)+'%">'+(db>0?'+':'')+db+'</span>';
+  }
+  return o;
+}
+// EQ, DYN and FX send appear when the sound engineer gave them and the channel has them.
+function stripKeysHtml(sendId){
+  const m = sendId === 0 ? state.master : state.sources[-sendId-1];
+  if (!m) return '';
+  let keys = '';
+  if (m.eq) keys += '<button data-strip="eq">EQ</button>';
+  if (m.dyn || m.al) keys += '<button data-strip="dyn">DYN</button>';
+  return (keys ? '<div class="keys">'+keys+'</div>' : '')
+       + (m.fx ? '<div class="fxb"><div class="ff"></div><div class="ft"></div><span>FX</span></div>' : '');
+}
+function buildCard(opts){
+  const isMaster = !!opts.master;
+  const isGroup = opts.group !== undefined;
+  const sendId = isMaster ? 0 : isGroup ? GROUP_SEND+opts.group : -opts.recv;
+  const card = document.createElement('div');
+  card.className = 'card' + (isMaster?' master':'') + (isGroup?' group':'');
+  card.dataset.send = sendId;
+  card.innerHTML =
+    '<div class="row1">'+
+      (isGroup ? '<button class="gtoggle" aria-label="Open group"></button>' : '')+
+      '<div class="name"></div>'+
+      '<div class="db"></div>'+
+    '</div>'+
+    '<div class="fader">'+
+      '<div class="fill"></div>'+
+      '<div class="fm"></div>'+
+      '<div class="nick" data-nick="0db"></div>'+
+      '<div class="meter v"></div>'+
+      faderTicks(sendId)+
+      '<div class="thumb"></div>'+
+    '</div>'+
+    '<div class="meter h"></div>'+
+    stripKeysHtml(sendId)+
+    (isGroup ?
+      '<div class="ctrl" style="justify-content:flex-end"><button class="btn mute" data-act="mute">M</button><button class="btn solo" data-act="solo">S</button></div>'
+      : isMaster ? '' :
+      '<div class="ctrl">'+
+        '<div class="pan"><span class="plabel l">L</span><span class="center"></span><div class="pthumb"></div><span class="plabel r">R</span></div>'+
+        '<button class="btn mute" data-act="mute">M</button>'+
+        '<button class="btn solo" data-act="solo">S</button>'+
+      '</div>') +
+    (isMaster ?
+      '<div class="ctrl" style="justify-content:flex-end"><button class="btn mute" data-act="mute">M</button></div>'
+      : '');
+
+  const fader = card.querySelector('.fader');
+  wireSlider(fader, sendId, 'vol');
+  if (!isMaster && !isGroup){
+    wireSlider(card.querySelector('.pan'), sendId, 'pan');
+  }
+  if (isGroup) card.querySelector('.gtoggle').addEventListener('click', ()=>{
+    const id = state.groups[opts.group].id;
+    const on = card.classList.toggle('open');
+    setGroupOpen(id, on);
+    $('mix').querySelectorAll('.card.thin').forEach(c=>{ if (c.dataset.member === id) c.classList.toggle('closed', !on); });
+    alignFaders();
+    updateUI();
+  });
+  card.querySelectorAll('[data-act="mute"]').forEach(b=>b.addEventListener('click', ()=>toggleMute(sendId)));
+  card.querySelectorAll('[data-strip]').forEach(b=>b.addEventListener('click', ()=>stripOpen(sendId, b.dataset.strip)));
+  if (card.querySelector('.fxb')) wireSlider(card.querySelector('.fxb'), sendId, 'fx');
+  if (isMaster && state.master.shown === false) card.classList.add('nomaster');
+  const solo = card.querySelector('[data-act="solo"]');
+  if (solo) solo.addEventListener('click', ()=>isGroup ? toggleGroupSolo(opts.group) : toggleSolo(-sendId));
+  return card;
+}
+
+function updateCard(card, opts){
+  if (!card) return;
+  const isMaster = !!opts.master;
+  const gr = opts.group !== undefined ? state.groups[opts.group] : null;
+  let vol, pan=0, mute=0, name='', col='#0099FF';
+  if (isMaster){
+    vol = state.master.vol; mute = state.master.mute; name = 'MASTER OUT';
+  } else if (gr){
+    vol = gr.vol; mute = gr.mute; name = gr.label;
+  } else {
+    const r = state.recvs[opts.recv-1];
+    if (!r) return;
+    const s = state.sources[opts.recv-1];
+    vol = r.vol; pan = r.pan; mute = r.mute;
+    name = (s && s.label) || ('Source '+opts.recv);
+    col = (s && s.color) || '#0099FF';
+  }
+  card.querySelector('.name').textContent = name;
+  const fxb = card.querySelector('.fxb');
+  if (fxb && !isMaster){
+    const r = state.recvs[opts.recv-1];
+    const pc = Math.max(0, Math.min(100, ((r.fx != null ? r.fx : -65) + 65) / 71 * 100));
+    fxb.querySelector('.ff').style.width = pc+'%';
+    fxb.querySelector('.ft').style.left = 'calc(7px + (100% - 14px) * '+(pc/100)+')';
+  }
+  const db = ampToDb(vol);
+  const dbEl = card.querySelector('.db');
+  dbEl.textContent = fmtDb(db);
+  dbEl.classList.toggle('hot', db>0 && db<=6);
+  dbEl.classList.toggle('clip', db>6);
+
+  const fader = card.querySelector('.fader');
+  const fill = fader.querySelector('.fill');
+  const thumb = fader.querySelector('.thumb');
+  const nick = fader.querySelector('.nick');
+  // ⇨ IN PER CENT, NOT PIXELS: a fader changes length when Safari's bars come and
+  // go or the phone turns, and a position in pixels stays behind until the next
+  // tick, the 0 dB mark first of all (Frank 03.11.2026).
+  const pos = ampToPos(vol);
+  const pc = (pos*100)+'%', zero = (dbToPos(0)*100)+'%';
+  if (isWide()){
+    fill.style.height = pc;
+    thumb.style.bottom = pc;
+    nick.style.bottom = zero;
+    fill.style.width=''; thumb.style.left=''; nick.style.left='';
+  } else {
+    fill.style.width = pc;
+    // keep the round thumb fully inside the card (overflow:hidden clips it at the ends)
+    const half = card.classList.contains('thin') ? 11 : 18;
+    thumb.style.left = 'clamp('+half+'px, '+pc+', calc(100% - '+half+'px))';
+    nick.style.left = zero;
+    fill.style.height=''; thumb.style.bottom=''; nick.style.bottom='';
+  }
+
+  const displayMute = mute === 1;
+  fader.classList.toggle('muted', displayMute);
+  card.classList.toggle('muted', displayMute);
+
+  if (isMaster){
+    const mc = cardColour(0);
+    fill.style.background = 'linear-gradient('+(isWide()?'0deg':'90deg')+', color-mix(in srgb,'+mc+' 60%, black), '+mc+')';
+    card.querySelector('.name').style.setProperty('--mix', mc);
+  } else if (gr){
+    const mc = cardColour(GROUP_SEND+opts.group);
+    fill.style.background = 'linear-gradient('+(isWide()?'0deg':'90deg')+', color-mix(in srgb,'+mc+' 60%, black), '+mc+')';
+  } else {
+    fill.style.background = 'linear-gradient(90deg, color-mix(in srgb,'+col+' 60%, black), '+col+')';
+    const pn = card.querySelector('.pan');
+    const pt = card.querySelector('.pthumb');
+    if (isWide()){
+      pt.style.left=''; pt.style.transform = 'rotate('+(pan*135)+'deg)';
+    } else {
+      pt.style.transform='';
+      const pw = pn.getBoundingClientRect().width;
+      if (pw>0){ const ppx=((pan+1)/2)*pw; pt.style.left = Math.max(9, Math.min(pw-9, ppx))+'px'; }
+    }
+    pn.classList.toggle('active', Math.abs(pan)>0.01);
+    const ml = card.querySelector('.plabel.l');
+    const mr = card.querySelector('.plabel.r');
+    if (pan < -0.01){ ml.style.color='var(--accent)'; mr.style.color='var(--fg3)'; }
+    else if (pan > 0.01){ mr.style.color='var(--accent)'; ml.style.color='var(--fg3)'; }
+    else { ml.style.color='var(--fg3)'; mr.style.color='var(--fg3)'; }
+  }
+  card.querySelectorAll('[data-act="mute"]').forEach(b=>b.classList.toggle('on', displayMute));
+  const sBtn = card.querySelector('[data-act="solo"]');
+  if (sBtn) sBtn.classList.toggle('on', gr ? !!gr.solo : !isMaster && !!(state.recvs[opts.recv-1] && state.recvs[opts.recv-1].solo));
+}
+
+// ---- SLIDER WIRING (tap/scroll-friendly) ----
+const SLOP = 8;
+let pend = null;
+function valueAxisIsVertical(kind){ return isWide() && (kind === 'vol' || kind === 'pan'); }
+
+function wireSlider(el, sendId, kind){
+  el.addEventListener('pointerdown', e=>{
+    pend = {sendId, kind, id:e.pointerId, x:e.clientX, y:e.clientY};
+  });
+  el.addEventListener('pointermove', e=>{
+    if (state.dragSend === sendId && state.dragKind === kind){
+      e.preventDefault();
+      handleDrag(el, e, sendId, kind, false);
+      return;
+    }
+    if (!pend || pend.id !== e.pointerId || pend.sendId !== sendId || pend.kind !== kind) return;
+    const dx = e.clientX - pend.x, dy = e.clientY - pend.y;
+    if (Math.abs(dx) < SLOP && Math.abs(dy) < SLOP) return;
+    // The knob on a strip turns whichever way the finger goes.
+    const movedAlongValue = (kind === 'pan' && isWide()) ? true
+                          : valueAxisIsVertical(kind) ? Math.abs(dy) > Math.abs(dx)
+                                                       : Math.abs(dx) > Math.abs(dy);
+    if (movedAlongValue){
+      e.preventDefault();
+      el.setPointerCapture(e.pointerId);
+      state.dragSend = sendId;
+      state.dragKind = kind;
+      if (kind === 'pan' && isWide()){
+        const cur = (state.recvs[-sendId-1]||{}).pan || 0;
+        state.panRef = {x:e.clientX, y:e.clientY, pan:cur};
+      }
+      pend = null;
+      handleDrag(el, e, sendId, kind, false);
+    } else {
+      pend = null;
+    }
+  });
+  el.addEventListener('pointerup', e=>{
+    if (state.dragSend === sendId && state.dragKind === kind){
+      handleDrag(el, e, sendId, kind, true);
+      state.dragSend = null; state.dragKind = null;
+    } else if (pend && pend.id === e.pointerId && kind !== 'fx'){
+      // ⇨ A DOUBLE TAP RESETS: a source to 0 dB, a pan to centre. Not the own
+      // output: 0 dB out of nowhere, on the ears.
+      const now = Date.now();
+      if (el._tap && now - el._tap < 350){
+        el._tap = 0;
+        if (kind === 'pan') applyPan(sendId, 0, true);
+        else if (sendId !== 0) applyVol(sendId, 1, true);
+      } else el._tap = now;
+    }
+    if (pend && pend.id === e.pointerId) pend = null;
+  });
+  el.addEventListener('pointercancel', e=>{
+    if (state.dragSend === sendId && state.dragKind === kind){
+      state.dragSend = null; state.dragKind = null;
+    }
+    if (pend && pend.id === e.pointerId) pend = null;
+  });
+}
+
+const PAN_THROW = 150;
+function handleDrag(el, e, sendId, kind, isEnd){
+  const r = el.getBoundingClientRect();
+  if (kind === 'fx'){
+    const db = -65 + Math.max(0, Math.min(1, (e.clientX - r.left) / r.width)) * 71;
+    const i = -sendId-1;
+    if (state.recvs[i]) state.recvs[i].fx = db;
+    const s = state.sources[i];
+    if (s && state.mixId) wsSend({t:'strip', mix:state.mixId, target:s.id, param:'fxsend', val:db});
+    refreshCard(sendId);
+    return;
+  }
+  if (kind === 'pan' && isWide()){
+    const ref = state.panRef || {x:e.clientX, y:e.clientY, pan:0};
+    let pan = ref.pan + ((ref.y - e.clientY) + (e.clientX - ref.x)) / PAN_THROW;
+    pan = Math.max(-1, Math.min(1, pan));
+    if (Math.abs(pan) < 0.04) pan = 0;
+    if (pan > 0.96) pan = 1; if (pan < -0.96) pan = -1;
+    applyPan(sendId, pan, isEnd);
+    return;
+  }
+  let p;
+  if (kind === 'vol' && isWide()) p = (r.bottom - e.clientY) / r.height;
+  else p = (e.clientX - r.left) / r.width;
+  p = Math.max(0, Math.min(1, p));
+  if (kind === 'vol'){
+    const snap = dbToPos(0);
+    if (Math.abs(p - snap) < 0.02) p = snap;
+    applyVol(sendId, posToAmp(p), isEnd);
+  } else {
+    let pan = p*2 - 1;
+    if (Math.abs(pan) < 0.04) pan = 0;
+    if (pan > 0.96) pan = 1; if (pan < -0.96) pan = -1;
+    applyPan(sendId, pan, isEnd);
+  }
+}
+
+function applyVol(sendId, amp, isEnd){
+  if (!state.mixId) return;
+  let db = ampToDb(amp);
+  const max = srcMax(sendId);
+  if (!isFinite(db) || db <= -90){ db = -300; amp = 0; }
+  else if (db > max){ db = max; amp = dbToAmp(max); }
+  const gr = groupOf(sendId);
+  if (sendId === 0){
+    state.master.vol = amp;
+    wsSend({t:'master', mix:state.mixId, ctrl:'vol', val:db, end:!!isEnd});
+  } else if (gr){
+    gr.vol = amp;
+    wsSend({t:'groupSet', mix:state.mixId, group:gr.id, val:db});
+    // Where the member with the least room stopped it: ORC's answer wins after the drag.
+    if (isEnd) setTimeout(()=>{ if (state.dragSend !== sendId){ gr.vol = dbToAmp(gr.db); refreshCard(sendId); } }, 200);
+  } else {
+    const i = -sendId-1;
+    if (state.recvs[i]) state.recvs[i].vol = amp;
+    const s = state.sources[i];
+    if (s) wsSend({t:'set', mix:state.mixId, src:s.id, ctrl:'fader', val:db, end:!!isEnd});
+  }
+  refreshCard(sendId);
+}
+function applyPan(sendId, pan, isEnd){
+  if (!state.mixId || sendId >= 0) return; // master card has no pan control
+  const i = -sendId-1;
+  if (state.recvs[i]) state.recvs[i].pan = pan;
+  const s = state.sources[i];
+  if (s) wsSend({t:'set', mix:state.mixId, src:s.id, ctrl:'pan', val:pan, end:!!isEnd});
+  refreshCard(sendId);
+}
+
+// Immediate visual feedback while dragging: don't wait for the 250ms tick.
+function refreshCard(sendId){
+  const card = $('mix').querySelector('[data-send="'+sendId+'"]');
+  if (card) updateCard(card, sendId === 0 ? {master:true} : groupOf(sendId) ? {group:sendId-GROUP_SEND} : {recv:-sendId});
+}
+
+// re-render keeping the tapped card visually fixed (WebKit has no scroll anchoring)
+function renderAnchored(anchorSend){
+  const mix = $('mix');
+  const card = mix.querySelector('[data-send="'+anchorSend+'"]');
+  const before = card ? card.getBoundingClientRect().top : 0;
+  if (document.activeElement && document.activeElement.blur) document.activeElement.blur();
+  updateUI();
+  if (!card) return;
+  const pin = ()=>{
+    const after = card.getBoundingClientRect().top;
+    const d = after - before;
+    if (Math.abs(d) > 0.5) mix.scrollTop += d;
+  };
+  pin();
+  requestAnimationFrame(pin);
+}
+
+function toggleMute(sendId){
+  if (!state.mixId) return;
+  if (sendId === 0){
+    state.master.mute = state.master.mute ? 0 : 1;
+    wsSend({t:'master', mix:state.mixId, ctrl:'mute'});
+    refreshCard(0);
+  } else if (groupOf(sendId)){
+    const gr = groupOf(sendId);
+    gr.mute = gr.mute ? 0 : 1;
+    wsSend({t:'groupMute', mix:state.mixId, group:gr.id});
+    refreshCard(sendId);
+  } else {
+    const r = state.recvs[-sendId-1];
+    if (r) r.mute = r.mute ? 0 : 1;
+    const s = state.sources[-sendId-1];
+    if (s) wsSend({t:'mute', mix:state.mixId, src:s.id});
+    refreshCard(sendId);
+  }
+  navigator.vibrate && navigator.vibrate(8);
+}
+
+// Native per-submix solo (TotalMix /mix/<kind>/<n>/<bus>/solo): doesn't touch
+// any fader and doesn't affect other headphones.
+function toggleGroupSolo(i){
+  const gr = state.groups[i];
+  if (!state.mixId || !gr) return;
+  gr.solo = gr.solo ? 0 : 1; // optimistic
+  wsSend({t:'groupSolo', mix:state.mixId, group:gr.id});
+  navigator.vibrate && navigator.vibrate(12);
+  refreshCard(GROUP_SEND+i);
+}
+function toggleSolo(recv){
+  if (!state.mixId) return;
+  const r = state.recvs[recv-1]; if (!r) return;
+  r.solo = r.solo ? 0 : 1; // optimistic
+  const s = state.sources[recv-1];
+  if (s) wsSend({t:'solo', mix:state.mixId, src:s.id});
+  navigator.vibrate && navigator.vibrate(12);
+  refreshCard(-recv);
+}
+
+// ---- SETTINGS ----
+$('gearBtn').addEventListener('click', openSettings);
+$('setCancel').addEventListener('click', ()=>$('overlay').classList.remove('open'));
+$('setClose').addEventListener('click', ()=>$('overlay').classList.remove('open'));
+$('setSave').addEventListener('click', ()=>{
+  const id = $('setTrack').value;
+  if (id && !TOKEN){
+    setIdentity(id);
+    const mix = state.mixes.find(x=>x.id===id);
+    state.mixId = id;
+    state.selName = mix ? mix.label : id;
+    wsSend({t:'select', mix:id});
+  }
+  localStorage.setItem(LS.layout, $('setLayout').value);
+  localStorage.setItem(LS.sticky, $('setSticky').value);
+  localStorage.setItem(LS.meters, $('setMeters').value);
+  applyMeters();
+  localStorage.setItem(LS.lang, $('setLang').value);
+  const lang = pickLang();
+  if (lang !== LANG){
+    // Everything built from t() is built again: the picker, the PIN page,
+    // the cards.
+    LANG = lang;
+    applyLanguage();
+    $('trackPick').dataset.sig = '';
+    delete $('mix').dataset.state;
+  }
+  $('overlay').classList.remove('open');
+  delete $('mix').dataset.sig;
+  updateUI();
+});
+$('setReset').addEventListener('click', ()=>{
+  if (confirm(t('forget'))){
+    setIdentity('');
+    if (TOKEN) localStorage.removeItem(mineKey());
+    location.reload();
+  }
+});
+function openSettings(){
+  const sel = $('setTrack');
+  sel.innerHTML = '';
+  for (const m of state.mixes){
+    const opt = document.createElement('option');
+    opt.value = m.id; opt.textContent = m.label;
+    if (m.id === state.mixId) opt.selected = true;
+    sel.appendChild(opt);
+  }
+  $('setTrack').classList.toggle('hidden', !!TOKEN);
+  $('setTrackLabel').classList.toggle('hidden', !!TOKEN);
+  drawMine();
+  $('setLayout').value = getLayoutPref();
+  $('setSticky').value = getStickyPref() ? '1' : '0';
+  $('setMeters').value = meterPref();
+  { const l = localStorage.getItem(LS.lang); $('setLang').value = LANGS.includes(l) ? l : 'auto'; }
+  $('overlay').classList.add('open');
+}
+
+// ---- MAIN LOOP ----
+function updateUI(){
+  if (state.needPin){ renderPin(); return; }
+  const who = identity();
+  if (!who){ renderIntro(); return; }
+  renderMix();
+}
+
+// ---- MY FADERS: hidden and sorted on this phone, if the sound engineer allows ----
+function mineKey(){ return 'moreme.mine.' + (TOKEN || identity() || ''); }
+function mineGet(){
+  try { const v = JSON.parse(localStorage.getItem(mineKey()) || '{}'); return { hid: v.hid || [], ord: v.ord || [] }; }
+  catch(_) { return { hid: [], ord: [] }; }
+}
+function mineOrdered(list){
+  const my = mineGet();
+  // A group sorts as one, under its own name.
+  const at = s => { const k = my.ord.indexOf(s.group ? 'group:'+s.group : s.id); return k < 0 ? 1e6 : k; };
+  return list.map((s,i)=>({s,i})).sort((a,b)=>at(a.s)-at(b.s) || a.i-b.i).map(x=>x.s);
+}
+function applyMine(list){
+  if (!state.mayHide || PREVIEW) return list.slice();
+  const my = mineGet();
+  return mineOrdered(list).filter(s=>!my.hid.includes(s.id) && !(s.group && my.hid.includes('group:'+s.group)));
+}
+function mineSave(my){
+  localStorage.setItem(mineKey(), JSON.stringify(my));
+  drawMine();
+  // The list decides which values arrive: a fresh snapshot, shown or not.
+  if (state.mixId) wsSend({t:'select', mix:state.mixId});
+}
+function drawMine(){
+  const box = $('myBox');
+  const on = state.mayHide && !PREVIEW;
+  box.classList.toggle('hidden', !on);
+  if (!on) return;
+  const my = mineGet(), list = mineOrdered(state.allSources || []);
+  const row = (id, label, color, cls, grip) => {
+    const off = my.hid.includes(id);
+    return '<div class="my'+cls+(off?' off':'')+'"'+(grip?' data-row="'+escapeHtml(id)+'"':'')+'>'
+         + (grip==='g' ? '<span class="grip" aria-label="drag to sort">≡</span>' : '')
+         + '<span class="sw" style="background:'+escapeHtml(color||'#888888')+'"></span><span class="n">'+escapeHtml(label)+'</span>'
+         + '<button data-eye="'+escapeHtml(id)+'">'+escapeHtml(t(off?'show':'hide'))+'</button></div>';
+  };
+  // ⇨ A GROUP IS ONE ROW TO SORT, its channels below it to hide one by one. The whole
+  // block is what the grip moves, so the block carries data-row.
+  const done = new Set();
+  $('myList').innerHTML = list.map(s=>{
+    const g = s.group && state.allGroups.find(x=>x.id===s.group);
+    if (!g) return row(s.id, s.label, s.color, '', 'g');
+    if (done.has(g.id)) return '';
+    done.add(g.id);
+    const off = my.hid.includes('group:'+g.id);
+    return '<div class="mygrp'+(off?' off':'')+'" data-row="group:'+escapeHtml(g.id)+'">'
+         + row('group:'+g.id, g.label, g.color, '', false).replace('<span class="sw"', '<span class="grip" aria-label="drag to sort">≡</span><span class="sw"')
+         + list.filter(x=>x.group===g.id).map(x=>row(x.id, x.label, x.color, ' sub', false)).join('')
+         + '</div>';
+  }).join('');
+  $('myList').querySelectorAll('[data-eye]').forEach(b=>b.onclick=()=>{
+    const id = b.dataset.eye, m = mineGet();
+    m.hid = m.hid.includes(id) ? m.hid.filter(x=>x!==id) : m.hid.concat(id);
+    mineSave(m);
+  });
+  dragSort($('myList'), ids=>{
+    const m = mineGet(); m.ord = ids;
+    mineSave(m);
+  }, $('overlay'));
+}
+
+// ⇨ SORT BY THE GRIP, mouse or finger. The row under the finger stays where it is
+// in the page and its neighbours move past it: taking it out of the page would
+// end the pointer capture, and with it the drag.
+function dragSort(box, onDone, scroller){
+  box.querySelectorAll('.grip').forEach(g=>{
+    g.onpointerdown=e=>{
+      e.preventDefault();
+      const row=g.closest('[data-row]');
+      if(!row)return;
+      try{g.setPointerCapture(e.pointerId)}catch(_){}
+      row.classList.add('dragging');
+      g.onpointermove=ev=>{
+        if(scroller){
+          const r=scroller.getBoundingClientRect();
+          if(ev.clientY<r.top+48)scroller.scrollTop-=10;
+          else if(ev.clientY>r.bottom-48)scroller.scrollTop+=10;
+        }
+        for(;;){
+          const prev=row.previousElementSibling,next=row.nextElementSibling;
+          if(prev&&prev.dataset.row!==undefined){const b=prev.getBoundingClientRect();if(ev.clientY<b.top+b.height/2){box.insertBefore(prev,row.nextSibling);continue}}
+          if(next&&next.dataset.row!==undefined){const b=next.getBoundingClientRect();if(ev.clientY>b.top+b.height/2){box.insertBefore(next,row);continue}}
+          break;
+        }
+      };
+      g.onpointerup=g.onpointercancel=()=>{
+        g.onpointermove=g.onpointerup=g.onpointercancel=null;
+        row.classList.remove('dragging');
+        onDone([...box.querySelectorAll('[data-row]')].map(r=>r.dataset.row));
+      };
+    };
+  });
+}
+
+// ---- LIGHT OR DARK ----
+function applyTheme(){ document.body.classList.toggle('light', localStorage.getItem(LS.theme) === 'light'); }
+$('moonBtn').addEventListener('click', ()=>{
+  localStorage.setItem(LS.theme, document.body.classList.contains('light') ? 'dark' : 'light');
+  applyTheme();
+});
+
+// ---- EQ AND DYNAMICS: one page per target, ORC sends values and the curve ----
+const strip = { target:null, sendId:null, tab:'eq', data:null, drag:null, band:1 };
+function stripTitle(){
+  if (strip.sendId === 0) return t('ownOutput');
+  const s = state.sources[-strip.sendId-1];
+  return s ? s.label : '';
+}
+function stripOpen(sendId, tab){
+  if (!state.mixId) return;
+  const s = sendId === 0 ? null : state.sources[-sendId-1];
+  strip.sendId = sendId; strip.tab = tab; strip.data = null;
+  strip.target = sendId === 0 ? 'm' : (s && s.id);
+  if (!strip.target) return;
+  wsSend({t:'stripOpen', mix:state.mixId, target:strip.target});
+  $('stripBack').textContent = '‹ ' + t('back');
+  $('stripName').textContent = stripTitle();
+  $('stripBody').innerHTML = '';
+  $('strip').classList.add('open');
+}
+function stripClose(tell){
+  if (tell !== false && state.mixId) wsSend({t:'stripClose', mix:state.mixId});
+  strip.target = null;
+  $('strip').classList.remove('open');
+}
+$('stripBack').addEventListener('click', ()=>stripClose());
+function stripData(m){
+  if (m.target !== strip.target) return;
+  strip.data = m;
+  if (strip.drag) { if (strip.tab === 'eq') drawCurveOnly(); return; }   // a finger is on it: no rebuild
+  drawStrip();
+}
+function V(id){ const d = strip.data && strip.data.vals[id]; return d ? d.v : null; }
+function has(id){ return !!(strip.data && strip.data.vals[id]); }
+function setParam(id, v){
+  const d = strip.data.vals[id];
+  if (d) d.v = v;
+  wsSend({t:'strip', mix:state.mixId, target:strip.target, param:id, val:v});
+}
+function fmt(id, v, unit){
+  if (unit === 'Hz') return v >= 1000 ? (v/1000).toFixed(v>=10000?1:2)+' kHz' : Math.round(v)+' Hz';
+  if (unit === 'dB') return (v>0?'+':'')+v.toFixed(1)+' dB';
+  if (unit === 'ms') return Math.round(v)+' ms';
+  if (unit === 's')  return v.toFixed(1)+' s';
+  if (unit === ':1') return v.toFixed(1)+':1';
+  return v.toFixed(1);
+}
+function slider(id, label, unit, log){
+  if (!has(id)) return null;
+  const d = strip.data.vals[id];
+  const toP = v => log ? Math.log(v/d.lo)/Math.log(d.hi/d.lo) : (v-d.lo)/(d.hi-d.lo);
+  const toV = p => log ? d.lo*Math.pow(d.hi/d.lo,p) : d.lo+(d.hi-d.lo)*p;
+  const el = document.createElement('div');
+  el.className = 'sl';
+  el.innerHTML = '<div class="h"><span>'+escapeHtml(label)+'</span><b></b></div><div class="t"><i></i><u></u></div>';
+  const tr = el.querySelector('.t');
+  const paint = v => {
+    const p = Math.max(0, Math.min(1, toP(v)));
+    el.querySelector('b').textContent = fmt(id, v, unit);
+    el.querySelector('i').style.width = (p*100)+'%';
+    el.querySelector('u').style.left = 'calc(12px + (100% - 24px) * '+p+')';
+  };
+  paint(d.v);
+  const go = e => {
+    const r = tr.getBoundingClientRect();
+    const v = toV(Math.max(0, Math.min(1, (e.clientX-r.left-12)/(r.width-24))));
+    paint(v); setParam(id, v);
+    if (strip.tab === 'eq') drawCurveOnly(); else drawDynCurve();
+  };
+  tr.onpointerdown = e => { tr.setPointerCapture(e.pointerId); strip.drag = id; go(e); tr.onpointermove = go; };
+  tr.onpointerup = tr.onpointercancel = () => { tr.onpointermove = null; strip.drag = null; };
+  return el;
+}
+function toggle(id, label){
+  const b = document.createElement('button');
+  b.textContent = label;
+  b.className = V(id) >= 0.5 ? 'on' : '';
+  b.onclick = () => { setParam(id, V(id) >= 0.5 ? 0 : 1); b.className = V(id) >= 0.5 ? 'on' : ''; };
+  return b;
+}
+function group(label, onId){
+  const g = document.createElement('div');
+  g.className = 'grp';
+  g.innerHTML = '<span>'+escapeHtml(label)+'</span>';
+  if (onId && has(onId)) g.appendChild(toggle(onId, t('on')));
+  return g;
+}
+function drawStrip(){
+  const m = strip.data, body = $('stripBody');
+  if (!m) return;
+  const canEq = m.eq > 0, canDyn = m.dyn > 0 || m.al > 0;
+  if (strip.tab === 'eq' && !canEq) strip.tab = 'dyn';
+  if (strip.tab === 'dyn' && !canDyn) strip.tab = 'eq';
+  const tabs = $('stripTabs');
+  tabs.innerHTML = '';
+  if (canEq && canDyn){
+    for (const [k,l] of [['eq','EQ'],['dyn','DYN']]){
+      const b = document.createElement('button');
+      b.textContent = l;
+      b.className = strip.tab === k ? 'on' : '';
+      b.onclick = () => { strip.tab = k; drawStrip(); };
+      tabs.appendChild(b);
+    }
+  }
+  const keep = body.scrollTop;
+  body.innerHTML = '';
+  if (strip.tab === 'eq') drawEq(body, m); else drawDyn(body, m);
+  body.scrollTop = keep;
+}
+// ---- EQ ----
+const EQ_W = 640, EQ_H = 260;
+const eqX = f => Math.log(f/20)/Math.log(1000)*EQ_W;
+const eqF = x => 20*Math.pow(1000, x/EQ_W);
+const eqY = db => EQ_H/2 - db/24*EQ_H;
+const eqDb = y => (EQ_H/2 - y)/EQ_H*24;
+function drawEq(body, m){
+  const by = document.createElement('div');
+  by.className = 'seg2';
+  if (has('eq_on')){
+    const b = toggle('eq_on', t('on'));
+    by.appendChild(b);
+    body.appendChild(by);
+  }
+  if (m.eq === 1){
+    const a = slider('b1gain', t('bass'), 'dB'), b = slider('b2gain', t('mid'), 'dB'), c = slider('b3gain', t('treble'), 'dB');
+    [a,b,c].forEach(x=>x&&body.appendChild(x));
+    return;
+  }
+  const svg = document.createElementNS('http://www.w3.org/2000/svg','svg');
+  svg.setAttribute('viewBox','0 0 '+EQ_W+' '+EQ_H);
+  svg.id = 'eqSvg';
+  body.appendChild(svg);
+  drawCurveOnly();
+  const seg = document.createElement('div');
+  seg.className = 'seg2';
+  [[1,t('bass')],[2,t('mid')],[3,t('treble')]].forEach(([n,l])=>{
+    const b = document.createElement('button');
+    b.textContent = l;
+    b.className = strip.band === n ? 'on' : '';
+    b.onclick = () => { strip.band = n; drawStrip(); };
+    seg.appendChild(b);
+  });
+  body.appendChild(seg);
+  const n = strip.band;
+  const shape = listSeg('b'+n+'type');   // bass and treble only: the middle band is always a bell
+  if (shape) body.appendChild(shape);
+  [slider('b'+n+'gain','Gain','dB'), slider('b'+n+'freq','Freq','Hz',true), slider('b'+n+'q','Q','')].forEach(x=>x&&body.appendChild(x));
+  if (has('lc_on')){
+    body.appendChild(group(t('lowCut'), 'lc_on'));
+    const f = slider('lc_freq','Freq','Hz',true);
+    if (f) body.appendChild(f);
+    const sl = listSeg('lc_slope');
+    if (sl) body.appendChild(sl);
+  }
+}
+// A list parameter as buttons, with the names ORC sends.
+function listSeg(id){
+  if (!has(id)) return null;
+  const d = strip.data.vals[id];
+  if (!d.names || !d.names.length) return null;
+  const seg = document.createElement('div');
+  seg.className = 'seg2';
+  d.names.forEach((name,i)=>{
+    const b = document.createElement('button');
+    b.textContent = name;
+    b.className = Math.round(d.v) === i ? 'on' : '';
+    b.onclick = () => { setParam(id, i); drawStrip(); };
+    seg.appendChild(b);
+  });
+  return seg;
+}
+function drawCurveOnly(){
+  const svg = document.getElementById('eqSvg');
+  if (!svg || !strip.data) return;
+  const c = strip.data.curve || [];
+  const css = getComputedStyle(document.body);
+  const grid = css.getPropertyValue('--bg3'), txt = css.getPropertyValue('--fg3');
+  let o = '';
+  for (const f of [100,1000,10000]) o += '<line x1="'+eqX(f)+'" x2="'+eqX(f)+'" y1="0" y2="'+EQ_H+'" stroke="'+grid+'"/><text x="'+(eqX(f)+4)+'" y="'+(EQ_H-6)+'" font-size="14" fill="'+txt+'">'+(f>=1000?f/1000+'k':f)+'</text>';
+  for (const d of [-6,0,6]) o += '<line x1="0" x2="'+EQ_W+'" y1="'+eqY(d)+'" y2="'+eqY(d)+'" stroke="'+grid+'"/>';
+  const pts = c.map((db,i)=>(i/(c.length-1)*EQ_W).toFixed(1)+','+eqY(db).toFixed(1)).join(' ');
+  o += '<polyline points="'+pts+'" fill="none" stroke="#0099FF" stroke-width="3"/>';
+  const on = V('eq_on') >= 0.5;
+  [1,2,3].forEach(n=>{
+    const f = V('b'+n+'freq'), g = V('b'+n+'gain');
+    if (f == null || g == null) return;
+    o += '<circle data-band="'+n+'" cx="'+eqX(f)+'" cy="'+eqY(g)+'" r="'+(strip.band===n?15:12)+'" fill="'+(strip.band===n?'#fff':'#9a9a9a')+'" opacity="'+(on?1:.4)+'"/>';
+  });
+  svg.innerHTML = o;
+  svg.onpointerdown = e => {
+    const r = svg.getBoundingClientRect();
+    const sx = (e.clientX-r.left)/r.width*EQ_W, sy = (e.clientY-r.top)/r.height*EQ_H;
+    let best = 0, dist = 1e9;
+    [1,2,3].forEach(n=>{
+      const f = V('b'+n+'freq'), g = V('b'+n+'gain');
+      if (f == null || g == null) return;
+      const d = Math.hypot(eqX(f)-sx, eqY(g)-sy);
+      if (d < dist){ dist = d; best = n; }
+    });
+    if (!best) return;
+    if (best !== strip.band){ strip.band = best; }
+    svg.setPointerCapture(e.pointerId);
+    strip.drag = 'band';
+    const go = ev => {
+      const x = Math.max(0, Math.min(EQ_W, (ev.clientX-r.left)/r.width*EQ_W));
+      const y = Math.max(0, Math.min(EQ_H, (ev.clientY-r.top)/r.height*EQ_H));
+      const n = strip.band;
+      setParam('b'+n+'freq', Math.max(strip.data.vals['b'+n+'freq'].lo, Math.min(strip.data.vals['b'+n+'freq'].hi, eqF(x))));
+      setParam('b'+n+'gain', Math.max(strip.data.vals['b'+n+'gain'].lo, Math.min(strip.data.vals['b'+n+'gain'].hi, eqDb(y))));
+      drawCurveOnly();
+    };
+    svg.onpointermove = go;
+    svg.onpointerup = svg.onpointercancel = () => { svg.onpointermove = null; strip.drag = null; drawStrip(); };
+  };
+}
+// ---- DYNAMICS ----
+function drawDynCurve(){
+  const svg = document.getElementById('dynSvg');
+  if (!svg) return;
+  const W = 300, H = 300, X = d => (d+60)/60*W, Y = d => H-(d+60)/60*H;
+  const th = V('compthres'), ra = V('compratio'), et = V('expthres'), er = V('expratio'), gain = V('dyngain') || 0;
+  const css = getComputedStyle(document.body);
+  const grid = css.getPropertyValue('--bg3');
+  let o = '';
+  for (const d of [-48,-36,-24,-12]) o += '<line x1="'+X(d)+'" x2="'+X(d)+'" y1="0" y2="'+H+'" stroke="'+grid+'"/><line y1="'+Y(d)+'" y2="'+Y(d)+'" x1="0" x2="'+W+'" stroke="'+grid+'"/>';
+  const out = i => {
+    let v = i;
+    if (th != null && ra != null && i > th) v = th + (i-th)/Math.max(ra,1);
+    if (et != null && er != null && i < et) v = et + (i-et)*Math.max(er,1);
+    return v + gain;
+  };
+  let pts = '';
+  for (let i = -60; i <= 0; i += 1) pts += X(i).toFixed(1)+','+Y(Math.max(-60,Math.min(0,out(i)))).toFixed(1)+' ';
+  o += '<polyline points="'+pts+'" fill="none" stroke="#0099FF" stroke-width="3"/>';
+  if (th != null) o += '<circle cx="'+X(th)+'" cy="'+Y(Math.max(-60,Math.min(0,out(th))))+'" r="9" fill="#fff"/>';
+  svg.innerHTML = o;
+}
+function drawDyn(body, m){
+  if (m.dyn === 1){
+    // Simple: one amount. All the way up is -40 dB at 4:1.
+    if (has('dyn_on')){ const s = document.createElement('div'); s.className = 'seg2'; s.appendChild(toggle('dyn_on', t('on'))); body.appendChild(s); }
+    const el = document.createElement('div');
+    el.className = 'sl';
+    el.innerHTML = '<div class="h"><span>'+escapeHtml(t('compression'))+'</span><b></b></div><div class="t"><i></i><u></u></div>';
+    const tr = el.querySelector('.t');
+    const paint = p => {
+      el.querySelector('b').textContent = Math.round(p*100)+'%';
+      el.querySelector('i').style.width = (p*100)+'%';
+      el.querySelector('u').style.left = 'calc(12px + (100% - 24px) * '+p+')';
+    };
+    paint(Math.max(0, Math.min(1, -(V('compthres')||0)/40)));
+    const go = e => {
+      const r = tr.getBoundingClientRect();
+      const p = Math.max(0, Math.min(1, (e.clientX-r.left-12)/(r.width-24)));
+      paint(p);
+      setParam('compthres', -40*p);
+      setParam('compratio', 1+3*p);
+    };
+    tr.onpointerdown = e => { tr.setPointerCapture(e.pointerId); strip.drag = 'simple'; go(e); tr.onpointermove = go; };
+    tr.onpointerup = tr.onpointercancel = () => { tr.onpointermove = null; strip.drag = null; };
+    body.appendChild(el);
+    const v = slider('dyngain', t('volume'), 'dB');
+    if (v) body.appendChild(v);
+  } else if (m.dyn === 2){
+    const svg = document.createElementNS('http://www.w3.org/2000/svg','svg');
+    svg.setAttribute('viewBox','0 0 300 300');
+    svg.id = 'dynSvg';
+    svg.style.maxWidth = '320px';
+    body.appendChild(svg);
+    drawDynCurve();
+    body.appendChild(group('Compressor', 'dyn_on'));
+    [slider('compthres','Threshold','dB'), slider('compratio','Ratio',':1'), slider('attack','Attack','ms'), slider('release','Release','ms'), slider('dyngain','Gain','dB')].forEach(x=>x&&body.appendChild(x));
+    body.appendChild(group('Expander'));
+    [slider('expthres','Threshold','dB'), slider('expratio','Ratio',':1')].forEach(x=>x&&body.appendChild(x));
+  }
+  if (m.al > 0){
+    body.appendChild(group('Auto Level', 'al_on'));
+    [slider('maxgain','Max Gain','dB'), slider('headroom','Headroom','dB'), slider('risetime','Rise Time','s')].forEach(x=>x&&body.appendChild(x));
+  }
+}
+
+function init(){
+  applyLanguage();
+  applyTheme();
+  $('mix').classList.toggle('meters-off', !metersOn());
+  $('mix').classList.toggle('meters-fader', meterPref() === '2');
+  $('verLabel').textContent = 'MoreMe · ORC ' + (VERSION || '') + (STUDIO ? ' · ' + STUDIO : '');
+  wsConnect();
+  updateUI();
+  setInterval(updateUI, 250);
+}
+init();
+
+// ---- DISABLE ZOOM (all devices) ----
+['gesturestart','gesturechange','gestureend'].forEach(t=>
+  document.addEventListener(t, e=>e.preventDefault(), {passive:false}));
+let lastTouchEnd = 0;
+document.addEventListener('touchend', e=>{
+  const now = Date.now();
+  if (now - lastTouchEnd <= 300) e.preventDefault();
+  lastTouchEnd = now;
+}, {passive:false});
+document.addEventListener('wheel', e=>{ if (e.ctrlKey || e.metaKey) e.preventDefault(); }, {passive:false});
+document.addEventListener('keydown', e=>{
+  if ((e.ctrlKey || e.metaKey) && ['+','-','=','0'].includes(e.key)) e.preventDefault();
+});
+</script>
+</body>
+</html>

@@ -1,0 +1,15 @@
+Performing C++ SOURCE FILE Test HAVE_WERROR_FRAME_BARE failed with the following output:
+Change Dir: /src/extension/build-linux/CMakeFiles/CMakeTmp
+
+Run Build Command(s):/usr/bin/gmake -f Makefile cmTC_cdf33/fast && /usr/bin/gmake  -f CMakeFiles/cmTC_cdf33.dir/build.make CMakeFiles/cmTC_cdf33.dir/build
+gmake[1]: Entering directory '/src/extension/build-linux/CMakeFiles/CMakeTmp'
+Building CXX object CMakeFiles/cmTC_cdf33.dir/src.cxx.o
+/usr/bin/c++ -DHAVE_WERROR_FRAME_BARE  -fsigned-char    -Werror=frame-larger-than -std=c++20 -o CMakeFiles/cmTC_cdf33.dir/src.cxx.o -c /src/extension/build-linux/CMakeFiles/CMakeTmp/src.cxx
+cc1plus: error: '-Werror=frame-larger-than': no option '-Wframe-larger-than'; did you mean '-Wframe-larger-than='?
+gmake[1]: *** [CMakeFiles/cmTC_cdf33.dir/build.make:78: CMakeFiles/cmTC_cdf33.dir/src.cxx.o] Error 1
+gmake[1]: Leaving directory '/src/extension/build-linux/CMakeFiles/CMakeTmp'
+gmake: *** [Makefile:127: cmTC_cdf33/fast] Error 2
+
+
+Source file was:
+int main() { return 0; }

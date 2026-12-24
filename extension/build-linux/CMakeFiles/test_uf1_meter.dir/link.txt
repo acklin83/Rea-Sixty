@@ -1,0 +1,1 @@
+/usr/bin/c++ -fsigned-char -O3 -DNDEBUG CMakeFiles/test_uf1_meter.dir/tests/test_uf1_meter.cpp.o CMakeFiles/test_uf1_meter.dir/src/Uf1Meter.cpp.o CMakeFiles/test_uf1_meter.dir/src/UF1Protocol.cpp.o -o test_uf1_meter 

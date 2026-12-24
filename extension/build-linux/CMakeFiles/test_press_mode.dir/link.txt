@@ -1,0 +1,1 @@
+/usr/bin/c++ -fsigned-char -O3 -DNDEBUG CMakeFiles/test_press_mode.dir/tests/test_press_mode.cpp.o CMakeFiles/test_press_mode.dir/src/Bindings.cpp.o CMakeFiles/test_press_mode.dir/src/KeyMacro.cpp.o CMakeFiles/test_press_mode.dir/src/LogPath.cpp.o -o test_press_mode 

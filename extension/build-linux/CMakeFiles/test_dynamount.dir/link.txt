@@ -1,0 +1,1 @@
+/usr/bin/c++ -fsigned-char -O3 -DNDEBUG CMakeFiles/test_dynamount.dir/tests/test_dynamount.cpp.o CMakeFiles/test_dynamount.dir/src/DynaMountClient.cpp.o CMakeFiles/test_dynamount.dir/src/DynaMountManager.cpp.o -o test_dynamount 

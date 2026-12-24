@@ -1,0 +1,1 @@
+/usr/bin/c++ -fsigned-char -O3 -DNDEBUG CMakeFiles/test_user_catalog_uf1.dir/tests/test_user_catalog_uf1.cpp.o CMakeFiles/test_user_catalog_uf1.dir/src/PluginMap.cpp.o CMakeFiles/test_user_catalog_uf1.dir/src/LogPath.cpp.o -o test_user_catalog_uf1 

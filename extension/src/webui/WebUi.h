@@ -19,6 +19,13 @@ void toggleHud();
 // The web settings window is open (in a browser: its page is there). Any thread:
 // it is a copy the main thread keeps, for the 360 key's LED.
 bool settingsOpen();
+// Main thread. The Learn-HUD's page is there: in its window, or under Linux in
+// a browser. The extension keeps the HUD's data up while it is (main.cpp,
+// hudWebTick_).
+bool hudShown();
+// Main thread. Closes the Learn-HUD's window. false: its page is in a browser,
+// which cannot be closed from here.
+bool closeHud();
 // REAPER is unloading the extension.
 void shutdown();
 

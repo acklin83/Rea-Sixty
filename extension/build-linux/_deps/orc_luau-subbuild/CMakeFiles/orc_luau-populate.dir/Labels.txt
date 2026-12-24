@@ -1,0 +1,14 @@
+# Target labels
+ orc_luau-populate
+# Source files and their labels
+/src/extension/build-linux/_deps/orc_luau-subbuild/CMakeFiles/orc_luau-populate
+/src/extension/build-linux/_deps/orc_luau-subbuild/CMakeFiles/orc_luau-populate.rule
+/src/extension/build-linux/_deps/orc_luau-subbuild/CMakeFiles/orc_luau-populate-complete.rule
+/src/extension/build-linux/_deps/orc_luau-subbuild/orc_luau-populate-prefix/src/orc_luau-populate-stamp/orc_luau-populate-build.rule
+/src/extension/build-linux/_deps/orc_luau-subbuild/orc_luau-populate-prefix/src/orc_luau-populate-stamp/orc_luau-populate-configure.rule
+/src/extension/build-linux/_deps/orc_luau-subbuild/orc_luau-populate-prefix/src/orc_luau-populate-stamp/orc_luau-populate-download.rule
+/src/extension/build-linux/_deps/orc_luau-subbuild/orc_luau-populate-prefix/src/orc_luau-populate-stamp/orc_luau-populate-install.rule
+/src/extension/build-linux/_deps/orc_luau-subbuild/orc_luau-populate-prefix/src/orc_luau-populate-stamp/orc_luau-populate-mkdir.rule
+/src/extension/build-linux/_deps/orc_luau-subbuild/orc_luau-populate-prefix/src/orc_luau-populate-stamp/orc_luau-populate-patch.rule
+/src/extension/build-linux/_deps/orc_luau-subbuild/orc_luau-populate-prefix/src/orc_luau-populate-stamp/orc_luau-populate-test.rule
+/src/extension/build-linux/_deps/orc_luau-subbuild/orc_luau-populate-prefix/src/orc_luau-populate-stamp/orc_luau-populate-update.rule

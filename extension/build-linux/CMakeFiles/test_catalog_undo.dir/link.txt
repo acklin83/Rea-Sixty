@@ -1,0 +1,1 @@
+/usr/bin/c++ -fsigned-char -O3 -DNDEBUG CMakeFiles/test_catalog_undo.dir/tests/test_catalog_undo.cpp.o CMakeFiles/test_catalog_undo.dir/src/PluginMap.cpp.o CMakeFiles/test_catalog_undo.dir/src/LogPath.cpp.o -o test_catalog_undo 

@@ -1,0 +1,1 @@
+/usr/bin/c++ -fsigned-char -O3 -DNDEBUG CMakeFiles/test_uf8_enc_keys.dir/tests/test_uf8_enc_keys.cpp.o CMakeFiles/test_uf8_enc_keys.dir/src/Bindings.cpp.o CMakeFiles/test_uf8_enc_keys.dir/src/KeyMacro.cpp.o CMakeFiles/test_uf8_enc_keys.dir/src/LogPath.cpp.o -o test_uf8_enc_keys 

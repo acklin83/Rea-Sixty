@@ -1,0 +1,1 @@
+/usr/bin/c++ -fsigned-char -O3 -DNDEBUG CMakeFiles/uf8_hid_probe.dir/tools/uf8_hid_probe.cpp.o -o uf8_hid_probe  /usr/lib/aarch64-linux-gnu/libhidapi-hidraw.so 

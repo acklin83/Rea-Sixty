@@ -1,0 +1,269 @@
+Start testing: Dec 14 17:37 CET
+----------------------------------------------------------
+54/72 Testing: orc_settings
+54/72 Test: orc_settings
+Command: "/Users/stoersender/Documents/dev/Rea-Sixty/extension/build-ext/test_orc_settings"
+Directory: /Users/stoersender/Documents/dev/Rea-Sixty/extension/build-ext
+"orc_settings" start time: Dec 14 17:37 CET
+Output:
+----------------------------------------------------------
+[17:37:02.755] MoreMe: page on port 64812
+[17:37:02.805] MoreMe: new PIN, phones asked again
+[17:37:02.982] Settings: refused a request from 127.0.0.1
+[17:37:02.982] Settings: refused a request from 127.0.0.1
+[17:37:02.982] Settings: refused a request from 127.0.0.1
+test_orc_settings: ok
+<end of output>
+Test time =   0.83 sec
+----------------------------------------------------------
+Test Passed.
+"orc_settings" end time: Dec 14 17:37 CET
+"orc_settings" time elapsed: 00:00:00
+----------------------------------------------------------
+
+Unable to find executable: /Users/stoersender/Documents/dev/Rea-Sixty/extension/build-ext/test_ext_host
+56/72 Testing: ext_host
+56/72 Test: ext_host
+Command: ""
+Directory: /Users/stoersender/Documents/dev/Rea-Sixty/extension/build-ext
+"ext_host" start time: 
+Output:
+----------------------------------------------------------
+<end of output>
+Test time =   0.00 sec
+----------------------------------------------------------
+Test Passed.
+"ext_host" end time: Dec 14 17:37 CET
+"ext_host" time elapsed: 00:00:00
+----------------------------------------------------------
+
+Unable to find executable: /Users/stoersender/Documents/dev/Rea-Sixty/extension/build-ext/test_ext_moved
+57/72 Testing: ext_moved
+57/72 Test: ext_moved
+Command: ""
+Directory: /Users/stoersender/Documents/dev/Rea-Sixty/extension/build-ext
+"ext_moved" start time: 
+Output:
+----------------------------------------------------------
+<end of output>
+Test time =   0.00 sec
+----------------------------------------------------------
+Test Passed.
+"ext_moved" end time: Dec 14 17:37 CET
+"ext_moved" time elapsed: 00:00:00
+----------------------------------------------------------
+
+Unable to find executable: /Users/stoersender/Documents/dev/Rea-Sixty/extension/build-ext/test_ext_net
+58/72 Testing: ext_net
+58/72 Test: ext_net
+Command: ""
+Directory: /Users/stoersender/Documents/dev/Rea-Sixty/extension/build-ext
+"ext_net" start time: 
+Output:
+----------------------------------------------------------
+<end of output>
+Test time =   0.00 sec
+----------------------------------------------------------
+Test Passed.
+"ext_net" end time: Dec 14 17:37 CET
+"ext_net" time elapsed: 00:00:00
+----------------------------------------------------------
+
+59/72 Testing: ext_net_https
+59/72 Test: ext_net_https
+Command: "/opt/homebrew/Frameworks/Python.framework/Versions/3.14/bin/python3.14" "/Users/stoersender/Documents/dev/Rea-Sixty/extension/tests/ext_https.py" "/Users/stoersender/Documents/dev/Rea-Sixty/extension/build-ext/test_ext_net" "/Users/stoersender/Documents/dev/Rea-Sixty/extension/build-ext/ext_https_scratch"
+Directory: /Users/stoersender/Documents/dev/Rea-Sixty/extension/build-ext
+"ext_net_https" start time: Dec 14 17:37 CET
+Output:
+----------------------------------------------------------
+Traceback (most recent call last):
+  File "/Users/stoersender/Documents/dev/Rea-Sixty/extension/tests/ext_https.py", line 56, in <module>
+    sys.exit(main())
+             ~~~~^^
+  File "/Users/stoersender/Documents/dev/Rea-Sixty/extension/tests/ext_https.py", line 45, in main
+    r = subprocess.run([exe], env=env, capture_output=True, text=True)
+  File "/opt/homebrew/Cellar/python@3.14/3.14.7/Frameworks/Python.framework/Versions/3.14/lib/python3.14/subprocess.py", line 555, in run
+    with Popen(*popenargs, **kwargs) as process:
+         ~~~~~^^^^^^^^^^^^^^^^^^^^^^
+  File "/opt/homebrew/Cellar/python@3.14/3.14.7/Frameworks/Python.framework/Versions/3.14/lib/python3.14/subprocess.py", line 1039, in __init__
+    self._execute_child(args, executable, preexec_fn, close_fds,
+    ~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+                        pass_fds, cwd, env,
+                        ^^^^^^^^^^^^^^^^^^^
+    ...<5 lines>...
+                        gid, gids, uid, umask,
+                        ^^^^^^^^^^^^^^^^^^^^^^
+                        start_new_session, process_group)
+                        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/opt/homebrew/Cellar/python@3.14/3.14.7/Frameworks/Python.framework/Versions/3.14/lib/python3.14/subprocess.py", line 1990, in _execute_child
+    raise child_exception_type(errno_num, err_msg, err_filename)
+FileNotFoundError: [Errno 2] No such file or directory: '/Users/stoersender/Documents/dev/Rea-Sixty/extension/build-ext/test_ext_net'
+<end of output>
+Test time =   0.10 sec
+----------------------------------------------------------
+Test Failed.
+"ext_net_https" end time: Dec 14 17:37 CET
+"ext_net_https" time elapsed: 00:00:00
+----------------------------------------------------------
+
+60/72 Testing: ext_permissions
+60/72 Test: ext_permissions
+Command: "/Users/stoersender/Documents/dev/Rea-Sixty/extension/build-ext/test_ext_permissions"
+Directory: /Users/stoersender/Documents/dev/Rea-Sixty/extension/build-ext
+"ext_permissions" start time: Dec 14 17:37 CET
+Output:
+----------------------------------------------------------
+ext permissions: all passed
+<end of output>
+Test time =   0.00 sec
+----------------------------------------------------------
+Test Passed.
+"ext_permissions" end time: Dec 14 17:37 CET
+"ext_permissions" time elapsed: 00:00:00
+----------------------------------------------------------
+
+61/72 Testing: ext_package
+61/72 Test: ext_package
+Command: "/Users/stoersender/Documents/dev/Rea-Sixty/extension/build-ext/test_ext_package" "/Users/stoersender/Documents/dev/Rea-Sixty/extension/build-ext/ext_package_scratch"
+Directory: /Users/stoersender/Documents/dev/Rea-Sixty/extension/build-ext
+"ext_package" start time: Dec 14 17:37 CET
+Output:
+----------------------------------------------------------
+ext_package ok
+<end of output>
+Test time =   0.14 sec
+----------------------------------------------------------
+Test Passed.
+"ext_package" end time: Dec 14 17:37 CET
+"ext_package" time elapsed: 00:00:00
+----------------------------------------------------------
+
+62/72 Testing: ext_install
+62/72 Test: ext_install
+Command: "/Users/stoersender/Documents/dev/Rea-Sixty/extension/build-ext/test_ext_install" "/Users/stoersender/Documents/dev/Rea-Sixty/extension/build-ext/ext_install_scratch"
+Directory: /Users/stoersender/Documents/dev/Rea-Sixty/extension/build-ext
+"ext_install" start time: Dec 14 17:37 CET
+Output:
+----------------------------------------------------------
+ext_install ok
+<end of output>
+Test time =   0.04 sec
+----------------------------------------------------------
+Test Passed.
+"ext_install" end time: Dec 14 17:37 CET
+"ext_install" time elapsed: 00:00:00
+----------------------------------------------------------
+
+63/72 Testing: ext_market
+63/72 Test: ext_market
+Command: "/Users/stoersender/Documents/dev/Rea-Sixty/extension/build-ext/test_ext_market" "/Users/stoersender/Documents/dev/Rea-Sixty/extension/build-ext/ext_market_scratch"
+Directory: /Users/stoersender/Documents/dev/Rea-Sixty/extension/build-ext
+"ext_market" start time: Dec 14 17:37 CET
+Output:
+----------------------------------------------------------
+ext_market ok
+<end of output>
+Test time =   0.71 sec
+----------------------------------------------------------
+Test Passed.
+"ext_market" end time: Dec 14 17:37 CET
+"ext_market" time elapsed: 00:00:00
+----------------------------------------------------------
+
+Unable to find executable: /Users/stoersender/Documents/dev/Rea-Sixty/extension/build-ext/test_ext_face
+64/72 Testing: ext_face
+64/72 Test: ext_face
+Command: ""
+Directory: /Users/stoersender/Documents/dev/Rea-Sixty/extension/build-ext
+"ext_face" start time: 
+Output:
+----------------------------------------------------------
+<end of output>
+Test time =   0.00 sec
+----------------------------------------------------------
+Test Passed.
+"ext_face" end time: Dec 14 17:37 CET
+"ext_face" time elapsed: 00:00:00
+----------------------------------------------------------
+
+Unable to find executable: /Users/stoersender/Documents/dev/Rea-Sixty/extension/build-ext/ext_sim
+65/72 Testing: ext_example
+65/72 Test: ext_example
+Command: "" "/Users/stoersender/Documents/dev/Rea-Sixty/extension/orc/examples/ch.stoersender.example" "/Users/stoersender/Documents/dev/Rea-Sixty/extension/tests/ext_example.sim"
+Directory: /Users/stoersender/Documents/dev/Rea-Sixty/extension/build-ext
+"ext_example" start time: 
+Output:
+----------------------------------------------------------
+<end of output>
+Test time =   0.00 sec
+----------------------------------------------------------
+Test Passed.
+"ext_example" end time: Dec 14 17:37 CET
+"ext_example" time elapsed: 00:00:00
+----------------------------------------------------------
+
+Unable to find executable: /Users/stoersender/Documents/dev/Rea-Sixty/extension/build-ext/ext_sim
+66/72 Testing: ext_luau_obs_proto
+66/72 Test: ext_luau_obs_proto
+Command: "" "--test" "/Users/stoersender/Documents/dev/Rea-Sixty/extension/orc/extensions/ch.stoersender.obs" "/Users/stoersender/Documents/dev/Rea-Sixty/extension/tests/ext/obs_proto.luau"
+Directory: /Users/stoersender/Documents/dev/Rea-Sixty/extension/build-ext
+"ext_luau_obs_proto" start time: 
+Output:
+----------------------------------------------------------
+<end of output>
+Test time =   0.00 sec
+----------------------------------------------------------
+Test Passed.
+"ext_luau_obs_proto" end time: Dec 14 17:37 CET
+"ext_luau_obs_proto" time elapsed: 00:00:00
+----------------------------------------------------------
+
+Unable to find executable: /Users/stoersender/Documents/dev/Rea-Sixty/extension/build-ext/ext_sim
+67/72 Testing: ext_luau_dyna
+67/72 Test: ext_luau_dyna
+Command: "" "--test" "/Users/stoersender/Documents/dev/Rea-Sixty/extension/orc/extensions/ch.stoersender.dynamount" "/Users/stoersender/Documents/dev/Rea-Sixty/extension/tests/ext/dyna.luau"
+Directory: /Users/stoersender/Documents/dev/Rea-Sixty/extension/build-ext
+"ext_luau_dyna" start time: 
+Output:
+----------------------------------------------------------
+<end of output>
+Test time =   0.00 sec
+----------------------------------------------------------
+Test Passed.
+"ext_luau_dyna" end time: Dec 14 17:37 CET
+"ext_luau_dyna" time elapsed: 00:00:00
+----------------------------------------------------------
+
+Unable to find executable: /Users/stoersender/Documents/dev/Rea-Sixty/extension/build-ext/ext_sim
+68/72 Testing: ext_luau_hue
+68/72 Test: ext_luau_hue
+Command: "" "--test" "/Users/stoersender/Documents/dev/Rea-Sixty/extension/orc/extensions/ch.stoersender.hue" "/Users/stoersender/Documents/dev/Rea-Sixty/extension/tests/ext/hue.luau"
+Directory: /Users/stoersender/Documents/dev/Rea-Sixty/extension/build-ext
+"ext_luau_hue" start time: 
+Output:
+----------------------------------------------------------
+<end of output>
+Test time =   0.00 sec
+----------------------------------------------------------
+Test Passed.
+"ext_luau_hue" end time: Dec 14 17:37 CET
+"ext_luau_hue" time elapsed: 00:00:00
+----------------------------------------------------------
+
+Unable to find executable: /Users/stoersender/Documents/dev/Rea-Sixty/extension/build-ext/test_ext_surfaces
+69/72 Testing: ext_surfaces
+69/72 Test: ext_surfaces
+Command: ""
+Directory: /Users/stoersender/Documents/dev/Rea-Sixty/extension/build-ext
+"ext_surfaces" start time: 
+Output:
+----------------------------------------------------------
+<end of output>
+Test time =   0.00 sec
+----------------------------------------------------------
+Test Passed.
+"ext_surfaces" end time: Dec 14 17:37 CET
+"ext_surfaces" time elapsed: 00:00:00
+----------------------------------------------------------
+
+End testing: Dec 14 17:37 CET
