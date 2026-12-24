@@ -63,10 +63,19 @@ To ship at v1.0: render the pictures again on `main`, merge `main` into the bran
   image). `e9675d08`: Windows, Linux, macOS arm64 and ORC Windows green.
 - The same tree also built without an error on the StoerPC under Windows (MSVC, `8e3a3857`); the
   DLL lies in its build folder there, not installed, REAPER was running.
-- **Not run in REAPER on any machine: everything of stage 7** (the key opening the web window as
-  the only window, the HUD key, closing by the close box, the search scroll, the lone-HUD fix,
-  the theme default). The StoerPC still runs the build of the morning (`0ba2c888`); a new DLL
-  there needs a REAPER restart with Frank's two clicks on the iLok prompts.
+- **Stage 7 in REAPER, StoerPC under Windows** (`8e3a3857`, 7.66, real data, no surface connected):
+  the Settings action opens and closes the web window and its toggle state follows; a search hit
+  scrolls to its section; with the HUD open alone and the pane on Bindings the pane's data is
+  empty (2 bytes, 11,942 with the window open); the HUD opens and closes by its action and by its
+  close box, which turns the HUD off; both windows come back where they were.
+- **On the Mac Studio** Frank had the web HUD open in REAPER. His two findings are fixed in
+  `9ff39304`, installed, not yet seen by him: the drawing was far too small (WebKit gives cqw/cqh
+  without the page's zoom, he runs Font Size Small; measured now as `--cq`, and
+  `check_webui_labels.py` refuses a container unit without it), and a plug-in's window could not
+  come in front of ours (floating level; now one level over REAPER's main window, SWELL's rule).
+- Not tried: everything with a surface connected (the 360 and HUD keys, the lamps, press-to-pick,
+  Touch to Learn), Linux since the removal, the theme default on a setup that stored Vanilla.
+- ⚠ The pages have to be looked at in all three Font Sizes: `webui_demo … font_scale=0|1|2`.
 
 ## Open
 
