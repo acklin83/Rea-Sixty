@@ -1,14 +1,14 @@
 #pragma once
 //
-// The mapping exchange as both settings windows see it: what the server's
+// The mapping exchange as the settings window sees it: what the server's
 // answers are kept as, the two rules of showing them that are not the
 // server's, and what a window may ask the exchange to do.
 //
 // The state, the requests and their answers live in ExchangeView.cpp (async,
-// polled, so REAPER never waits on the network). The ImGui pane draws from them
-// there; the web window's pane (src/webui/Model_Exchange.cpp) asks through the
-// functions at the end, so it runs without the network in tools/webui_demo and
-// in the pane test.
+// polled, so REAPER never waits on the network). The web window's pane
+// (src/webui/Model_Exchange.cpp) asks through the functions at the end, so it
+// runs without the network in tools/webui_demo and in the pane test. (The
+// ImGui pane drew from the same state in ExchangeView.cpp; last in 4b4c03ff.)
 //
 #include <string>
 #include <utility>
