@@ -8,7 +8,11 @@
 // result list from the same two tables. The last commit with that window is
 // 4b4c03ff.)
 //
-#include "SettingsScreen.h"
+// Nothing of the extension is needed here but the two answers declared below,
+// so tools/webui_demo and tests/test_webui_panes link this file as it is: the
+// rail and the search hits they show are the extension's own.
+//
+#include "SearchMatch.h"
 
 #include <cstdint>
 #include <cstring>
@@ -377,13 +381,14 @@ void settingsSearchForWeb(const char* query,
                                       void* user),
                           void* user)
 {
-    const std::vector<std::string> toks = settingsSearchTokens(query);
+    // The additive matcher every settings search field uses (SearchMatch.h).
+    const std::vector<std::string> toks = uf8::search::tokensLower(query);
     if (toks.empty()) return;
     for (const SearchEntry& s : kSearchIndex) {
         if (!reasixty_settingsShowsDevice(s.dev)) continue;
         if (s.needsOrc && !reasixty_rmeAvailable()) continue;
         const std::string crumb = searchBreadcrumb(s, /*withGroup*/ true);
-        if (!settingsSearchMatches(toks, crumb)) continue;
+        if (!uf8::search::allTokensCI(toks, crumb)) continue;
         const std::string second = searchParentTrail(s);
         hit(s.label, second.c_str(), crumb.c_str(), railIdFor(s.section), user);
     }

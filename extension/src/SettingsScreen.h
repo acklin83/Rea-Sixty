@@ -21,15 +21,6 @@ class ImGui_Context;
 
 namespace uf8 {
 
-// ---- Shared with MixerWindow's rail search box ----------------------------
-// The additive matcher every Settings search field already uses (implemented
-// once in SettingsScreen.cpp as searchTokensLower_ / searchAllTokensCI_).
-// Exposed rather than duplicated so the rail search behaves identically to
-// the map / action / parameter pickers. Frank 2026-08-09.
-std::vector<std::string> settingsSearchTokens(const char* query);
-bool settingsSearchMatches(const std::vector<std::string>& tokens,
-                           const std::string& hay);
-
 // Every key that fires the named builtin, as the Modes pane names them
 // ("Layer 1 SOFT KEY 3 + Shift (long press); …"); "" = bound nowhere. One text
 // for the ImGui pane and the web settings window's.

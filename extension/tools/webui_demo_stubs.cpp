@@ -129,26 +129,8 @@ bool reasixty_installLinuxUdevRule(std::string*) { return true; }
 bool reasixty_uninstallLinuxUdevRule(std::string*) { return true; }
 #endif
 
-// ── The rail and its search (MixerWindow.cpp in the extension) ──
-namespace uf8 {
-static const char* const kRail[][2] = {
-    {"Devices", "devices"}, {"Appearance", "appearance"}, {"Behaviour", "behaviour"}, {"Bindings", "bindings"},
-    {"Modes", "modes"}, {"FX Learn", "fxlearn"}, {"Favourites", "favourites"}, {"Selection Sets", "selectionsets"},
-    {"Sticky Pot", "stickypot"}, {"Parameter Groups", "parametergroups"}, {"Exchange", "exchange"},
-    {"Manual", "manual"}, {"About", "about"},
-};
-void settingsRailForWeb(void (*row)(const char*, const char*, bool, void*), void* user)
-{
-    for (const auto& r : kRail) row(r[0], r[1], std::strcmp(r[1], "exchange") == 0, user);
-}
-void settingsSearchForWeb(const char* query, void (*hit)(const char*, const char*, const char*, const char*, void*), void* user)
-{
-    if (!query || !*query || std::strcmp(query, "zzz") == 0) return;
-    hit("Versions", "About", "About \xE2\x80\xBA Versions", "about", user);
-    hit("Theme", "Appearance", "Appearance \xE2\x80\xBA Theme", "appearance", user);
-    hit("Sleep", "Devices", "Devices \xE2\x80\xBA Sleep", "devices", user);
-}
-} // namespace uf8
+// The rail and its search are the extension's own (src/SettingsRail.cpp, linked
+// as it is); it asks the two answers below.
 
 // ── Behaviour ──
 bool reasixty_settingsShowsDevice(int) { return true; }

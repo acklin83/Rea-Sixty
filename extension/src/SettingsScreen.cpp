@@ -713,19 +713,6 @@ static bool searchAllTokensCI_(const std::vector<std::string>& toks,
     return uf8::search::allTokensCI(toks, hay);
 }
 
-// Same matcher, handed to MixerWindow's rail search box. Declared in
-// SettingsScreen.h — a thin forwarder beats a second copy of the tokeniser.
-// Frank 2026-08-09.
-std::vector<std::string> settingsSearchTokens(const char* query)
-{
-    return searchTokensLower_(query);
-}
-bool settingsSearchMatches(const std::vector<std::string>& tokens,
-                           const std::string& hay)
-{
-    return searchAllTokensCI_(tokens, hay);
-}
-
 // Explanation for the widget just drawn: a hover box instead of a line of grey
 // text under it (Frank 2026-09-09, "SÄMTLICHE kleinen grauen hilfstexte in
 // mouse-over info boxes"). Status lines stay visible — they are what the pane

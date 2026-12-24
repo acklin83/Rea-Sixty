@@ -413,6 +413,8 @@ add_custom_target(reasixty_webui_gen ALL DEPENDS ${REASIXTY_WEBUI_HEADERS})
 # pane that moves is added here and nowhere else.
 set(REASIXTY_WEBUI_PANES
     src/webui/WebUiPages.cpp
+    # The rail's table and the search index the shell lists hits from.
+    src/SettingsRail.cpp
     # The manual parsed and its search: the ImGui Manual pane's and the web page's.
     src/ManualModel.cpp
     src/webui/Model_About.cpp
@@ -483,9 +485,6 @@ add_library(reaper_uf8 MODULE
     src/UC1Surface.cpp
     src/ColorSync.cpp
     src/MidiBridge.cpp
-    # The settings window's rail and search index (the web window's shell reads
-    # them), and what the panes' models call into.
-    src/SettingsRail.cpp
     src/ManualView.cpp
     src/KnobFeelPresets.cpp
     # Build identity, own TU so commit_count.h does not rebuild main.cpp
