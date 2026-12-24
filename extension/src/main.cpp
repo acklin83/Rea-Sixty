@@ -51263,16 +51263,18 @@ void onTimerBody_()
     // button handlers set the flag; only this site is allowed to call
     // toggle() because ImGui_CreateContext is main-thread-only.
     if (g_mixerToggleRequest.exchange(false)) {
-        // ⇨ THE SWITCH-OVER TO THE WEB WINDOW, PREPARED (BAUPLAN stage 7).
-        // With ExtState rea_sixty / web_default = 1 the 360 key and "Open /
-        // Close Rea-Sixty Settings" open the web settings window. Off as
-        // shipped: WebView2 in REAPER's process has not been measured under
-        // Windows yet, and until it is the ImGui window stays the settings
-        // window. An ImGui window that is open is closed first either way, so
-        // the key never leaves two settings windows behind.
+        // ⇨ THE WEB WINDOW IS THE SETTINGS WINDOW (BAUPLAN stage 7, 24.12.2026:
+        // measured in REAPER on the Mac, under Linux and under Windows). The
+        // 360 key and "Open / Close Rea-Sixty Settings" open it. The ImGui
+        // window is still in the build and comes instead with ExtState
+        // rea_sixty / web_default = 0, until it is taken out. One of them that
+        // is open is closed first, so the key never leaves two settings windows
+        // behind.
         const char* webDefault = GetExtState ? GetExtState("rea_sixty", "web_default") : nullptr;
-        if (webDefault && *webDefault == '1' && !g_mixerWindow.isOpen()) uf8::webui::toggleSettings();
-        else                                                             g_mixerWindow.toggle();
+        const bool  classic    = webDefault && *webDefault == '0';
+        if (g_mixerWindow.isOpen())                  g_mixerWindow.toggle();
+        else if (classic && !uf8::webui::settingsOpen()) g_mixerWindow.toggle();
+        else                                         uf8::webui::toggleSettings();
     }
 
     // Plug-in GUI request flags — all main-thread because TrackFX_Show

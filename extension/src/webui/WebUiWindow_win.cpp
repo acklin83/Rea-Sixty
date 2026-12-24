@@ -170,6 +170,14 @@ LRESULT CALLBACK windowProc(HWND wnd, UINT msg, WPARAM wp, LPARAM lp)
     }
     case WM_CLOSE:
         if (id >= 0) {
+            // Where it stood, for the next time REAPER runs (its place while
+            // REAPER runs is the hidden window's own).
+            WINDOWPLACEMENT wpl{};
+            wpl.length = sizeof(wpl);
+            if (::GetWindowPlacement(wnd, &wpl)) {
+                const RECT& r = wpl.rcNormalPosition;
+                savePlace(id, r.left, r.top, r.right - r.left, r.bottom - r.top);
+            }
             destroyWebView(g_win[id]);
             ::ShowWindow(wnd, SW_HIDE);
             closed(id);
@@ -211,8 +219,14 @@ bool open(int id, const std::string& url, const char* title, int width, int heig
         // owner and goes away with it when that is minimised, as REAPER's own
         // floating windows do. Without an owner a click on REAPER put the
         // settings behind it (Frank 24.12.2026, seen on the Mac).
+        // Where it was closed last, if that place is still on a screen.
+        int x = CW_USEDEFAULT, y = CW_USEDEFAULT, px = 0, py = 0, pw = 0, ph = 0;
+        if (loadPlace(id, px, py, pw, ph)) {
+            const RECT was{px, py, px + pw, py + ph};
+            if (::MonitorFromRect(&was, MONITOR_DEFAULTTONULL)) { x = px; y = py; width = pw; height = ph; }
+        }
         w.wnd = ::CreateWindowExW(0, kClass, wide(title ? title : "Rea-Sixty").c_str(), WS_OVERLAPPEDWINDOW,
-                                  CW_USEDEFAULT, CW_USEDEFAULT, width, height, static_cast<HWND>(ownerWindow()), nullptr,
+                                  x, y, width, height, static_cast<HWND>(ownerWindow()), nullptr,
                                   ::GetModuleHandleW(nullptr), nullptr);
         if (!w.wnd) { logLine("windows: CreateWindowEx failed, %lu", ::GetLastError()); return false; }
     }

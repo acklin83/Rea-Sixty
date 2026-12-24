@@ -29,5 +29,7 @@ struct Shell {
 std::string buildState(const Shell& sh, const char* platform);
 // One message of the page.
 void handleMessage(const std::string& text, Shell& sh);
+// A pane of this id exists (a rail id of the settings window).
+bool paneExists(const std::string& id);
 
 } // namespace uf8::webui

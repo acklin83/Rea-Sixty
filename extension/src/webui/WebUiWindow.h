@@ -29,6 +29,11 @@ void closed(int id);
 // REAPER's main window, as the platform's handle (an HWND under Windows), or
 // nullptr: the window our windows stay in front of.
 void* ownerWindow();
+// Where window `id` was when it was last closed, kept across REAPER's restarts
+// (Windows; the Mac keeps it itself under the window's autosave name). false:
+// nothing is kept yet.
+void savePlace(int id, int x, int y, int width, int height);
+bool loadPlace(int id, int& x, int& y, int& width, int& height);
 void logLine(const char* fmt, ...);
 
 } // namespace uf8::webui::window

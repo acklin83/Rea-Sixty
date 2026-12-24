@@ -26,6 +26,8 @@ bool hudShown();
 // Main thread. Closes the Learn-HUD's window. false: its page is in a browser,
 // which cannot be closed from here.
 bool closeHud();
+// A field of one of the web windows has the keyboard. Any thread.
+bool hasKeyboard();
 // REAPER is unloading the extension.
 void shutdown();
 

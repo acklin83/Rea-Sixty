@@ -34,6 +34,7 @@
 #include "UserPluginCatalog.h"
 #include "FavouriteNames.h"
 #include "SearchMatch.h"
+#include "webui/WebUi.h"
 #include "webui/BindingsBackend.h"
 #include "webui/BindingsBackend_Layers.h"
 #include "webui/FxLearnBackend.h"
@@ -35672,7 +35673,9 @@ void reasixty_setSettingsHasKeyboardFocus(bool on)
 }
 bool reasixty_settingsHasKeyboardFocus()
 {
-    return g_settingsKeyboardFocus.load(std::memory_order_relaxed);
+    // Either settings window: the ImGui one says so itself each tick, the web
+    // windows through their shell (a field of the page has the keyboard).
+    return g_settingsKeyboardFocus.load(std::memory_order_relaxed) || uf8::webui::hasKeyboard();
 }
 
 bool reasixty_uf8VpotGuiLearnArmed()

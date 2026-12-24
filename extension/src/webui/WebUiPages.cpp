@@ -227,6 +227,8 @@ std::string buildState(const Shell& sh, const char* platform)
     return o.text();
 }
 
+bool paneExists(const std::string& id) { return id != kHudModel.id && modelFor(id) != nullptr; }
+
 void handleMessage(const std::string& text, Shell& sh)
 {
     wdl_json_parser p;

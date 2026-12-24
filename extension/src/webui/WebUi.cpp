@@ -55,6 +55,8 @@ std::chrono::steady_clock::time_point g_lastPage;
 std::chrono::steady_clock::time_point g_seen[window::kWindows];
 const char* const kViews[window::kWindows] = {"settings", "hud"};
 std::atomic<bool> g_settingsOpen{false};   // settingsOpen(), kept by the main thread
+std::atomic<bool> g_typing{false};         // hasKeyboard(), kept by the main thread
+std::string       g_lastPage_;             // the pane last written to settings_last_tab
 bool pageThere(int id)
 {
     return g_seen[id].time_since_epoch().count() != 0
@@ -128,6 +130,7 @@ void stopAll()
     g_shell.textFocus = false;
     g_shell.hud = false;
     g_settingsOpen.store(false);
+    g_typing.store(false);
     for (auto& t : g_seen) t = {};
     g_browser = false;
     hooks(false);
@@ -153,6 +156,16 @@ void tick()
     // under Linux a browser's).
     g_shell.hud = window::visible(window::kHud) || (g_browser && pageThere(window::kHud));
     g_settingsOpen.store(window::visible(window::kSettings) || (g_browser && pageThere(window::kSettings)));
+    // A field of the page has the keyboard and the window is in front: a key
+    // typed there is the page's and must not walk the surface onto its Shift
+    // set (main.cpp's keyboard-modifier mirror; the ImGui window says the same
+    // through reasixty_setSettingsHasKeyboardFocus).
+    g_typing.store(g_shell.textFocus && window::isKey());
+    // The pane shown, for "Reopen on last tab viewed".
+    if (g_shell.page != g_lastPage_ && g_settingsOpen.load()) {
+        g_lastPage_ = g_shell.page;
+        if (SetExtState) SetExtState("rea_sixty", "settings_last_tab", g_lastPage_.c_str(), /*persist*/ true);
+    }
     g_server.publish(buildState(g_shell, window::platName()));
 
     // In a browser nobody tells us the tab closed: nothing listens once no page
@@ -190,6 +203,26 @@ void logLine(const char* fmt, ...)
 
 void* ownerWindow() { return GetMainHwnd ? static_cast<void*>(GetMainHwnd()) : nullptr; }
 
+void savePlace(int id, int x, int y, int width, int height)
+{
+    if (!SetExtState || id < 0 || id >= kWindows) return;
+    char key[32], val[64];
+    snprintf(key, sizeof(key), "web_window_%d", id);
+    snprintf(val, sizeof(val), "%d,%d,%d,%d", x, y, width, height);
+    SetExtState("rea_sixty", key, val, /*persist*/ true);
+}
+bool loadPlace(int id, int& x, int& y, int& width, int& height)
+{
+    if (!GetExtState || id < 0 || id >= kWindows) return false;
+    char key[32];
+    snprintf(key, sizeof(key), "web_window_%d", id);
+    const char* v = GetExtState("rea_sixty", key);
+    int a = 0, b = 0, c = 0, d = 0;
+    if (!v || sscanf(v, "%d,%d,%d,%d", &a, &b, &c, &d) != 4 || c < 200 || d < 150) return false;
+    x = a; y = b; width = c; height = d;
+    return true;
+}
+
 void closed(int id)
 {
     g_shell.textFocus = false;
@@ -222,8 +255,20 @@ void toggleWindow(int id, const char* title, int width, int height)
             return;
         }
     }
-    if (id == window::kSettings) g_shell.query.clear();
-    else                         g_shell.hud = true;
+    if (id == window::kSettings) {
+        g_shell.query.clear();
+        // ⇨ THE PANE IT OPENS ON, as the ImGui window decides it
+        // (MixerWindow.cpp, applyReopenLastTab): with "Reopen on last tab
+        // viewed" the pane last shown, kept across REAPER's restarts under
+        // settings_last_tab; without it always Devices, although the window
+        // remembers its pane while REAPER runs.
+        const char* en   = GetExtState ? GetExtState("rea_sixty", "settings_reopen_last_tab") : nullptr;
+        const char* last = GetExtState ? GetExtState("rea_sixty", "settings_last_tab") : nullptr;
+        g_shell.page = (en && *en && atoi(en) != 0 && last && paneExists(last)) ? last : "devices";
+        g_lastPage_ = g_shell.page;
+    } else {
+        g_shell.hud = true;
+    }
     g_shell.textFocus = false;
     // The page has its state the moment it connects.
     g_server.publish(buildState(g_shell, window::platName()));
@@ -252,6 +297,7 @@ void toggleWindow(int id, const char* title, int width, int height)
 void toggleSettings() { toggleWindow(window::kSettings, "Rea-Sixty", 1240, 860); }
 
 bool settingsOpen() { return g_settingsOpen.load(); }
+bool hasKeyboard() { return g_typing.load(); }
 
 // 920 x 720: the size the Lua HUD opens at (rea_sixty_assignment_hud_imgui.lua).
 // Its action is "Rea-Sixty: Learn-HUD (web, in progress)": whoever runs that
