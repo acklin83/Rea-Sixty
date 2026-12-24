@@ -59,10 +59,13 @@ one settings-modes-rec          1287 430 main settings ""          modes modes_s
 one settings-modes-nav          1287 430 main settings ""          modes modes_subtab=3
 one settings-modes-nudge        1287 430 main settings ""          modes modes_subtab=4
 one settings-modes-dynamount    1287 430 main settings ""          modes modes_subtab=5
+one settings-modes-hue          1287 430 main settings ""          modes modes_subtab=6
+one settings-modes-obs          1287 430 main settings ""          modes modes_subtab=7
 one settings-fx-learn           1287 430 main settings ""          fxlearn demo_utf8_names=1
 one settings-fx-learn-modifier-layers 1287 430 main settings "$FOLD" fxlearn demo_utf8_names=1
 one settings-favourites         1287 430 main settings "$CLEARED"  favourites
 one settings-selection-sets     1287 430 main settings ""          selectionsets
+one settings-sticky-pot         1287 430 main settings ""          stickypot
 one settings-parameter-groups   1287 430 main settings ""          parametergroups
 one settings-exchange           1287 430 main settings ""          exchange
 one settings-manual             1287 848 -    settings ""          manual
@@ -70,6 +73,7 @@ one settings-about              1287 430 main settings ""          about
 one settings-search             1000 357 -    settings "$SEARCH"   modes modes_subtab=2 demo_totalreaper=1
 
 # ── Learn-HUD (its window opens at 920 x 720) ────────────────────────────────
+one hud-channel-strip-list                920 720 - hud ""                hud hud_imgui_view=list
 one hud-channel-strip                     920 720 - hud ""                hud hud_imgui_view=mockup hud_imgui_params=1
 one hud-channel-strip-rightclick-pot      920 720 - hud "$(ctx cs_6)"     hud hud_imgui_view=mockup hud_imgui_params=1
 one hud-channel-strip-rightclick-advanced 920 720 - hud ""                hud hud_imgui_view=mockup hud_imgui_params=1 debug_hud=curve:uc1:28
@@ -77,5 +81,6 @@ one hud-bus-comp                          920 720 - hud ""                hud hu
 one hud-uf8                               920 720 - hud ""                hud hud_imgui_view=mockup debug_hud=tab:uf8
 one hud-uf8-rightclick-pot                920 720 - hud "$(ctx vpot_2)"   hud hud_imgui_view=mockup debug_hud=tab:uf8
 one hud-uf8-rightclick-softkey            920 720 - hud "$(ctx tsk_2)"    hud hud_imgui_view=mockup debug_hud=tab:uf8
+one hud-uf1                               920 720 - hud ""                hud hud_imgui_view=mockup debug_hud=tab:uf1
 wait
 rm -rf "$TMP"
