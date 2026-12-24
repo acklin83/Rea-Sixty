@@ -230,7 +230,16 @@ void toggleWindow(int id, const char* title, int width, int height)
     // The theme rides in the address, so the first thing drawn has its colour;
     // so does the view, which says whose window the page is in.
     const std::string url = g_url + (reasixty_theme() == 2 ? "?theme=light" : "?theme=dark") + "&view=" + kViews[id];
+    // ⇨ FOR LOOKING AT A BUILD FROM OUTSIDE (the test machine under Windows,
+    // where the window is ours and its address is in no process list): with
+    // ExtState rea_sixty / debug_web_url = 1 the address goes into the log
+    // (rea_sixty_web.log), so a second page can be opened on it through a
+    // tunnel. Not a setting; nothing sets it but the test script. The address
+    // carries the key to the page, which is why it is not logged otherwise.
+    if (const char* dbg = GetExtState ? GetExtState("rea_sixty", "debug_web_url") : nullptr; dbg && *dbg == '1')
+        window::logLine("web: %s", url.c_str());
     const bool own = window::open(id, url, title, width, height);
+    window::logLine("web: window %d %s", id, own ? "opened as a window of ours" : "is the browser's");
     if (id == window::kSettings && own) g_settingsOpen.store(true);
     g_browser = !own;
     g_lastPage = std::chrono::steady_clock::now();
