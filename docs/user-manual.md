@@ -309,7 +309,7 @@ Nav Mode takes the soft-key row and nothing else, so the rest of the UF1 screen 
 
 ## Auto-Follow
 
-Settings → Modes → NAV → *Auto-follow playhead / edit cursor* (checkbox).
+Settings → Modes → NAV → *Auto-follow playhead / edit cursor* (a switch).
 
 When on, the cursor strip tracks whichever marker / region the playhead is on. In MarkersInRegion view, the overlay auto-rolls into the next region when the playhead crosses out (only after the playhead was first observed inside the current filter region — suppresses the snap-back when you drill manually during playback).
 
@@ -573,13 +573,13 @@ Three addressable zones:
 
 ## Brightness
 
-Two sliders of five steps under Settings → Devices → Brightness, **LEDs** and **LCDs**, and both apply to every attached surface: there is one LED level and one display level, not a pair per device. Six **Brightness …** actions (LEDs +/-, LCDs +/-, Both +/-) drive them from a hardware button.
+Two rows of five steps under Settings → Devices → Brightness, **LEDs** and **LCDs**, and both apply to every attached surface: there is one LED level and one display level, not a pair per device. Six **Brightness …** actions (LEDs +/-, LCDs +/-, Both +/-) drive them from a hardware button.
 
 The same pane carries **Sleep**, which takes every surface dark after a set number of idle minutes and brings it back on the first thing you touch. Off out of the box.
 
 ## UC1 GR Calibration
 
-If the UC1's mechanical VU meter or the CS Dynamics GR LEDs drift from their printed scale, a per-tick offset table at the very bottom of **Settings → Devices** corrects each printed dB tick individually. The workflow mirrors SSL 360°'s own BC VU calibration tool — click `Test` next to a tick, then `+` / `-` until the UC1 lines up with the printed marking. Auto-saved per-tick. `Stop test` resumes normal GR.
+If the UC1's mechanical VU meter or the CS Dynamics GR LEDs drift from their printed scale, the **UC1 GR calibration** card under **Settings → Devices** corrects each printed dB tick individually. The workflow mirrors SSL 360°'s own BC VU calibration tool — click `Test` next to a tick, then `+` / `-` until the UC1 lines up with the printed marking. Auto-saved per-tick. `Stop test` resumes normal GR.
 
 \newpage
 
@@ -1219,7 +1219,7 @@ On the UF8, holding the push and letting go without turning does nothing in Lane
 
 # Settings window
 
-The Settings window is a window of its own. On macOS and Windows it stays in front of REAPER. It cannot be put into a REAPER docker. Open with the `360` key on the UF8 or UC1 (default) or REAPER's action `Rea-Sixty: Open / Close Rea-Sixty Settings` (`REASIXTY_TOGGLE_SETTINGS`).
+The Settings window is a window of its own. On macOS and Windows it stays in front of REAPER. It cannot be put into a REAPER docker. Open with the `360` key on the UF8 or UC1 (default) or REAPER's action `Rea-Sixty: Open / Close Rea-Sixty Settings` (`REASIXTY_TOGGLE_SETTINGS`). On Linux, where the window lives in the browser, the key and the action open it; you close it like any browser window.
 
 Thirteen sidebar tabs: Devices · Appearance · Behaviour · Bindings · Modes · FX Learn · Favourites · Selection Sets · Sticky Pot · Parameter Groups · Exchange · Manual · About.
 
@@ -1260,7 +1260,7 @@ If no surface has ever been attached, everything is shown.
 
 ### Brightness
 
-Two 5-step sliders (Dark / Dim / Half / Bright / Full):
+Two rows of five steps (Dark / Dim / Half / Bright / Full):
 
 - **LEDs** — drives buttons + V-Pot rings + UC1 LEDs + the UF1's LEDs
 - **LCDs** — drives the UF8 LCD strips + UC1 LCD + UC1 status displays + the UF1's colour screen
@@ -1339,7 +1339,7 @@ Applies to UF8 V-Pots, UC1 pots and the UF1's V-Pots. Unipolar params (frequency
 
 ### UC1 GR calibration
 
-Per-tick offset editor at the bottom of the pane, in two tables — **BC VU meter (0/4/8/12/16/20 dB)** for the mechanical VU, **CS DYN GR LEDs (3/6/10/14/20 dB)** for the Dynamics LEDs. Click `Test` on a row, then nudge that row's dB box until the UC1 lines up with its printed marking. Auto-saved per tick. `Reset all` clears one table, `Stop test` resumes normal GR. See chapter UC1 hardware → UC1 GR Calibration.
+Per-tick offset editor in the **UC1 GR calibration** card, in two tables — **BC VU meter (0/4/8/12/16/20 dB)** for the mechanical VU, **CS DYN GR LEDs (3/6/10/14/20 dB)** for the Dynamics LEDs. Click `Test` on a row, then nudge that row's dB box until the UC1 lines up with its printed marking. Auto-saved per tick. `Reset all` clears one table, `Stop test` resumes normal GR. See chapter UC1 hardware → UC1 GR Calibration.
 
 \newpage
 
@@ -1434,7 +1434,7 @@ Surface-side handling of the REAPER Master bus. See **Master track** (own chapte
 | UF1 PLUG-IN key opens the plug-in GUI | Whether the UF1's `PLUG-IN` soft-key on a **native** SSL strip page opens the plug-in's GUI as well as claiming the surface. Off by default (surface only). An explicit UF1 map picks this per key instead (FX Learn → UF1 cell → Action); the built-in strip pages have no per-key storage, so they follow this one setting. |
 | UF1 follows UF8 SSL Strip Mode | The two surfaces keep their own Strip Mode by default, so the UF1's `PLUG-IN` key and the UF8's Plug-in button do not disturb each other. Tick this and the UF8 leads: engaging or dropping SSL Strip Mode there takes the UF1 with it, including when UF8 Plug-in Mode pushes Strip Mode back out. It goes one way only, so the UF1's own key stays a local override until the next toggle on the UF8, and pressing it can never drop the UF8 out of Plug-in Mode. The follower is always headless, whatever opened a plug-in window on the UF8 side. Off by default. |
 | Auto-engage UF8 Plug-in Mode for UF8-mapped plug-ins | When SEL-Mode cycle V-Pot push OR a **Plug-in: toggle focused GUI** binding lands on a UF8-mapped plug-in, also engage UF8 Plug-in Mode with GUI. Off by default. |
-| Pin plug-in GUI position | Every plug-in window Rea-Sixty subsequently opens snaps to a fixed position (size is left alone). Drag a window where you want it and click **Capture current**, or click **Center on Screen** for the middle of the display. The line above the buttons reads back the captured pin, or `(none captured yet)` — until something is captured the toggle does nothing. |
+| Pin plug-in GUI position | Every plug-in window Rea-Sixty subsequently opens snaps to a fixed position (size is left alone). Drag a window where you want it and click **Capture current**, or click **Centre on Screen** for the middle of the display. The line beside the buttons reads back the captured pin, or `(none captured yet)` — until something is captured the toggle does nothing. |
 | Pin FX-chain GUI position | The same pattern for FX-chain windows, with its own captured position. Title matching looks for "FX:" on macOS. |
 
 ### Soft-keys
@@ -1478,17 +1478,17 @@ The three FX-Learn modifier-layer switches used to sit here. They now live in *F
 
 ## Bindings pane
 
-Top of the pane: a tab bar with **UF8**, **UC1** and **UF1**, each rendering its hardware as a vector schematic. Click any button, knob, encoder, or fader to select it; the per-button editor opens below the schematic.
+Top of the pane: a tab bar with **UF8**, **UC1** and **UF1**, each showing its hardware as a drawing. Click a key or an encoder to select it; its editor opens below the drawing. What cannot carry a binding takes no click: on the UF8 the V-Pots, faders and displays and the SOLO and CUT keys, on the UF1 the fader, the two displays, SOLO, CUT, MODE and SCRUB. The UC1 tab shows the UC1's centre section, where its bindable controls are.
 
-**The eight top soft-keys wear their LED colour** in the schematic, so a bank you coloured reads as that bank at a glance. It is the *active* colour, the one the key shows when it is lit, and it follows the Plain / Shift switch, because a key can be one colour on Plain and another on Shift. White is left alone: it is the factory colour on every key nobody has touched, and eight white tiles would say less than the grey they replaced. A **dynamic** bank is not coloured at all, for the same reason its labels are not shown: its colours come from the focused track, and this panel has no track.
+**The eight top soft-keys show their LED colour** in the drawing, as a line along the key's lower edge, so a bank you coloured reads as that bank at a glance. It is the *active* colour, the one the key shows when it is lit, and it follows the Plain / Shift switch, because a key can be one colour on Plain and another on Shift. White is left alone: it is the factory colour on every key nobody has touched, and eight white lines would say nothing. A **dynamic** bank is not coloured at all, for the same reason its labels are not shown: its colours come from the focused track, and this panel has no track.
 
-The "current layer" follows whichever Layer button (1 / 2 / 3) is highlighted in the schematic — click a Layer button to switch the live layer; the green outline indicates which one is active. There is no separate layer-tab strip.
+The "current layer" follows whichever Layer button (1 / 2 / 3) is highlighted in the drawing — click a Layer button to switch the live layer; the live one is filled in yellow. There is no separate layer-tab strip.
 
 **Scroll banks** (UF8 tab, under the schematic). When a selection leaves the surface, *by 8* jumps a whole bank, *by 1* slides the bank one strip so the track lands on the edge strip.
 
 **Bank follows REAPER selection** (below it, on by default). Off, a track you select in REAPER leaves the bank where it is, so the UF8 stays on its eight tracks. That covers a click in REAPER, an action, a parameter touched in a plug-in window and leaving a Selection Set. A selection made on the surface still banks, so turning the channel encoder past the edge keeps the track on the UF8. The UC1 and the UF1 keep following the selected track, apart from the UF1 fader in Extender mode, which rides the bank. Switching it back on brings the bank to the selection straight away. The same switch is the action *Bank follows REAPER selection* for a key, and `Rea-Sixty: Bank follows REAPER selection (toggle)` in REAPER's action list.
 
-**Layers switch Quicks only** (checkbox on the UF8 tab, under the schematic, off by default). Off, a layer key re-binds the whole surface and every key can carry a different action per layer. On, the surface keeps Layer 1's bindings everywhere and the layer key only selects which group of Quicks and soft-key banks is live: three sets of banks rather than three surfaces. Quick 1 to 3 and the sub-bank row are the exception either way, since their bindings are how a layer's sets are reached. The LAYER lamps and the green ring follow the layer regardless, because that is what the hardware is on, and bindings stored on Layers 2 and 3 are left alone for when you switch it off again.
+**Layers switch Quicks only** (a switch on the UF8 tab, under the drawing, off by default). Off, a layer key re-binds the whole surface and every key can carry a different action per layer. On, the surface keeps Layer 1's bindings everywhere and the layer key only selects which group of Quicks and soft-key banks is live: three sets of banks rather than three surfaces. Quick 1 to 3 and the sub-bank row are the exception either way, since their bindings are how a layer's sets are reached. The LAYER lamps and the yellow highlight follow the layer regardless, because that is what the hardware is on, and bindings stored on Layers 2 and 3 are left alone for when you switch it off again.
 
 Five click-to-edit special cases:
 
@@ -1614,7 +1614,7 @@ The choice is stored per bank, so each of the six banks in a set can be dynamic 
 
 A dynamic bank announces itself in three places, so you never edit slots that cannot fire:
 
-- The bank's selector key on the schematic (V-POT / Soft 1-5) carries an **amber tick** in its top-right corner. The matrix cell itself stays plain.
+- The bank's selector key on the schematic (V-POT / Soft 1-5) carries a small **corner mark** at its top right. The matrix cell itself stays plain.
 - The eight scribble strips above it read the bank's kind (`FX`, `GROUPS`, `COLOURS`, `FAVS`, `CS FAVS`, `BC FAVS`, `HUE`, `DYNA`, `OBS`, `SETS`) rather than the stored slot labels, because those labels never reach the hardware while the bank is dynamic.
 - Clicking any of the eight keys shows what the bank computes instead of a slot editor, with the same **Dynamic bank** dropdown and the same settings the cell shows, so you can switch it back to static, or tune the palette or the FX paging, without hunting for the cell.
 
@@ -1703,7 +1703,7 @@ One historical case: Rea-Sixty briefly had a **Sends** dynamic bank, which was r
 
 ### Binding visibility in the schematic
 
-Bound buttons in the UF8 schematic are **tinted** (a soft green face / border); empty buttons stay neutral, so you can see at a glance which controls carry a binding. Hovering a bound button shows a **tooltip** listing what it fires on **Plain / +Shift / +Cmd / +Ctrl**, any **long-press** action, and, where the key has one, its **behaviour** (Toggle / Press).
+In the drawings a bound key is drawn solid and an empty one pale with a dashed outline, so you can see at a glance which controls carry a binding. Hovering a bound key shows a **tooltip** listing what it fires on **Plain / +Shift / +Cmd / +Ctrl**, any **long-press** action, and, where the key has one, its **behaviour** (Toggle / Press).
 
 ### Per-binding editor
 
@@ -1714,7 +1714,7 @@ For a regular button, the editor exposes:
 - **Modifier rows** — *(no modifier)*, *+ Shift / Fine*, *+ Cmd* and *+ Ctrl*, in both the SHORT PRESS and the LONG PRESS column. Each row is bound separately.
 - **Behavior**: *Toggle* (each press switches) or *Press* (on while held). It is there only where the action can be on or off: a switch like FLIP, a modifier like SHIFT, or a REAPER action with an on/off state. An action that fires once, or picks one of several modes, has nothing to choose, so the menu is not shown.
 - **Long press** — tick *Enable long-press (held > 0.5 s)* to get a second column of actions that fire once the key is held half a second. Ticking it makes the short action wait for the release, so it does not also fire when you hold.
-- **Repeat while held** — in the LONG PRESS column, per row: the long press keeps firing until you let go. The first one lands at the half second, the rest at the interval you set, 20 ms to 1000 ms, 100 ms by default. Useful on nudges, zoom steps, marker steps and anything else you would otherwise tap ten times. The tick is greyed out on an action that toggles, because repeating one just flips it back and forth, and on an empty row.
+- **Repeat while held** — in the LONG PRESS column, per row: the long press keeps firing until you let go. The first one lands at the half second, the rest at the interval you set, 20 ms to 1000 ms, 100 ms by default. Useful on nudges, zoom steps, marker steps and anything else you would otherwise tap ten times. It is not offered on an action that toggles, because repeating one just flips it back and forth, nor on an empty row.
 - **LED** — an Active and an Inactive row, each a colour plus Off / Dim / Bright, and *Show LED even when no action is assigned*.
 - For **MIDI Command** bindings: device, channel, message (Note On / Note Off / Control Change / Program Change), note or CC number, and velocity or value.
 - For **REAPER Action** bindings: **Section** picks the part of the Action List the action comes from: *Main*, *MIDI Editor*, *MIDI Event List* or *Crossfade Editor*. **Browse Action...** then opens REAPER's own Action List on that section, and **Load ReaScript...** picks a script and adds it to that section.
@@ -1761,7 +1761,7 @@ Eight sub-tabs: AUTO · FX / Cycle · REC · NAV · Nudge · Dynamount · Hue ·
 
 > Active only while a cycle-kind Selection Mode (FX Cycle or Instance Cycle) is on the V-Pot row. Picks which physical controls drive the cycle; the active FX opens in the chosen view (V-Pot push only).
 
-**Controls (multi-select checkboxes):**
+**Controls (multi-select):**
 
 - UF8 V-Pots (per-strip cycle) — default ON
 - UF8 Channel Encoder
@@ -1846,7 +1846,7 @@ View-locks (Markers-only / Regions-only) suppress **Drill only** specifically (J
 **Behaviour**
 
 - **Region press (UF8 top-soft-key)** (radio): `Jump + Drill` / `Jump only` / `Drill only`. Jump = move transport to the region start; Drill = enter the region's marker list. A Regions-only view lock suppresses Drill, and so does any surface set to `Markers in region`; with `Drill only` picked, that combination leaves the key doing nothing, and the pane says so.
-- **Auto-follow playhead / edit cursor** (checkbox). While Nav Mode is active, the cursor strip tracks whichever marker / region the playhead is on (or the edit cursor when stopped). In Markers-in-Region view, the overlay auto-rolls into the next region when the playhead crosses out.
+- **Auto-follow playhead / edit cursor** (switch). While Nav Mode is active, the cursor strip tracks whichever marker / region the playhead is on (or the edit cursor when stopped). In Markers-in-Region view, the overlay auto-rolls into the next region when the playhead crosses out.
 
 \newpage
 
@@ -1863,16 +1863,16 @@ The editor **live-follows the active FX** — open it and it loads the map + ins
 Top bar:
 
 - **Mode** radio row — `CS` / `BC` / `UF8 only` / `UF1 only`. UF8-only maps the FX into the per-strip view without claiming a CS/BC slot.
-- **UF8 layer** checkbox — drives Instance Cycle / Plug-in Mode. In `UF8 only` mode there is nothing to tick: the line reads *UF8 layer: on (required)* and is greyed, because that mode is the UF8 layer.
+- **UF8 layer** switch — drives Instance Cycle / Plug-in Mode. In `UF8 only` mode there is nothing to switch: the line reads *UF8 layer: on (required)* and is greyed, because that mode is the UF8 layer.
 - **CS Favourite** dropdown (Channel-Strip maps) or **BC Favourite** dropdown (Bus-Comp maps): assign this plug-in to one of the 8 favourite slots, or pick None to clear it. See chapter *Favourites*.
 - **Mockup:** radio: `UC1` / `UF8` / `UF1`, showing only the surfaces this map has. Picks which schematic you edit. Persisted in ExtState `ReaSixty/fxLearnMockup`.
 - **Undo** / **Redo**, at the end of the Mockup row: take back the last change in FX Learn, on any map and any surface, and put it back again. A drag, a slider pulled, a Copy from Normal, an Unbind all, a Delete or an Import is one step each; up to 30 steps are kept. Undoing a Delete brings the map back, but a favourite slot the Delete cleared stays empty. The history starts when REAPER starts. Cmd+Z does not do this, it stays REAPER's own Undo. A button shown dim has nothing to do.
-- **AutoLearn…** button (shown once a param snapshot exists): opens an *AutoLearn Setup* dialog (CS / BC / UF8-only, plus which UF8 controls to fill); **Run** feeds the map's param snapshot to the pattern-matching engine (hardcoded SSL seeds + user-map dictionary; three-pass: exact / substring / token). Confidence-scored suggestions open in an *AutoLearn Preview* modal with a per-row checkbox + confidence %, plus All / None bulk helpers. UF8 V-Pot suggestions auto-group by category (EQ / Comp / Gate / Filter / I/O / Misc). **Apply** writes every checked mapping into the active map, on the **Normal** layer only: a control that carries an Option / Control / Ctrl+Opt overlay keeps it, and so does a push-cycle you built on it. Among the patterns it knows is the strip's own output fader (*Fader Level*, *Output Gain*, *Out Gain*, *Output Level*), which is the slot **SSL Strip Mode** drives and the one the UF1 wants before it offers its `PLUG-IN` soft-key on a learned strip. *Makeup Gain* is deliberately not one of them: on a channel strip that is the compressor's make-up, not the strip fader.
+- **AutoLearn…** button (shown once a param snapshot exists): opens an *AutoLearn Setup* dialog (CS / BC / UF8-only, plus which UF8 controls to fill); **Run** feeds the map's param snapshot to the pattern-matching engine (hardcoded SSL seeds + user-map dictionary; three-pass: exact / substring / token). Confidence-scored suggestions open in an *AutoLearn Preview* dialog with a switch and a confidence % per row, plus All / None bulk helpers. UF8 V-Pot suggestions auto-group by category (EQ / Comp / Gate / Filter / I/O / Misc). **Apply** writes every checked mapping into the active map, on the **Normal** layer only: a control that carries an Option / Control / Ctrl+Opt overlay keeps it, and so does a push-cycle you built on it. Among the patterns it knows is the strip's own output fader (*Fader Level*, *Output Gain*, *Out Gain*, *Output Level*), which is the slot **SSL Strip Mode** drives and the one the UF1 wants before it offers its `PLUG-IN` soft-key on a learned strip. *Makeup Gain* is deliberately not one of them: on a channel strip that is the compressor's make-up, not the strip fader.
 
 Editor body — depends on the domain:
 
-- **CS / BC domain:** the UC1 / strip schematic. Click a control to learn it to a plug-in parameter; the active row's combo lists every plug-in parameter (with current value if a live instance is on the focused track).
-- **UF8 only:** the UF8 strip-bar schematic. Drag a parameter onto a strip slot (V-Pot, top soft-key, etc.) — the slot is the drop target, and an empty one says so: *unmapped — drag a param here or click to listen*. **Unbind all**, next to the fader bank buttons, empties the UF8 layer of the map on both fader banks: bindings, labels and colours. The layer stays on.
+- **CS / BC domain:** the drawing of the UC1. Click a control and it listens: move the parameter in the plug-in, or click it in the parameter list beside the drawing. A parameter can also be dragged from that list onto a control. The list has a **Filter** field and names, behind each parameter, the control it already sits on.
+- **UF8 only:** the drawing of the UF8. Drag a parameter onto a strip slot (V-Pot, top soft-key, etc.) — the slot is the drop target, and an empty one says so: *unmapped — drag a param here or click to listen*. **Unbind all**, next to the fader bank buttons, empties the UF8 layer of the map on both fader banks: bindings, labels and colours. The layer stays on.
 
 **Moving a binding.** A mapped control drags onto another control of its kind: knob onto knob and button onto button on the UC1, V-Pot onto V-Pot on the UF8, V-Pot onto V-Pot and soft-key onto soft-key on the UF1. The two swap, everything included (parameter, label, colours, knob travel, push cycle), so dropping on an empty control is a move. Hold Cmd (Alt on Windows and Linux) as you let go to copy instead. To reach another page, bank or layer, rest the dragged control on its button for a moment (UF1 page, UF8 top soft-key or fader bank, UC1 layer) and it opens there. A parameter the list shows as already mapped still drags onto a second control.
 
@@ -1906,7 +1906,7 @@ Right-clicking a mapped control on the UF8 / UC1 / UF1 schematic opens per-contr
 ### UF1 layer
 
 A map can carry a **UF1 layer** of its own, next to the UC1 one. The `UF1 layer`
-tick-box turns it on and the `Mockup:` radio swaps the schematic between the UC1
+switch turns it on and the `Mockup:` row swaps the drawing between the UC1
 and the UF1, so you lay parameters onto whichever surface you are editing.
 
 Leave the UF1 layer **off** and the UF1 fills itself from the UC1 mapping — one
@@ -1925,7 +1925,7 @@ the layer does not hand the UF1 back to the UC1 fill — it leaves the UF1 empty
 which is what "I want nothing here" has to mean. Untick `UF1 layer` to go back to
 inheriting.
 
-**Colours on the soft-keys.** Right-click a UF1 soft-key cell for its LED colour; the key shows it bright when on and dim when off. A parameter with steps also gets **Step colours**: one colour per step, up to eight, each named by its value, and the key then shows the colour of the step the parameter is on. The steps are the key's push cycle if it has one, otherwise the ones the plug-in reports. A step left without a colour falls back to the LED colour.
+**Colours on the soft-keys.** Right-click a UF1 soft-key in the drawing for its LED colour; the key shows it bright when on and dim when off. A parameter with steps also gets **Step colours**: one colour per step, up to eight, each named by its value, and the key then shows the colour of the step the parameter is on. The steps are the key's push cycle if it has one, otherwise the ones the plug-in reports. A step left without a colour falls back to the LED colour.
 
 **EQ Graph on the UF1** draws the EQ curve for a *learned* channel strip.
 Rea-Sixty normally finds the fifteen EQ parameters by SSL's own parameter names,
@@ -1951,7 +1951,7 @@ SSL strip is the plug-in's own, not our reconstruction of it.
 
 A user-mapped UC1 control can carry **four independent layers** — *Normal* plus three held-modifier overlays, *Option*, *Control* and *Control+Option* — so the same physical pot or button drives a different parameter (with its own invert, knob-travel, push-cycle, and Display label) depending on which modifier you hold.
 
-- **Editing:** the editor's *Layer:* radio row (*Normal* / *Option* / *Control* / *Ctrl+Opt*), or tapping that modifier on the keyboard, selects which layer you're editing; every per-control edit (bind, invert, Display label, knob travel, push-cycle) applies to the selected layer. Controls with no overlay on the active layer show a dim "ghost" ring — at runtime they inherit their Normal mapping.
+- **Editing:** the editor's *Layer:* radio row (*Normal* / *Option* / *Control* / *Ctrl+Opt*), or tapping that modifier on the keyboard, selects which layer you're editing; every per-control edit (bind, invert, Display label, knob travel, push-cycle) applies to the selected layer. Controls with no overlay on the active layer are drawn dimmed with a dashed outline — at runtime they inherit their Normal mapping.
 - **Enabling at runtime:** three switches under *Settings → FX Learn → Modifier layers* — *"Hold Option for the FX-Learn Option layer"*, *"Hold Control for the FX-Learn Control layer"* and *"Hold Control+Option for the combined FX-Learn layer"*. All three are on by default. Holding **Option/Alt** selects the Option layer, **Control** the Control layer, and **both together** the Control+Option layer; with the combined switch off, both-held falls back to Normal, and holding neither is always Normal. The held modifier takes effect live — on the bound control, the UC1 LCD readout, and the Learn-HUD's layer badge. *(Windows: **Alt** is the Option layer, **Control** the Control layer, either side; **left Alt and left Control** together are the combined one. **AltGr** also gives Option: Windows reports it as Ctrl+Alt and the synthetic Ctrl is dropped. Any pairing that is not the two left keys gives Option alone. Linux: **Alt** is the Option layer, **Ctrl** the Control layer, both together the combined one.)*
 - **Fallback:** an overlay left unmapped passes through to the Normal mapping for that control, so you only override the controls you want different under a modifier.
 - **Copy from Normal** (on Option, Control and Ctrl+Opt) fills the open layer with the Normal mapping. **Unbind all** (on every layer) empties the open layer for every control at once, the way *Clear binding* empties one. On Normal that retires each control with its overlays, so the Option, Control and Ctrl+Opt layers end up empty too. Both are one step for **Undo**.
@@ -1963,16 +1963,16 @@ Every user-learned FX-Learn slot and every UF8 V-Pot binding can carry a custom 
 
 In the per-slot right-click menu:
 
-- **Min** / **Max** rows — a fixed-width 4-column table (label · slider · numeric input · **Set** button) so both rows line up pixel-perfect. Slider scrubs in 0..1; the input accepts exact values; **Set** snaps the edge to the plug-in's *current* parameter value (handy when you've dialled the FX to where you want the limit and just want to capture it). Sliders auto-correct the opposing edge to keep Min ≤ Max.
+- **Min** / **Max** rows — each a slider with a value field, and a **Set** button while a live instance of the plug-in is there. The slider scrubs in 0..1; the field accepts exact values; **Set** snaps the edge to the plug-in's *current* parameter value (handy when you've dialled the FX to where you want the limit and just want to capture it). Sliders auto-correct the opposing edge to keep Min ≤ Max.
 - **Reset** — restores Min=0, Max=1.
-- **Advanced…** — opens the Curve editor popup.
+- **Advanced…** — opens the Curve editor.
 
-The Curve editor popup:
+The Curve editor:
 
 - **Sensitivity** — a labelled row with a typeable value box and a **1x** reset button, no slider. Range 0.01× .. 4×, encoder-delta multiplier. Combines multiplicatively with Shift = Fine (Shift still quarters on top of the user-set value). Hidden when editing a fader target.
 - **Canvas** — draw a piecewise-linear response curve. Click empty space to add a breakpoint, drag to move, right-click to remove. The Y axis is normalised within [Min..Max], so the Linear preset is always a 45° diagonal regardless of how the range is trimmed.
 - **Presets** — **Linear** (clears all breakpoints), **Log** (param rushes to the top, fine control near 1; on a Bipolar V-Pot the curve mirrors around 0.5 for a gentle ramp near centre + coarse at the edges), **Exp** (param stays small longer, fine control near 0; Bipolar mirrors for fine control at the edges + a rush through the centre), **Reset all** (clears curve + resets sensitivity to 1×). Bipolar polarity is re-read on every preset click so flipping it in the parent menu takes effect without re-opening the editor.
-- **Close** dismisses the popup; all edits persist live as you make them.
+- **Close** shuts it; all edits persist live as you make them.
 
 ### Feel presets
 
@@ -2005,7 +2005,7 @@ The runtime accumulator decays after 150 ms of inactivity, so reversing directio
 In the FX-Learn schematic, slots with customised knob travel show:
 
 - Two radial ticks at the Min / Max angles on the on-screen knob (7 o'clock → 12 → 5).
-- A small centre dot when a curve is set.
+- A small dot under the knob when a curve is set.
 
 UF8 V-Pots apply the same sensitivity → curve → step math on every encoder movement, so external automation writes stay coherent. UC1 channel-strip / bus-comp pots honour the same path, so a UC1 pot and a UF8 V-Pot bound to the same parameter stay in lock-step. User EXT FUNCS entries do not. Built-in SSL CS / BC slots are intentionally untouched and keep the legacy linear + EQ-gain virtual-notch path; knob travel only kicks in when a user-learned slot is present for the focused plug-in.
 
@@ -2041,9 +2041,9 @@ Each column reads back the reading it sits at, and a captured one carries a **fo
 
 Default GR meter behaviour is to read the host-extension `GainReduction_dB` value REAPER exposes for any plug-in implementing the PreSonus VST3 convention. That works for most modern compressors out of the box, with no setup.
 
-When a plug-in doesn't expose the host-extension (or exposes a wrong value), a small **GR** button next to **AutoLearn** in the editor header opens a compact override popup:
+When a plug-in doesn't expose the host-extension (or exposes a wrong value), a small **GR** button next to **AutoLearn** in the editor header opens the dialog **GR meter parameter**:
 
-- Combo lists every VST3 parameter on the editing map; pick the one that reads the plug-in's gain-reduction value.
+- The list at the top holds every VST3 parameter on the editing map; pick the one that reads the plug-in's gain-reduction value.
 - **Offset (dB)** slider, added to the reading **before the sign is dropped**. It is there for a plug-in that does not sit at zero when it is not compressing. Mind the direction, it is the opposite of what the word suggests on most compressors: they report gain reduction as a negative number, so a **negative** offset makes the meter read **higher** and a positive one pulls it towards zero.
 - **Host standard (GainReduction_dB)** is the first entry and the normal case, not an empty setting. Picking it clears any parameter override.
 
@@ -2071,7 +2071,7 @@ Each slot is either:
 The slot rows are laid out as a fixed-width 8-column table so columns align across rows regardless of slot type. Left to right:
 
 - **`• Slot N`** — the `•` prefix marks the currently active slot.
-- **Global** checkbox. When ON, the slot's content is workspace-global (ExtState, persists immediately). When OFF, project-scoped (saved into the project's RPP chunk on Cmd+S). Switching a slot to Group ticks Global for you, since "group N" is a stable concept across projects; untick it for a per-project group.
+- **Global** switch. When ON, the slot's content is workspace-global (ExtState, persists immediately). When OFF, project-scoped (saved into the project's RPP chunk on Cmd+S). Switching a slot to Group turns Global on for you, since "group N" is a stable concept across projects; turn it off for a per-project group.
 - **Type** combo: `Snapshot` / `Group`.
 - **Name** text field.
 - **Colour** swatch — the slot's key colour on the **Selection Sets** dynamic bank. Global, like the Parameter Groups' colours: the sets belong to the project, the colour of slot 3 is the same in every project. The eight ship as red, orange, yellow, green, blue, violet, magenta and cyan. The keys can only show the SSL's ten button colours, so a colour you pick lands on the nearest of them.
@@ -2111,7 +2111,7 @@ Storing from the surface leaves the name empty; name the set under Settings, Sel
 
 Every Sticky Pot pin in the project, one row per pinned track: track, plug-in, parameter and its live value. Pins themselves are made on the hardware, with *Sticky Pot: Get next touched Parameter*. This pane is where you see what is pinned, drop one, and give a pin a second parameter.
 
-- **Sticky Pot active** (checkbox) — the same global suspend the *Sticky Pot: Toggle active/inactive* action does. Off means every pin steps aside and the V-Pots go back to their normal view; the pins are kept.
+- **Sticky Pot active** (switch) — the same global suspend the *Sticky Pot: Toggle active/inactive* action does. Off means every pin steps aside and the V-Pots go back to their normal view; the pins are kept.
 - **Pair** — press it, then touch a second parameter on that same track. It joins the same pot. The surface has the same thing as *Sticky Pot: Pair next touched Parameter*, which takes whichever pinned track you touch. Both values are noted at that moment, so pairing itself moves nothing; only the next turn of the pot does. A parameter on another track is ignored, so grabbing the wrong plug-in first costs nothing. The capture gives up after twenty seconds, like the pin capture.
 - **Ratio** — how far the second parameter travels for a given move of the first, and in which direction. `-1.00` is counter-running one to one, which is what an 1176 wants: input up, output down, level unchanged. A positive value runs both the same way, a smaller number moves the second one less. The second parameter stops at its own end of travel while the pot keeps going. Changing the ratio pivots around where the pair stands at that moment, so nothing jumps.
 
@@ -2127,12 +2127,12 @@ Parallel parameter control across multiple tracks: while a slot is active, plug-
 
 Top of the pane:
 
-- **Multi-Select acts as temporary Parameter Group** (checkbox). When on and two or more tracks are selected, including the one you edit, the other selected tracks follow the edit as well, on top of any active slot.
+- **Multi-Select acts as temporary Parameter Group** (switch). When on and two or more tracks are selected, including the one you edit, the other selected tracks follow the edit as well, on top of any active slot.
 
 Slot rows are laid out as a fixed-width 7-column table (so columns stay aligned across rows). Per row, left to right:
 
 - **`• Slot N`** — `•` prefix marks an active slot.
-- **Active** checkbox — toggle this slot's active state. Several slots can be active at once, and a track is a target if it belongs to **any** of them (`resolveBroadcastTargets` tests the track's membership mask against the active-group bits). Membership in two active groups changes nothing; a track never has to be in all of them.
+- **Active** switch — toggle this slot's active state. Several slots can be active at once, and a track is a target if it belongs to **any** of them (`resolveBroadcastTargets` tests the track's membership mask against the active-group bits). Membership in two active groups changes nothing; a track never has to be in all of them.
 - **Name** text field.
 - Colour swatch: the key colour on the surface. White leaves the Parameter Groups bank's keys their usual colour.
 - Member count display: `(N members)`.
@@ -2152,7 +2152,7 @@ Per-track slot membership lives in `P_EXT:reasixty:pg_mask` as an 8-bit bitmask 
 
 ## About pane
 
-The pane stacks several sections from top to bottom.
+The pane holds several cards.
 
 ### Header
 
@@ -2203,7 +2203,7 @@ Section appears only when the build is Linux.
 
 - Lists two diagnostic log paths, `reaper_uf8_frames.log` and `reaper_uf8_colors.log`. Logs live in the system temporary folder: `/tmp` on macOS and Linux, `%TEMP%` on Windows. The pane shows the real path for your platform rather than assuming one.
 - **Reveal log folder in Finder** button (**Reveal log folder in Explorer** on Windows, **Reveal log folder** on Linux): opens the folder.
-- **Console output** checkbox, **off by default**. REAPER pops its Console window open for every message, which is noise when a device simply is not connected. The same text still goes to the log files either way, so nothing is lost — switch it on while diagnosing.
+- **Console output** switch, **off by default**. REAPER pops its Console window open for every message, which is noise when a device simply is not connected. The same text still goes to the log files either way, so nothing is lost — switch it on while diagnosing.
 
 \newpage
 
@@ -2250,11 +2250,11 @@ Drag the banner while it is visible to reposition it; the position persists. Rig
 
 A window of its own showing the focused plug-in's **UC1 control → parameter assignments** as a grouped, readable text list — so you can see what each pot / button does without opening Settings. Like the Settings window it cannot be docked.
 
-- Toggle with the **Learn-HUD: show / hide (focused plug-in assignments)** action (bind it to a surface button) or the REAPER action **"Rea-Sixty: Toggle Learn-HUD"** (`REASIXTY_LEARN_HUD_TOGGLE`). There is no Settings checkbox.
+- Toggle with the **Learn-HUD: show / hide (focused plug-in assignments)** action (bind it to a surface button) or the REAPER action **"Rea-Sixty: Toggle Learn-HUD"** (`REASIXTY_LEARN_HUD_TOGGLE`). There is no switch for it in Settings.
 - **Channel Strip / Bus Comp / UF8 / UF1 tabs** at the top, auto-following the focused domain (click to pin one). The BC tab follows the BC anchor / BC-encoder selection, and a CS-mapped plug-in only ever shows on CS (and BC on BC) — the two domains never cross. The **UF8 tab** shows the per-strip UF8 assignments (V-Pot / fader / soft-keys) for the focused plug-in and offers the same learn / tuning controls.
 - Each row = the SSL slot name + the bound parameter's name (or your custom Display label). Rows are grouped by section (Filter / EQ / Dynamics / Gate / I-O for CS; the Bus-Comp knobs for BC), with Dynamics + Gate in a right-hand column to mirror the hardware.
 - A **layer badge** (NORM / OPT / CTRL / C+O) shows the held FX-Learn modifier layer; the list follows it live. On a modifier layer the list shows **only the controls you actually overlaid on that layer** — controls that fall through to their Normal mapping read as unmapped, so you can see at a glance what's layer-specific.
-- **Right-click → View** switches between the grouped text **List** and a hardware **Mockup** (the UC1, the UF8 or the UF1). **Right-click → Text size (list)** (XS … XL); the menus themselves honour your *Appearance → Font Size*. On macOS and Windows the window comes back where and as large as you left it.
+- **Right-click → View** switches between the grouped text **List** and a hardware **Mockup** (the UC1, the UF8 or the UF1). **Right-click → Text size (list)** (XS … XL); *Appearance → Font Size* scales the whole window on top of that. On macOS and Windows the window comes back where and as large as you left it.
 - **Click a row (or mockup control), then wiggle that plug-in's parameter** to learn it onto the control (user maps only — built-in SSL maps are factory-fixed and show a hint instead).
 - **Right-click a control** (list row or mockup knob/button) for a per-control menu: **Learn** (wiggle a parameter), **Invert** (flip the control's polarity), **Rename…** (set a custom Display label; empty reverts to the default name), **Unbind**, plus the **knob-travel / curve editor**, **feel presets** and **stepped-parameter** controls — full FX-Learn parity without opening Settings. All act on the active modifier layer; Invert / Rename / Unbind are disabled on an unmapped control, and built-in SSL maps show the factory-fixed hint.
 - The right-click menu (on an empty spot, not on the UF8 tab) carries a **CS Favourite** submenu. It favourites the live Channel-Strip into a favourite slot and is greyed when no CS is on the focused track. See chapter *Favourites*.
@@ -2342,7 +2342,7 @@ These act on the FX the cursor currently points at on the focused track (the FX 
 - **Plug-in: move active FX down in chain** — move the cursor FX down one slot.
 - **Plug-in: toggle FX chain window (focused track)** — open / close REAPER's FX chain window for the focused track (pinned per the FX-chain pin settings).
 - **Plug-in: close all floating FX windows** — close every floating FX window and FX chain window in the project, the Master included.
-- **FX param: step up** — step the FX-Learn slot a V-Pot is bound to upward from a button. Action-picker exposes the slot target (combo built from the built-in plug-in map registry — link IDs are stable across SSL CS / BC variants), a step-size slider, and a wrap-vs-clamp checkbox. Honours the slot's range, curve, and sensitivity, so a button bound to *FX param: step up* and a V-Pot bound to the same slot stay in sync. Useful for "+1 dB" or "next preset value" buttons.
+- **FX param: step up** — step the FX-Learn slot a V-Pot is bound to upward from a button. Action-picker exposes the slot target (combo built from the built-in plug-in map registry — link IDs are stable across SSL CS / BC variants), a step-size slider, and the switch **Wrap at min/max**. Honours the slot's range, curve, and sensitivity, so a button bound to *FX param: step up* and a V-Pot bound to the same slot stay in sync. Useful for "+1 dB" or "next preset value" buttons.
 - **FX param: step down** — same as *FX param: step up* with the sign flipped.
 
 ## Sticky Pot
@@ -2406,7 +2406,7 @@ Same six modes, but applied via REAPER's *global override* (overrides every trac
 - **Bank ← (UF8 Plug-in Mode: fader-bank; else ±strip scroll)** — scroll the surface one bank left (8 strips, 9 with the UF1 Extender, 16 and 17 with two UF8s, less any pinned strips). In UF8 Plug-in Mode the same button flips between fader-banks A / B (for 16-strip plug-ins) instead, and in an "of focused track" send or receive view it pages the send list.
 - **Bank → (UF8 Plug-in Mode: fader-bank; else ±strip scroll)** — scroll 8 strips right (same fader-bank flip in UF8 Plug-in Mode).
 - **Bank by 1ch ← (one strip)** / **Bank by 1ch → (one strip)** — scroll one strip at a time.
-- **Bank follows REAPER selection**: a switch. Off, selecting a track in REAPER no longer moves the bank. Lit while the bank follows. Same setting as the checkbox on the UF8 tab of *Bindings*.
+- **Bank follows REAPER selection**: a switch. Off, selecting a track in REAPER no longer moves the bank. Lit while the bank follows. Same setting as the switch on the UF8 tab of *Bindings*.
 - **Home (clear routing toggles)** — clear all routing toggles (send / receive views) so V-Pots and faders return to track volume + pan. Also resets the send-list page to the start and drops the Soft-Key Set engaged on the current layer.
 - **Page ← (soft-key bank prev)** / **Page → (soft-key bank next)** — step the SSL Soft-Key PAGE bank, prev / next of the six pages, in either domain.
 
@@ -2422,7 +2422,7 @@ Same six modes, but applied via REAPER's *global override* (overrides every trac
 
 ## Send / Receive
 
-All of these are toggles, and all take **param: 0 = Faders, 1 = V-Pots** to choose which control the route lands on. In the binding editor that choice is the **Flip** checkbox. See *Send and Receive views* for what the strips then do.
+All of these are toggles, and all take **param: 0 = Faders, 1 = V-Pots** to choose which control the route lands on. In the binding editor that choice is the switch **Flip onto V-Pots (default: Faders)**. See *Send and Receive views* for what the strips then do.
 
 - **8 sends of focused track** — spread the focused track's send list across the eight strips.
 - **8 receives of focused track** — same for its receives.
@@ -2718,7 +2718,7 @@ Both of those edit the **base** bank, not a named set.
 
 Eight slots is not many once you work across genres, so favourites can be grouped into named **sets** — a full bank of eight, saved under a name. Drums might want one set of strips, vocals another.
 
-In **Settings → Favourites** the set library is split into two columns, **Channel Strip sets** and **Bus Compressor sets**, because the libraries are separate. **New** creates a set, **Dup** copies the one you are looking at, **Del** removes it. A set can be renamed in the field beside those buttons.
+In **Settings → Favourites** the set library is kept in two cards, **Channel Strip sets** and **Bus Compressor sets**, because the libraries are separate. **New** creates a set, **Dup** copies the one you are looking at, **Del** removes it. A set can be renamed in the field under those buttons.
 
 Sets are assigned **per track**, under **Assign sets to selected tracks**: select tracks, then pick a **CS set** and a **BC set** for them. Each track can hold one of each, independently.
 
@@ -2769,7 +2769,7 @@ You end up with both strips on the track, same settings, one active — so you c
 
 ## Which sections carry
 
-On the Channel Strip you can restrict what a swap carries. **Settings → Favourites**, under **Copy sections (copy mode only):** — four checkboxes, all on by default:
+On the Channel Strip you can restrict what a swap carries. **Settings → Favourites**, under **Copy sections (copy mode only):** — four switches, all on by default:
 
 | Box | Covers |
 |---|---|
@@ -2855,7 +2855,7 @@ Receives work the same way in both layouts.
 
 Routing views are surface functions bound to hardware buttons — they are not in REAPER's Action list, so they cannot be triggered from a keyboard shortcut.
 
-Every routing function is a **toggle**: pressing the active one again turns it off. Each binding also chooses **which control owns the route** — the faders or the V-Pots. In the binding editor this is the **Flip** checkbox.
+Every routing function is a **toggle**: pressing the active one again turns it off. Each binding also chooses **which control owns the route** — the faders or the V-Pots. In the binding editor this is the switch **Flip onto V-Pots (default: Faders)**.
 
 Factory defaults:
 
@@ -3414,7 +3414,7 @@ Slot management UI in Settings → Parameter Groups. Each slot:
 - Name
 - Member tracks (Add Selected, Clear), plus one **Remove Selected Tracks from All Groups** button below the table
 
-Each slot has its own **Active** checkbox, and several can be active at once. An edit fans out to the members of every active slot the edited track belongs to; two active slots without a shared track stay apart.
+Each slot has its own **Active** switch, and several can be active at once. An edit fans out to the members of every active slot the edited track belongs to; two active slots without a shared track stay apart.
 
 Temp-group mode: when **Multi-Select acts as temporary Parameter Group** is on and two or more tracks are selected, the other selected tracks follow an edit on one of them, in addition to its active slots.
 
@@ -3470,7 +3470,7 @@ that a map works for you, need it.
 
 # Bindings
 
-The Bindings tab renders the UF8, UC1 and UF1 hardware as schematics. Every button / knob / fader is editable.
+The Bindings tab shows the UF8, UC1 and UF1 hardware as drawings. Every key and encoder that can carry a binding is editable.
 
 ## Per-binding fields
 
@@ -3693,7 +3693,7 @@ Log files live in the system temporary folder — `/tmp` on macOS and Linux, `%T
 - `rea_sixty.log` — general log
 - macOS Console / Windows Event Viewer / Linux journal for in-process errors
 
-Note that **Console output** in Settings → About → Logs is off by default, so REAPER's Console stays quiet. The log files are written either way; turn the checkbox on if you want messages in the Console as well.
+Note that **Console output** in Settings → About → Logs is off by default, so REAPER's Console stays quiet. The log files are written either way; turn it on if you want messages in the Console as well.
 
 \newpage
 
