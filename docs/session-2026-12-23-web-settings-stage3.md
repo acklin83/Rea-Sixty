@@ -222,3 +222,20 @@ Lua HUD and the window, hardware, Mac, Windows.
 
 The list of what the commit that makes the web HUD the HUD has to change is in
 the helper's report, kept in `docs/web-hud-switch-over.md`.
+
+## A second round on the StoerPC (build `16017204`, real backend)
+
+- FX Learn, curve editor: "Advanced…" on a bound UC1 knob opens it; "Log" gives
+  three points, a click in the canvas adds one, the sensitivity takes 2, "Reset
+  all" empties the curve and puts the sensitivity back to 1, "Close" closes.
+- FX Learn, UF1 view: a parameter dropped on V-Pot 1 of page 1 binds it and the
+  cell reads its name.
+- Bindings, soft-key banks: the factory bank "Brightness" recalled into a bank
+  (with its dialog), the bank saved as a preset, cleared, the preset recalled.
+- Learn-HUD: the main menu on a real right click; the drawing view with the
+  bound knob lit and the track and plug-in in the UC1's display; the HUD's own
+  curve editor (Log, a point added, reset, close); the UF8 tab with the device.
+- Found and fixed: a double click in the curve's canvas added the same point
+  twice (the second click lands before the new point has come back). The page
+  now ignores a second add within 400 ms.
+- Everything the tests made on the machine was taken away again.

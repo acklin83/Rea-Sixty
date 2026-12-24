@@ -226,7 +226,7 @@ Kinds.fxlcurve = (it, line, ctx) => {
   const X = t => (t * W).toFixed(1), Y = v => ((1 - v) * H).toFixed(1);
   const at = e => { const r = svg.getBoundingClientRect(); return [Math.min(0.99, Math.max(0.01, (e.clientX - r.left) / r.width)), Math.min(1, Math.max(0, 1 - (e.clientY - r.top) / r.height))]; };
   // The point being dragged: its place among the points, and where it was last sent to.
-  let drag = null, key = '', pending = null;
+  let drag = null, key = '', pending = null, added = 0;
   const flush = () => { if (pending) { ctx.act(pending); pending = null; } };
   const move = e => {
     if (!drag) return;
@@ -245,6 +245,10 @@ Kinds.fxlcurve = (it, line, ctx) => {
       document.addEventListener('mousemove', move, true);
       document.addEventListener('mouseup', up, true);
     } else {
+      // The second click of a double click lands before the new point has
+      // come back with the state: it would add the same point once more.
+      if (performance.now() - added < 400) return;
+      added = performance.now();
       const [x, y] = at(e);
       ctx.act('a:' + x.toFixed(4) + ':' + y.toFixed(4));
     }
