@@ -30,7 +30,9 @@ What goes out on the USB wire is the same byte protocol SSL 360° uses, re-emitt
 
 - REAPER on macOS (Apple Silicon or Intel), Windows (x64), or Linux (x86_64). Tested against REAPER 6 and 7 through 7.75.
 - An SSL UF8, UC1 or UF1 plugged in over USB-C. Any combination works, and so does a single surface on its own.
-- **ReaImGui** (install via ReaPack from Extensions → ReaPack → Browse packages → ReaImGui). Without ReaImGui the Settings window does not open, but hardware control still works.
+- **ReaImGui** (install via ReaPack from Extensions → ReaPack → Browse packages → ReaImGui). The focused-track panel and the mode banner are drawn with it. The Settings window, the Learn-HUD and hardware control work without it.
+- On Windows, the **Microsoft Edge WebView2 Runtime** for the Settings window and the Learn-HUD. Windows 11 comes with it; on Windows 10 it is usually there too. Where it is missing, Rea-Sixty offers to open Microsoft's download page.
+- On Linux, a web browser for the same two windows. With Chrome or Chromium they open as windows of their own, otherwise as a tab of your browser.
 - **SSL 360° must not be running.** It claims the vendor interface of every SSL surface exclusively. If it is running when REAPER starts, the surface will not appear. The error goes to the log file, and to REAPER's Console only when *Console output* is ticked in Settings → About.
 
 Runtime dependencies (`libusb`, `hidapi`) ship inside the platform archives; no separate install needed.
@@ -1217,7 +1219,7 @@ On the UF8, holding the push and letting go without turning does nothing in Lane
 
 # Settings window
 
-The Settings window is a dockable ReaImGui context. Open with the `360` key on the UF8 or UC1 (default) or REAPER's action `Rea-Sixty: Open / Close Rea-Sixty Settings` (`REASIXTY_TOGGLE_SETTINGS`).
+The Settings window is a window of its own. On macOS and Windows it stays in front of REAPER. It cannot be put into a REAPER docker. Open with the `360` key on the UF8 or UC1 (default) or REAPER's action `Rea-Sixty: Open / Close Rea-Sixty Settings` (`REASIXTY_TOGGLE_SETTINGS`).
 
 Thirteen sidebar tabs: Devices · Appearance · Behaviour · Bindings · Modes · FX Learn · Favourites · Selection Sets · Sticky Pot · Parameter Groups · Exchange · Manual · About.
 
@@ -2208,7 +2210,7 @@ Section appears only when the build is Linux.
 
 # On-Screen Display
 
-Rea-Sixty draws several optional helpers on REAPER's own screen. Each is rendered by a companion script that auto-installs and auto-starts with the extension — no manual ReaScript setup. Enable the overlay, focused-track panel, and mode-change banner in the Settings window; the Learn-HUD is toggled by an action.
+Rea-Sixty draws several optional helpers on REAPER's own screen. The overlay, the focused-track panel and the mode-change banner are each rendered by a companion script that auto-installs and auto-starts with the extension — no manual ReaScript setup. Enable them in the Settings window. The Learn-HUD is a window of the extension itself and is toggled by an action.
 
 ## MCP Inserts overlay
 
@@ -2247,13 +2249,13 @@ Drag the banner while it is visible to reposition it; the position persists. Rig
 
 ## Learn-HUD
 
-A dockable window showing the focused plug-in's **UC1 control → parameter assignments** as a grouped, readable text list — so you can see what each pot / button does without opening Settings.
+A window of its own showing the focused plug-in's **UC1 control → parameter assignments** as a grouped, readable text list — so you can see what each pot / button does without opening Settings. Like the Settings window it cannot be docked.
 
 - Toggle with the **Learn-HUD: show / hide (focused plug-in assignments)** action (bind it to a surface button) or the REAPER action **"Rea-Sixty: Toggle Learn-HUD"** (`REASIXTY_LEARN_HUD_TOGGLE`). There is no Settings checkbox.
 - **Channel Strip / Bus Comp / UF8 / UF1 tabs** at the top, auto-following the focused domain (click to pin one). The BC tab follows the BC anchor / BC-encoder selection, and a CS-mapped plug-in only ever shows on CS (and BC on BC) — the two domains never cross. The **UF8 tab** shows the per-strip UF8 assignments (V-Pot / fader / soft-keys) for the focused plug-in and offers the same learn / tuning controls.
 - Each row = the SSL slot name + the bound parameter's name (or your custom Display label). Rows are grouped by section (Filter / EQ / Dynamics / Gate / I-O for CS; the Bus-Comp knobs for BC), with Dynamics + Gate in a right-hand column to mirror the hardware.
 - A **layer badge** (NORM / OPT / CTRL / C+O) shows the held FX-Learn modifier layer; the list follows it live. On a modifier layer the list shows **only the controls you actually overlaid on that layer** — controls that fall through to their Normal mapping read as unmapped, so you can see at a glance what's layer-specific.
-- **Right-click → View** switches between the grouped text **List** and a hardware **Mockup** (the UC1/UF8 face). **Right-click → Text size (list)** (XS … XL); the menus themselves honour your *Appearance → Font Size*. The window size persists globally.
+- **Right-click → View** switches between the grouped text **List** and a hardware **Mockup** (the UC1, the UF8 or the UF1). **Right-click → Text size (list)** (XS … XL); the menus themselves honour your *Appearance → Font Size*. On macOS and Windows the window comes back where and as large as you left it.
 - **Click a row (or mockup control), then wiggle that plug-in's parameter** to learn it onto the control (user maps only — built-in SSL maps are factory-fixed and show a hint instead).
 - **Right-click a control** (list row or mockup knob/button) for a per-control menu: **Learn** (wiggle a parameter), **Invert** (flip the control's polarity), **Rename…** (set a custom Display label; empty reverts to the default name), **Unbind**, plus the **knob-travel / curve editor**, **feel presets** and **stepped-parameter** controls — full FX-Learn parity without opening Settings. All act on the active modifier layer; Invert / Rename / Unbind are disabled on an unmapped control, and built-in SSL maps show the factory-fixed hint.
 - The right-click menu (on an empty spot, not on the UF8 tab) carries a **CS Favourite** submenu. It favourites the live Channel-Strip into a favourite slot and is greyed when no CS is on the focused track. See chapter *Favourites*.
@@ -3678,7 +3680,9 @@ Plug UF8 and UC1 into separate PC USB ports. Daisy-chaining UC1 through UF8's do
 
 ## Settings window doesn't appear
 
-ReaImGui isn't installed. Install it via ReaPack. Hardware control still works without it.
+On Windows the Settings window needs the Microsoft Edge WebView2 Runtime. Rea-Sixty asks to open Microsoft's download page when it is missing; install it and press `360` again. On Linux the window opens in your web browser, so one has to be installed. Hardware control works either way.
+
+The focused-track panel and the mode banner need ReaImGui: install it via ReaPack if they do not appear.
 
 ## Diagnostics
 
