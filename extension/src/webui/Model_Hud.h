@@ -61,7 +61,7 @@ struct Ui {
 Ui& ui();
 
 // ExtState of section rea_sixty: the HUD's own settings live there, under the
-// script's keys, so both HUDs open as the other was left.
+// script's keys, so the window opened as the script was left.
 std::string ext(const char* key);
 void        setExt(const char* key, const std::string& value, bool persist);
 bool        extOn(const char* key);

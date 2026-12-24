@@ -1123,6 +1123,17 @@ void hudPane()
     list = setText(sh, pane, "cs_list", "3");
     b = find(list, "cs_banner");
     if (!b || b->text.find("Learning HF Gain") != 0) fail(pane, "cs_banner", "a control was armed, the banner does not say which one listens");
+    // ⛔ A page left behind is no HUD (under Linux its tab stays in the browser
+    // when the HUD is turned off): a click in it arms nothing.
+    start("unmapped", "cs", "list");
+    ext("hud_demo_off", "1");
+    list = setText(sh, pane, "cs_list", "3");
+    b = find(list, "cs_banner");
+    if (!b || b->text.find("Map Pro-Q 4") != 0) fail(pane, "cs_list", "the HUD is off, and a click in the page that stayed behind armed a control");
+    ext("hud_demo_off", "");
+    list = setText(sh, pane, "cs_list", "3");
+    b = find(list, "cs_banner");
+    if (!b || b->text.find("Learning HF Gain") != 0) fail(pane, "cs_list", "the HUD is on again, and a click in its page arms nothing");
     // No plug-in at all: the drawer says so, and the UF1's tab is gone.
     start("noplugin", "cs", "list");
     ext("hud_imgui_params", "1");

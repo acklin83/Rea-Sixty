@@ -159,7 +159,6 @@
 #include "DevicesSeen.h"
 #include "input_level_jsfx.h"  // generated: uf8::setup_bundle::kInputLevelJsfx{Bytes,Size}
 #include "inserts_overlay_lua.h"  // generated: uf8::setup_bundle::kInsertsOverlayLua{Bytes,Size}
-#include "assignment_hud_lua.h"   // generated: uf8::setup_bundle::kAssignmentHudLua{Bytes,Size}
 #include "focused_panel_lua.h"    // generated: uf8::setup_bundle::kFocusedPanelLua{Bytes,Size}
 #include "mode_banner_lua.h"      // generated: uf8::setup_bundle::kModeBannerLua{Bytes,Size}
 #include "companion_font_regular_ttf.h"   // generated: uf8::setup_bundle::kCompanionFontRegular{Bytes,Size}
@@ -172,7 +171,6 @@
 // anonymous namespace) bind to the SAME global symbol defined near the
 // launcher — avoids an anon-vs-global ambiguity.
 void reasixty_syncInsertsOverlayRun();
-void reasixty_syncAssignmentHudRun();
 void reasixty_setAssignmentHud(bool on);
 bool reasixty_assignmentHudRunning();
 bool reasixty_focusedPanelRunning();
@@ -525,7 +523,7 @@ const char* reasixty_uf1EncoderModeName(int modeInt);
 int         reasixty_uf1JogModeCount();
 int         reasixty_uf1JogSeqAt(int pos);
 bool        reasixty_uf1JogModeVisible(int mode);
-// Needed by the hud_cmd drain ("uf1page;"), which sits inside the anonymous
+// Needed by hudRunCommand_ ("uf1page;"), which sits inside the anonymous
 // namespace below — a declaration in there would name an internal symbol.
 void        reasixty_setUf1CsPage(int page);
 // British / American spelling, chosen at render time (Appearance → Spelling).
@@ -5331,21 +5329,23 @@ static const NamedFavSet* setForTrack_(bool cs, MediaTrack* tr)
     return (si >= 0) ? &favLib_(cs)[si] : nullptr;
 }
 
-// Learn-HUD: a ReaImGui place-anywhere companion that draws the focused
-// plug-in's UC1 surface mockup (SSL-style face) with mapped controls ringed +
-// their param names, click-to-learn. Flag persisted as ExtState "hud_on"; the
-// running companion polls "hud_imgui_running". Default off.
+// Learn-HUD: the web window "Rea-Sixty Learn-HUD" (webui/Model_Hud.cpp,
+// webui/HudBackend.h). It shows the map of the plug-in in play on the UC1, the
+// UF8 and the UF1, mapped controls with their parameter names, click-to-learn.
+// Default off.
+// ⇨ ONE TRUTH: THE HUD IS ON. reasixty_setAssignmentHud is the only door: it
+// opens and closes the window and sets this flag, and hudWebTick_ walks through
+// the same door when the window goes without us (its close box). Whoever asks
+// "is the HUD open" reads this flag: the payloads published (publishHud_), the
+// HUD's block of onTimerBody_ with its commands and learns, the HUD key's
+// lamp, the soft-keys reaching an empty V-Pot bank, and the page being allowed
+// to talk (hudweb::live). Atomic, because the input thread and the LED pusher
+// read it; the window itself is the main thread's alone. Mirrored to ExtState
+// "hud_on", not persisted.
+// (Until stage 7 of the GUI rebuild, 24.12.2026, the HUD was a ReaImGui
+// companion script and this was that script's flag, with a second one for the
+// web window beside it.)
 std::atomic<bool> g_hudEnabled{false};
-std::atomic<bool> g_hudAutoStartDone{false};
-// ⇨ THE LEARN-HUD'S WEB WINDOW IS SHOWN (webui/HudBackend.h; set by
-// hudWebTick_). It is a HUD as the Lua companion is one: it needs the same
-// payloads published, its commands and learns run in the same block of
-// onTimerBody_, and what an open HUD means for the surfaces (the soft-keys
-// reach an empty V-Pot bank, its UF8 tab holds Plug-in Mode) it means too.
-// g_hudEnabled stays the Lua HUD's own flag: it starts and stops the script and
-// lights the HUD key. hudOpen_() is "a HUD is open, either one".
-std::atomic<bool> g_hudWebShown{false};
-static inline bool hudOpen_() { return g_hudEnabled.load() || g_hudWebShown.load(); }
 // HUD "Touch-to-Learn" (UC1): when on, moving a bindable UC1 control arms a HUD
 // learn for it (instead of performing its action) — hardware parity with
 // clicking the control in the mockup. Mirror of the ExtState "hud_touch_learn",
@@ -5459,7 +5459,7 @@ void vpotStepCaptureCommit_()
     reasixty_setVpotCaptureActive(false);
 }
 
-// Set from the assignment_hud_toggle builtin (may fire on the libusb input
+// Set from the learn_hud_toggle builtin (may fire on the libusb input
 // thread); drained in onTimer so the REAPER-API-touching toggle runs main-only.
 std::atomic<bool> g_hudToggleRequest{false};
 
@@ -6013,8 +6013,9 @@ void loadBrightness()
     // Learn-HUD is a transient tool — it must NOT reopen on a fresh REAPER start
     // (Frank 2026-06-17). g_hudEnabled stays false at boot; the open-state flag is
     // session-only (see reasixty_setAssignmentHud). Wipe any stale PERSISTED
-    // hud_on from older builds (which wrote it persist=true) so it can't re-trigger
-    // the tick-30 auto-start. DeleteExtState(persist=true) clears the .ini entry.
+    // hud_on from older builds (which wrote it persist=true), so the key never
+    // says "on" at a start, when no HUD is open. DeleteExtState(persist=true)
+    // clears the .ini entry.
     DeleteExtState("rea_sixty", "hud_on", true);
     // SSL Strip Mode is session-only too (see the entrypoint note). Older builds
     // wrote all three keys persist=true, so clear the .ini entries or a restart
@@ -19984,7 +19985,7 @@ struct TickSection_ {
 
 void publishHud_()
 {
-    if (!hudOpen_()) return;
+    if (!g_hudEnabled.load()) return;
     if (!g_hudGeomPublished) {
         const std::string geom = reasixty_hudGeometryUc1();
         SetExtState("rea_sixty", "hud_geom_uc1", geom.c_str(), false);
@@ -28484,7 +28485,7 @@ static void onUf8InputUnit_(const uint8_t* dataIn, size_t lenIn, int unit)
                         rightRow = unit == 1 && uf8PmSpread_(uctx.map->uf8);
                     }
                     if (rightRow) {
-                        if ((anyAssigned || hudOpen_() || g_hudTouchLearn.load())
+                        if ((anyAssigned || g_hudEnabled.load() || g_hudTouchLearn.load())
                             && g_softKeyBankRight.exchange(target) != target) {
                             g_softKeyDirty.store(true);
                             g_bankDirty.store(true);
@@ -28501,7 +28502,7 @@ static void onUf8InputUnit_(const uint8_t* dataIn, size_t lenIn, int unit)
                     // empty banks too — otherwise you can't reach an empty bank on
                     // the hardware to fill it. Frank 2026-06-17 (HUD UF8 Phase 2)
                     // + 2026-06-20 (Touch-to-Learn). HUD-off/learn-off unchanged.
-                    if ((anyAssigned || hudOpen_() || g_hudTouchLearn.load())
+                    if ((anyAssigned || g_hudEnabled.load() || g_hudTouchLearn.load())
                         && g_softKeyBank.exchange(target) != target) {
                         g_softKeyDirty.store(true);
                         g_bankDirty.store(true);
@@ -42193,7 +42194,7 @@ void pushZonesForVisibleSlots()
                 // (Frank 2026-06-20) — same learn gate as that navigation.
                 // Outside learn, empty banks stay dark.
                 const bool learnActive =
-                    g_hudTouchLearn.load() || hudOpen_();
+                    g_hudTouchLearn.load() || g_hudEnabled.load();
                 if (isActive && (bankAssigned || learnActive)) {
                     tssk = uf8::TopSoftKeyState::On;
                     ledCacheKey = 10;
@@ -47542,12 +47543,12 @@ static void uc1LaneInputPeak_(MediaTrack* tr, double t, int sr, int nSamp,
 }
 
 // ---- the Learn-HUD's commands -------------------------------------------------
-// One command of a HUD, acted on at once: "learn;12", "uf8bind;0;3;17",
-// "feelapply;4;0;2". The Lua companion writes its commands to ExtState
-// "hud_cmd", which onTimerBody_ drains into this; the Learn-HUD's web window
-// (webui/HudBackend.h, hudweb::command) calls it with the same text. So a verb
-// resolves its target, binds and republishes the same way from either HUD.
-// Main thread only.
+// One command of the HUD, acted on at once: "learn;12", "uf8bind;0;3;17",
+// "feelapply;4;0;2". The Learn-HUD's page sends them (webui/HudBackend.h,
+// hudweb::command). The words are those of the Lua companion that was the HUD
+// until stage 7 of the GUI rebuild; it wrote them to ExtState "hud_cmd", which
+// onTimerBody_ drained into this. A verb resolves its target, binds and
+// republishes here. Main thread only.
 static void hudRunCommand_(const std::string& s)
 {
     if (s.rfind("learn;", 0) == 0) {
@@ -48555,53 +48556,75 @@ static void hudRunCommand_(const std::string& s)
 }
 
 // ---- the Learn-HUD's web window (webui/HudBackend.h) ---------------------------
-// What the window needs from this file: its place beside the Lua companion
-// (hudWebTick_, here), the commands of a HUD (hudRunCommand_, above), and the
-// two things only REAPER can tell it (the parameters of the plug-in its drawer
-// lists, the track the UC1's displays fall back to). Everything a HUD shows is
-// published by publishHud_; the window reads it where the script reads it
+// What the window needs from this file: what starts and ends with it
+// (hudWebOpened_, hudWebClosed_ and hudWebTick_, here; the door itself is
+// reasixty_setAssignmentHud), the commands of the HUD (hudRunCommand_, above),
+// and the two things only REAPER can tell it (the parameters of the plug-in its
+// drawer lists, the track the UC1's displays fall back to). Everything the HUD
+// shows is published by publishHud_; the window reads it back
 // (webui/HudWire.cpp).
 static int g_hudWebSession = 0;
+// The HUD's page has been there since the HUD was turned on, and when that was
+// (hudWebTick_).
+static bool    g_hudPageSeen = false;
+static int64_t g_hudOnMs     = 0;
+// How long a HUD that was turned on waits for its page to show up once. A
+// window of ours is there at once; under Linux a browser has to start first.
+// The page's server gives up after the same minute without a page
+// (webui/WebUi.cpp, tick).
+constexpr int64_t kHudPageWaitMs = 60 * 1000;
 
-// Once a tick, before the HUD's block of onTimerBody_.
-// ⇨ ONE HUD AT A TIME. The two share what they tell the extension (the tab they
-// are on, which menu wants a step list, Touch to Learn), so the one opened last
-// is the HUD and the other goes: the window stops the script as the HUD key
-// would, and the script starting closes the window.
-static void hudWebTick_()
+// The HUD has just been turned on (reasixty_setAssignmentHud).
+static void hudWebOpened_()
 {
-    const bool shown = uf8::webui::hudShown();
-    // The script took over while the page could not be shut (a browser's tab,
-    // under Linux): the tab is no HUD again before it has gone.
-    static bool s_yielded = false;
-    if (!shown) s_yielded = false;
-    if (shown && !g_hudWebShown.load() && !s_yielded) {
-        if (g_hudEnabled.load()) reasixty_setAssignmentHud(false);
-        else if (reasixty_assignmentHudRunning()) SetExtState("rea_sixty", "hud_imgui_running", "0", false);
-        // It starts as the script does: Touch to Learn off, the geometry sent anew.
-        SetExtState("rea_sixty", "hud_touch_learn", "0", false);
-        g_hudGeomPublished = false;
-        ++g_hudWebSession;
-        g_hudWebShown.store(true);
-        publishHud_();
-        return;
-    }
-    if (!g_hudWebShown.load()) return;
-    const bool script = reasixty_assignmentHudRunning();
-    if (shown && !script) return;
-    if (shown && !uf8::webui::closeHud()) s_yielded = true;
-    g_hudWebShown.store(false);
-    // What the window asked for goes with it; the script asks anew every frame.
+    // It starts as the Lua companion did: Touch to Learn off, the geometry sent
+    // anew. The page starts anew with the session's number (hudweb::session).
+    SetExtState("rea_sixty", "hud_touch_learn", "0", false);
+    g_hudGeomPublished = false;
+    ++g_hudWebSession;
+    g_hudPageSeen = uf8::webui::hudShown();
+    g_hudOnMs     = nowMs_();
+}
+
+// The HUD has just been turned off (reasixty_setAssignmentHud).
+static void hudWebClosed_()
+{
+    // What the window asked for goes with it ...
     for (const char* key : {"hud_al_req", "hud_push_req", "hud_uf8_push_req", "hud_uf1_push_req", "hud_uf1_uc1_req"})
         SetExtState("rea_sixty", key, "", false);
     SetExtState("rea_sixty", "hud_ctx_layer", "-1", false);
-    // ... and, unless the script is the HUD now, what its shutdown() leaves:
-    // Touch to Learn off, no tab that holds the UF8 in Plug-in Mode or keeps
-    // the UC1 from arming.
-    if (!script) {
-        for (const char* key : {"hud_touch_learn", "hud_uf8_tab", "hud_uf1_tab"})
-            SetExtState("rea_sixty", key, "0", false);
-    }
+    // ... and what the Lua companion's shutdown() cleared: Touch to Learn off,
+    // no tab that holds the UF8 in Plug-in Mode or keeps the UC1 from arming.
+    for (const char* key : {"hud_touch_learn", "hud_uf8_tab", "hud_uf1_tab"})
+        SetExtState("rea_sixty", key, "0", false);
+}
+
+// Once a tick, before the HUD key's request is acted on.
+// ⛔ THE WINDOW CAN CLOSE WITHOUT US: its close box. Nothing tells the
+// extension, so g_hudEnabled would stay true; the toggle then reads "on" and
+// the next press turns it OFF, a dead press, and the HUD only comes back on the
+// second one (Frank 2026-09-16, of the Lua companion, whose RUN key was the
+// honest signal then). The window is the signal now: a HUD whose page has gone
+// is turned off through the door the HUD key uses, so the key's lamp, "hud_on",
+// the tab's hold on the UF8's Plug-in Mode and Touch to Learn go with it.
+// ⇨ UNDER LINUX THE PAGE IS IN A BROWSER, and there the window is slower to
+// follow in both directions:
+//   - Nobody reports a closed tab. Its page stops saying it is there, and
+//     hudShown() turns false a few seconds later (webui/WebUi.cpp, pageThere):
+//     for that long the HUD is still on with its tab gone.
+//   - A browser has to start before its page is there, so a HUD just turned on
+//     is given kHudPageWaitMs for its page to show up once.
+//   - The tab cannot be closed from here (closeHud() is false). Turned off, the
+//     HUD is off all the same, and the tab that stays behind is no HUD
+//     (hudweb::live: it tells the extension nothing, and a click in it does
+//     nothing, webui/Model_Hud.cpp) until the HUD is turned on again: that
+//     finds the tab and opens no second one.
+static void hudWebTick_()
+{
+    if (!g_hudEnabled.load()) return;
+    if (uf8::webui::hudShown()) { g_hudPageSeen = true; return; }
+    if (g_hudPageSeen || nowMs_() - g_hudOnMs > kHudPageWaitMs)
+        reasixty_setAssignmentHud(false);
 }
 
 // (What the window's page calls, hudweb::…, stands after this file's unnamed
@@ -48775,22 +48798,11 @@ void onTimerBody_()
         g_overlayAutoStartDone.store(true);
         reasixty_syncInsertsOverlayRun();
     }
-    if (!g_hudAutoStartDone.load() && g_tickCounter >= 30) {
-        g_hudAutoStartDone.store(true);
-        reasixty_syncAssignmentHudRun();
-    }
-    // ⛔ THE WINDOW CAN CLOSE WITHOUT US. Its X, its own "Close HUD" item, a
-    // terminated script: the Lua clears the RUN key and goes, and nothing ever
-    // told the extension, so g_hudEnabled stayed true. The toggle then read
-    // "on" and the next press turned it OFF — a dead press, and the HUD only
-    // came back on the second one (Frank 2026-09-16). The RUN key is the honest
-    // signal, the same one the UF8-tab block above leans on; follow it here too
-    // instead of adding a third consumer that works around the stale flag.
-    if (g_hudAutoStartDone.load() && g_hudEnabled.load()
-        && !reasixty_assignmentHudRunning())
-    {
-        reasixty_setAssignmentHud(false);
-    }
+    // ⛔ THE LEARN-HUD'S WINDOW CAN CLOSE WITHOUT US (its close box): the HUD
+    // follows its window here, BEFORE the HUD key's request is acted on, so a
+    // press after the window has gone opens the HUD and is no dead press
+    // (hudWebTick_ has the story). The Learn-HUD is never started at boot.
+    hudWebTick_();
     if (g_hudToggleRequest.exchange(false)) {
         reasixty_setAssignmentHud(!g_hudEnabled.load());
     }
@@ -48798,7 +48810,7 @@ void onTimerBody_()
         g_focusedPanelAutoStartDone.store(true);
         reasixty_syncFocusedPanelRun();
     }
-    // ⛔ AND ITS THREE SIBLINGS, for the same reason. Each companion owns a RUN
+    // ⛔ AND THE THREE COMPANION SCRIPTS, for the same reason. Each owns a RUN
     // key it clears on every close path — its own "Close" menu item, the window
     // X or dock tab, atexit, and REAPER's task-control kill — and each one's
     // sync only ever pushed the extension's flag OUTWARD. So the flag survived
@@ -49485,8 +49497,8 @@ void onTimerBody_()
 
     // Learn-HUD interactivity (only while the HUD is on → zero cost off) AND/OR
     // standalone Touch-to-Learn (the bindable action runs the arm/bind + the
-    // hardware feedback without the HUD — Frank 2026-06-20). publishHud_ +
-    // the hud_cmd drain self-gate on g_hudEnabled, so they stay HUD-only.
+    // hardware feedback without the HUD — Frank 2026-06-20). publishHud_
+    // self-gates on g_hudEnabled, so it stays HUD-only.
     // Focused-Track Panel back-channel (Phase 4c) — the Lua panel writes
     // "focused_panel_cmd"; drained here independently of the HUD. Commands:
     //   favmode;<0|1>            → global copy/own favourite mode
@@ -49622,8 +49634,7 @@ void onTimerBody_()
         sslcore::objTestRun(nm.c_str());
     }
 
-    hudWebTick_();
-    if (hudOpen_() || g_hudTouchLearn.load()) {
+    if (g_hudEnabled.load() || g_hudTouchLearn.load()) {
         // Mirror the Touch-to-Learn mode toggle (set by the HUD's menu).
         if (const char* tl = GetExtState("rea_sixty", "hud_touch_learn"))
             g_hudTouchLearn.store(tl[0] == '1');
@@ -49636,24 +49647,23 @@ void onTimerBody_()
         // engage on tab-enter (only if not already on, marking it ours), revert
         // on tab-leave (only what we engaged). The HUD writes "hud_uf8_tab".
         {
-            // ⛔ AND THE HUD HAS TO BE ALIVE. "hud_on" is the extension's own
-            // toggle and the HUD never clears it — closing the window only
-            // writes the RUN key — so this whole block kept running for a HUD
-            // that was long gone, and with a stale "hud_uf8_tab" left behind by
-            // a script that ended without its atexit (a terminated instance, a
-            // crash) the UF8 sat in Plug-in Mode with no window anywhere to
-            // explain it (Frank 2026-09-16: "ich hab den HUD gar nicht
-            // offen?"). The RUN key is the honest signal: the script sets it on
-            // start and clears it in every close path.
-            const char* hudRun = GetExtState("rea_sixty", "hud_imgui_running");
-            const bool  hudAlive = (hudRun && hudRun[0] == '1') || g_hudWebShown.load();
+            // ⛔ AND THE HUD HAS TO BE ALIVE. This block also runs for Touch
+            // to Learn alone, and with a stale "hud_uf8_tab" left behind by a
+            // HUD that was long gone the UF8 sat in Plug-in Mode with no window
+            // anywhere to explain it (Frank 2026-09-16: "ich hab den HUD gar
+            // nicht offen?"; the HUD was a Lua script then, which could end
+            // without clearing the key, and the extension's flag did not
+            // notice a window closed by hand). g_hudEnabled follows the window
+            // now (hudWebTick_), and turning the HUD off clears both tab keys
+            // (hudWebClosed_); what follows stays as the second lock.
+            const bool  hudAlive = g_hudEnabled.load();
             const char* utp = GetExtState("rea_sixty", "hud_uf8_tab");
             bool uf8Tab = (utp && utp[0] == '1');
             if (!hudAlive) {
-                // Clear what the dead script left lying around, once.
+                // Clear what a HUD that has gone left lying around, once.
                 if (uf8Tab) SetExtState("rea_sixty", "hud_uf8_tab", "0", false);
                 uf8Tab = false;
-                // ⛔ THE UF1-TAB CLAIM TOO. It was written by the same script
+                // ⛔ THE UF1-TAB CLAIM TOO. It is written by the same HUD
                 // and cleared by the same close path, so it goes stale the same
                 // way — but only the UF8 one was ever swept up here. A stale
                 // claim says "the HUD is on its UF1 tab", and that alone keeps
@@ -49760,11 +49770,8 @@ void onTimerBody_()
                 g_uf8ModeHolder = Uf8ModeHolder::None;
             }
         }
-        if (const char* cmd = GetExtState("rea_sixty", "hud_cmd"); cmd && *cmd) {
-            const std::string s = cmd;
-            SetExtState("rea_sixty", "hud_cmd", "", false);   // consume
-            hudRunCommand_(s);
-        }
+        // (The HUD's commands are not drained here any more: its page calls
+        // hudRunCommand_ at once, through hudweb::command.)
         // Touch-to-Learn: a bindable UC1 control was moved while the mode is on
         // → arm a learn for it (same path as a mockup click), so the next
         // plug-in-param wiggle binds it. Re-arming on each touch is intended.
@@ -51810,12 +51817,6 @@ custom_action_register_t g_actionWebSettings{
     0, "REASIXTY_WEB_SETTINGS", "Rea-Sixty: Settings (web, in progress)", nullptr,
 };
 int g_cmdWebSettings = 0;
-// The Learn-HUD as a web window (stage 5 of the same plan). Its own action
-// opens it; the Lua HUD stays what the HUD key opens until the switch-over.
-custom_action_register_t g_actionWebHud{
-    0, "REASIXTY_WEB_HUD", "Rea-Sixty: Learn-HUD (web, in progress)", nullptr,
-};
-int g_cmdWebHud = 0;
 custom_action_register_t g_actionVcaSpillSelected{
     0, "REASIXTY_VCA_SPILL_SELECTED", "Rea-Sixty: VCA spill (selected track)", nullptr,
 };
@@ -52430,7 +52431,6 @@ bool hookCommand2(KbdSectionInfo* /*sec*/, int command,
     if (command == g_cmdMidiInProbe)    { midiInProbeStart_(); return true; }
     if (g_cmdWebStage0 && command == g_cmdWebStage0) { uf8::webspike::toggle(); return true; }
     if (g_cmdWebSettings && command == g_cmdWebSettings) { uf8::webui::toggleSettings(); return true; }
-    if (g_cmdWebHud && command == g_cmdWebHud) { uf8::webui::toggleHud(); return true; }
     if (command == g_cmdBrightnessDown) { brightnessDown(); return true; }
     if (command == g_cmdToggleMixer)    { g_mixerToggleRequest.store(true); return true; }
     if (command == g_cmdRestart)        { g_restartRequest.store(true); return true; }
@@ -52721,7 +52721,7 @@ int toggleActionState(int command)
 // hudWebTick_) is above, at "the Learn-HUD's web window". Main thread only.
 namespace uf8::hudweb {
 
-bool live() { return g_hudWebShown.load(); }
+bool live() { return g_hudEnabled.load(); }
 
 int session() { return g_hudWebSession; }
 
@@ -52732,7 +52732,10 @@ void command(const std::string& cmd)
 
 void close()
 {
-    uf8::webui::closeHud();
+    // "Close HUD" is the HUD key's off: the lamp and "hud_on" go with the
+    // window, and under Linux, where the tab cannot be closed, the HUD is off
+    // all the same.
+    reasixty_setAssignmentHud(false);
 }
 
 // ⇨ The plug-in a tab's drawer lists is the one publishHud_ named for it, read
@@ -54282,17 +54285,33 @@ void reasixty_setInsertMarkers(bool on)
 }
 
 bool reasixty_assignmentHud() { return g_hudEnabled.load(); }
+// The Learn-HUD's page is there: in its window, or under Linux in a browser.
+// Main thread only.
+bool reasixty_assignmentHudRunning() { return uf8::webui::hudShown(); }
+// ⇨ THE ONE DOOR OF THE LEARN-HUD. Every toggle ends here: the HUD key and
+// Shift+360 through the built-in learn_hud_toggle, the action
+// _REASIXTY_LEARN_HUD_TOGGLE (which the focused panel's "HUD" button runs), the
+// page's own "Close HUD" (hudweb::close), and the window going away by its
+// close box (hudWebTick_). Main thread only: it opens and closes a window.
 void reasixty_setAssignmentHud(bool on)
 {
-    g_hudEnabled.store(on);
+    // The window first. On: its page may be there already (under Linux a
+    // browser's tab that stayed behind when the HUD was turned off), and
+    // toggleHud() on an open window would close it. Off: a browser's tab
+    // cannot be closed from here; it is no HUD from now on (hudweb::live).
+    if (on) {
+        if (!uf8::webui::hudShown()) uf8::webui::toggleHud();
+    } else {
+        uf8::webui::closeHud();
+    }
+    const bool was = g_hudEnabled.exchange(on);
     // Session-only (persist=false): the Learn-HUD is a transient tool — it must
-    // NOT reopen itself on a fresh REAPER restart. Within a session the flag
-    // still survives a script reload so the companion-sync stays consistent.
+    // NOT reopen itself on a fresh REAPER restart.
     // (Frank 2026-06-17: "hud ist immer offen bei reaper restart".)
     SetExtState("rea_sixty", "hud_on", on ? "1" : "0", false);
-    if (on) g_hudGeomPublished = false;   // re-emit geometry for a fresh window
+    if (on && !was)      hudWebOpened_();   // Touch to Learn off, geometry anew, a new session
+    else if (!on && was) hudWebClosed_();   // the request keys, Touch to Learn, the tab keys
     publishHud_();
-    reasixty_syncAssignmentHudRun();      // start/stop the companion to match
 }
 
 // Touch-to-Learn hooks called from the UC1 input drain (UC1Surface::poll, main
@@ -58450,7 +58469,7 @@ void registerBindingHandlers()
 
     registerBuiltin("learn_hud_toggle", DescBuilder{
         // Firing may arrive on the libusb input thread; defer the actual
-        // toggle (registers + runs a ReaScript, walks the FX chain — all
+        // toggle (opens or closes the HUD's window, walks the FX chain — all
         // main-thread-only) to onTimer via an atomic request.
         [](bool firing, bool /*pressed*/, int /*param*/) {
             if (firing) g_hudToggleRequest.store(true);
@@ -61461,8 +61480,17 @@ static void reasixty_deployInsertsOverlayLua()
 // the old files lingered on users' disks, and a stale Action / toolbar
 // button kept running them (→ the "End() too many times" / unusable-HUD
 // reports). Removing the files makes those dead actions fail cleanly instead
-// of launching broken code; Shift+360 always drives the current embedded
-// script. Idempotent — std::remove on a missing file is a harmless no-op.
+// of launching broken code. Idempotent — std::remove on a missing file is a
+// harmless no-op.
+// ⇨ THE REAIMGUI LEARN-HUD TOO (stage 7 of the GUI rebuild, 24.12.2026): the
+// HUD is a web window now (webui/Model_Hud.cpp) and its script is no longer in
+// the build. Every build up to then registered the deployed file as a REAPER
+// action whenever the HUD was opened (AddRemoveReaScript), so that action is
+// in users' action lists under the file's name and may sit on a key or a
+// toolbar. It is left registered and finds no file to run. Were the file left
+// in place, it would open the old window beside the new one, and both would
+// write the keys the extension reads from its HUD ("hud_uf8_tab",
+// "hud_uf1_tab", "hud_touch_learn", the request keys).
 static void reasixty_cleanupLegacyLua()
 {
     const char* base = GetResourcePath ? GetResourcePath() : nullptr;
@@ -61471,6 +61499,7 @@ static void reasixty_cleanupLegacyLua()
     static const char* kLegacy[] = {
         "rea_sixty_assignment_hud.lua",   // pre-ReaImGui gfx HUD
         "rea_sixty_focused_panel.lua",    // pre-ReaImGui gfx panel
+        "rea_sixty_assignment_hud_imgui.lua",   // the ReaImGui Learn-HUD, a web window since stage 7
     };
     for (const char* name : kLegacy) {
         const std::string path = dir + name;
@@ -61512,76 +61541,6 @@ void reasixty_syncInsertsOverlayRun()
     if (want && !running)      reasixty_toggleInsertsOverlay();        // starts it
     else if (!want && running) SetExtState("rea_sixty", "overlay_running",
                                            "0", false);                // stops it
-}
-
-// ---- Learn-HUD companion lifecycle (clones the inserts-overlay trio) ---
-static std::string assignmentHudLuaPath_()
-{
-    const char* base = GetResourcePath ? GetResourcePath() : nullptr;
-    if (!base || !*base) return {};
-    return std::string(base) + "/Scripts/rea-sixty/rea_sixty_assignment_hud_imgui.lua";
-}
-
-static void reasixty_deployAssignmentHudLua()
-{
-    const char* base = GetResourcePath ? GetResourcePath() : nullptr;
-    if (!base || !*base) return;
-    const std::string scriptsRoot = std::string(base) + "/Scripts";
-    const std::string dir         = scriptsRoot + "/rea-sixty";
-#ifdef _WIN32
-    _mkdir(scriptsRoot.c_str());
-    _mkdir(dir.c_str());
-#else
-    mkdir(scriptsRoot.c_str(), 0755);
-    mkdir(dir.c_str(), 0755);
-#endif
-    const std::string path = dir + "/rea_sixty_assignment_hud_imgui.lua";
-    const char*  data = reinterpret_cast<const char*>(
-        uf8::setup_bundle::kAssignmentHudLuaBytes);
-    const size_t len  = uf8::setup_bundle::kAssignmentHudLuaSize;
-    if (FILE* rf = std::fopen(path.c_str(), "rb")) {
-        std::fseek(rf, 0, SEEK_END);
-        const long sz = std::ftell(rf);
-        std::fseek(rf, 0, SEEK_SET);
-        bool same = false;
-        if (sz == static_cast<long>(len)) {
-            std::string buf(len, '\0');
-            same = (std::fread(&buf[0], 1, len, rf) == len)
-                && (std::memcmp(buf.data(), data, len) == 0);
-        }
-        std::fclose(rf);
-        if (same) return;
-    }
-    if (FILE* wf = std::fopen(path.c_str(), "wb")) {
-        std::fwrite(data, 1, len, wf);
-        std::fclose(wf);
-    }
-}
-
-bool reasixty_toggleAssignmentHud()
-{
-    reasixty_deployAssignmentHudLua();
-    const std::string path = assignmentHudLuaPath_();
-    if (path.empty()) return false;
-    const int cmdId = AddRemoveReaScript(/*add*/ true, /*sectionID*/ 0,
-                                         path.c_str(), /*commit*/ true);
-    if (cmdId <= 0) return false;
-    Main_OnCommand(cmdId, 0);
-    return true;
-}
-
-bool reasixty_assignmentHudRunning()
-{
-    const char* v = GetExtState("rea_sixty", "hud_imgui_running");
-    return v && v[0] == '1';
-}
-
-void reasixty_syncAssignmentHudRun()
-{
-    const bool want    = g_hudEnabled.load();
-    const bool running = reasixty_assignmentHudRunning();
-    if (want && !running)      reasixty_toggleAssignmentHud();
-    else if (!want && running) SetExtState("rea_sixty", "hud_imgui_running", "0", false);
 }
 
 // ---- The typeface of the focused-track panel and the mode banner -----------
@@ -61957,7 +61916,7 @@ extern "C" REAPER_PLUGIN_DLL_EXPORT int REAPER_PLUGIN_ENTRYPOINT(
     // And the typeface both of them load at their start, for the same reason: a
     // script autostarted through __startup.lua runs before any toggle.
     reasixty_deployCompanionFonts();
-    reasixty_cleanupLegacyLua();   // purge pre-ReaImGui gfx HUD/panel scripts
+    reasixty_cleanupLegacyLua();   // purge the scripts no longer shipped (gfx HUD/panel, ReaImGui HUD)
 
     initLog("step: capture g_reaperGetFunc");
     // Capture rec->GetFunc for SWELL APIs not in the plug-in SDK
@@ -62322,7 +62281,6 @@ extern "C" REAPER_PLUGIN_DLL_EXPORT int REAPER_PLUGIN_ENTRYPOINT(
     g_cmdBankFollowsSel    = plugin_register("custom_action", &g_actionBankFollowsSel);
     g_cmdMidiInProbe       = plugin_register("custom_action", &g_actionMidiInProbe);
     g_cmdWebSettings       = plugin_register("custom_action", &g_actionWebSettings);
-    g_cmdWebHud            = plugin_register("custom_action", &g_actionWebHud);
     // Its own switch, rea_sixty/web_stage0: dev_probes would also put the UF1
     // screen probe into About on the machine it is set on.
     if (const char* dp = GetExtState("rea_sixty", "web_stage0");

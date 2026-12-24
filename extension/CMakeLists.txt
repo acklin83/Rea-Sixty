@@ -241,28 +241,8 @@ add_custom_command(
 add_custom_target(reasixty_inserts_overlay_lua_gen ALL
     DEPENDS ${REASIXTY_INSERTS_OVERLAY_LUA_HEADER})
 
-# Same embedding pattern for the Assignment-HUD companion Lua (ReaImGui
-# place-anywhere surface-mockup that mirrors the focused plug-in's UC1 control
-# assignments). 2026-06-16: replaced the legacy gfx HUD with the ReaImGui one.
-set(REASIXTY_ASSIGNMENT_HUD_LUA_SRC
-    "${CMAKE_CURRENT_SOURCE_DIR}/scripts/rea_sixty_assignment_hud_imgui.lua")
-set(REASIXTY_ASSIGNMENT_HUD_LUA_HEADER
-    "${CMAKE_CURRENT_BINARY_DIR}/generated/assignment_hud_lua.h")
-add_custom_command(
-    OUTPUT ${REASIXTY_ASSIGNMENT_HUD_LUA_HEADER}
-    COMMAND ${CMAKE_COMMAND}
-        -DSRCFILE=${REASIXTY_ASSIGNMENT_HUD_LUA_SRC}
-        -DOUTFILE=${REASIXTY_ASSIGNMENT_HUD_LUA_HEADER}
-        -DSYMBOL=kAssignmentHudLua
-        -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/embed_factory_bundle.cmake
-    DEPENDS
-        ${REASIXTY_ASSIGNMENT_HUD_LUA_SRC}
-        ${CMAKE_CURRENT_SOURCE_DIR}/cmake/embed_factory_bundle.cmake
-    COMMENT "Embedding rea_sixty_assignment_hud_imgui.lua"
-    VERBATIM
-)
-add_custom_target(reasixty_assignment_hud_lua_gen ALL
-    DEPENDS ${REASIXTY_ASSIGNMENT_HUD_LUA_HEADER})
+# (The Learn-HUD's companion Lua was embedded here until stage 7 of the GUI
+# rebuild, 24.12.2026. The HUD is a web window now: the WEBUI files below.)
 
 # Same embedding pattern for the frameless focused-track panel companion Lua.
 # 2026-06-16: replaced the legacy JS_Composite panel with the ReaImGui one.
@@ -741,7 +721,6 @@ add_dependencies(reaper_uf8 reasixty_commit_count_gen)
 add_dependencies(reaper_uf8 reasixty_factory_bundle_gen)
 add_dependencies(reaper_uf8 reasixty_input_level_jsfx_gen)
 add_dependencies(reaper_uf8 reasixty_inserts_overlay_lua_gen)
-add_dependencies(reaper_uf8 reasixty_assignment_hud_lua_gen)
 add_dependencies(reaper_uf8 reasixty_focused_panel_lua_gen)
 add_dependencies(reaper_uf8 reasixty_mode_banner_lua_gen)
 add_dependencies(reaper_uf8 reasixty_companion_fonts_gen)

@@ -1,10 +1,12 @@
 // The Learn-HUD as a web window of its own (.local-docs/gui-facelift/BAUPLAN.md,
-// stage 5): it takes the place of the companion script
+// stage 5): it took the place of the companion script
 // scripts/rea_sixty_assignment_hud_imgui.lua.
 //
-// ⇨ NOT YET THE HUD. The action "Rea-Sixty: Learn-HUD (web, in progress)" opens
-// it; the script stays what the HUD key and the panel's button open. One of the two is open at a time
-// (main.cpp, hudWebTick_).
+// ⇨ THIS IS THE HUD since stage 7 (24.12.2026): the HUD key, Shift+360, the
+// action "Rea-Sixty: Toggle Learn-HUD" and the focused panel's button open it
+// (main.cpp, reasixty_setAssignmentHud). The script is no longer in the build;
+// where these files say "the script draws", "the script sends", read it as what
+// the script did, in its last form (commit 47aa82e3).
 //
 // Text for text, condition for condition what the script draws: its tab row,
 // its edit row, the four tabs in both views, the banners, the parameter drawer,
@@ -1100,6 +1102,12 @@ void debugOpenOnce(Ui& u, const Shown& v)
 
 void describe(Form& f)
 {
+    // ⇨ A PAGE LEFT BEHIND IS NO HUD. Under Linux the page is in a browser, and
+    // its tab stays when the HUD is turned off (main.cpp, hudWebTick_). Nothing
+    // clicked in it is acted on until the HUD is on again: not a command (a
+    // learn armed now would be polled by nobody), not a key of its own
+    // ("hud_touch_learn" is the surface's Touch to Learn).
+    if (f.acting() && !hw::live()) return;
     Ui& u = ui();
     // A window opened anew starts as the script does.
     if (u.session != hw::session()) {
