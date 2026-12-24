@@ -251,7 +251,7 @@ bool reasixty_bindingsPaneLive();
 void reasixty_bindingsPick(int tab, int buttonId);
 // Publishes "the Bindings pane is on screen", which pins the surface's soft-key
 // modifier to the set that pane is editing. Called once per tick (onTimerBody_).
-void reasixty_publishSettingsModifierPin(bool bindingsPaneOpen);
+void reasixty_publishSettingsModifierPin();
 }
 
 int         reasixty_hudUf8LearnArmed();
@@ -51610,7 +51610,7 @@ void onTimerBody_()
     // closes. (The ImGui settings window's tick stood here and did this last
     // of all; the web window's pane says "shown" from its own tick,
     // bindweb::shownTick.)
-    uf8::reasixty_publishSettingsModifierPin(false);
+    uf8::reasixty_publishSettingsModifierPin();
 
     // Edge-detect visibility so onMixerVisibilityChanged fires once per
     // open/close transition (Phase B: drives the Layer 2/3 auto-switch).

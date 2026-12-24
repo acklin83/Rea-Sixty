@@ -2,22 +2,20 @@
 // (docs/midi-cc-layer-plan.md, Baustein I, as in Frank's approved mockup of
 // 27.10.2026): the layer type, the layer block (outputs, input, follow, default
 // channel, presets), the five pages, the grid of controls and the editor of the
-// one selected.
+// one selected, as the web settings window's pane asks for them
+// (webui/BindingsBackend_Layers.h).
 //
-// ⛔ ONLY CALL SHAPES SettingsScreen.cpp ALREADY USES. ReaImGui tears the window
-// down on a call shape it objects to, with no crash report, even when the
-// signature is fine ([[reaimgui-new-call-shape-teardown]]).
-
-#include "SettingsScreen.h"
+// (The ImGui editor that drew them from here went with the ImGui settings
+// window; last in 4b4c03ff.)
 
 #include <algorithm>
 #include <cstdio>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "Bindings.h"
 #include "MidiCcLayer.h"
-#include "reaper_imgui_functions.h"
 #include "reaper_plugin_functions.h"
 #include "webui/BindingsBackend_Layers.h"
 
@@ -34,15 +32,9 @@ using midicc::Kind;
 int  s_kind  = static_cast<int>(Kind::Fader);
 int  s_index = 0;
 int  s_presetSel = -1;
-char s_presetName[64] = {0};
 // The page the UF8 is on, unless the user clicks another one here.
 int  s_page = 0;
 int  s_lastLive = -1;
-
-inline void tip_(ImGui_Context* ctx, const char* text)
-{
-    if (ImGui_IsItemHovered(ctx, nullptr)) ImGui_SetTooltip(ctx, text);
-}
 
 const char* kindName_(Kind k)
 {
@@ -56,8 +48,6 @@ const char* kindName_(Kind k)
     }
     return "";
 }
-
-int rgba_(uint32_t rgb, int alpha) { return static_cast<int>((rgb << 8) | uint32_t(alpha)); }
 
 std::vector<std::string> outputNames_()
 {
@@ -220,282 +210,6 @@ const char* colourTip_(Kind k)
     return k == Kind::VPot ? "Shown on SEL and the colour bar while FLIP puts the V-Pot on the fader." : nullptr;
 }
 
-// The layer block: where the MIDI goes, where it comes back from, presets.
-bool drawLayerBlock_(ImGui_Context* ctx, int layer, midicc::Layer& L)
-{
-    bool dirty = false;
-
-    ImGui_Text(ctx, "Output");
-    ImGui_SameLine(ctx, nullptr, nullptr);
-    {
-        bool v = hasOutput_(L, "");
-        char id[96];
-        snprintf(id, sizeof(id), "%s##cc_out_vkb", kVkbOutputLabel_);
-        if (ImGui_Checkbox(ctx, id, &v)) {
-            setOutput_(L, "", v);
-            dirty = true;
-        }
-        tip_(ctx, kVkbOutputTip_);
-    }
-    const std::vector<std::string> outs = outputNames_();
-    for (size_t i = 0; i < outs.size(); ++i) {
-        ImGui_SameLine(ctx, nullptr, nullptr);
-        char id[300];
-        snprintf(id, sizeof(id), "%s##cc_out_%d", outs[i].c_str(), int(i));
-        bool v = hasOutput_(L, outs[i]);
-        if (ImGui_Checkbox(ctx, id, &v)) { setOutput_(L, outs[i], v); dirty = true; }
-    }
-    // A chosen device that is not plugged in stays chosen, and says so.
-    for (size_t i = 0; i < L.outputs.size(); ++i) {
-        const std::string& o = L.outputs[i];
-        if (!outputOffline_(o, outs)) continue;
-        ImGui_SameLine(ctx, nullptr, nullptr);
-        char id[320];
-        snprintf(id, sizeof(id), "%s##cc_out_off_%d", offlineLabel_(o).c_str(), int(i));
-        bool v = true;
-        if (ImGui_Checkbox(ctx, id, &v) && !v) { setOutput_(L, o, false); dirty = true; break; }
-    }
-
-    ImGui_Text(ctx, "Input");
-    ImGui_SameLine(ctx, nullptr, nullptr);
-    ImGui_SetNextItemWidth(ctx, 260.0);
-    {
-        const std::string cur = L.inputDevice.empty() ? std::string(kNoInput_) : L.inputDevice;
-        if (ImGui_BeginCombo(ctx, "##cc_input", cur.c_str(), nullptr)) {
-            bool sel = L.inputDevice.empty();
-            char noneId[32];
-            snprintf(noneId, sizeof(noneId), "%s##cc_in_none", kNoInput_);
-            if (ImGui_Selectable(ctx, noneId, &sel, nullptr, nullptr, nullptr)) {
-                L.inputDevice.clear();
-                dirty = true;
-            }
-            const std::vector<std::string> ins = inputNames_();
-            for (size_t i = 0; i < ins.size(); ++i) {
-                char id[300];
-                snprintf(id, sizeof(id), "%s##cc_in_%d", ins[i].c_str(), int(i));
-                bool s = (L.inputDevice == ins[i]);
-                if (ImGui_Selectable(ctx, id, &s, nullptr, nullptr, nullptr)) {
-                    L.inputDevice = ins[i];
-                    dirty = true;
-                }
-            }
-            ImGui_EndCombo(ctx);
-        }
-        tip_(ctx, "Where the hardware reports its controls back. The faders follow it.");
-        // How the device answered (only for the layer the UF8 is on).
-        if (const char* status = inputStatusText_(layer, L)) {
-            ImGui_SameLine(ctx, nullptr, nullptr);
-            ImGui_TextDisabled(ctx, status);
-        }
-    }
-
-    {
-        bool v = L.followItems;
-        if (ImGui_Checkbox(ctx, "Follow CC in REAPER##cc_follow", &v)) {
-            L.followItems = v;
-            dirty = true;
-        }
-        tip_(ctx, "Faders follow the CC lanes of the selected track while REAPER plays.");
-    }
-
-    ImGui_Text(ctx, "Default channel");
-    ImGui_SameLine(ctx, nullptr, nullptr);
-    ImGui_SetNextItemWidth(ctx, 110.0);
-    {
-        int ch = L.defaultChannel;
-        if (ImGui_InputInt(ctx, "##cc_defch", &ch, nullptr, nullptr, nullptr)) {
-            setDefaultChannel_(L, ch);
-            dirty = true;
-        }
-    }
-
-    // Presets.
-    const std::vector<std::string> names = bnd::ccPresetNames();
-    presetSel_(names);
-    ImGui_Text(ctx, "CC preset");
-    ImGui_SameLine(ctx, nullptr, nullptr);
-    ImGui_SetNextItemWidth(ctx, 200.0);
-    if (ImGui_BeginCombo(ctx, "##cc_preset",
-                         s_presetSel >= 0 ? names[s_presetSel].c_str() : "(choose)", nullptr)) {
-        for (size_t i = 0; i < names.size(); ++i) {
-            char id[96];
-            snprintf(id, sizeof(id), "%s##cc_pre_%d", names[i].c_str(), int(i));
-            bool s = (s_presetSel == int(i));
-            if (ImGui_Selectable(ctx, id, &s, nullptr, nullptr, nullptr)) s_presetSel = int(i);
-        }
-        ImGui_EndCombo(ctx);
-    }
-    if (s_presetSel >= 0) {
-        ImGui_SameLine(ctx, nullptr, nullptr);
-        if (ImGui_Button(ctx, "Load##cc_pre_load", nullptr, nullptr))
-            bnd::loadCcPreset(names[s_presetSel], layer);
-        tip_(ctx, "Replaces this layer's CC set with the preset.");
-        ImGui_SameLine(ctx, nullptr, nullptr);
-        if (ImGui_Button(ctx, "Save##cc_pre_save", nullptr, nullptr))
-            bnd::saveCcPreset(names[s_presetSel], layer);
-        tip_(ctx, "Overwrites the preset with this layer's CC set.");
-    }
-    ImGui_SameLine(ctx, nullptr, nullptr);
-    if (ImGui_Button(ctx, "Save as##cc_pre_saveas", nullptr, nullptr)) {
-        s_presetName[0] = 0;
-        ImGui_OpenPopup(ctx, "Save CC preset###cc_pre_modal", nullptr);
-    }
-    if (s_presetSel >= 0) {
-        ImGui_SameLine(ctx, nullptr, nullptr);
-        if (ImGui_Button(ctx, "Delete##cc_pre_del", nullptr, nullptr)) {
-            bnd::deleteCcPreset(names[s_presetSel]);
-            s_presetSel = -1;
-        }
-    }
-    ImGui_SameLine(ctx, nullptr, nullptr);
-    if (ImGui_Button(ctx, "Default##cc_pre_default", nullptr, nullptr)) {
-        resetToFactory_(L);
-        dirty = true;
-    }
-    tip_(ctx, "Back to the factory CC set. Output and input stay.");
-
-    if (ImGui_BeginPopupModal(ctx, "Save CC preset###cc_pre_modal", nullptr, nullptr)) {
-        ImGui_PushItemWidth(ctx, 280);
-        ImGui_InputTextWithHint(ctx, "Name##cc_pre_name", "e.g. 'Strings'",
-                                s_presetName, static_cast<int>(sizeof(s_presetName)),
-                                nullptr, nullptr);
-        ImGui_PopItemWidth(ctx);
-        const std::string nm = presetNameFrom_(s_presetName);
-        if (!nm.empty()) {
-            if (ImGui_Button(ctx, "Save##cc_pre_modal_ok", nullptr, nullptr)) {
-                if (dirty) bnd::setCcLayer(layer, L);   // save what is on screen
-                dirty = false;
-                bnd::saveCcPreset(nm, layer);
-                ImGui_CloseCurrentPopup(ctx);
-            }
-        } else {
-            ImGui_TextDisabled(ctx, "Save");
-        }
-        ImGui_SameLine(ctx, nullptr, nullptr);
-        if (ImGui_Button(ctx, "Cancel##cc_pre_modal_cancel", nullptr, nullptr))
-            ImGui_CloseCurrentPopup(ctx);
-        ImGui_EndPopup(ctx);
-    }
-    return dirty;
-}
-
-// One grid cell: the control's name on its colour, outlined when selected.
-void drawCell_(ImGui_Context* ctx, const midicc::Control& c, Kind k, int i, int page)
-{
-    const bool selected = cellSelected_(k, i);
-    const int  tint = cellTint_(k, c);
-    char id[64];
-    snprintf(id, sizeof(id), "%s##cc_cell_%d_%d_%d", cellLabel_(k, c).c_str(), page, int(k), i);
-    int pushed = 0;
-    if (selected) {
-        ImGui_PushStyleColor(ctx, ImGui_Col_Button, 0x4477CCFF);
-        ++pushed;
-    } else if (tint >= 0) {
-        ImGui_PushStyleColor(ctx, ImGui_Col_Button, rgba_(static_cast<uint32_t>(tint), 0x55));
-        ++pushed;
-    }
-    double bw = 74.0, bh = 22.0;
-    if (ImGui_Button(ctx, id, &bw, &bh)) pickCell_(k, i);
-    if (pushed) ImGui_PopStyleColor(ctx, &pushed);
-}
-
-// The editor of the selected control.
-bool drawControlEditor_(ImGui_Context* ctx, midicc::Layer& L, int page)
-{
-    bool dirty = false;
-    const Kind k = pickedKind_();
-    midicc::Control& c = L.pages[page].at(k, s_index);
-
-    ImGui_Text(ctx, controlHeader_(k, page).c_str());
-
-    ImGui_Text(ctx, "Channel");
-    ImGui_SameLine(ctx, nullptr, nullptr);
-    ImGui_SetNextItemWidth(ctx, 110.0);
-    {
-        int ch = c.channel;
-        if (ImGui_InputInt(ctx, "##cc_ed_ch", &ch, nullptr, nullptr, nullptr)) {
-            setControlChannel_(c, ch);
-            dirty = true;
-        }
-        tip_(ctx, "0 = the layer's default channel.");
-    }
-
-    ImGui_Text(ctx, numberLabel_(k));
-    ImGui_SameLine(ctx, nullptr, nullptr);
-    ImGui_SetNextItemWidth(ctx, 110.0);
-    {
-        int n = c.number;
-        if (ImGui_InputInt(ctx, "##cc_ed_num", &n, nullptr, nullptr, nullptr)) {
-            setControlNumber_(c, n);
-            dirty = true;
-        }
-        tip_(ctx, "0 to 127. -1 = this control does nothing.");
-    }
-
-    if (k == Kind::Fader) {
-        if (hiResOffered_(c)) {
-            bool hr = c.hiRes;
-            const std::string lbl = hiResLabel_(c) + "##cc_ed_hr";
-            if (ImGui_Checkbox(ctx, lbl.c_str(), &hr)) { c.hiRes = hr; dirty = true; }
-            tip_(ctx, "16384 steps instead of 128. The receiver has to read the pair.");
-        } else {
-            ImGui_TextDisabled(ctx, kHiResOnlyNote_);
-        }
-    }
-
-    if (midicc::isKey(k)) {
-        ImGui_Text(ctx, "Behaviour");
-        ImGui_SameLine(ctx, nullptr, nullptr);
-        ImGui_SetNextItemWidth(ctx, 140.0);
-        const bool hold = c.behaviour == midicc::Behaviour::Hold;
-        if (ImGui_BeginCombo(ctx, "##cc_ed_beh", hold ? "Hold" : "Toggle", nullptr)) {
-            bool sT = !hold, sH = hold;
-            if (ImGui_Selectable(ctx, "Toggle##cc_beh_t", &sT, nullptr, nullptr, nullptr)) {
-                c.behaviour = midicc::Behaviour::Toggle;
-                dirty = true;
-            }
-            if (ImGui_Selectable(ctx, "Hold##cc_beh_h", &sH, nullptr, nullptr, nullptr)) {
-                c.behaviour = midicc::Behaviour::Hold;
-                dirty = true;
-            }
-            ImGui_EndCombo(ctx);
-        }
-        tip_(ctx, behaviourTip_(hold));
-    }
-
-    ImGui_Text(ctx, "Name");
-    ImGui_SameLine(ctx, nullptr, nullptr);
-    {
-        char buf[16];
-        snprintf(buf, sizeof(buf), "%s", nameShown_(c.name).c_str());   // the field holds 8
-        int flags = 0;
-        ImGui_PushItemWidth(ctx, 120);
-        if (ImGui_InputText(ctx, "##cc_ed_name", buf, 9, &flags, nullptr)) {
-            c.name = buf;
-            dirty = true;
-        }
-        ImGui_PopItemWidth(ctx);
-        tip_(ctx, "8 characters, as the UF8 shows them. Empty = the CC number.");
-    }
-
-    // Only where the UF8 has a lamp for it (midicc::hasColour).
-    if (!midicc::hasColour(k)) return dirty;
-    ImGui_Text(ctx, "Colour");
-    if (const char* tip = colourTip_(k)) tip_(ctx, tip);
-    for (int i = 0; i < midicc::kColourCount; ++i) {
-        ImGui_SameLine(ctx, nullptr, nullptr);
-        char id[32];
-        snprintf(id, sizeof(id), "##cc_col_%d", i);
-        int flags = 0;
-        double w = (i == c.colour) ? 30.0 : 22.0, h = w;
-        if (ImGui_ColorButton(ctx, id, rgba_(midicc::kColours[i], 0xFF), &flags, &w, &h)) {
-            c.colour = i;
-            dirty = true;
-        }
-    }
-    return dirty;
-}
-
 }  // namespace
 
 // A press on a layer key, for the row's "Layer N" buttons.
@@ -505,91 +219,6 @@ static void pressLayerKey_(int l)
                           : l == 1 ? bnd::ButtonId::Layer2 : bnd::ButtonId::Layer3;
     bnd::dispatch(b, /*pressed*/ true);
     bnd::dispatch(b, /*pressed*/ false);
-}
-
-// The row above the UF8 schematic: which layer is edited, and what it drives.
-// Returns true when the layer is a MIDI CC layer (the caller then draws the CC
-// editor instead of the schematic).
-bool drawUf8LayerKindRow(ImGui_Context* ctx, int layer)
-{
-    char hdr[48];
-    snprintf(hdr, sizeof(hdr), "Editing: Layer %d", layer + 1);
-    ImGui_Text(ctx, hdr);
-    ImGui_SameLine(ctx, nullptr, nullptr);
-    ImGui_Text(ctx, "   Layer type");
-    ImGui_SameLine(ctx, nullptr, nullptr);
-    ImGui_SetNextItemWidth(ctx, 140.0);
-    const bool cc = bnd::layerKind(layer) == bnd::LayerKind::MidiCc;
-    if (ImGui_BeginCombo(ctx, "##uf8_layer_kind", cc ? "MIDI CC" : "REAPER", nullptr)) {
-        bool sR = !cc, sC = cc;
-        if (ImGui_Selectable(ctx, "REAPER##lk_reaper", &sR, nullptr, nullptr, nullptr))
-            bnd::setLayerKind(layer, bnd::LayerKind::Reaper);
-        if (ImGui_Selectable(ctx, "MIDI CC##lk_cc", &sC, nullptr, nullptr, nullptr))
-            bnd::setLayerKind(layer, bnd::LayerKind::MidiCc);
-        ImGui_EndCombo(ctx);
-    }
-    tip_(ctx, "MIDI CC: faders, V-Pots and keys send MIDI on this layer.");
-    if (!cc) return false;
-    // On a CC layer the schematic is not drawn, so the layer keys are here.
-    for (int l = 0; l < 3; ++l) {
-        ImGui_SameLine(ctx, nullptr, nullptr);
-        char id[32];
-        snprintf(id, sizeof(id), "Layer %d##lk_go_%d", l + 1, l);
-        if (ImGui_Button(ctx, id, nullptr, nullptr)) pressLayerKey_(l);
-    }
-    return bnd::layerKind(layer) == bnd::LayerKind::MidiCc;
-}
-
-// The CC layer's editor, in place of the schematic.
-void drawUf8MidiCcLayer(ImGui_Context* ctx, int layer, int livePage)
-{
-    midicc::Layer L = bnd::ccLayer(layer);
-    bool dirty = false;
-
-    ImGui_Spacing(ctx);
-    dirty |= drawLayerBlock_(ctx, layer, L);
-    ImGui_Spacing(ctx);
-    ImGui_Separator(ctx);
-    ImGui_Spacing(ctx);
-
-    // The page the UF8 is on, unless the user clicks another one here.
-    shownPage_(livePage);
-    ImGui_Text(ctx, "Page");
-    for (int p = 0; p < midicc::kPages; ++p) {
-        ImGui_SameLine(ctx, nullptr, nullptr);
-        char id[24];
-        snprintf(id, sizeof(id), "%s##cc_page_%d", pageLabel_(p).c_str(), p);
-        int pushed = 0;
-        if (p == s_page) { ImGui_PushStyleColor(ctx, ImGui_Col_Button, 0x4477CCFF); ++pushed; }
-        if (ImGui_Button(ctx, id, nullptr, nullptr)) s_page = p;
-        if (pushed) ImGui_PopStyleColor(ctx, &pushed);
-    }
-    ImGui_SameLine(ctx, nullptr, nullptr);
-    ImGui_TextDisabled(ctx, "   on the UF8: soft-key bank keys V-POT and 1 to 5, PAGE < >");
-
-    ImGui_Spacing(ctx);
-    const midicc::Page& P = L.pages[s_page];
-    // Fixed column for the cells, so the rows line up whatever the label width.
-    double cellX = 110.0;
-    for (const GridRow_& r : kGridRows_) {
-        ImGui_Text(ctx, r.name);
-        for (int i = 0; i < midicc::countOf(r.k); ++i) {
-            if (i == 0) ImGui_SameLine(ctx, &cellX, nullptr);
-            else        ImGui_SameLine(ctx, nullptr, nullptr);
-            drawCell_(ctx, P.at(r.k, i), r.k, i, s_page);
-        }
-    }
-    ImGui_TextDisabled(ctx,
-        "FINE, the channel encoder and its keys, the zoom pad, the automation row, FLIP,\n"
-        "the layer keys and 360 work as on Layer 1. SOLO, CUT, SEL, BANK, Quick and the\n"
-        "other keys have no function on this layer.");
-
-    ImGui_Spacing(ctx);
-    ImGui_Separator(ctx);
-    ImGui_Spacing(ctx);
-    dirty |= drawControlEditor_(ctx, L, s_page);
-
-    if (dirty) bnd::setCcLayer(layer, L);
 }
 
 // ---- for the web settings window (webui/BindingsBackend_Layers.h) -----------
