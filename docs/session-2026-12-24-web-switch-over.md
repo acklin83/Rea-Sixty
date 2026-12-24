@@ -92,3 +92,15 @@ To ship at v1.0: render the pictures again on `main`, merge `main` into the bran
   then: the pictures in `docs/screenshots` are already the new ones, and a deploy of `website`
   would publish them under the old captions. A fix the live site needs before v1.0 goes onto
   `website` directly.
+
+## PR #15: Mousewheel mode without a system permission (Mykhailo Chuha)
+
+- Merged with its author's commit. The wheel event goes straight to the view under
+  the pointer when the window belongs to REAPER; only another program's window still
+  takes `CGEventPost`, which needs the user's permission.
+- Changed on top (`macos_scroll.mm`): line events instead of pixel events. A pixel
+  event reports precise deltas like a trackpad. Measured with an invisible web view:
+  40 px per detent with line events, 10 px with pixel events. JUCE's own code halves
+  a knob's travel for precise deltas (read, not measured). SWELL reads `deltaY`,
+  which is 1 per detent either way.
+- Not tested: turning the encoder in REAPER, with and without the permission.
