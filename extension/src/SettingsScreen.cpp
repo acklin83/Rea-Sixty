@@ -18803,9 +18803,8 @@ int hudUf8FillSeq_(int kind, int strip, int fb, int vb, void* trV, int fx)
 
 // ---- Learn-HUD interactivity: click-a-control + wiggle-to-learn -----
 //
-// The companion HUD (rea_sixty_assignment_hud.lua) arms a control by writing
-// "rea_sixty"/"hud_cmd" = "learn;<controlIdx>"; main.cpp's onTimer drains that
-// and calls reasixty_hudArmLearn() with the *active* CS/BC targets resolved by
+// The Learn-HUD arms a control with its command "learn;<controlIdx>"; main.cpp's
+// hudRunCommand_ calls reasixty_hudArmLearn() with the *active* CS/BC targets resolved by
 // activeCsBcTargets_. We then poll GetLastTouchedFX (reasixty_hudLearnTick,
 // called every tick from onTimer) and, when the user wiggles a param of the
 // active plug-in, bind it to that control on the active modifier layer.
@@ -20140,8 +20139,8 @@ void drawUc1Control_(ImGui_Context* ctx, ImGui_DrawList* dl,
 //
 // The mutators reuse the exact FX-Learn setters (setSlot* / feel*) by
 // temporarily pointing g_editingMatch + g_fxLearnEditLayer at the HUD's
-// resolved map + captured layer, then restoring. Safe because the hud_cmd
-// drain (onTimer) and the FX-Learn render never interleave on the main thread.
+// resolved map + captured layer, then restoring. Safe because a HUD command
+// (hudRunCommand_) and the FX-Learn render never interleave on the main thread.
 // ---------------------------------------------------------------------------
 
 // Read a slot's layer-specific tuning fields straight from the catalog (no
@@ -21132,7 +21131,7 @@ bool hudUf8FeelApply_(int strip, int fb, int vb, int slot, void* trV, int fx)
 // exclude, remove macro steps, build macros via "+ Add step". Request/response:
 // the HUD writes the focused button idx to ExtState "hud_push_req"; we publish
 // that button's data (steps + discrete-param catalog) to "hud_push". Edits come
-// via hud_cmd verbs (pushtoggle / pushmove / pushremove / pushreset / pushadd).
+// via the HUD's commands (pushtoggle / pushmove / pushremove / pushreset / pushadd).
 // ---------------------------------------------------------------------------
 
 bool hudIsPushCycleBtn_(int idx)
@@ -26205,8 +26204,10 @@ FxlUf1Pages fxlUf1PagesTick_()
     // 2026-08-26: nothing on Pro-Q 4 and ValhallaVV, fine on Pro-C 3).
     // ★ The Learn-HUD had this right from the start and says why in one line:
     // "Only when it CHANGES, so clicking a page here still browses freely until the
-    // UF1 pages itself" (rea_sixty_assignment_hud_imgui.lua, renderUf1Tab). Two
-    // renderers, one rule — the other one was the reference all along.
+    // UF1 pages itself" (rea_sixty_assignment_hud_imgui.lua, renderUf1Tab; the
+    // script went with stage 7 of the GUI rebuild, the HUD's web window keeps
+    // the rule in webui/Model_Hud.cpp). Two renderers, one rule — the other one
+    // was the reference all along.
     std::string& s_linkedMatch = g_uf1LinkedMatch;
     int&         s_hwPageSeen  = g_uf1HwPageSeen;
     if (!pageLinked) {

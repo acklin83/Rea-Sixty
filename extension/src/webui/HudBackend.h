@@ -3,20 +3,22 @@
 // The Learn-HUD as a web window sees the extension: what a HUD is shown, as
 // plain values, and what its page may ask for.
 //
-// ⇨ ONE HUD, TWO WINDOWS, FOR NOW. The Lua companion
-// (scripts/rea_sixty_assignment_hud_imgui.lua) and this window are the same
-// HUD. Both are fed by publishHud_ (main.cpp), which resolves the plug-in in
-// play ONCE per tick (the unmapped plug-in under the cursor wins, see
-// hud-boot-target-must-win) and publishes what a HUD shows as ExtState
-// payloads; and both act through the same commands (hudRunCommand_, main.cpp),
-// whose handlers resolve the target again the same way, bind, unbind and
-// republish. So nothing about learning is decided here or in the model:
+// ⇨ THE WIRE IS THE LUA COMPANION'S. Until stage 7 of the GUI rebuild
+// (24.12.2026) the HUD was a ReaImGui script,
+// scripts/rea_sixty_assignment_hud_imgui.lua (last in commit 47aa82e3); "the
+// script" in these files is that one. The window took its place on its wire:
+// publishHud_ (main.cpp) resolves the plug-in in play ONCE per tick (the
+// unmapped plug-in under the cursor wins, see hud-boot-target-must-win) and
+// publishes what the HUD shows as ExtState payloads, and the HUD acts through
+// commands (hudRunCommand_, main.cpp), whose handlers resolve the target again
+// the same way, bind, unbind and republish. So nothing about learning is
+// decided here or in the model:
 //   - what is shown is read back from those payloads (HudWire.cpp), the way the
-//     script reads them;
+//     script read them;
 //   - what the page does is a command in the script's words (command()).
 //
 // Three parts:
-//   - main.cpp ("the Learn-HUD's web window"): the window beside the script,
+//   - main.cpp ("the Learn-HUD's web window"): the window's opening and closing,
 //     the commands, the parameters of the plug-in the drawer lists, the track
 //     the UC1's displays fall back to;
 //   - SettingsScreen.cpp ("for the Learn-HUD's web window"): the drawing's name
@@ -240,7 +242,7 @@ std::vector<AlRow> autoLearn();
 std::string takeHint();
 
 // ---- what the window tells the extension (HudWire.cpp) ---------------------------
-// The script's own ExtState keys, written where the script writes them.
+// The script's own ExtState keys, written where the script wrote them.
 // The tab the HUD is on: "cs", "bc", "uf8", "uf1". The UF8 tab holds the UF8 in
 // Plug-in Mode while its plug-in resolves (uf8-plugin-mode-ownership); on the
 // UF1 tab Touch to Learn is the UF1's alone.
@@ -256,19 +258,19 @@ void askUc1Slots(int layer);
 void holdLayer(int layer);
 
 // ---- the window and the extension (main.cpp) -------------------------------------
-// The window is the HUD right now: it is shown, and the script has not taken
-// its place. Only then it tells the extension anything (its tab, what a menu
-// asks for) and takes the hint line; a page that stays behind in a browser
-// while the script is the HUD must not talk over it.
+// The HUD is on (main.cpp, g_hudEnabled). Only then the page tells the
+// extension anything (its tab, what a menu asks for), takes the hint line and
+// has a click acted on (Model_Hud.cpp, describe): under Linux a page stays
+// behind in the browser when the HUD is turned off, and that page is no HUD.
 bool live();
 // How often the window has been opened. What it remembers between two states
 // (its tab, the parameter picked, the filter) starts anew with each opening, as
-// the script's does with each start.
+// the script's did with each start.
 int  session();
-// One command of a HUD in the script's words ("learn;12", "uf8bind;0;3;17"),
+// One command of the HUD in the script's words ("learn;12", "uf8bind;0;3;17"),
 // acted on at once.
 void command(const std::string& cmd);
-// "Close HUD".
+// "Close HUD": turns the HUD off as the HUD key does.
 void close();
 
 // The plug-in a tab's drawer lists, with its parameters in its own order.

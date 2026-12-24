@@ -584,7 +584,9 @@ void tick()
 
 } // namespace
 
-bool live() { return true; }
+// The HUD is on. Off with ExtState rea_sixty / hud_demo_off = 1: the page a
+// browser kept after the HUD was turned off (the pane test asks it for a click).
+bool live() { return ext("hud_demo_off") != "1"; }
 
 int session()
 {

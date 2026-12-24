@@ -1,9 +1,10 @@
 // What the extension publishes for a HUD, read back and parsed
 // (webui/HudBackend.h). The publishers are publishHud_ and the hud* builders it
 // calls (main.cpp, SettingsScreen.cpp), which say beside each payload how it is
-// laid out; the Lua companion reads the same payloads
-// (scripts/rea_sixty_assignment_hud_imgui.lua, readState … readUf8StripCols),
-// and a line or a field that script tolerates is tolerated here.
+// laid out; the Lua companion that was the HUD before read the same payloads
+// (scripts/rea_sixty_assignment_hud_imgui.lua in commit 47aa82e3, readState …
+// readUf8StripCols), and a line or a field that script tolerated is tolerated
+// here.
 //
 // No REAPER but ExtState: tools/webui_demo and the pane test run this file as
 // it is, against payloads their stand-ins write.
