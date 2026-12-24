@@ -104,7 +104,14 @@ DEMO_BOOL(selFollowsColor, setSelFollowsColor, true)
 DEMO_BOOL(routingNameInColourBar, setRoutingNameInColourBar, true)
 DEMO_INT(trackNameMode, setTrackNameMode, 1)
 DEMO_INT(theme, setTheme, 1)
-DEMO_INT(fontScale, setFontScale, 1)
+// font_scale=0|1|2: Small, Normal, Large from the start (the pages must be looked at in all three).
+static int g_fontScale = -1;
+int reasixty_fontScale()
+{
+    if (g_fontScale < 0) { const char* v = demoGetExtState("rea_sixty", "font_scale"); g_fontScale = v && *v ? std::atoi(v) : 1; }
+    return g_fontScale;
+}
+void reasixty_setFontScale(int v) { g_fontScale = v; }
 DEMO_INT(uiSpelling, setUiSpelling, 0)
 const char* reasixty_sp(const char* uk, const char* us) { return g_uiSpelling == 1 ? us : uk; }
 

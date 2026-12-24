@@ -762,11 +762,27 @@ function showWantedCard() {
   const h = [...page.root.querySelectorAll('.card > h3')].find(x => x.firstChild && x.firstChild.textContent === want.title);
   if (h) h.parentNode.scrollIntoView({ block: 'nearest' });
 }
+// ⚠ WebKit gives container units (cqw, cqh) without the zoom of the page: with
+// Font Size Small 100cqw of a 200 px container came out as 172 px, with Large as
+// 257, and the drawings' keys and dials no longer fitted their places. Measured
+// here instead of assumed, so an engine that has it right gets 1. Whoever uses
+// a container unit multiplies it by --cq (devices.css, hud.css).
+let zoomed = 0;
+function containerUnits() {
+  const box = el('div'), in_ = el('div');
+  box.style.cssText = 'position:absolute;visibility:hidden;width:1000px;height:10px;container-type:size';
+  in_.style.cssText = 'width:100cqw;height:1px';
+  box.appendChild(in_); document.body.appendChild(box);
+  const got = in_.offsetWidth;
+  box.remove();
+  document.documentElement.style.setProperty('--cq', got > 0 ? (1000 / got).toFixed(5) : '1');
+}
 function render() {
   const sh = state.shell;
   document.documentElement.dataset.theme = sh.theme;
   // Appearance, Font Size: the ImGui window draws 12, 14 or 18 px; the page scales alike.
-  document.body.style.zoom = [12 / 14, 1, 18 / 14][sh.font] || 1;
+  const zoom = [12 / 14, 1, 18 / 14][sh.font] || 1;
+  if (zoom !== zoomed) { zoomed = zoom; document.body.style.zoom = zoom; containerUnits(); }
   if (VIEW === 'hud') {
     // The Learn-HUD's window: no rail and no heading, the one page is all of it.
     if (!page) { page = formPage('hud'); const main = $('main'); main.textContent = ''; if (page.head) main.appendChild(page.head); main.appendChild(page.root); }

@@ -43,7 +43,7 @@
    shrinks with the drawing once it is narrower than --mw, so labels keep their
    place on a narrow page instead of the drawing asking for a scroll bar. */
 .sfc .dv{position:relative;width:100%;container-type:inline-size;
-  --u:calc(100cqw/var(--w));--m:calc(100cqw/var(--mw))}
+  --u:calc(100cqw*var(--cq,1)/var(--w));--m:calc(100cqw*var(--cq,1)/var(--mw))}
 .sfc .dv.uf8d{--mw:900}
 .sfc .dv.uf1d{--mw:470;max-width:600px;margin:0 auto}
 .sfc .dv.uc1c{--mw:480;max-width:720px;margin:0 auto}

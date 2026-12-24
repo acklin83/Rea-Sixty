@@ -28,13 +28,16 @@
                                                 backing:NSBackingStoreBuffered
                                                   defer:NO];
     self.window.title = title;
-    // ⇨ IN FRONT OF REAPER, AS ITS OWN FLOATING WINDOWS ARE. At the normal level
-    // a click on REAPER's main window put the settings behind it ("dass das
-    // Settings-Fenster hinters REAPER-Fenster fällt", Frank 24.12.2026). The
-    // ImGui window never did that. It goes with REAPER when another application
-    // comes to the front, so it does not lie over that one.
-    self.window.level = NSFloatingWindowLevel;
-    self.window.hidesOnDeactivate = YES;
+    // ⇨ NEVER BEHIND REAPER'S MAIN WINDOW, BUT A PLUG-IN'S WINDOW MAY COME IN
+    // FRONT (Frank 24.12.2026, both). That is where REAPER's own windows are:
+    // SWELL puts an owned window one level over the main window while REAPER is
+    // the active application, and on the main window's level while it is not
+    // (swell-dlg.mm, swellResetOwnedWindowLevels). Windows of one level go by
+    // the click. At the normal level ours fell behind the main window, at
+    // NSFloatingWindowLevel no plug-in came in front of it.
+    [self takeLevel:nil];
+    for (NSNotificationName n in @[ NSApplicationDidBecomeActiveNotification, NSApplicationDidResignActiveNotification ])
+        [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(takeLevel:) name:n object:nil];
     self.window.contentMinSize = NSMakeSize(720, 480);
     self.window.releasedWhenClosed = NO;
     self.window.delegate = self;
@@ -59,6 +62,17 @@
     }
     if (@available(macOS 12.0, *)) self.web.underPageBackgroundColor = self.window.backgroundColor;
     [self.window.contentView addSubview:self.web];
+}
+
+- (void)takeLevel:(NSNotification*)note
+{
+    // The notification says which way it goes; without one the application is asked.
+    const BOOL active = note ? [note.name isEqualToString:NSApplicationDidBecomeActiveNotification] : NSApp.isActive;
+    // A SWELL window handle is an NSWindow or its content view.
+    id owner = (__bridge id)uf8::webui::window::ownerWindow();
+    if ([owner isKindOfClass:NSView.class]) owner = ((NSView*)owner).window;
+    const NSInteger base = [owner isKindOfClass:NSWindow.class] ? ((NSWindow*)owner).level : NSNormalWindowLevel;
+    self.window.level = base + (active ? 1 : 0);
 }
 
 // Shown once the page has drawn with its stylesheet: the load is finished here,
@@ -132,6 +146,7 @@ bool open(int id, const std::string& url, const char* title, int width, int heig
         [w.web loadRequest:[NSURLRequest requestWithURL:u]];
     }
     [NSApp activateIgnoringOtherApps:YES];
+    [w takeLevel:nil];
     [w.window makeKeyAndOrderFront:nil];
     return true;
 }

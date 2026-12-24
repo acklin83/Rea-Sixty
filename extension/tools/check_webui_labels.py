@@ -79,8 +79,21 @@ def learn_slots() -> int:
     return bad
 
 
+def container_units() -> int:
+    """WebKit gives cqw and cqh without the page's zoom (Font Size Small, Large):
+    whoever uses one multiplies it by --cq, which app.js measures."""
+    bad = 0
+    for css in sorted((ROOT / "webui").glob("*.css")):
+        for n, line in enumerate(css.read_text(encoding="utf-8").splitlines(), 1):
+            for m in re.finditer(r"\d+cq(?:w|h|i|b|min|max)", line):
+                if not line[m.end():].startswith("*var(--cq"):
+                    print(f"  {css.name}:{n}: {m.group(0)} without *var(--cq,1)")
+                    bad += 1
+    return bad
+
+
 def main() -> int:
-    bad = learn_slots()
+    bad = learn_slots() + container_units()
     if bad:
         print(f"check_webui_labels: {bad} control(s) differ")
         return 1
