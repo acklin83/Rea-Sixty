@@ -26,6 +26,9 @@ void eval(int id, const std::string& js);
 // ── From the platform's half (WebUi.cpp) ──
 // Window `id` went away (its close box, or close()).
 void closed(int id);
+// REAPER's main window, as the platform's handle (an HWND under Windows), or
+// nullptr: the window our windows stay in front of.
+void* ownerWindow();
 void logLine(const char* fmt, ...);
 
 } // namespace uf8::webui::window

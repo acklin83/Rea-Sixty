@@ -188,6 +188,8 @@ void logLine(const char* fmt, ...)
     }
 }
 
+void* ownerWindow() { return GetMainHwnd ? static_cast<void*>(GetMainHwnd()) : nullptr; }
+
 void closed(int id)
 {
     g_shell.textFocus = false;

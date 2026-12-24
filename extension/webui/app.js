@@ -84,18 +84,30 @@ const toggle = (label, onchange) => {
 // the page's order. A card marked `wide` takes the page's whole width, and the
 // cards after it start a new band of columns. Dealt again when the width, the
 // set of visible cards or the font changes; never by CSS columns (app.css says why).
-function flow(root, cards) {
+//
+// ⇨ A CARD KEEPS ITS COLUMN. Once a pane's cards are dealt into n columns, that
+// deal holds for as long as the window is open: a switch that brings out a
+// slider makes its card taller, and dealing by height again would send the
+// cards after it into other columns ("V-Pot and Metering change places when
+// Sleep is switched", Frank 24.12.2026). `fresh`: deal by height anew (the font
+// has arrived, the heights measured before were another font's).
+const dealt = new Map();
+function flow(root, cards, fresh) {
   const visible = cards.filter(c => c.style.display !== 'none');
   // Up to three columns, or as many as the pane asks for (root.dataset.most). A
   // pane that asks for fewer has wide content (tables): its columns need more room.
   const most = +root.dataset.most || 3;
   const n = Math.max(1, Math.min(most, Math.floor((root.clientWidth + 12) / (most < 3 ? 452 : 312))));
   const key = n + ':' + visible.map(c => cards.indexOf(c)).join(',');
-  if (root.dataset.flow === key) return;
+  if (root.dataset.flow === key && !fresh) return;
   root.dataset.flow = key;
+  // The pane and its tab (root.dataset.deal), the columns and the cards: one deal.
+  const memo = (root.dataset.deal || '') + '|' + key;
+  const kept = fresh ? null : dealt.get(memo), where = [];
   root.replaceChildren();
   let cols = null, band = null;
   for (const c of visible) {
+    where.push(-1);
     if (c.classList.contains('wide')) { root.appendChild(c); cols = band = null; continue; }
     // Cards with a weight stand side by side, each as wide as its weight says;
     // one under the other where the page has room for one column only.
@@ -112,10 +124,14 @@ function flow(root, cards) {
       for (let i = 0; i < n; i++) { const col = el('div', 'col'); cols.push(col); row.appendChild(col); }
       root.appendChild(row);
     }
+    const was = kept ? kept[where.length - 1] : -1;
     let best = cols[0];
-    for (const col of cols) if (col.offsetHeight < best.offsetHeight) best = col;
+    if (was >= 0 && was < cols.length) best = cols[was];
+    else for (const col of cols) if (col.offsetHeight < best.offsetHeight) best = col;
     best.appendChild(c);
+    where[where.length - 1] = cols.indexOf(best);
   }
+  dealt.set(memo, where);
 }
 
 function confirmBox(title, text, ok, onOk) {
@@ -194,7 +210,7 @@ PAGES.about = () => {
   return {
     root,
     cards: cols.list,
-    reflow() { delete root.dataset.flow; flow(root, cols.list); },
+    reflow() { flow(root, cols.list, true); },
     update(d) {
       u.commits.textContent = 'This project took ' + d.commits + ' commits so far.';
       u.version.textContent = d.version;
@@ -285,7 +301,49 @@ PAGES.manual = () => {
 // each the controls in order. A section is a card. The elements are built when
 // the LIST changes (a control appears or goes) and only updated otherwise, so a
 // field keeps its cursor while values come in.
-const tipMark = text => { const t = el('i', 'tip', '?'); t.title = text; return t; };
+// A "?" beside a control: what it explains shows in a bubble while the pointer
+// is on the mark, and a click keeps it there until the next click or Esc. (The
+// browser's own tooltip for a title comes late, and in the window not at all on
+// a click: "die Fragezeichen machen noch nichts bei Klick", Frank 24.12.2026.)
+// Its text is set as `title`, as before, and kept out of the title attribute.
+const tipMark = text => {
+  const t = el('i', 'tip', '?');
+  Object.defineProperty(t, 'title', { get: () => t.dataset.tip || '', set: v => { t.dataset.tip = v || ''; if (tipShown === t) showTip(t); } });
+  t.title = text;
+  return t;
+};
+let tipShown = null, tipPinned = false;
+const tipBox = el('div', 'tipbox');
+function showTip(t) {
+  // A mark made elsewhere may carry a plain title: taken over, so the browser shows none of its own.
+  if (t.hasAttribute('title')) { t.dataset.tip = t.getAttribute('title'); t.removeAttribute('title'); }
+  if (!t.dataset.tip) { hideTip(); return; }
+  tipShown = t;
+  tipBox.textContent = t.dataset.tip;
+  if (!tipBox.isConnected) document.body.appendChild(tipBox);
+  tipBox.style.display = 'block';
+  // Measured at the window's left edge, where nothing narrows it; then under the
+  // mark, moved left where the window ends on the right, and above the mark
+  // where it ends below.
+  tipBox.style.left = '0px'; tipBox.style.top = '0px';
+  const r = t.getBoundingClientRect(), b = tipBox.getBoundingClientRect();
+  const w = document.documentElement.clientWidth, h = document.documentElement.clientHeight;
+  tipBox.style.left = Math.max(6, Math.min(r.left, w - 8 - b.width)) + 'px';
+  tipBox.style.top = (r.bottom + 6 + b.height <= h - 6 ? r.bottom + 6 : Math.max(6, r.top - 6 - b.height)) + 'px';
+}
+function hideTip() { tipShown = null; tipPinned = false; tipBox.style.display = 'none'; }
+document.addEventListener('mouseover', e => { const t = e.target.closest && e.target.closest('.tip'); if (t && !tipPinned) showTip(t); });
+document.addEventListener('mouseout', e => { const t = e.target.closest && e.target.closest('.tip'); if (t && t === tipShown && !tipPinned) hideTip(); });
+document.addEventListener('click', e => {
+  const t = e.target.closest && e.target.closest('.tip');
+  if (!t) { if (tipPinned) hideTip(); return; }
+  e.preventDefault(); e.stopPropagation();
+  if (tipPinned && tipShown === t) { hideTip(); return; }
+  showTip(t); tipPinned = tipShown === t;
+}, true);
+document.addEventListener('keydown', e => { if (e.key === 'Escape' && tipShown) hideTip(); });
+// The mark went with a new state: its bubble goes too.
+setInterval(() => { if (tipShown && !tipShown.isConnected) hideTip(); }, 500);
 // The lists folded out on the shown pane: a click beside one folds it up.
 let popups = [];
 // Kinds of control drawn by a file of its own (softkeys.js): Kinds[kind] =
@@ -298,6 +356,23 @@ document.addEventListener('keydown', e => { if (e.key === 'Escape') for (const p
 // Where the last right click was: the menu the extension then opens goes there.
 let ctxAt = { x: 0, y: 0 };
 document.addEventListener('contextmenu', e => { ctxAt = { x: e.clientX, y: e.clientY }; }, true);
+// A list folded out under its button: above it where the window ends below
+// ("dass Dropdowns nicht gegen unten aufgehen, wenn dort kein Platz ist", Frank
+// 24.12.2026), from the button's right edge where it would leave the window on
+// the right, and no taller than the room it has (`list`, if given, scrolls).
+function placePop(menu, list) {
+  menu.classList.remove('rt', 'up');
+  if (list) list.style.maxHeight = '';
+  const w = document.documentElement.clientWidth, h = document.documentElement.clientHeight;
+  const r = menu.getBoundingClientRect();
+  if (r.right > w - 8) menu.classList.add('rt');
+  if (r.bottom <= h - 8) return;
+  const b = menu.parentElement.getBoundingClientRect();
+  const below = h - 8 - b.bottom - 4, above = b.top - 8 - 4;
+  if (above > below) menu.classList.add('up');
+  const room = Math.max(above, below);
+  if (list && r.height > room) list.style.maxHeight = Math.max(96, list.clientHeight - (r.height - room)) + 'px';
+}
 // Keeps what is fixed at (x, y) inside the window.
 function placeAt(n, x, y) {
   n.style.left = x + 'px'; n.style.top = y + 'px';
@@ -348,7 +423,7 @@ function formPage(pageId) {
       // The surfaces' key colours. Which swatch is folded out is the page's own, as a list's is.
       const wrap = el('span', 'pop'), b = el('button', 'sw pl'), menu = el('div', 'menu swg');
       const me = { wrap, open: false, close: () => { me.open = false; menu.style.display = 'none'; } };
-      b.onclick = () => { me.open = !me.open; menu.style.display = me.open ? '' : 'none'; };
+      b.onclick = () => { me.open = !me.open; menu.style.display = me.open ? '' : 'none'; if (me.open) placePop(menu, null); };
       menu.style.display = 'none'; wrap.append(b, menu); line.appendChild(wrap); popups.push(me);
       let key = '';
       const hex = c => '#' + c.toString(16).padStart(6, '0');
@@ -459,14 +534,14 @@ function formPage(pageId) {
     } else if (it.k === 'popup') {
       // The extension says whether the list is open and what is in it.
       const wrap = el('span', 'pop' + (it.field ? ' fld' : '')), b = el('button', it.field ? 'sel' : 'bt sm'), menu = el('div', 'menu'), head = el('h5'), list = el('div', 'mlist');
-      const me = { wrap, open: false, close: () => set(it.id, false) };
+      const me = { wrap, open: false, close: () => set(it.id, false), place: () => placePop(menu, list) };
       b.onclick = () => set(it.id, !me.open);
       if (it.w) { wrap.style.width = it.w + 'px'; wrap.style.flex = 'none'; }
       menu.append(head, list); wrap.append(b, menu); line.appendChild(wrap); popups.push(me);
       line.menu = list;
       update = d => { me.open = !!d.v; b.textContent = d.label; b.title = d.tip || ''; head.textContent = d.title || ''; head.style.display = d.title ? '' : 'none'; menu.style.display = d.v ? '' : 'none';
         // Under its button, and from the button's right edge where it would leave the window.
-        if (d.v) { menu.classList.remove('rt'); if (menu.getBoundingClientRect().right > document.documentElement.clientWidth - 8) menu.classList.add('rt'); }
+        // Where it opens is settled once what is in it has its texts: me.place, after every part's update.
       };
     } else if (it.k === 'device') {
       const dot = el('i', 'dot'), name = el('b'), st = el('span', 'st'), a = el('span'), sn = el('span', 'sel-ok');
@@ -562,12 +637,15 @@ function formPage(pageId) {
     root,
     head,
     get cards() { return cards; },
-    reflow() { delete root.dataset.flow; flow(root, cards); },
+    reflow() { flow(root, cards, true); },
     update(d) {
       const form = d.form || [];
+      const scroller = $('main'), scrolled = scroller ? scroller.scrollTop : 0;
       const t = form.find(it => it.k === 'tabs');
       head.style.display = t ? '' : 'none';
       if (t) tabs(t);
+      // Whose cards these are, for flow(): a card keeps its column per pane and tab.
+      root.dataset.deal = pageId + ':' + (t ? t.v : '');
       const most = String((form.find(it => it.k === 'cols') || {}).n || 3);
       if (root.dataset.most !== most) { root.dataset.most = most; delete root.dataset.flow; }
       // `sl`: the form's sameLine() before a control, the same as its own `same`.
@@ -635,12 +713,18 @@ function formPage(pageId) {
       }
       form.forEach((it, i) => { if (parts[i]) parts[i].update(it); });
       flow(root, cards);
+      // The pane stays where it was scrolled to: making the elements anew
+      // empties it for a moment, and the browser would let go of the place.
+      if (scroller && scroller.scrollTop !== scrolled) scroller.scrollTop = scrolled;
       syncFocus();
+      // A field gets the keyboard without the pane being scrolled to it: a list
+      // that has just opened is placed by where its button stands (below).
       if (keep) {
         const n = [...root.querySelectorAll('input')].find(e => e.dataset.fid === keep.id);
-        if (n) { n.value = keep.v; n.focus(); try { n.setSelectionRange(keep.a, keep.b); } catch (e) { /* not a text field */ } }
-      } else if (focusNew) { focusNew.focus(); }
+        if (n) { n.value = keep.v; n.focus({ preventScroll: true }); try { n.setSelectionRange(keep.a, keep.b); } catch (e) { /* not a text field */ } }
+      } else if (focusNew) { focusNew.focus({ preventScroll: true }); }
       focusNew = null;
+      for (const p of popups) if (p.open && p.place) p.place();
     },
   };
 }

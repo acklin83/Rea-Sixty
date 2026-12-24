@@ -266,3 +266,10 @@ th .txt{font-weight:600}
 body.hudview .bd{grid-template-columns:minmax(0,1fr)}
 body.hudview .rail{display:none}
 body.hudview #main{padding-top:12px}
+/* What a "?" explains (app.js, showTip) */
+.tip{cursor:pointer}
+.tip:hover{color:var(--fg);border-color:var(--dim)}
+.tipbox{display:none;position:fixed;z-index:90;max-width:360px;padding:8px 11px;border-radius:8px;background:var(--menu);border:1px solid var(--bt-bd);
+  box-shadow:0 12px 28px rgba(0,0,0,.45);color:var(--fg);font-size:12.5px;line-height:1.4;white-space:pre-line;pointer-events:none}
+/* A list that opens above its button (app.js, placePop) */
+.menu.up{top:auto;bottom:calc(100% + 4px)}

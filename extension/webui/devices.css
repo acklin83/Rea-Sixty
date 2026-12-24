@@ -113,7 +113,9 @@
 /* ── Tiles beside the drawing: controls the photo does not show ────────────── */
 /* Foot switches (UF8, UF1): a caption and two tiles on a line */
 .sfc.dvt{display:flex;flex-wrap:wrap;align-items:center;gap:10px}
-.sfc .dvt{display:flex;flex-wrap:wrap;align-items:center;gap:10px;margin-top:12px}
+/* Room under it: the ring of a picked tile must not touch the row that follows
+   ("Foot Switches ein bisschen eingeklemmt", Frank 24.12.2026). */
+.sfc .dvt{display:flex;flex-wrap:wrap;align-items:center;gap:10px;margin:14px 0 12px}
 .sfc .dvl{color:var(--dim)}
 /* UC1: what each encoder can be bound to, under the panel */
 .sfc .dve{display:grid;grid-template-columns:1fr 1fr;gap:14px;max-width:720px;margin:12px auto 0}

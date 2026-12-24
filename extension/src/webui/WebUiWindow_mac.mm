@@ -28,6 +28,13 @@
                                                 backing:NSBackingStoreBuffered
                                                   defer:NO];
     self.window.title = title;
+    // ⇨ IN FRONT OF REAPER, AS ITS OWN FLOATING WINDOWS ARE. At the normal level
+    // a click on REAPER's main window put the settings behind it ("dass das
+    // Settings-Fenster hinters REAPER-Fenster fällt", Frank 24.12.2026). The
+    // ImGui window never did that. It goes with REAPER when another application
+    // comes to the front, so it does not lie over that one.
+    self.window.level = NSFloatingWindowLevel;
+    self.window.hidesOnDeactivate = YES;
     self.window.contentMinSize = NSMakeSize(720, 480);
     self.window.releasedWhenClosed = NO;
     self.window.delegate = self;

@@ -207,8 +207,12 @@ bool open(int id, const std::string& url, const char* title, int width, int heig
         if (!g_classRegistered) { logLine("windows: RegisterClassEx failed, %lu", ::GetLastError()); return false; }
     }
     if (!w.wnd) {
+        // Owned by REAPER's main window: an owned window stays in front of its
+        // owner and goes away with it when that is minimised, as REAPER's own
+        // floating windows do. Without an owner a click on REAPER put the
+        // settings behind it (Frank 24.12.2026, seen on the Mac).
         w.wnd = ::CreateWindowExW(0, kClass, wide(title ? title : "Rea-Sixty").c_str(), WS_OVERLAPPEDWINDOW,
-                                  CW_USEDEFAULT, CW_USEDEFAULT, width, height, nullptr, nullptr,
+                                  CW_USEDEFAULT, CW_USEDEFAULT, width, height, static_cast<HWND>(ownerWindow()), nullptr,
                                   ::GetModuleHandleW(nullptr), nullptr);
         if (!w.wnd) { logLine("windows: CreateWindowEx failed, %lu", ::GetLastError()); return false; }
     }
