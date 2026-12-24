@@ -57,7 +57,12 @@ To ship at v1.0: render the pictures again on `main`, merge `main` into the bran
 - Mac build, `ctest` 84 of 84, `test_webui_panes`, the six `tools/check_*.py`: after the merge and
   after `9132b4f3`.
 - Linux: the removal compiled and linked in the `orc-linux-build` image (helper).
-- CI for `8e3a3857`: see the run; MSVC had not seen the tree before it.
+- CI: `8e3a3857` was green on Windows (the first MSVC build of the tree) and red on Linux, by two
+  missing includes of mine that only GCC notices (`02dc9559` `<cstring>` in the demo stubs,
+  `e9675d08` `<cstdlib>` in `JsonTree.h`, the second found by building in the `orc-linux-build`
+  image). `e9675d08`: Windows, Linux, macOS arm64 and ORC Windows green.
+- The same tree also built without an error on the StoerPC under Windows (MSVC, `8e3a3857`); the
+  DLL lies in its build folder there, not installed, REAPER was running.
 - **Not run in REAPER on any machine: everything of stage 7** (the key opening the web window as
   the only window, the HUD key, closing by the close box, the search scroll, the lone-HUD fix,
   the theme default). The StoerPC still runs the build of the morning (`0ba2c888`); a new DLL
