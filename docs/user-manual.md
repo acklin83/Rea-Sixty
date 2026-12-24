@@ -1379,17 +1379,16 @@ The colour and geometry rows appear only while the helper that uses them is swit
 
 ### Theme
 
-Three-way radio:
+Two themes:
 
-- **Vanilla** (default) — ReaImGui's built-in dark theme, no overlay.
-- **Dark** — Rea-Sixty's themed dark palette (blue-grey base + soft accents).
-- **Light** — the Light counterpart for users on a light-mode REAPER setup.
+- **Dark** (default) — neutral dark with one accent colour.
+- **Light** — its counterpart for a light REAPER setup.
 
-Re-themes every Settings panel + the FX Learn schematic. Hardware-face colours (UF8 silk-screen mockups, UC1 schematic) stay constant.
+The theme applies to the Settings window and the Learn-HUD, the drawings of the three surfaces included. A setup that was on the former third theme, Vanilla, shows as Dark.
 
 ### Font Size
 
-Three-way radio: **Small** / **Normal** / **Large**. Drives every Settings widget except the UF8 / UC1 / UF1 mockup schematic labels — those stay locked at 12 px so the schematics don't reflow when the picker changes. Numeric inputs (GR-cal table, FX Learn binding column) scale with the font picker so layouts stay aligned across sizes.
+Three steps: **Small** / **Normal** / **Large**. The setting scales everything in the Settings window and in the Learn-HUD together, the drawings of the surfaces included, so a layout keeps its proportions at every size.
 
 ### Spelling
 
