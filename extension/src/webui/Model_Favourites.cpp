@@ -64,7 +64,7 @@ namespace uf8::webui {
 
 namespace {
 
-constexpr int kDevUc1 = 0b010;   // as the ImGui panes (SettingsScreen_General.cpp)
+constexpr int kDevUc1 = 0b010;   // as main.cpp's kSeenUc1
 
 // Which bank each library's editor shows: -1 = the base bank, 0.. = a named set.
 int g_sel[2] = {-1, -1};   // [0] Channel Strip, [1] Bus Compressor

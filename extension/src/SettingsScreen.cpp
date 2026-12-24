@@ -12236,7 +12236,7 @@ bool hudLearnTick_(int activeLayer)
 
 // ---- the UC1 view's rules, for both settings windows ----------------------------
 // Defined in the section "what FX Learn shows and does, for both settings
-// windows" before drawFxLearnEditor_; declared here for the ImGui view below.
+// windows"; declared here, where the ImGui view that stood below called them.
 // A control of the UC1 view as it stands on the layer being edited.
 struct FxlUc1Ctl {
     const uf8::LinkSlot* slot = nullptr;   // null: the map's layout has no such slot, the control takes nothing
@@ -14014,7 +14014,7 @@ const Uf8Control* uf8Controls_(int* outCount)
 
 // ---- the UF8 view's rules, for both settings windows ----------------------------
 // Defined in the section "what FX Learn shows and does, for both settings
-// windows" before drawFxLearnEditor_; declared here for the ImGui view below.
+// windows"; declared here, where the ImGui view that stood below called them.
 // A control of the UF8 view as it stands in the fader bank and the V-Pot bank
 // the hardware is on.
 struct FxlUf8Ctl {
@@ -14065,7 +14065,7 @@ void        fxlUf8SetFaderBank_(int fb);
 // no layer tab and no inherited-Normal ghost.
 // ---- the UF1 view's rules, for both settings windows ----------------------------
 // Defined in the section "what FX Learn shows and does, for both settings
-// windows" before drawFxLearnEditor_; declared here for the ImGui view below.
+// windows"; declared here, where the ImGui view that stood below called them.
 // A cell of the page shown: soft-key or V-Pot `idx` (0..3).
 struct FxlUf1Cell {
     int  pos = -1;                 // page * 4 + idx

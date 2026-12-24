@@ -1337,8 +1337,9 @@ Modifier heldBankModifier();
 // snapping back to Plain the moment you let FINE go (Frank 2026-08-25: the
 // editor latches, "die anzeige geht aber wieder auf plain wenn shift
 // losgelassen wird", and he wants display and press together).
-// Published every tick by MixerWindow while the Bindings pane is open, so
-// closing the window cannot leave the surface stuck on a set.
+// Published every tick (main.cpp's tick, reasixty_publishSettingsModifierPin):
+// the set while the Bindings pane is shown, -1 otherwise, so closing the window
+// cannot leave the surface stuck on a set.
 void setBankModifierPin(int mod);
 
 

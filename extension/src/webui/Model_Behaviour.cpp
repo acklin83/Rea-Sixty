@@ -100,7 +100,7 @@ namespace uf8::webui {
 
 namespace {
 
-// Same bit order as the ImGui panes (SettingsScreen_General.cpp).
+// Same bit order as main.cpp's kSeenUf8/Uc1/Uf1 and the search index (SettingsRail.cpp).
 constexpr int kDevUf8 = 0b001, kDevUc1 = 0b010, kDevUf1 = 0b100;
 bool showsDev(int mask) { return reasixty_settingsShowsDevice(mask); }
 

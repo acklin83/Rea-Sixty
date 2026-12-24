@@ -10,13 +10,12 @@
 #include <cstdlib>
 #include <string>
 
-// main.cpp: 0 Vanilla, 1 Dark, 2 Light (SettingsScreen_General.cpp).
+// main.cpp: 0 Vanilla, 1 Dark, 2 Light.
 int reasixty_theme();
 int reasixty_fontScale();
 
 namespace uf8 {
-// MixerWindow.cpp: the ImGui window's own two tables, so the web window cannot
-// drift from it.
+// SettingsRail.cpp: the rail's table and the search index.
 void settingsRailForWeb(void (*row)(const char* label, const char* id, bool separatorBefore, void* user), void* user);
 void settingsSearchForWeb(const char* query,
                           void (*hit)(const char* label, const char* second, const char* crumb, const char* paneId,

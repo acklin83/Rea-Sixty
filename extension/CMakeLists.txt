@@ -733,7 +733,6 @@ target_include_directories(reaper_uf8 PRIVATE
     ${CMAKE_CURRENT_BINARY_DIR}/generated
     src
     "${REAPER_SDK_DIR}/sdk"
-    "${VENDOR_DIR}/reaimgui"
     "${WDL_DIR}"
 )
 

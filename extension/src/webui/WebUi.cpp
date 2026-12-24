@@ -158,8 +158,8 @@ void tick()
     g_settingsOpen.store(window::visible(window::kSettings) || (g_browser && pageThere(window::kSettings)));
     // A field of the page has the keyboard and the window is in front: a key
     // typed there is the page's and must not walk the surface onto its Shift
-    // set (main.cpp's keyboard-modifier mirror; the ImGui window says the same
-    // through reasixty_setSettingsHasKeyboardFocus).
+    // set (main.cpp's keyboard-modifier mirror asks through
+    // reasixty_settingsHasKeyboardFocus).
     g_typing.store(g_shell.textFocus && window::isKey());
     // The pane shown, for "Reopen on last tab viewed".
     if (g_shell.page != g_lastPage_ && g_settingsOpen.load()) {
@@ -257,8 +257,8 @@ void toggleWindow(int id, const char* title, int width, int height)
     }
     if (id == window::kSettings) {
         g_shell.query.clear();
-        // ⇨ THE PANE IT OPENS ON, as the ImGui window decides it
-        // (MixerWindow.cpp, applyReopenLastTab): with "Reopen on last tab
+        // ⇨ THE PANE IT OPENS ON, as the ImGui window decided it
+        // (MixerWindow.cpp's applyReopenLastTab, last in 4b4c03ff): with "Reopen on last tab
         // viewed" the pane last shown, kept across REAPER's restarts under
         // settings_last_tab; without it always Devices, although the window
         // remembers its pane while REAPER runs.
