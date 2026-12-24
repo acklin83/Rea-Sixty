@@ -1,7 +1,8 @@
 -- Shows the focused-track panel, the mode banner and the mode ring one after
 -- the other, a few seconds each, so each can be photographed from outside.
--- No mouse, no keys. The companion of settings_window_cycle.lua for the three
--- small windows that stay ReaImGui.
+-- No mouse, no keys. For the three small windows that stay ReaImGui (its
+-- sibling for the ImGui settings window, settings_window_cycle.lua, went with
+-- that window; last in 4b4c03ff).
 --
 -- For looking at a build on the test machine:
 --   reaper -nosplash -new /path/to/companion_windows_cycle.lua
