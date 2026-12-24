@@ -42,6 +42,9 @@
 #include "webui/FxLearnBackend_Surface.h"
 #include "webui/HudBackend.h"
 #include "HttpClient.h"     // in-app "Publish to exchange" upload
+// The one unit that holds the ReaImGui bindings' storage, until the draw code
+// below is gone (it was MixerWindow.cpp).
+#define REAIMGUIAPI_IMPLEMENT
 #include "reaper_imgui_functions.h"
 #include "reaper_plugin_functions.h"
 
@@ -35660,23 +35663,12 @@ bool reasixty_hudUf1PushAdd(int pos, int param, double norm, void* tr, int fx)
 // typed into, the mirror stays down so a capital letter cannot walk every LED
 // and scribble strip onto its Shift set (Frank 2026-08-25).
 //
-// Written from the ImGui draw (main thread) and read from the same tick, so a
-// plain bool is enough; it is an atomic only because the mirror also runs while
-// the window is closed and a torn read there would be a stale true forever.
-// ⛔ It MUST be cleared on the frames where the window does not draw. The setter
-// is called unconditionally from MixerWindow::onRunTick for exactly that reason:
-// closing the window mid-edit would otherwise leave the surface's keyboard
-// modifiers switched off until the next time it was opened.
-static std::atomic<bool> g_settingsKeyboardFocus{false};
-void reasixty_setSettingsHasKeyboardFocus(bool on)
-{
-    g_settingsKeyboardFocus.store(on, std::memory_order_relaxed);
-}
+// The web windows say so through their shell (a field of the page has the
+// keyboard and the window is in front), which also takes it back when the
+// window closes mid-edit.
 bool reasixty_settingsHasKeyboardFocus()
 {
-    // Either settings window: the ImGui one says so itself each tick, the web
-    // windows through their shell (a field of the page has the keyboard).
-    return g_settingsKeyboardFocus.load(std::memory_order_relaxed) || uf8::webui::hasKeyboard();
+    return uf8::webui::hasKeyboard();
 }
 
 bool reasixty_uf8VpotGuiLearnArmed()

@@ -483,10 +483,9 @@ add_library(reaper_uf8 MODULE
     src/UC1Surface.cpp
     src/ColorSync.cpp
     src/MidiBridge.cpp
-    # Phase 2.7 — the dockable window and the Settings panes it hosts.
-    # (Phase 2.6, the Plug-in Mixer view, was never built; its MixerLayout
-    #  scaffold was removed 2026-08-14.)
-    src/MixerWindow.cpp
+    # The settings window's rail and search index (the web window's shell reads
+    # them), and what the panes' models call into.
+    src/SettingsRail.cpp
     src/ManualView.cpp
     src/KnobFeelPresets.cpp
     # Build identity, own TU so commit_count.h does not rebuild main.cpp
@@ -495,7 +494,6 @@ add_library(reaper_uf8 MODULE
     # Devices / Appearance / Behaviour panes, split out of SettingsScreen.cpp
     src/SettingsScreen_General.cpp
     src/SettingsScreen_MidiCc.cpp
-    src/ThemeBridge.cpp
     # Phase 2.7 Bindings — Phase A
     src/Bindings.cpp
     # Keyboard-macro action type — chord synthesis to REAPER's main window

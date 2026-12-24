@@ -11,8 +11,15 @@
 #include <vector>
 
 // ReaImGui bindings — declarations only; REAIMGUIAPI_IMPLEMENT lives in
-// MixerWindow.cpp (one TU materialises the lazy-resolved function storage).
+// SettingsScreen.cpp (one TU materialises the lazy-resolved function storage).
 #include "reaper_imgui_functions.h"
+
+// The window that set these is gone (MixerWindow.cpp); nothing draws this pane
+// any more, and it goes with the next step.
+ImGui_Font* reasixty_uiSansFont() { return nullptr; }
+ImGui_Font* reasixty_uiBoldFont() { return nullptr; }
+ImGui_Font* reasixty_uiMonoFont() { return nullptr; }
+double      reasixty_uiFontPx()   { return 14.0; }
 
 // Opens a URL in the user's browser (defined in main.cpp). Used for inline
 // [text](url) links.
