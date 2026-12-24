@@ -25,6 +25,12 @@
 // The strings the elements point into live in the parser's stringstore, which
 // outlives the guard, so values read before the scope ends stay valid.
 
+// WDL's heapbuf.h uses malloc and free without including their header: a file
+// that includes this one first must not depend on someone else having done so
+// (GCC on arm64 Linux stops there).
+#include <cstdlib>
+#include <cstring>
+
 #include "WDL/jsonparse.h"
 
 struct JsonTreeGuard {
