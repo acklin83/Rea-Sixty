@@ -239,3 +239,51 @@ the helper's report, kept in `docs/web-hud-switch-over.md`.
   twice (the second click lands before the new point has come back). The page
   now ignores a second add within 400 ms.
 - Everything the tests made on the machine was taken away again.
+
+## 24.12.2026: Frank's first round on the Mac, and Windows measured
+
+Frank looked at the web window on his Mac Studio and reported; all fixed
+(`b2508c88`, `3b972afe`):
+- Cards changed column when Sleep was switched: a pane's deal now holds for as
+  long as the window is open (`flow()` in `app.js`, per pane and tab).
+- The "?" marks did nothing on a click: their text shows in a bubble on a click
+  and while the pointer is on one.
+- The settings window fell behind REAPER: floating level and hide-on-deactivate
+  on the Mac, owned by REAPER's main window under Windows.
+- Foot switches squeezed: room under the row.
+- Lists opened downward without room: `placePop` opens them upward; the pane
+  keeps its scroll position when its elements are made anew.
+- "Where do I see what is assigned to a control in FX Learn?": a control's hover
+  text shows at once in the same bubble.
+- "Learn-HUD, nothing comes": the web HUD's action was dead without `web_wip`;
+  the gate is gone.
+- "Fader bank 2 of TRAPS is empty" was no display fault: the stored map has
+  nothing there, and TRAPS has eight channels (`kMaxLayers = 8`; its parameter
+  snapshot ends at "CH8 …"). "Fill sequential" does run over into fader bank 2
+  when the plug-in has the names, checked below.
+
+Windows, StoerPC (Windows 11, REAPER 7.66, WebView2 runtime 159, build
+`0ba2c888`), REAPER started in Frank's session by a scheduled task, no mouse and
+no keys:
+- **WebView2 comes up in REAPER's process.** "Rea-Sixty" (settings) and
+  "Rea-Sixty Learn-HUD" each open as a window of ours in front of REAPER's main
+  window; the log says so (`rea_sixty_web.log`, "opened as a window of ours").
+- All 13 panes load with the machine's real data, no page errors, no overflow;
+  the Bindings drawing has its 60 controls. Photographed: About, Bindings UF8,
+  FX Learn UF8, the HUD's list view.
+- "Fill sequential (right)" with a 16-channel test plug-in (a JSFX with "CH1
+  Level" to "CH16 Level", removed again): from fader 1 it binds CH1 to CH8 on
+  Fader Bank 1 and CH9 to CH16 on Fader Bank 2, and the parameter list says
+  "-> Fader 2.1" to "-> Fader 2.8".
+- The test map, the track and the JSFX were removed, `user_plugins.json` put
+  back; REAPER left running at Frank's word (the iLok prompts of SSL Meter Pro
+  come again on every start and need a click).
+- The DLL in the profile is the build `0ba2c888`; the one from 10.12. is beside
+  it as `reaper_rea-sixty.dll.bak-before-web-20261224`.
+
+Not measured under Windows: typing into a field of the page (letters, the space
+bar, paste) and whether REAPER's shortcuts stay away meanwhile. That needs a
+hand on the keyboard there.
+
+Tools: `debug_web_url=1` (ExtState) writes the window's address into
+`rea_sixty_web.log`, so a second page can be opened on it through a tunnel.
