@@ -451,6 +451,7 @@ void macosPinWindow(void* hwnd, int x, int y);
 bool macosGetWindowRect(void* hwnd, int* x, int* y, int* w, int* h);
 void macosGetScreenSize(int* w, int* h);
 void* macosFindFxChainWindow(const char* trackName);
+void macosScrollUnderMouse(int lines);   // macos_scroll.mm
 } // namespace uf8
 #endif
 
@@ -20818,11 +20819,7 @@ void followSelectedInMixer(MediaTrack* tr, bool scrollTcp, bool moveBank)
 #ifdef __APPLE__
 void emitMouseScroll(int32_t delta)
 {
-    CGEventRef ev = CGEventCreateScrollWheelEvent(
-        nullptr, kCGScrollEventUnitLine, 1, delta);
-    if (!ev) return;
-    CGEventPost(kCGHIDEventTap, ev);
-    CFRelease(ev);
+    ::uf8::macosScrollUnderMouse(delta);
 }
 #else
 void emitMouseScroll(int32_t) {}   // non-macOS: TBD
