@@ -37,6 +37,7 @@
 #include "ChildProcess.h"
 #include "webui/WebSpike.h"
 #include "webui/WebUi.h"
+#include "webui/HudBackend.h"
 #include "reaper_plugin_functions.h"
 
 // Host-OS modifier-key polling for Alt-drag snap-back. REAPER's SDK
@@ -5336,6 +5337,15 @@ static const NamedFavSet* setForTrack_(bool cs, MediaTrack* tr)
 // running companion polls "hud_imgui_running". Default off.
 std::atomic<bool> g_hudEnabled{false};
 std::atomic<bool> g_hudAutoStartDone{false};
+// ⇨ THE LEARN-HUD'S WEB WINDOW IS SHOWN (webui/HudBackend.h; set by
+// hudWebTick_). It is a HUD as the Lua companion is one: it needs the same
+// payloads published, its commands and learns run in the same block of
+// onTimerBody_, and what an open HUD means for the surfaces (the soft-keys
+// reach an empty V-Pot bank, its UF8 tab holds Plug-in Mode) it means too.
+// g_hudEnabled stays the Lua HUD's own flag: it starts and stops the script and
+// lights the HUD key. hudOpen_() is "a HUD is open, either one".
+std::atomic<bool> g_hudWebShown{false};
+static inline bool hudOpen_() { return g_hudEnabled.load() || g_hudWebShown.load(); }
 // HUD "Touch-to-Learn" (UC1): when on, moving a bindable UC1 control arms a HUD
 // learn for it (instead of performing its action) — hardware parity with
 // clicking the control in the mockup. Mirror of the ExtState "hud_touch_learn",
@@ -19974,7 +19984,7 @@ struct TickSection_ {
 
 void publishHud_()
 {
-    if (!g_hudEnabled.load()) return;
+    if (!hudOpen_()) return;
     if (!g_hudGeomPublished) {
         const std::string geom = reasixty_hudGeometryUc1();
         SetExtState("rea_sixty", "hud_geom_uc1", geom.c_str(), false);
@@ -28474,7 +28484,7 @@ static void onUf8InputUnit_(const uint8_t* dataIn, size_t lenIn, int unit)
                         rightRow = unit == 1 && uf8PmSpread_(uctx.map->uf8);
                     }
                     if (rightRow) {
-                        if ((anyAssigned || g_hudEnabled.load() || g_hudTouchLearn.load())
+                        if ((anyAssigned || hudOpen_() || g_hudTouchLearn.load())
                             && g_softKeyBankRight.exchange(target) != target) {
                             g_softKeyDirty.store(true);
                             g_bankDirty.store(true);
@@ -28491,7 +28501,7 @@ static void onUf8InputUnit_(const uint8_t* dataIn, size_t lenIn, int unit)
                     // empty banks too — otherwise you can't reach an empty bank on
                     // the hardware to fill it. Frank 2026-06-17 (HUD UF8 Phase 2)
                     // + 2026-06-20 (Touch-to-Learn). HUD-off/learn-off unchanged.
-                    if ((anyAssigned || g_hudEnabled.load() || g_hudTouchLearn.load())
+                    if ((anyAssigned || hudOpen_() || g_hudTouchLearn.load())
                         && g_softKeyBank.exchange(target) != target) {
                         g_softKeyDirty.store(true);
                         g_bankDirty.store(true);
@@ -42183,7 +42193,7 @@ void pushZonesForVisibleSlots()
                 // (Frank 2026-06-20) — same learn gate as that navigation.
                 // Outside learn, empty banks stay dark.
                 const bool learnActive =
-                    g_hudTouchLearn.load() || g_hudEnabled.load();
+                    g_hudTouchLearn.load() || hudOpen_();
                 if (isActive && (bankAssigned || learnActive)) {
                     tssk = uf8::TopSoftKeyState::On;
                     ledCacheKey = 10;
@@ -48544,6 +48554,60 @@ static void hudRunCommand_(const std::string& s)
     }
 }
 
+// ---- the Learn-HUD's web window (webui/HudBackend.h) ---------------------------
+// What the window needs from this file: its place beside the Lua companion
+// (hudWebTick_, here), the commands of a HUD (hudRunCommand_, above), and the
+// two things only REAPER can tell it (the parameters of the plug-in its drawer
+// lists, the track the UC1's displays fall back to). Everything a HUD shows is
+// published by publishHud_; the window reads it where the script reads it
+// (webui/HudWire.cpp).
+static int g_hudWebSession = 0;
+
+// Once a tick, before the HUD's block of onTimerBody_.
+// ⇨ ONE HUD AT A TIME. The two share what they tell the extension (the tab they
+// are on, which menu wants a step list, Touch to Learn), so the one opened last
+// is the HUD and the other goes: the window stops the script as the HUD key
+// would, and the script starting closes the window.
+static void hudWebTick_()
+{
+    const bool shown = uf8::webui::hudShown();
+    // The script took over while the page could not be shut (a browser's tab,
+    // under Linux): the tab is no HUD again before it has gone.
+    static bool s_yielded = false;
+    if (!shown) s_yielded = false;
+    if (shown && !g_hudWebShown.load() && !s_yielded) {
+        if (g_hudEnabled.load()) reasixty_setAssignmentHud(false);
+        else if (reasixty_assignmentHudRunning()) SetExtState("rea_sixty", "hud_imgui_running", "0", false);
+        // It starts as the script does: Touch to Learn off, the geometry sent anew.
+        SetExtState("rea_sixty", "hud_touch_learn", "0", false);
+        g_hudGeomPublished = false;
+        ++g_hudWebSession;
+        g_hudWebShown.store(true);
+        publishHud_();
+        return;
+    }
+    if (!g_hudWebShown.load()) return;
+    const bool script = reasixty_assignmentHudRunning();
+    if (shown && !script) return;
+    if (shown && !uf8::webui::closeHud()) s_yielded = true;
+    g_hudWebShown.store(false);
+    // What the window asked for goes with it; the script asks anew every frame.
+    for (const char* key : {"hud_al_req", "hud_push_req", "hud_uf8_push_req", "hud_uf1_push_req", "hud_uf1_uc1_req"})
+        SetExtState("rea_sixty", key, "", false);
+    SetExtState("rea_sixty", "hud_ctx_layer", "-1", false);
+    // ... and, unless the script is the HUD now, what its shutdown() leaves:
+    // Touch to Learn off, no tab that holds the UF8 in Plug-in Mode or keeps
+    // the UC1 from arming.
+    if (!script) {
+        for (const char* key : {"hud_touch_learn", "hud_uf8_tab", "hud_uf1_tab"})
+            SetExtState("rea_sixty", key, "0", false);
+    }
+}
+
+// (What the window's page calls, hudweb::…, stands after this file's unnamed
+// namespace: "the Learn-HUD's web window, for its page".)
+// ---- end of the Learn-HUD's web window (webui/HudBackend.h) --------------------
+
 static void midiProbeTick_();   // MIDI CC layer probe, defined beside hookCommand2
 
 void onTimerBody_()
@@ -49558,7 +49622,8 @@ void onTimerBody_()
         sslcore::objTestRun(nm.c_str());
     }
 
-    if (g_hudEnabled.load() || g_hudTouchLearn.load()) {
+    hudWebTick_();
+    if (hudOpen_() || g_hudTouchLearn.load()) {
         // Mirror the Touch-to-Learn mode toggle (set by the HUD's menu).
         if (const char* tl = GetExtState("rea_sixty", "hud_touch_learn"))
             g_hudTouchLearn.store(tl[0] == '1');
@@ -49581,7 +49646,7 @@ void onTimerBody_()
             // offen?"). The RUN key is the honest signal: the script sets it on
             // start and clears it in every close path.
             const char* hudRun = GetExtState("rea_sixty", "hud_imgui_running");
-            const bool  hudAlive = (hudRun && hudRun[0] == '1');
+            const bool  hudAlive = (hudRun && hudRun[0] == '1') || g_hudWebShown.load();
             const char* utp = GetExtState("rea_sixty", "hud_uf8_tab");
             bool uf8Tab = (utp && utp[0] == '1');
             if (!hudAlive) {
@@ -52637,6 +52702,122 @@ int toggleActionState(int command)
 }
 
 } // anonymous
+
+// ---- the Learn-HUD's web window, for its page (webui/HudBackend.h) -------------
+// Outside the unnamed namespace so the page's model links against them; what
+// they front (hudRunCommand_, the payloads publishHud_ last published,
+// hudWebTick_) is above, at "the Learn-HUD's web window". Main thread only.
+namespace uf8::hudweb {
+
+bool live() { return g_hudWebShown.load(); }
+
+int session() { return g_hudWebSession; }
+
+void command(const std::string& cmd)
+{
+    if (!cmd.empty()) hudRunCommand_(cmd);
+}
+
+void close()
+{
+    uf8::webui::closeHud();
+}
+
+// ⇨ The plug-in a tab's drawer lists is the one publishHud_ named for it, read
+// back and not resolved a second way: "hud_uf8_target" and "hud_uf1_target" on
+// the two device tabs, "hud_target" on the Channel Strip and Bus Comp tabs.
+// ⛔ THE VIRGIN PLUG-IN IS THE TARGET WHILE IT IS BEING BOOTSTRAPPED. hud_target
+// is empty then, on purpose, and "hud_boot" carries its place
+// ("1;<track>;<fx>;<short>"): without it the list refuses to show the very
+// plug-in the banner offers to map (hud-boot-target-must-win).
+const Params& params(const std::string& tab)
+{
+    static Params      s_list;
+    static MediaTrack* s_tr = nullptr;
+    static int         s_fx = -1, s_count = -1;
+    static std::string s_name;
+    auto none = [&]() -> const Params& {
+        if (s_list.has) {
+            const int gen = s_list.gen + 1;
+            s_list = Params{};
+            s_list.gen = gen;
+        }
+        return s_list;
+    };
+    int trN = -1, fx = -1;
+    if (tab == "uf8" || tab == "uf1") {
+        const std::string& raw = (tab == "uf1") ? g_hudUf1TargetPublished : g_hudUf8TargetPublished;
+        if (std::sscanf(raw.c_str(), "%d;%d", &trN, &fx) != 2) return none();
+    } else {
+        int csN = -1, csFx = -1, bcN = -1, bcFx = -1;
+        if (std::sscanf(g_hudTargetPublished.c_str(), "%d;%d;%d;%d", &csN, &csFx, &bcN, &bcFx) == 4) {
+            if (tab == "cs") { trN = csN; fx = csFx; }
+            else             { trN = bcN; fx = bcFx; }
+        }
+        if (trN < 0 || fx < 0) {
+            int bTr = -1, bFx = -1;
+            if (std::sscanf(g_hudBootPublished.c_str(), "1;%d;%d;", &bTr, &bFx) == 2) { trN = bTr; fx = bFx; }
+        }
+    }
+    if (trN < 0 || fx < 0) return none();
+    MediaTrack* tr = (trN == 0) ? GetMasterTrack(nullptr) : GetTrack(nullptr, trN - 1);
+    if (!tr || fx >= TrackFX_GetCount(tr)) return none();
+    // ⛔ The key carries the plug-in, not only its slot: a CS/BC Switch puts
+    // another plug-in on the same track and the same index (g_fxIdentityGen).
+    char nm[512] = {0};
+    TrackFX_GetFXName(tr, fx, nm, sizeof(nm));
+    const int count = TrackFX_GetNumParams(tr, fx);
+    // A rename wins over the factory name, as on the surfaces.
+    std::string shown = fxUserRename_(tr, fx);
+    if (shown.empty()) shown = nm;
+    if (s_list.has && tr == s_tr && fx == s_fx && count == s_count && s_name == nm) {
+        s_list.fxName = shown;
+        return s_list;
+    }
+    s_tr = tr; s_fx = fx; s_count = count; s_name = nm;
+    Params list;
+    list.has    = true;
+    list.gen    = s_list.gen + 1;
+    list.fxName = shown;
+    list.rows.reserve(static_cast<size_t>(count > 0 ? count : 0));
+    for (int p = 0; p < count; ++p) {
+        char pn[256] = {0};
+        TrackFX_GetParamName(tr, fx, p, pn, sizeof(pn));
+        list.rows.push_back({p, pn[0] ? std::string(pn) : ("Param " + std::to_string(p))});
+    }
+    s_list = std::move(list);
+    return s_list;
+}
+
+// The script's own fallback, for the moment the extension has published no
+// LCD: the track last touched, its number and its name, and no third line.
+Lcd lcdFallback()
+{
+    Lcd l;
+    l.has = true;
+    MediaTrack* tr = GetLastTouchedTrack();
+    if (!tr) {
+        l.seg = "--"; l.line1 = "TRACK"; l.line2 = "(no track)";
+        return l;
+    }
+    const int num = static_cast<int>(GetMediaTrackInfo_Value(tr, "IP_TRACKNUMBER"));
+    char nm[256] = {0};
+    GetSetMediaTrackInfo_String(tr, "P_NAME", nm, false);
+    l.line2 = nm;
+    if (num == -1) {
+        l.seg = "M"; l.line1 = "MASTER";
+        if (l.line2.empty()) l.line2 = "Master";
+    } else {
+        char seg[8];
+        snprintf(seg, sizeof(seg), "%03d", num);
+        l.seg = seg; l.line1 = "TRACK";
+        if (l.line2.empty()) l.line2 = "Track " + std::to_string(num);
+    }
+    return l;
+}
+
+} // namespace uf8::hudweb
+// ---- end of the Learn-HUD's web window, for its page ----------------------------
 
 // ---- Solo/Mute button modifier modes (external linkage) ---------------
 // Defined outside the anonymous namespace so UC1Surface.cpp links against

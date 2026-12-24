@@ -16,6 +16,13 @@ void toggleSettings();
 // Main thread. The same for the Learn-HUD's window (Model_Hud.cpp). In progress:
 // it does nothing without ExtState rea_sixty / web_wip = 1.
 void toggleHud();
+// Main thread. The Learn-HUD's page is there: in its window, or under Linux in
+// a browser. The extension keeps the HUD's data up while it is (main.cpp,
+// hudWebTick_).
+bool hudShown();
+// Main thread. Closes the Learn-HUD's window. false: its page is in a browser,
+// which cannot be closed from here.
+bool closeHud();
 // REAPER is unloading the extension.
 void shutdown();
 

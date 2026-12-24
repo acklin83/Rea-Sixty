@@ -12,6 +12,11 @@ strings are cut at their first placeholder, and the developer-only block of
 About (behind rea_sixty/dev_probes) is left out, because the web page does not
 have it.
 
+The Learn-HUD moves the same way, from a Lua companion script to a web window:
+every text the script holds must be in the window's files (hud_lua below). A
+Lua literal has other escapes than a C++ one ("\\xE2\\x80\\x94", "\\226\\150\\182")
+and is joined to the next by "..", so the script is read by a reader of its own.
+
 Run from anywhere:  python3 extension/tools/check_webui_labels.py
 """
 import re
@@ -351,6 +356,49 @@ PANES = {
     ),
 }
 
+# ── The Learn-HUD: the Lua companion's texts against the web window's files ──
+HUD_LUA = "scripts/rea_sixty_assignment_hud_imgui.lua"
+# The window's page and its model; the reader of what the extension publishes
+# (it builds AutoLearn's "V-Pot 1.2.3" and "Fader 1.2" as the script does).
+HUD_PAGE = ["webui/app.js", "webui/hud.js", "webui/fxlearn.js", "webui/devices.js", "src/webui/Model_Hud.cpp",
+            "src/webui/Model_Hud_Menus.cpp", "src/webui/HudWire.cpp"]
+# Functions elsewhere that hold a text of the HUD: (file, signature).
+HUD_PAGE_PARTS = [
+    ("src/webui/WebUi.cpp", "void toggleHud()"),      # the window's title
+    ("src/main.cpp", "Lcd lcdFallback()"),            # the UC1's displays while nothing is published
+]
+# Lower-case words the script DRAWS. Every other literal that is one lower-case
+# word is a key or an id ("hud_cmd", "mockup", "apply") and is not compared.
+HUD_DRAWN_WORDS = {"inverted", "inv", "param"}
+# text: why the web window does not have it.
+HUD_SKIP = {
+    "This spike needs ReaImGui (ReaScript ImGui API). Install via ReaPack: 'ReaImGui: ReaScript binding for Dear ImGui'.":
+        "the script cannot run without ReaImGui and says so; the web window needs none",
+    "Rea-Sixty Learn-HUD (ImGui)": "the title of that message box",
+    "sans-serif": "the script's font; the page has the settings window's (Archivo)",
+    "Threshold": "a word the script measures a column's width with, never drawn",
+    "([%-": "a pattern",
+    "[; ]": "a pattern",
+    "\u25C9CS": "an insert marker a renamed instance may carry: fxUserRename_ (main.cpp) strips it for both HUDs",
+    "\u25C9BC": "as above",
+    "[*]": "as above",
+    "Filter:": "the script echoes what is typed into its window as \"Filter: <text>\"; here it stands in the drawer's field",
+    "Soft-keys": "the caption of the script's row of four soft-key cells; the UF1's drawing shows the keys themselves",
+    "inverted": "the script writes the word into a UF1 cell; the drawing marks an inverted control with the letter i, as on the UC1 and the UF8",
+    # The lettering of the script's own UC1 and UF8 schematics. The page draws
+    # each device ONCE, after its photo (webui/devices.js), with the hardware's
+    # lettering: E for TYPE, MAKE UP, FAST ATTACK, ZOOM, BANK with two arrows.
+    "BELL": "the script's schematic; the hardware's key has no lettering",
+    "TYPE": "the script's schematic; the hardware says E",
+    "MAKE-UP": "the script's schematic; the hardware says MAKE UP",
+    "FAST ATK": "the script's schematic; the hardware says FAST ATTACK",
+    "MAGNIFY": "the script's schematic; the hardware says ZOOM",
+    "CS Encoder": "the script's schematic; the hardware says CHANNEL",
+    "BC Encoder": "the script's schematic; the hardware says BUS COMP",
+    "BANK \u25C2": "the script's schematic; the drawing's BANK key carries the arrow",
+    "BANK \u25B8": "as above",
+}
+
 LITERAL = re.compile(r'"((?:[^"\\\n]|\\.)*)"')
 
 
@@ -449,6 +497,17 @@ def learn_slots() -> int:
     stubs = (ROOT / "tools/webui_demo_stubs_fxlearn.cpp").read_text(encoding="utf-8")
     demo = {slot: knob == "true" for slot, knob in re.findall(r'\{"((?:cs|bc)_\d+)", "[^"]*", (true|false)\}', stubs)}
     bad = 0
+    # The Learn-HUD names a control by its place in kUc1Controls: its stand-ins'
+    # table (kHudFace) must have the same control in the same place.
+    hud = re.findall(r"\{(\d+), (true|false), '[cb]', \"((?:cs|bc)_\d+)\"", (ROOT / "tools/webui_demo_stubs_hud.cpp").read_text(encoding="utf-8"))
+    order = list(ext.items())
+    if len(hud) != len(order):
+        print(f"  learn slots: kHudFace has {len(hud)} controls, kUc1Controls {len(order)}")
+        bad += 1
+    for (idx, knob, slot), (want, want_knob) in zip(hud, order):
+        if slot != want or (knob == "true") != want_knob or int(idx) != order.index((want, want_knob)):
+            print(f"  learn slots: kHudFace has {slot} at {idx}, kUc1Controls has {want} there")
+            bad += 1
     for name, other in (("the page's drawing (webui/devices.js, uc1Full)", page), ("the demo's stand-ins (kCsFace, kBcFace)", demo)):
         for slot in sorted(set(ext) | set(other)):
             if slot not in other:
@@ -464,8 +523,97 @@ def learn_slots() -> int:
     return bad
 
 
+def lua_literals(src: str):
+    """The string literals of a Lua script: comments left out, escapes decoded
+    (\\xHH, \\ddd, \\n), and a literal joined to the next where only ".." stands
+    between them, as the script itself joins them."""
+    out, i, n = [], 0, len(src)
+    after_literal = joined = False
+    while i < n:
+        ch = src[i]
+        if src.startswith("--", i):
+            if src.startswith("--[[", i):
+                i = src.index("]]", i) + 2
+            else:
+                end = src.find("\n", i)
+                i = n if end < 0 else end
+            continue
+        if ch in "\"'":
+            j, buf = i + 1, bytearray()
+            while src[j] != ch:
+                if src[j] != "\\":
+                    buf += src[j].encode("utf-8")
+                    j += 1
+                    continue
+                nxt = src[j + 1]
+                if nxt == "x":
+                    buf.append(int(src[j + 2:j + 4], 16))
+                    j += 4
+                elif nxt.isdigit():
+                    digits = re.match(r"\d{1,3}", src[j + 1:]).group(0)
+                    buf.append(int(digits))
+                    j += 1 + len(digits)
+                else:
+                    buf += {"n": b"\n", "t": b"\t"}.get(nxt, nxt.encode("utf-8"))
+                    j += 2
+            text = buf.decode("utf-8", "replace")
+            if joined and after_literal:
+                out[-1] += text
+            else:
+                out.append(text)
+            after_literal, joined = True, False
+            i = j + 1
+            continue
+        if src.startswith("..", i) and not src.startswith("...", i) and after_literal:
+            joined = True
+            i += 2
+            continue
+        if not ch.isspace():
+            after_literal = joined = False
+        i += 1
+    return out
+
+
+def hud_lua() -> int:
+    """Every text of the Lua Learn-HUD must be in the web window's files.
+
+    Not compared: what is no text (a key or an id: one lower-case word; a
+    command: "learn;", ";-1"; a pattern), and what HUD_SKIP names with its reason.
+    """
+    src = (ROOT / HUD_LUA).read_text(encoding="utf-8")
+    page = " ".join(page_text(ROOT / f) for f in HUD_PAGE)
+    for path, signature in HUD_PAGE_PARTS:
+        body = function_body((ROOT / path).read_text(encoding="utf-8", errors="replace"), signature)
+        page += " " + " ".join(" ".join(lit.split()) for lit in literals(body))
+    skip = HUD_SKIP
+    bad, seen, skipped = 0, set(), set()
+    for lit in lua_literals(src):
+        # A caption of REAPER's input dialog carries its width after a comma.
+        text = readable(lit.split(",extrawidth")[0])
+        if len(text) < 3 or text in seen:
+            continue
+        if re.fullmatch(r"[a-z0-9_]+", text) and text not in HUD_DRAWN_WORDS:
+            continue                                    # a key, an id
+        if re.match(r"[a-z0-9]*;", text):
+            continue                                    # a command, or its tail
+        if text.startswith("^") or "(%" in text or "[^" in text:
+            continue                                    # a pattern
+        seen.add(text)
+        if text in skip:
+            skipped.add(text)
+            continue
+        if text not in page:
+            print(f"  hud: in the Lua HUD, not in the web window: {text!r}")
+            bad += 1
+    for text in sorted(set(skip) - skipped):
+        print(f"  hud: HUD_SKIP names a text the Lua HUD does not have (any more): {text!r}")
+        bad += 1
+    print(f"check_webui_labels: hud (Lua): {len(seen)} texts compared, {len(skipped)} of them left out with a reason")
+    return bad
+
+
 def main() -> int:
-    bad = learn_slots()
+    bad = learn_slots() + hud_lua()
     for pane, (src_file, signature, page_files, skip) in PANES.items():
         src = (ROOT / src_file).read_text(encoding="utf-8", errors="replace")
         body = without_dev_probes(function_body(src, signature))

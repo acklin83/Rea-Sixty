@@ -402,6 +402,8 @@ foreach(pair
         "softkeys.js|webui_softkeys_js.h|kWebUiSoftkeysJs"
         "fxlearn.css|webui_fxlearn_css.h|kWebUiFxlearnCss"
         "fxlearn.js|webui_fxlearn_js.h|kWebUiFxlearnJs"
+        "hud.css|webui_hud_css.h|kWebUiHudCss"
+        "hud.js|webui_hud_js.h|kWebUiHudJs"
         "archivo.woff2|webui_archivo_woff2.h|kWebUiArchivoWoff2")
     string(REPLACE "|" ";" parts "${pair}")
     list(GET parts 0 webui_file)
@@ -437,6 +439,9 @@ set(REASIXTY_WEBUI_PANES
     src/webui/Model_Manual.cpp
     src/webui/Model_Exchange.cpp
     src/webui/Model_Hud.cpp
+    src/webui/Model_Hud_Menus.cpp
+    # What the extension publishes for a HUD, read back and parsed (HudBackend.h).
+    src/webui/HudWire.cpp
     src/webui/Model_Bindings.cpp
     src/webui/Model_Bindings_Editor.cpp
     src/webui/Model_Bindings_Layers.cpp
@@ -1485,6 +1490,7 @@ add_test(NAME webui_server COMMAND test_webui_server)
 add_executable(webui_demo EXCLUDE_FROM_ALL tools/webui_demo.cpp tools/webui_demo_stubs.cpp
     tools/webui_demo_stubs_layers.cpp
     tools/webui_demo_stubs_fxlearn.cpp
+    tools/webui_demo_stubs_hud.cpp
     tools/webui_demo_stubs_softkeys.cpp
     src/webui/LocalPageServer.cpp ${REASIXTY_WEBUI_PANES}
     orc/WebSocket.cpp src/LogPath.cpp
@@ -1500,6 +1506,7 @@ add_dependencies(webui_demo reasixty_webui_gen reasixty_commit_count_gen reasixt
 add_executable(test_webui_panes tests/test_webui_panes.cpp tools/webui_demo_stubs.cpp
     tools/webui_demo_stubs_layers.cpp
     tools/webui_demo_stubs_fxlearn.cpp
+    tools/webui_demo_stubs_hud.cpp
     tools/webui_demo_stubs_softkeys.cpp
     ${REASIXTY_WEBUI_PANES} src/LogPath.cpp)
 target_include_directories(test_webui_panes PRIVATE src orc "${WDL_DIR}" "${REAPER_SDK_DIR}/sdk"

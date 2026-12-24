@@ -1,0 +1,137 @@
+/* Rea-Sixty: the Learn-HUD's window (hud.js draws it, app.js's formPage lays its
+   lines out). Everything here is under body.hudview: the settings window loads
+   this file too and is not touched by it.
+
+   The window does not grow. Its bars keep their height, the tab's body takes
+   what is left, the drawer its 240 px beside it and the EXT FUNCS strip its
+   height under it; a drawing scales to what the body has, and what is longer
+   than its part scrolls there. */
+body.hudview{--hud-fs:1;--hud-tab:var(--acc-ink)}
+body.hudview #main{padding:0;overflow:hidden}
+body.hudview .pg{height:100%;padding:0;gap:0}
+body.hudview .pg>.card,body.hudview .pg>.cols>.col>.card{padding:8px 12px;border:0;border-radius:0;box-shadow:none;background:none}
+/* The tab row and the edit row */
+body.hudview .pg>.card.hud-bar{flex:none;border-bottom:1px solid var(--bd2)}
+body.hudview .card.hud-bar .fl{flex-wrap:wrap}
+/* The tab's body, alone or beside the drawer */
+body.hudview .pg>.cols{flex:1 1 0;min-height:0;gap:0;align-items:stretch}
+body.hudview .pg>.cols>.col{min-height:0;gap:0}
+body.hudview .card.hud-body{flex:1 1 0;min-height:0;overflow:hidden auto;container-type:size}
+body.hudview .pg>.cols>.col:has(>.hud-drawer){flex:0 0 240px!important}
+body.hudview .pg>.cols>.col>.card.hud-drawer{flex:1 1 0;min-height:0;display:flex;flex-direction:column;padding:8px 0 0;
+  border-left:2px solid var(--bd2);background:var(--bg2);font-size:calc(13px*var(--hud-fs))}
+body.hudview .card.hud-drawer>.fl{flex:none;padding:0 10px}
+body.hudview .card.hud-drawer>.fl.fxl-blk{flex:1 1 0;min-height:0;padding:0;display:flex;align-items:stretch}
+body.hudview .card.hud-drawer>.fl.tx .txt{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+body.hudview .card.hud-drawer>.fl.row{padding:6px 10px 8px;flex-wrap:nowrap}
+body.hudview .card.hud-drawer>.fl.row .bt{flex:1 1 0;text-align:center}
+/* The menus and the dialogs stand in a part of their own that takes no room:
+   the body is a size container, and what is fixed inside one is placed by it. */
+body.hudview .pg>.card.hud-float{flex:none;height:0;padding:0;border:0}
+body.hudview .pg>.card.hud-ext{flex:none;border-top:2px solid var(--bd2);background:var(--bg2);font-size:calc(13px*var(--hud-fs))}
+
+/* A drawing fits the body's width and what its height leaves under the lines
+   that stand with it (--o); its own proportions say how wide that is (--r). */
+body.hudview .hud-body .sfc.learn{margin:0 auto;max-width:max(260px,calc((100cqh - var(--o,60px))*var(--r,1.6)))}
+body.hudview .hud-body .sfc.learn[data-dev=uc1]{--r:1.1255;--o:58px}
+body.hudview .hud-body .sfc.learn[data-dev=uf8]{--r:1.6632;--o:104px}
+body.hudview .hud-body .sfc.learn[data-dev=uf1]{--r:.7741;--o:136px}
+body.hudview .hud-body .sfc .dv.uf1d{max-width:none}
+
+/* The tabs */
+.hud-tabs{display:inline-flex;gap:4px;margin-right:auto}
+.hud-tabs button{height:28px;padding:0 13px;border-radius:6px;background:var(--bt2);border:1px solid var(--bd);color:var(--dim);
+  box-shadow:inset 0 3px 0 color-mix(in srgb,var(--c) 45%,transparent);white-space:nowrap}
+.hud-tabs button:hover{color:var(--fg)}
+.hud-tabs button.on{color:var(--fg);font-weight:600;background:color-mix(in srgb,var(--c) 22%,var(--bt2));box-shadow:inset 0 3px 0 var(--c)}
+.hud-tabs button.gone{color:var(--faint);box-shadow:inset 0 3px 0 color-mix(in srgb,var(--c) 22%,transparent)}
+.hud-tabs button.gone.on{color:var(--dim);background:color-mix(in srgb,var(--c) 11%,var(--bt2));box-shadow:inset 0 3px 0 color-mix(in srgb,var(--c) 50%,transparent)}
+.hud-badge{display:inline-grid;place-items:center;height:22px;padding:0 9px;border-radius:5px;border:1px solid var(--bt-bd);background:var(--bt2);
+  font-size:10.5px;font-weight:600;letter-spacing:.04em;color:var(--dim)}
+.hud-badge[data-layer="1"],.hud-badge[data-layer="2"],.hud-badge[data-layer="3"]{background:var(--acc);border-color:var(--acc);color:var(--acc-fg)}
+/* The short name: a field that is clicked */
+.hud-field{width:132px;height:26px;padding:0 9px;border-radius:7px;background:var(--in);border:1px solid var(--bd);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
+  font-size:calc(13px*var(--hud-fs))}
+.hud-field:hover{border-color:var(--acc)}
+.hud-field.empty{color:var(--faint)}
+body.hudview .card.hud-bar .txt{color:var(--dim);font-size:calc(13px*var(--hud-fs))}
+body.hudview .card.hud-bar .fl.row>.pop.fld{flex:0 0 170px}
+
+/* What the next click does */
+.hud-banner{width:max-content;max-width:100%;margin:0 auto 8px!important;padding:4px 10px;border-radius:6px;background:var(--in);border:1px solid var(--bd);
+  color:var(--acc-ink);font-size:calc(13px*var(--hud-fs));white-space:pre-wrap;text-align:center}
+.hud-banner[data-tone="3"]{color:var(--dng)}
+.hud-banner[data-tone="4"],.hud-banner[data-tone="1"]{color:var(--ok)}
+.hud-banner[data-tone="5"],.hud-banner[data-tone="0"]{color:var(--fg)}
+.hud-body .fl:has(>.sfc)+.fl .hud-banner,.hud-body .fl:has(>.hud-grid)+.fl .hud-banner{margin:8px auto 0!important}
+body.hudview .hud-body>.fl.tx .note,body.hudview .hud-body>.fl .txt{font-size:calc(12px*var(--hud-fs));white-space:pre-wrap}
+
+/* The list view */
+.hud-list{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:0 28px;font-size:calc(14px*var(--hud-fs))}
+.hud-list h4{margin:8px 0 4px;padding-bottom:3px;font-size:calc(15px*var(--hud-fs));font-weight:600;
+  color:var(--hud-tab);border-bottom:1px solid color-mix(in srgb,var(--hud-tab) 30%,transparent)}
+.hud-list.gone h4{opacity:.55}
+.hud-row{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:10px;width:100%;min-height:calc(24px*var(--hud-fs));align-items:center;padding:0 4px;border-radius:4px;color:var(--dim)}
+.hud-row span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.hud-row span:last-child{color:var(--faint)}
+.hud-row:hover{background:var(--hov)}
+.hud-row.b,.hud-row.b span:last-child{color:var(--hud-tab)}
+.hud-list.gone .hud-row{color:var(--faint)}
+body.hud-white .hud-list h4,body.hud-white .hud-row.b,body.hud-white .hud-row.b span:last-child{color:var(--fg)}
+[data-theme=light] body:not(.hud-white) .hud-list h4,[data-theme=light] body:not(.hud-white) .hud-row.b,[data-theme=light] body:not(.hud-white) .hud-row.b span:last-child{
+  color:color-mix(in srgb,var(--hud-tab) 55%,#000)}
+/* The one that listens: a bar behind it that pulses */
+@keyframes hud-lis{0%,100%{background:color-mix(in srgb,var(--fg) 14%,transparent)}50%{background:color-mix(in srgb,var(--fg) 30%,transparent)}}
+.hud-row.lis,.hud-grid td.lis,.hud-xf button.lis{animation:hud-lis 1.6s ease-in-out infinite}
+
+/* The UF8's strip grid */
+.hud-banks{display:inline-flex;gap:4px;flex-wrap:wrap}
+.hud-banks button{min-width:26px;max-width:110px;height:22px;padding:0 7px;border-radius:5px;background:var(--bt2);border:1px solid var(--bt-bd);color:var(--dim);
+  text-align:center;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:calc(11.5px*var(--hud-fs))}
+.hud-banks button.on{background:var(--acc);border-color:var(--acc);color:var(--acc-fg);font-weight:600}
+.hud-grid{width:100%;border-collapse:collapse;table-layout:fixed;margin-top:8px;font-size:calc(12px*var(--hud-fs))}
+.hud-grid th{font-weight:600;color:var(--fg);padding:5px 0;border-bottom:1px solid var(--bd);text-align:center}
+.hud-grid th:first-child,.hud-grid td.n{width:calc(58px*var(--hud-fs));text-align:left;color:var(--dim);padding-left:6px}
+.hud-grid td{padding:0;border-left:1px solid var(--bd2);height:calc(28px*var(--hud-fs))}
+.hud-grid td.n{border-left:0}
+.hud-grid tr:nth-child(odd) td{background:color-mix(in srgb,var(--fg) 3%,transparent)}
+.hud-grid td button{display:flex;gap:4px;align-items:center;width:100%;height:100%;padding:0 6px;color:var(--faint)}
+.hud-grid td button span{flex:1 1 auto;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.hud-grid td button i{flex:none;font-style:normal;font-weight:700;color:var(--acc-ink)}
+.hud-grid td.b button{color:var(--fg)}
+.hud-grid td button:hover{background:var(--hov)}
+
+/* The drawer */
+.hud-params,.hud-al{flex:1 1 0;min-height:0;width:100%;overflow-y:auto;margin-top:4px;padding-bottom:6px}
+body.hudview .card.hud-drawer .inp{height:24px;margin:4px 0 2px}
+.hud-pr{display:flex;gap:8px;align-items:center;width:100%;min-height:calc(23px*var(--hud-fs));padding:0 10px;color:var(--dim)}
+.hud-pr .n{flex:1 1 auto;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.hud-pr .w{flex:0 1 auto;max-width:42%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:.9em;color:var(--ok);opacity:.85}
+.hud-pr.b .n{color:var(--ok)}
+.hud-pr:hover{background:var(--hov)}
+.hud-pr.pick{background:color-mix(in srgb,var(--acc) 30%,transparent)}
+.hud-pr.pick .n{color:var(--fg)}
+.hud-ar{display:flex;gap:7px;align-items:center;width:100%;min-height:calc(22px*var(--hud-fs));padding:0 10px;color:var(--dim)}
+.hud-ar i{flex:none;width:11px;height:11px;border-radius:2px;background:var(--bd)}
+.hud-ar.on i{background:var(--ok)}
+.hud-ar.on .n{color:var(--fg)}
+.hud-ar .n{flex:1 1 auto;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.hud-ar .g{flex:none;font-size:.9em;color:var(--dim)}
+.hud-ar .c{flex:none;min-width:30px;text-align:right;font-size:.9em;font-variant-numeric:tabular-nums}
+.hud-ar .c.lv2{color:var(--ok)}
+.hud-ar .c.lv1{color:var(--acc-ink)}
+.hud-ar.u{padding-left:28px;color:var(--faint)}
+button.hud-ar:hover{background:var(--hov)}
+.hud-al .miss{margin:5px 10px 3px!important;padding-top:5px;border-top:1px solid var(--bd);color:var(--faint);font-size:.92em}
+
+/* EXT FUNCS */
+.hud-xf{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:6px;margin-top:6px}
+.hud-xf button{padding:4px 9px;border-radius:6px;border:1px solid var(--bd2);background:var(--in);min-width:0}
+.hud-xf button.b{border-color:var(--bt-bd)}
+.hud-xf button.lis{border-color:var(--acc);box-shadow:0 0 0 1px var(--acc)}
+.hud-xf b,.hud-xf span{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.hud-xf b{font-weight:400;color:var(--faint)}
+.hud-xf button.b b{color:var(--fg)}
+.hud-xf span{font-size:.92em;color:var(--faint)}
+.hud-xf button.b span{color:var(--ok)}
+.hud-xf button:hover{filter:brightness(1.15)}

@@ -16,6 +16,10 @@
 // closes its menu, a button its dialog. What stands in one, and what a click in
 // one brings out, is therefore reached again by sending what opened it once
 // more (`paths` in walkShown), so every entry and every button gets its click.
+//
+// The Learn-HUD's page (src/webui/Model_Hud*.cpp) is a list of controls too,
+// in a window of its own: hudPane() goes through it tab by tab, in both views
+// and from every start its stand-ins have (tools/webui_demo_stubs_hud.cpp).
 #include "JsonTree.h"
 #include "webui/WebUiPages.h"
 
@@ -37,6 +41,9 @@ using uf8::webui::Shell;
 namespace {
 
 int g_bad = 0;
+// Where the form that is gone through stands in the state: "data" the shown
+// pane's, "hud" the Learn-HUD's.
+const char* g_formKey = "data";
 // The last message sent, as it was sent: what brings back what it opened.
 std::string g_sent;
 
@@ -94,7 +101,7 @@ std::vector<Item> controls(const Shell& sh, bool* ok, std::vector<std::string>* 
         for (int i = 0; rail && rail->enum_item(i); ++i)
             if (str(rail->enum_item(i), "built") == "true") built->push_back(str(rail->enum_item(i), "id"));
     }
-    const wdl_json_element* data = root->get_item_by_name("data");
+    const wdl_json_element* data = root->get_item_by_name(g_formKey);
     const wdl_json_element* form = data ? data->get_item_by_name("form") : nullptr;
     if (!form || !form->is_array()) return out;
     *ok = true;
@@ -155,6 +162,55 @@ std::vector<Item> controls(const Shell& sh, bool* ok, std::vector<std::string>* 
                         it.slots.push_back(index);
                         if (str(plugins->enum_item(n), "on") == "true") it.selSlot = index;
                     }
+                }
+        // The Learn-HUD's kinds (webui/hud.js). Its tabs; a banner's and a
+        // field's text; the rows of its list, the cells of its grid and of the
+        // EXT FUNCS strip, each with its state (3 = it listens); the V-Pot
+        // banks; the drawer's parameters with the one picked; AutoLearn's
+        // rows (rowRemovable: one that can be ticked) with their ticks.
+        if (it.k == "hudtabs")
+            if (const wdl_json_element* tabs = e->get_item_by_name("tabs"))
+                for (int j = 0; tabs->enum_item(j); ++j) it.optionOff.push_back(false);
+        if (it.k == "hudbanner") it.text = str(e, "text");
+        if (it.k == "hudfield") it.text = str(e, "t");
+        if (it.k == "hudlist")
+            if (const wdl_json_element* cols = e->get_item_by_name("cols"))
+                for (int c = 0; cols->enum_item(c); ++c)
+                    for (int sec = 0; cols->enum_item(c)->enum_item(sec); ++sec) {
+                        const wdl_json_element* rows = cols->enum_item(c)->enum_item(sec)->get_item_by_name("rows");
+                        for (int j = 0; rows && rows->enum_item(j); ++j) {
+                            it.slots.push_back(str(rows->enum_item(j), "i"));
+                            it.tileState[it.slots.back()] = static_cast<int>(num(rows->enum_item(j), "st"));
+                        }
+                    }
+        if (it.k == "hudgrid")
+            if (const wdl_json_element* rows = e->get_item_by_name("rows"))
+                for (int r = 0; rows->enum_item(r); ++r) {
+                    const wdl_json_element* cells = rows->enum_item(r)->get_item_by_name("cells");
+                    for (int j = 0; cells && cells->enum_item(j); ++j) {
+                        it.slots.push_back(std::to_string(r) + ":" + std::to_string(j));
+                        it.tileState[it.slots.back()] = static_cast<int>(num(cells->enum_item(j), "st"));
+                    }
+                }
+        if (it.k == "hudext")
+            if (const wdl_json_element* cells = e->get_item_by_name("cells"))
+                for (int j = 0; cells->enum_item(j); ++j) {
+                    it.slots.push_back(str(cells->enum_item(j), "s"));
+                    it.tileState[it.slots.back()] = str(cells->enum_item(j), "a") == "true" ? 3 : str(cells->enum_item(j), "b") == "true" ? 1 : 0;
+                }
+        if (it.k == "hudbanks")
+            if (const wdl_json_element* banks = e->get_item_by_name("banks"))
+                for (int j = 0; banks->enum_item(j); ++j) it.optionOff.push_back(false);
+        if (it.k == "hudparams") {
+            it.selSlot = str(e, "pick");
+            if (const wdl_json_element* rows = e->get_item_by_name("rows"))
+                for (int j = 0; rows->enum_item(j); ++j) it.slots.push_back(str(rows->enum_item(j), "p"));
+        }
+        if (it.k == "hudal")
+            if (const wdl_json_element* rows = e->get_item_by_name("rows"))
+                for (int j = 0; rows->enum_item(j); ++j) {
+                    it.rowRemovable.push_back(str(rows->enum_item(j), "u") != "true");
+                    it.cellOn.push_back(str(rows->enum_item(j), "on") == "true");
                 }
         // A palette's colours are its entries, every one to choose.
         if (const wdl_json_element* cols = e->get_item_by_name("colors"))
@@ -674,6 +730,82 @@ int walkShown(Shell& sh, const std::string& pane, const std::string& skip, const
         } else if (it.k == "ctx" || it.k == "dialog" || it.k == "seg7") {
             // A menu and a dialog are opened by what stands before them and gone
             // through entry by entry; the time field's cells only show.
+        } else if (it.k == "hudlook" || it.k == "hudbadge" || it.k == "hudbanner" || it.k == "hudtabs") {
+            // The Learn-HUD: what only shows, and its tabs, which hudPane turns.
+        } else if (it.k == "hudpart") {
+            // A part of the HUD's window. Its body takes a click beside the
+            // controls and a right click, which opens the body's menu: what is
+            // in it is gone through as it appears.
+            if (id == "part_body") {
+                setText(sh, pane, id, "bg");
+                list = setText(sh, pane, id, "ctx");
+                bool open = false;
+                for (const Item& x : list) open = open || (x.k == "ctx" && x.on);
+                if (!open) fail(pane, id, "a right click beside the controls, and no menu is open");
+            }
+        } else if (it.k == "hudfield") {
+            // A field that is clicked: its dialog opens, and is gone through.
+            list = set(sh, pane, id, "act", 0, false);
+        } else if (it.k == "hudlist" || it.k == "hudgrid" || it.k == "hudext") {
+            // Rows and cells that are learned onto: a click and it listens, a
+            // second one and it does not; a right click opens its menu, and
+            // everything in it is gone through, the menu opened anew for each.
+            auto stateOf = [&](const std::vector<Item>& now, const std::string& slot) {
+                const Item* q = find(now, id);
+                const auto  at = q ? q->tileState.find(slot) : std::map<std::string, int>::const_iterator();
+                return (q && at != q->tileState.end()) ? at->second : -1;
+            };
+            for (const std::string& slot : it.slots) {
+                list = setText(sh, pane, id, slot.c_str());
+                if (stateOf(list, slot) != 3) fail(pane, id, ("clicked " + slot + ", the state does not say it listens").c_str());
+                list = setText(sh, pane, id, slot.c_str());
+                if (stateOf(list, slot) == 3) fail(pane, id, ("clicked " + slot + " again, it still listens").c_str());
+                std::set<std::string> tried;
+                for (;;) {
+                    list = setText(sh, pane, id, ("ctx:" + slot).c_str());
+                    bool open = false;
+                    for (const Item& x : list) open = open || (x.k == "ctx" && x.on);
+                    if (!open) { fail(pane, id, ("a right click on " + slot + ", and no menu is open").c_str()); break; }
+                    std::string entry;
+                    for (const Item& m : list)
+                        if (!known.count(m.id) && !tried.count(m.id)) { entry = m.id; break; }
+                    if (entry.empty()) break;
+                    tried.insert(entry);
+                    known.insert(entry);
+                    visit(entry);
+                }
+                for (const Item& m : controls(sh, &ok))
+                    if (m.k == "ctx" && m.on) set(sh, pane, m.id, "set", 0, true);
+            }
+        } else if (it.k == "hudbanks") {
+            // The V-Pot banks: each can be shown, and has a menu.
+            for (size_t i = 0; i < it.optionOff.size(); ++i) {
+                list = setText(sh, pane, id, std::to_string(i).c_str());
+                expect(list, static_cast<double>(i), "bank");
+                list = setText(sh, pane, id, ("ctx:" + std::to_string(i)).c_str());
+                learn(list, id);
+            }
+            list = setText(sh, pane, id, std::to_string(static_cast<int>(it.v)).c_str());
+        } else if (it.k == "hudparams") {
+            // The drawer's parameters: a click picks one, a second one lets it go.
+            if (!it.slots.empty()) {
+                list = setText(sh, pane, id, it.slots.front().c_str());
+                const Item* q = find(list, id);
+                if (q && q->selSlot != it.slots.front()) fail(pane, id, "picked a parameter, the state marks another");
+                list = setText(sh, pane, id, it.slots.front().c_str());
+                q = find(list, id);
+                if (q && q->selSlot == it.slots.front()) fail(pane, id, "clicked the picked parameter, it is still picked");
+            }
+        } else if (it.k == "hudal") {
+            // AutoLearn's rows: a click ticks one that can be ticked, a second one unticks it.
+            for (size_t i = 0; i < it.rowRemovable.size(); ++i) {
+                list = set(sh, pane, id, "act", static_cast<double>(i), false);
+                const Item* q = find(list, id);
+                const bool on = q && i < q->cellOn.size() && q->cellOn[i];
+                if (on != it.rowRemovable[i]) fail(pane, id, it.rowRemovable[i] ? "ticked a proposal, the state does not show the tick"
+                                                                              : "a row that matched nothing took a tick");
+                list = set(sh, pane, id, "act", static_cast<double>(i), false);
+            }
         } else {
             fail(pane, id, "a kind of control this test does not know");
         }
@@ -916,6 +1048,185 @@ void fxLearnPane()
                 static_cast<int>(sizeof(kDialogs) / sizeof(kDialogs[0])), static_cast<int>(sizeof(kOpens) / sizeof(kOpens[0])));
 }
 
+// The Learn-HUD's page: every tab in both views with the drawer and the EXT
+// FUNCS strip open, every other start of its stand-ins, and what the walk does
+// not hold a control to by itself: a parameter picked and then bound, the
+// banner that goes with each state, AutoLearn's Apply, the dialogs.
+void hudPane()
+{
+    const std::string pane = "hud";
+    g_formKey = "hud";
+    Shell sh;
+    sh.hud = true;
+    auto ext = [](const char* key, const char* value) { SetExtState("rea_sixty", key, value, false); };
+    bool ok = false;
+    std::vector<Item> list;
+    // The control `id` as the page stands.
+    auto look = [&](const char* id) -> const Item* {
+        list = controls(sh, &ok);
+        if (!ok) fail(pane, id, "the state is not a form the page can read");
+        return find(list, id);
+    };
+    // Whether the state the page gets says `text` anywhere.
+    auto says = [&](const char* text) { return uf8::webui::buildState(sh, "mac").find(text) != std::string::npos; };
+    // Another start, on `tab`, with everything shut.
+    auto start = [&](const char* demo, const char* tab, const char* view) {
+        ext("hud_demo", demo);
+        ext("hud_imgui_view", view);
+        for (const char* key : {"hud_imgui_params", "hud_imgui_al", "hud_imgui_ext", "hud_touch_learn"}) ext(key, "0");
+        ext("debug_hud", (std::string("none,tab:") + tab).c_str());
+        look("tabs");
+    };
+
+    // Every tab, as a list and as the device's drawing, with the drawer and the strip open.
+    int total = 0, walks = 0;
+    for (const char* view : {"list", "mockup"}) {
+        for (const char* tab : {"cs", "bc", "uf8", "uf1"}) {
+            start("mapped", tab, view);
+            ext("hud_imgui_params", "1");
+            ext("hud_imgui_ext", "1");
+            const Item* tabs = look("tabs");
+            if (!tabs || tabs->optionOff.size() != 4) fail(pane, "tabs", "a mapped plug-in on every device, and not four tabs");
+            const int n = walkShown(sh, pane, "tabs");
+            if (n == 0) fail(pane, tab, "a tab without a control");
+            total += n;
+            ++walks;
+        }
+    }
+    // The other starts: no map, no plug-in, a factory strip on the UF1, a
+    // control listening on every device, a modifier layer held.
+    for (const char* demo : {"unmapped", "noplugin", "factory", "listen", "option"}) {
+        for (const char* tab : {"cs", "uf8", "uf1"}) {
+            start(demo, tab, "mockup");
+            ext("hud_imgui_al", "1");
+            ext("hud_imgui_params", "1");
+            total += walkShown(sh, pane, "tabs");
+            ++walks;
+        }
+    }
+
+    // The tabs themselves: each one opens, and the state then shows it.
+    start("mapped", "cs", "list");
+    for (int i = 0; i < 4; ++i) {
+        list = set(sh, pane, "tabs", "set", i, false);
+        const Item* q = find(list, "tabs");
+        if (!q || !about(q->v, i)) fail(pane, "tabs", "opened a tab, the state shows another");
+    }
+    // ⛔ The unmapped plug-in is the target: the banner offers to map it, the
+    // drawer lists ITS parameters, and a control can be armed.
+    start("unmapped", "cs", "list");
+    ext("hud_imgui_params", "1");
+    const Item* b = look("cs_banner");
+    if (!b || b->text.find("Map Pro-Q 4") != 0) fail(pane, "cs_banner", "an unmapped plug-in under the cursor, and the banner does not offer to map it");
+    const Item* params = find(list, "cs_params");
+    if (!params || params->slots.empty()) fail(pane, "cs_params", "an unmapped plug-in under the cursor, and the drawer does not list its parameters");
+    list = setText(sh, pane, "cs_list", "3");
+    b = find(list, "cs_banner");
+    if (!b || b->text.find("Learning HF Gain") != 0) fail(pane, "cs_banner", "a control was armed, the banner does not say which one listens");
+    // No plug-in at all: the drawer says so, and the UF1's tab is gone.
+    start("noplugin", "cs", "list");
+    ext("hud_imgui_params", "1");
+    const Item* tabs = look("tabs");
+    if (!tabs || tabs->optionOff.size() != 3) fail(pane, "tabs", "the UF1 shows no plug-in, and its tab is there");
+    if (!says("No editable plug-in on the focused track")) fail(pane, "cs_params", "no plug-in, and the drawer does not say so");
+    if (!says("No Channel Strip plug-in")) fail(pane, "cs_banner", "no Channel Strip, and the banner does not say so");
+
+    // A parameter picked in the drawer, then a click on a control: it is bound,
+    // and nothing stays picked. The banner says what the click will do.
+    start("mapped", "cs", "list");
+    ext("hud_imgui_params", "1");
+    look("cs_params");
+    list = setText(sh, pane, "cs_params", "5");
+    b = find(list, "cs_banner");
+    if (!b || b->text.find("Assigning THD") != 0) fail(pane, "cs_banner", "a parameter is picked, the banner does not say it is being assigned");
+    list = setText(sh, pane, "cs_list", "5");
+    const Item* rows = find(list, "cs_list");
+    if (!rows || rows->tileState.count("5") == 0 || rows->tileState.at("5") != 1) fail(pane, "cs_list", "a picked parameter and a click on a row, and the row is not bound");
+    params = find(list, "cs_params");
+    if (params && params->selSlot != "-1") fail(pane, "cs_params", "the parameter was bound, and it is still picked");
+    // The same on the UF8's grid and on a UF1 cell.
+    start("mapped", "uf8", "list");
+    ext("hud_imgui_params", "1");
+    look("uf8_params");
+    setText(sh, pane, "uf8_params", "6");
+    list = setText(sh, pane, "uf8_grid", "4:6");
+    const Item* grid = find(list, "uf8_grid");
+    if (!grid || grid->tileState.count("4:6") == 0 || grid->tileState.at("4:6") != 1) fail(pane, "uf8_grid", "a picked parameter and a click on a cell, and the cell is not bound");
+    start("mapped", "uf1", "mockup");
+    ext("hud_imgui_params", "1");
+    look("uf1_params");
+    setText(sh, pane, "uf1_params", "6");
+    list = setText(sh, pane, "uf1_surf", "vp_4");
+    const Item* surf = find(list, "uf1_surf");
+    if (!surf || surf->tileState.count("vp_4") == 0 || surf->tileState.at("vp_4") != 1) fail(pane, "uf1_surf", "a picked parameter and a click on a cell, and the cell is not bound");
+
+    // Touch to Learn, and a control that listens: each has its banner; ESC ends the listening.
+    start("mapped", "cs", "mockup");
+    list = set(sh, pane, "touch", "act", 0, false);
+    b = find(list, "cs_banner");
+    if (!b || b->text.find("Touch to Learn") != 0) fail(pane, "cs_banner", "Touch to Learn is on, the banner does not say so");
+    list = setText(sh, pane, "cs_surf", "cs_26");
+    surf = find(list, "cs_surf");
+    if (!surf || surf->tileState.at("cs_26") != 3) fail(pane, "cs_surf", "clicked a knob of the drawing, the state does not say it listens");
+    b = find(list, "cs_banner");
+    if (!b || b->text.find("Learning Comp Ratio") != 0) fail(pane, "cs_banner", "a knob listens, the banner does not name it");
+    list = setText(sh, pane, "keys", "esc");
+    surf = find(list, "cs_surf");
+    if (surf && surf->tileState.at("cs_26") == 3) fail(pane, "keys", "ESC, and the knob still listens");
+    set(sh, pane, "touch", "act", 0, false);
+
+    // AutoLearn: nothing ticked and Apply says so; "All" ticks what can be
+    // ticked, Apply binds it, and the ticks are gone.
+    start("mapped", "cs", "list");
+    set(sh, pane, "al", "act", 0, false);
+    // The extension answers a state later: the matcher runs when it is asked.
+    if (!look("cs_al")) fail(pane, "al", "AutoLearn is on, and the drawer does not show its proposals");
+    list = set(sh, pane, "al_apply", "act", 0, false);
+    b = find(list, "cs_banner");
+    if (!b || b->text != "Tick a proposal first") fail(pane, "al_apply", "Apply with nothing ticked, and no line says so");
+    set(sh, pane, "al_all", "act", 0, false);
+    list = set(sh, pane, "al_apply", "act", 0, false);
+    b = find(list, "cs_banner");
+    if (!b || b->text != "3 proposals applied") fail(pane, "al_apply", "three proposals ticked and applied, and the line does not say so");
+    rows = find(list, "cs_list");
+    if (!rows || rows->tileState.at("5") != 1 || rows->tileState.at("6") != 1 || rows->tileState.at("7") != 1) fail(pane, "al_apply", "the applied proposals are not bound");
+    const Item* al = find(list, "cs_al");
+    for (size_t i = 0; al && i < al->cellOn.size(); ++i)
+        if (al->cellOn[i]) fail(pane, "cs_al", "applied, and a proposal is still ticked");
+    // "Parameter List" gives the drawer back to the list without closing it.
+    list = set(sh, pane, "params", "act", 0, false);
+    if (find(list, "cs_al") || !find(list, "cs_params")) fail(pane, "params", "the drawer was handed back, and it does not show the parameter list");
+
+    // The plug-in's short name: the field opens its dialog, OK sets what was typed.
+    start("mapped", "cs", "list");
+    look("name:cs");
+    list = set(sh, pane, "name:cs", "act", 0, false);
+    if (!find(list, "ask_text")) fail(pane, "name:cs", "clicked the name, and no dialog asks for it");
+    setText(sh, pane, "ask_text", "Channel 12345678");
+    list = set(sh, pane, "ask_ok", "act", 0, false);
+    const Item* name = find(list, "name:cs");
+    if (!name || name->text != "Channel 1234") fail(pane, "name:cs", "typed a name of sixteen, and the field does not show its first twelve");
+    if (find(list, "ask_text")) fail(pane, "ask_ok", "OK, and the dialog is still open");
+
+    // The curve editor, from a knob's menu: it opens, and Close shuts it.
+    start("mapped", "cs", "mockup");
+    look("cs_surf");
+    list = setText(sh, pane, "cs_surf", "ctx:cs_26");
+    if (!find(list, "mn:cs_26:advanced")) fail(pane, "cs_surf", "a bound knob's menu has no \"Advanced\"");
+    list = set(sh, pane, "mn:cs_26:advanced", "act", 0, false);
+    const Item* canvas = find(list, "curve_canvas");
+    if (!canvas || canvas->points != 2) fail(pane, "curve_canvas", "the curve editor does not show the knob's two points");
+    list = set(sh, pane, "curve_log", "act", 0, false);
+    canvas = find(list, "curve_canvas");
+    if (!canvas || canvas->points != 3) fail(pane, "curve_log", "\"Log\", and the curve does not have its three points");
+    list = set(sh, pane, "curve_close", "act", 0, false);
+    if (find(list, "curve_canvas")) fail(pane, "curve_close", "Close, and the curve editor is still open");
+
+    ext("hud_demo", "mapped");
+    g_formKey = "data";
+    std::printf("hud: %d controls gone through in %d walks; the unmapped plug-in, pick and bind, the banners, AutoLearn and the dialogs checked\n", total, walks);
+}
+
 } // namespace
 
 int main()
@@ -951,6 +1262,7 @@ int main()
     }
     manualPane();
     fxLearnPane();
+    hudPane();
     // ⛔ The state is a WebSocket text message: a byte that is not UTF-8 in it
     // ends the page's connection (seen in WebKit: the page stays empty). A
     // name in another encoding, or one cut inside a character, goes out as
