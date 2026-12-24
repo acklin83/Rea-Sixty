@@ -516,7 +516,13 @@ function formPage(pageId) {
       menu.appendChild(list); line.appendChild(menu); line.classList.add('float'); popups.push(me);
       line.menu = list;
       menu.addEventListener('contextmenu', e => e.preventDefault());
-      update = d => { const was = me.open; me.open = !!d.v; menu.style.display = d.v ? '' : 'none'; if (d.v && !was) placeAt(menu, ctxAt.x, ctxAt.y); };
+      update = d => { const was = me.open; me.open = !!d.v; menu.style.display = d.v ? '' : 'none'; if (d.v && !was) {
+          placeAt(menu, ctxAt.x, ctxAt.y);
+          // Its lines are filled after this one in the same pass: place it again
+          // once it has its height, or a long menu runs out of the window.
+          setTimeout(() => { if (me.open) placeAt(menu, ctxAt.x, ctxAt.y); }, 0);
+        }
+      };
     } else if (it.k === 'sub') {
       // A menu inside a menu: it opens beside its line while the pointer is on it.
       const b = el('div', 'mi sub'), lab = el('span'), menu = el('div', 'menu'), list = el('div', 'clist');

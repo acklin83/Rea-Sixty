@@ -493,7 +493,12 @@ DEMO_INT(focusSetAutoMode, setFocusSetAutoMode, -1)
 DEMO_INT(cycleControlMask, setCycleControlMask, 0x01)
 DEMO_INT(cycleOpenMode, setCycleOpenMode, 0)
 DEMO_BOOL(recRmeEnabled, setRecRmeEnabled, true)
-bool reasixty_totalReaperPresent() { return false; }
+// demo_totalreaper=1: as on a machine that has TotalReaper (the manual's pictures).
+bool reasixty_totalReaperPresent()
+{
+    const char* v = demoGetExtState("rea_sixty", "demo_totalreaper");
+    return v && *v == '1';
+}
 bool reasixty_openTotalReaperInReaPack() { return false; }
 DEMO_BOOL(recVpotRotateGain, setRecVpotRotateGain, false)
 DEMO_BOOL(recVpotShiftInputCh, setRecVpotShiftInputCh, false)

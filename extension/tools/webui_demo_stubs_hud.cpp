@@ -603,14 +603,17 @@ void command(const std::string& cmd)
 
 void close() {}
 
-const Params& params(const std::string&)
+const Params& params(const std::string& domain)
 {
     static Params list;
     list.has = !g.noPlugin;
     list.gen = 1;
     list.rows.clear();
     if (!list.has) return list;
-    list.fxName = g.unmapped ? "VST3: Pro-Q 4 (FabFilter)" : "VST3: bx_console SSL 4000 G (Plugin Alliance)";
+    list.fxName = g.unmapped       ? "VST3: Pro-Q 4 (FabFilter)"
+                : domain == "bc"  ? "VST3: bx_townhouse Buss Compressor (Plugin Alliance)"
+                : domain == "uf8" ? "VST3: SSL Delta Control 16 (SSL)"
+                                  : "VST3: bx_console SSL 4000 G (Plugin Alliance)";
     for (int p = 0; p < kParamCount; ++p) list.rows.push_back({p, kParamNames[p]});
     return list;
 }

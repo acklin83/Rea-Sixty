@@ -87,7 +87,13 @@ const char* const kParams[] = {"Power", "Mute", "Setting", "In Gain", "Virtual G
                                "LPF /3", "FLT Position", "Dyn On/Off", "LC Ratio", "LC Threshold", "LC Release", "LC Attack", "LC Mix",
                                "LC Link", "LC Highpass", "LC 2nd Thresh Level", "GE Mode",
                                // A name as a plug-in hands it over in Latin-1: its degree sign is not UTF-8.
+                               // (demo_utf8_names=1, for the manual's pictures: the name as UTF-8.)
                                "Phase 180\xB0", "MIDI CC 0|1"};
+const char* demoParamName(const char* p)
+{
+    const char* utf8 = GetExtState ? GetExtState("rea_sixty", "demo_utf8_names") : nullptr;
+    return utf8 && *utf8 == '1' && std::strcmp(p, "Phase 180\xB0") == 0 ? "Phase 180\xC2\xB0" : p;
+}
 
 std::vector<DemoMap> g_maps;
 std::vector<std::vector<DemoMap>> g_undo, g_redo;
@@ -150,7 +156,7 @@ void start(const std::string& preset)
     a.shortLabel = "bx_4K G";
     a.uf8 = true;
     a.uf1 = true;
-    for (const char* p : kParams) a.params.push_back(p);
+    for (const char* p : kParams) a.params.push_back(demoParamName(p));
     a.snapshotTaken = true;
     a.instances = {"Track 1 'Vox Lead' / FX 2  'bx_console SSL 4000 G'", "Track 3 / FX 1  'bx_console SSL 4000 G'"};
     // UC1, Normal layer: a few controls bound, one with a travel and a curve of
@@ -498,7 +504,7 @@ void insertInstance()
     if (DemoMap* m = editing()) {
         m->instances = {"Track 1 'Vox Lead' / FX 1  '" + m->match + "'"};
         if (m->params.empty())
-            for (const char* p : kParams) m->params.push_back(p);
+            for (const char* p : kParams) m->params.push_back(demoParamName(p));
         m->snapshotTaken = true;
     }
 }
@@ -728,7 +734,7 @@ int  newMapCreate(bool alsoAutoLearn)
     m.uf8 = g_new.mode == 3 || g_new.uf8;
     if (alsoAutoLearn) {
         m.instances = {"Track 1 'Vox Lead' / FX 1  '" + m.match + "'"};
-        for (const char* p : kParams) m.params.push_back(p);
+        for (const char* p : kParams) m.params.push_back(demoParamName(p));
         m.snapshotTaken = true;
     }
     g_maps.push_back(m);
