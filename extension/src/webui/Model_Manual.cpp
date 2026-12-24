@@ -1,7 +1,7 @@
 // The Manual pane of the web settings window: the chapters on the left with the
-// search field, the chosen chapter on the right. What the ImGui pane shows
-// (ManualView::draw), from the same parsed manual and the same search
-// (ManualModel.h).
+// search field, the chosen chapter on the right. What the ImGui pane showed
+// (ManualView::draw, last in 4b4c03ff), from the same parsed manual and the
+// same search (ManualModel.h).
 //
 // The page gets the chapter as blocks of runs (a run = words of one style) and
 // draws them; it decides nothing. Which words a search lights is marked here.

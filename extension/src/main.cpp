@@ -22,9 +22,7 @@
 //
 // ⚠ An exception escaping into REAPER's run loop is fatal to the host, so
 // onTimer and Extended are thin try/catch wrappers around onTimerBody_ and
-// extendedBody_. The one exception to the exception: a throw from inside an
-// ImGui frame is RETHROWN, because swallowing it there corrupts the ImGui
-// stack (g_throwCameFromImGuiFrame).
+// extendedBody_.
 //
 // Visible-track resolution (what the 8 UF8 strips point at) is rebuildVisible-
 // TrackList: banking window, Folder Mode, Show-Only-Selected, pinned master
@@ -142,7 +140,6 @@
 #include "StreamDeckBridge.h"
 #include "SslCoreImpersonator.h"
 #include "uf1_loudness_chrome.h"
-#include "MixerWindow.h"
 #include "NavDispatch.h"
 #include "Palette.h"
 #include "Uf1EqCurve.h"
@@ -252,6 +249,9 @@ bool        reasixty_settingsHasKeyboardFocus();
 namespace uf8 {
 bool reasixty_bindingsPaneLive();
 void reasixty_bindingsPick(int tab, int buttonId);
+// Publishes "the Bindings pane is on screen", which pins the surface's soft-key
+// modifier to the set that pane is editing. Called once per tick (onTimerBody_).
+void reasixty_publishSettingsModifierPin();
 }
 
 int         reasixty_hudUf8LearnArmed();
@@ -1126,14 +1126,11 @@ std::atomic<bool> g_uf8BankNameBanner {true};
 // you stand is not an option it should offer.
 // Persisted as ExtState "uf8_bank_name_shift".
 std::atomic<bool> g_uf8BankNameShift {true};
-// Plugin Mixer / Settings window (Phase 2.6 + 2.7). Rendered from
-// onTimer() so REAPER-API reads stay main-thread. Toggle is requested
-// via the atomic flag below — never call toggle() directly from any
-// path that may run on the USB-input worker thread (UF8/UC1 button
-// handlers, libusb readCallbacks, etc.). ImGui_CreateContext crashes
-// hard if invoked off-main; reproducible via the 360 button on either
-// device, fixed by routing through onTimer().
-uf8::MixerWindow g_mixerWindow;
+// The settings window (the web window, webui/WebUi.h). Toggle is requested
+// via the atomic flag below — never open it directly from any path that may
+// run on the USB-input worker thread (UF8/UC1 button handlers, libusb
+// readCallbacks, etc.): a window is opened on the main thread, so the 360
+// button on either device is routed through onTimer().
 std::atomic<bool> g_mixerToggleRequest{false};
 // Drained on the main thread — UI ops (TrackFX_Show, AppKit windows) MUST
 // run on main thread or AppKit raises NSException. Set by
@@ -47341,19 +47338,14 @@ void logEscapingException_(const char* where, const char* what)
 
 void onTimerBody_();
 
-// Set by the onRunTick catch below just before it rethrows, so the outer handler
-// can tell an ImGui-frame throw from any other. Plain bool: both handlers run on
-// the main thread, in the same call.
-bool g_throwCameFromImGuiFrame = false;
-
-// A throw from the ImGui frame is RETHROWN — unwinding out of the middle of one
-// leaves Begin/End unpaired, which is its own bug class (learnings #31) and can
-// cascade into a worse crash than the abort. Anything else is SWALLOWED: the
-// tick is a sequence of independent pushes, so losing the rest of one is a
-// visual glitch, while letting it escape into REAPER's run loop is a SIGABRT
-// with an unreadable crash report. The 2026-08-14 abort was exactly that — a
-// size_t underflow in composeValueLine, three lines of arithmetic, one lost
-// afternoon.
+// A throw out of the tick is SWALLOWED: the tick is a sequence of independent
+// pushes, so losing the rest of one is a visual glitch, while letting it escape
+// into REAPER's run loop is a SIGABRT with an unreadable crash report. The
+// 2026-08-14 abort was exactly that — a size_t underflow in composeValueLine,
+// three lines of arithmetic, one lost afternoon.
+// (Until stage 7 of the GUI rebuild, 24.12.2026, a throw from the ImGui
+// settings window's frame was rethrown instead, because unwinding out of the
+// middle of one left Begin/End unpaired. That window is gone.)
 
 void onTimer()
 {
@@ -47417,15 +47409,12 @@ void onTimer()
                 }
             }
         } end{ t0, &sPrevEnd, &sWorstRun };
-    g_throwCameFromImGuiFrame = false;
     try {
         onTimerBody_();
     } catch (const std::exception& e) {
         logEscapingException_("onTimer", e.what());
-        if (g_throwCameFromImGuiFrame) throw;
     } catch (...) {
         logEscapingException_("onTimer", nullptr);
-        if (g_throwCameFromImGuiFrame) throw;
     }
     }
 }
@@ -51266,23 +51255,15 @@ void onTimerBody_()
         }
     }
 
-    // Plugin Mixer toggle — drained on the main thread. Off-thread
-    // button handlers set the flag; only this site is allowed to call
-    // toggle() because ImGui_CreateContext is main-thread-only.
-    if (g_mixerToggleRequest.exchange(false)) {
-        // ⇨ THE WEB WINDOW IS THE SETTINGS WINDOW (BAUPLAN stage 7, 24.12.2026:
-        // measured in REAPER on the Mac, under Linux and under Windows). The
-        // 360 key and "Open / Close Rea-Sixty Settings" open it. The ImGui
-        // window is still in the build and comes instead with ExtState
-        // rea_sixty / web_default = 0, until it is taken out. One of them that
-        // is open is closed first, so the key never leaves two settings windows
-        // behind.
-        const char* webDefault = GetExtState ? GetExtState("rea_sixty", "web_default") : nullptr;
-        const bool  classic    = webDefault && *webDefault == '0';
-        if (g_mixerWindow.isOpen())                  g_mixerWindow.toggle();
-        else if (classic && !uf8::webui::settingsOpen()) g_mixerWindow.toggle();
-        else                                         uf8::webui::toggleSettings();
-    }
+    // Settings toggle — drained on the main thread. Off-thread button
+    // handlers set the flag; only this site opens or closes the window.
+    // ⇨ THE WEB WINDOW IS THE SETTINGS WINDOW (BAUPLAN stage 7, 24.12.2026:
+    // measured in REAPER on the Mac, under Linux and under Windows). The 360
+    // key and "Open / Close Rea-Sixty Settings" open it. The ImGui window it
+    // replaced, and ExtState rea_sixty / web_default that brought it back, are
+    // gone.
+    if (g_mixerToggleRequest.exchange(false))
+        uf8::webui::toggleSettings();
 
     // Plug-in GUI request flags — all main-thread because TrackFX_Show
     // creates AppKit windows. Set by the show_focused_plugin_gui /
@@ -51621,31 +51602,20 @@ void onTimerBody_()
     // REAPER-API reads; change-detected sends. No-op if the UF1 is absent.
     uf1PaintChannel_();
 
-    // ImGui frame for the Plugin Mixer / Settings window. No-op while the
-    // window is closed; when open, drives the entire ReaImGui paint cycle
-    // for this tick. Kept last so any REAPER-API reads above (track
-    // peaks, GR, focus state) are settled before the UI samples them.
-    //
-    // Edge-detect visibility around the paint so onMixerVisibilityChanged
-    // fires once per open/close transition (Phase B: drives the Layer 2/3
-    // auto-switch). The paint itself can flip visibility off if the user
-    // hits the OS close button, which is why the read happens AFTER
-    // onRunTick.
+    // ⇨ Whether the Bindings pane is the one on screen: while it is, the
+    // surface follows the SET THAT PANE IS EDITING rather than the modifier
+    // currently held, so what you see on the hardware is what you are editing
+    // and a press fires it. Called on EVERY tick, not only while the window is
+    // open: the pin has to be dropped when the pane is left or the window
+    // closes. (The ImGui settings window's tick stood here and did this last
+    // of all; the web window's pane says "shown" from its own tick,
+    // bindweb::shownTick.)
+    uf8::reasixty_publishSettingsModifierPin();
+
+    // Edge-detect visibility so onMixerVisibilityChanged fires once per
+    // open/close transition (Phase B: drives the Layer 2/3 auto-switch).
     static bool s_lastMixerVisible = false;
-    // Labelled separately from the outer onTimer catch: that alone would only
-    // say "somewhere in the tick", and the ImGui frame is half the tick.
-    try {
-        g_mixerWindow.onRunTick();
-    } catch (const std::exception& e) {
-        logEscapingException_("MixerWindow::onRunTick", e.what());
-        g_throwCameFromImGuiFrame = true; throw;
-    } catch (...) {
-        logEscapingException_("MixerWindow::onRunTick", nullptr);
-        g_throwCameFromImGuiFrame = true; throw;
-    }
-    // Either settings window counts: a layer that follows "settings visible"
-    // follows the web window too.
-    const bool nowVisible = g_mixerWindow.isOpen() || uf8::webui::settingsOpen();
+    const bool nowVisible = uf8::webui::settingsOpen();
     if (nowVisible != s_lastMixerVisible) {
         uf8::bindings::onMixerVisibilityChanged(nowVisible);
         s_lastMixerVisible = nowVisible;
@@ -51810,9 +51780,9 @@ custom_action_register_t g_actionWebStage0{
     0, "REASIXTY_DEBUG_WEB_STAGE0", "Rea-Sixty: Debug: web window test (stage 0)", nullptr,
 };
 int g_cmdWebStage0 = 0;
-// The settings as a web window (webui/WebUi.h), while the panes move over one by
-// one. In the action list, in no release notes; the ImGui window stays the
-// settings window until all of them have moved.
+// The settings as a web window (webui/WebUi.h), from the time the panes moved
+// over one by one. In the action list, in no release notes; since stage 7 it
+// opens the same window as the 360 key.
 custom_action_register_t g_actionWebSettings{
     0, "REASIXTY_WEB_SETTINGS", "Rea-Sixty: Settings (web, in progress)", nullptr,
 };
@@ -53033,9 +53003,9 @@ void reasixty_followSelectedInMixer(MediaTrack* tr)
     followSelectedInMixer(tr);
 }
 
-// External hook for UC1Surface (different TU): request a Plugin Mixer
+// External hook for UC1Surface (different TU): request a settings-window
 // toggle. Same threading rule as the UF8 path — UC1 button events run
-// on the USB worker thread, so we must NOT touch ImGui from here. The
+// on the USB worker thread, so the window is not touched from here. The
 // onTimer() drain on the main thread does the actual toggle.
 void reasixty_toggleMixerWindow()
 {
@@ -53045,7 +53015,7 @@ void reasixty_toggleMixerWindow()
 // Settings-screen accessors. SettingsScreen.cpp is a separate TU and
 // must not reach into the anonymous-namespace globals directly; these
 // wrappers are the only legal hook into runtime state from the UI side.
-// All called from the main thread (onTimer → ImGui → these), so plain
+// All called from the main thread (a tick → these), so plain
 // non-atomic loads are fine where the underlying state is atomic anyway.
 
 // Settings device filter. `mask` uses the kSeenUf8/Uc1/Uf1 bits; a control that
@@ -59286,7 +59256,7 @@ void registerBindingHandlers()
         // pins Btn360 bright — Frank 2026-05-06. Returning the actual
         // window-visible state lets the LED track open/closed
         // honestly.
-        [](int /*param*/) -> bool { return g_mixerWindow.isOpen() || uf8::webui::settingsOpen(); },
+        [](int /*param*/) -> bool { return uf8::webui::settingsOpen(); },
         "Open / Close Rea-Sixty Settings", false
     });
 

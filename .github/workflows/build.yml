@@ -151,9 +151,9 @@ jobs:
         if: matrix.container == '' && runner.os == 'macOS'
         run: python3 extension/tools/check_builtin_docs.py
 
-      # Source-only too: the About page's driver installer, udev rule, Logs and
-      # Acknowledgements must sit outside the dev_probes gate. From 27.09. to
-      # 30.09.2026 they were inside it and no user could reach the WinUSB driver.
+      # Source-only too: the About page has its driver installer, udev rule, Logs
+      # and Acknowledgements. From 27.09. to 30.09.2026 they sat inside the old
+      # pane's dev_probes gate and no user could reach the WinUSB driver.
       - name: Verify the About sections are shown to everybody
         if: matrix.container == '' && runner.os == 'macOS'
         run: python3 extension/tools/check_about_sections.py
@@ -172,9 +172,9 @@ jobs:
         if: matrix.container == '' && runner.os == 'macOS'
         run: python3 extension/tools/check_no_std_snprintf.py
 
-      # Source-only: the settings move to a web window pane by pane. A text that
-      # is in the old pane and not in the new page is a control the move forgot.
-      - name: Verify every text of a moved pane is in its web page
+      # Source-only: FX Learn's UC1 controls are the same in the extension's
+      # table, in the page's drawing and in the demo's stand-ins.
+      - name: Verify the web page's UC1 controls match the extension's table
         if: matrix.container == '' && runner.os == 'macOS'
         run: python3 extension/tools/check_webui_labels.py
 

@@ -413,7 +413,9 @@ add_custom_target(reasixty_webui_gen ALL DEPENDS ${REASIXTY_WEBUI_HEADERS})
 # pane that moves is added here and nowhere else.
 set(REASIXTY_WEBUI_PANES
     src/webui/WebUiPages.cpp
-    # The manual parsed and its search: the ImGui Manual pane's and the web page's.
+    # The rail's table and the search index the shell lists hits from.
+    src/SettingsRail.cpp
+    # The manual parsed and its search, for the web page's Manual pane.
     src/ManualModel.cpp
     src/webui/Model_About.cpp
     src/webui/Model_Manual.cpp
@@ -483,19 +485,11 @@ add_library(reaper_uf8 MODULE
     src/UC1Surface.cpp
     src/ColorSync.cpp
     src/MidiBridge.cpp
-    # Phase 2.7 — the dockable window and the Settings panes it hosts.
-    # (Phase 2.6, the Plug-in Mixer view, was never built; its MixerLayout
-    #  scaffold was removed 2026-08-14.)
-    src/MixerWindow.cpp
-    src/ManualView.cpp
     src/KnobFeelPresets.cpp
     # Build identity, own TU so commit_count.h does not rebuild main.cpp
     src/BuildId.cpp
     src/SettingsScreen.cpp
-    # Devices / Appearance / Behaviour panes, split out of SettingsScreen.cpp
-    src/SettingsScreen_General.cpp
     src/SettingsScreen_MidiCc.cpp
-    src/ThemeBridge.cpp
     # Phase 2.7 Bindings — Phase A
     src/Bindings.cpp
     # Keyboard-macro action type — chord synthesis to REAPER's main window
@@ -728,9 +722,9 @@ add_dependencies(reaper_uf8 reasixty_user_manual_gen)
 add_dependencies(reaper_uf8 reasixty_webui_gen)
 set_source_files_properties(src/webui/WebUi.cpp
     PROPERTIES OBJECT_DEPENDS "${REASIXTY_WEBUI_HEADERS}")
-# Recompile the manual renderer whenever the embedded header changes so a
+# Recompile the manual's model whenever the embedded header changes so a
 # fresh docs/user-manual.md propagates into the binary.
-set_source_files_properties(src/ManualView.cpp
+set_source_files_properties(src/ManualModel.cpp
     PROPERTIES OBJECT_DEPENDS ${REASIXTY_USER_MANUAL_HEADER})
 if(WIN32)
     add_dependencies(reaper_uf8 reasixty_winusb_inf_gen)
@@ -739,7 +733,6 @@ target_include_directories(reaper_uf8 PRIVATE
     ${CMAKE_CURRENT_BINARY_DIR}/generated
     src
     "${REAPER_SDK_DIR}/sdk"
-    "${VENDOR_DIR}/reaimgui"
     "${WDL_DIR}"
 )
 

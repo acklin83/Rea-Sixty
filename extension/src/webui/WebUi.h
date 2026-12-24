@@ -6,7 +6,7 @@
 // one model per pane (WebUiModel.h).
 //
 // ⇨ THE WEB WINDOW IS THE SETTINGS WINDOW since stage 7 (main.cpp, where
-// g_mixerToggleRequest is acted on, says how the ImGui window still comes), and
+// g_mixerToggleRequest is acted on; the ImGui window it replaced is gone), and
 // the Learn-HUD's web window is the Learn-HUD (main.cpp,
 // reasixty_setAssignmentHud).
 //

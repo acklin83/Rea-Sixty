@@ -4,9 +4,9 @@
 // build time, generated/user_manual.h) parsed into blocks and chapters, and the
 // manual's search.
 //
-// ONE parser and ONE search rule for both settings windows (ManualView.cpp
-// draws it with ImGui, src/webui/Model_Manual.cpp sends it to the web page), so
-// the two cannot read the manual differently.
+// src/webui/Model_Manual.cpp sends it to the web page. (ManualView.cpp, which
+// drew it with ImGui from the same parser and the same search rule, went with
+// the ImGui settings window; last in 4b4c03ff.)
 //
 // The parser covers exactly the constructs the manual uses: H1/H2/H3 headings,
 // paragraphs, bullet and numbered lists, GFM tables, rules, and inline
