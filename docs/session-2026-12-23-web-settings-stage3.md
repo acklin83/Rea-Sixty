@@ -287,3 +287,23 @@ hand on the keyboard there.
 
 Tools: `debug_web_url=1` (ExtState) writes the window's address into
 `rea_sixty_web.log`, so a second page can be opened on it through a tunnel.
+
+## Stage 7, first step (`47aa82e3`, 24.12.2026)
+
+Frank typed "a b" into the page's search field under Windows: the space arrives
+and REAPER stays put. With that the last open point of the plan's section 7 is
+measured on all three platforms.
+
+The web window is the settings window: the 360 key and "Open / Close Rea-Sixty
+Settings" open it. The ImGui window is still in the build and comes instead
+with ExtState `rea_sixty` / `web_default` = 0. What the ImGui window did and
+the web window does now too: it opens on Devices or, with "Reopen on last tab
+viewed", on the pane last shown; a field of the page with the keyboard keeps
+the surface off its Shift set; under Windows it comes back where it was closed.
+
+Installed on Frank's Mac Studio (REAPER was not running). The StoerPC still
+runs the build `0ba2c888`: a new DLL there needs a restart of REAPER, which
+brings the iLok prompts of SSL Meter Pro again.
+
+Next: the web HUD becomes the HUD and the Lua HUD goes (in work), then the
+ImGui settings window is taken out of the build.
