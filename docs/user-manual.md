@@ -201,7 +201,7 @@ The push fires when you let go, and only if you did not turn. Held past half a s
 |---|---|---|
 | Channel Select | Move REAPER track selection ± | Default mode. Strips re-bank to keep selection visible. |
 | Nudge | Playhead nudge | Step size is Rea-Sixty's own, under Settings → Modes → Nudge: an amount plus a unit, one grid step by default |
-| Mousewheel | Synthesised scroll-wheel under the mouse cursor | Use to scroll plug-in windows or Project Browser |
+| Mousewheel | Synthesised scroll-wheel under the mouse cursor (macOS) | Point at a plug-in parameter and turn, no click. Inside REAPER it needs no permission. Over another program's window, macOS asks for REAPER to be allowed under Privacy & Security: *Accessibility*, from macOS 27.3 *System & App Protection Override*. |
 | Markers | Step prev / next marker | Seeks with playback following, it does not stop the transport |
 | Bank by 1 | Shift the surface 1 strip left/right | Sub-strip precision |
 | Last Touched Param | Step the last-touched REAPER param ± | Fine increments |

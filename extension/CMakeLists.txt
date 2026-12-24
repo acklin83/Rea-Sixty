@@ -601,6 +601,10 @@ if(APPLE)
     target_sources(reaper_uf8 PRIVATE src/macos_pin_fx_gui.mm)
     set_source_files_properties(src/macos_pin_fx_gui.mm PROPERTIES
         COMPILE_FLAGS "-fno-objc-arc")
+    # The wheel event of the Mousewheel encoder mode, into REAPER's own windows.
+    target_sources(reaper_uf8 PRIVATE src/macos_scroll.mm)
+    set_source_files_properties(src/macos_scroll.mm PROPERTIES
+        COMPILE_FLAGS "-fno-objc-arc")
     # NSURLSession HTTPS client for the mapping exchange. -fno-objc-arc to
     # match the other .mm files; the shared state manages task lifetime.
     target_sources(reaper_uf8 PRIVATE src/macos_http.mm)
