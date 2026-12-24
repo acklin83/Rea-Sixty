@@ -51808,9 +51808,8 @@ custom_action_register_t g_actionWebSettings{
     0, "REASIXTY_WEB_SETTINGS", "Rea-Sixty: Settings (web, in progress)", nullptr,
 };
 int g_cmdWebSettings = 0;
-// The Learn-HUD as a web window (stage 5 of the same plan). In progress: the
-// action is there for everyone and does nothing without ExtState web_wip = 1;
-// the Lua HUD stays the HUD until this one is complete.
+// The Learn-HUD as a web window (stage 5 of the same plan). Its own action
+// opens it; the Lua HUD stays what the HUD key opens until the switch-over.
 custom_action_register_t g_actionWebHud{
     0, "REASIXTY_WEB_HUD", "Rea-Sixty: Learn-HUD (web, in progress)", nullptr,
 };

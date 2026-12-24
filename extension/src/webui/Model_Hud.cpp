@@ -3,8 +3,7 @@
 // scripts/rea_sixty_assignment_hud_imgui.lua.
 //
 // ⇨ NOT YET THE HUD. The action "Rea-Sixty: Learn-HUD (web, in progress)" opens
-// it for a developer (ExtState rea_sixty / web_wip = 1); the script stays what
-// the HUD key and the panel's button open. One of the two is open at a time
+// it; the script stays what the HUD key and the panel's button open. One of the two is open at a time
 // (main.cpp, hudWebTick_).
 //
 // Text for text, condition for condition what the script draws: its tab row,

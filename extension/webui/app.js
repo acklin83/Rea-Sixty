@@ -332,8 +332,15 @@ function showTip(t) {
   tipBox.style.top = (r.bottom + 6 + b.height <= h - 6 ? r.bottom + 6 : Math.max(6, r.top - 6 - b.height)) + 'px';
 }
 function hideTip() { tipShown = null; tipPinned = false; tipBox.style.display = 'none'; }
-document.addEventListener('mouseover', e => { const t = e.target.closest && e.target.closest('.tip'); if (t && !tipPinned) showTip(t); });
-document.addEventListener('mouseout', e => { const t = e.target.closest && e.target.closest('.tip'); if (t && t === tipShown && !tipPinned) hideTip(); });
+// A control of a device's drawing says what it is and what is bound to it the
+// same way, at once: the browser's own tooltip comes after a second or not at
+// all, and in FX Learn that text is the only place on the drawing that names
+// the parameter ("wo sehe ich, was auf der Control zugeordnet ist?", Frank
+// 24.12.2026). The ImGui pane's tooltips came at once too.
+const tipOf = e => e.target.closest && e.target.closest('.tip, .sfc [title], .sfc [data-tip]');
+document.addEventListener('mouseover', e => { const t = tipOf(e); if (t && !tipPinned && t !== tipShown) showTip(t); });
+document.addEventListener('mouseout', e => { const t = tipOf(e); if (t && t === tipShown && !tipPinned && !(e.relatedTarget && t.contains(e.relatedTarget))) hideTip(); });
+document.addEventListener('mousedown', () => { if (tipShown && !tipPinned && !tipShown.classList.contains('tip')) hideTip(); }, true);
 document.addEventListener('click', e => {
   const t = e.target.closest && e.target.closest('.tip');
   if (!t) { if (tipPinned) hideTip(); return; }
@@ -342,8 +349,13 @@ document.addEventListener('click', e => {
   showTip(t); tipPinned = tipShown === t;
 }, true);
 document.addEventListener('keydown', e => { if (e.key === 'Escape' && tipShown) hideTip(); });
-// The mark went with a new state: its bubble goes too.
-setInterval(() => { if (tipShown && !tipShown.isConnected) hideTip(); }, 500);
+// The mark went with a new state: its bubble goes too. A control whose text
+// changed while the pointer was on it (it was bound just now) shows the new one.
+setInterval(() => {
+  if (!tipShown) return;
+  if (!tipShown.isConnected) hideTip();
+  else if (tipShown.hasAttribute('title')) showTip(tipShown);
+}, 300);
 // The lists folded out on the shown pane: a click beside one folds it up.
 let popups = [];
 // Kinds of control drawn by a file of its own (softkeys.js): Kinds[kind] =

@@ -245,10 +245,12 @@ void toggleSettings() { toggleWindow(window::kSettings, "Rea-Sixty", 1240, 860);
 bool settingsOpen() { return g_settingsOpen.load(); }
 
 // 920 x 720: the size the Lua HUD opens at (rea_sixty_assignment_hud_imgui.lua).
+// Its action is "Rea-Sixty: Learn-HUD (web, in progress)": whoever runs that
+// gets the window (Frank 24.12.2026: "Learn-HUD funzt noch nicht, kommt nix";
+// the gate it had, ExtState web_wip, was not set on his machine). The HUD key
+// and Shift+360 still open the Lua HUD until the switch-over.
 void toggleHud()
 {
-    const char* wip = GetExtState ? GetExtState("rea_sixty", "web_wip") : nullptr;
-    if (!wip || *wip != '1') return;
     toggleWindow(window::kHud, "Rea-Sixty Learn-HUD", 920, 720);
 }
 

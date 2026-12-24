@@ -135,7 +135,7 @@ const PageModel* const kModels[] = {
 
 // Panes that are being moved and are not complete yet. Listed only for a
 // developer: ExtState rea_sixty / web_wip = 1. None right now: every pane has
-// moved. (The Learn-HUD's window is gated by the same key, in WebUi.cpp.)
+// moved.
 const PageModel* const kWipModels[] = {
     nullptr,
 };
