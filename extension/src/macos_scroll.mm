@@ -20,15 +20,15 @@ namespace uf8 {
 // modifier keys held. Caller releases. One line per detent and no less: many
 // plug-ins gather the delta up to a line, so half a line turned two detents into
 // one change.
-constexpr int kPixelsPerLine = 10;
+//
+// The unit is LINE, never pixel: a pixel event calls itself a trackpad
+// (hasPreciseScrollingDeltas), and then a detent moves less. JUCE turns a knob
+// half as far, a web view (our own Settings) scrolls 10 pixels instead of 40.
 static CGEventRef newScrollEvent_(int lines)
 {
-    const int pixels = lines * kPixelsPerLine;
     CGEventRef ev = CGEventCreateScrollWheelEvent(
-        nullptr, kCGScrollEventUnitPixel, 1, pixels);
+        nullptr, kCGScrollEventUnitLine, 1, lines);
     if (!ev) return nullptr;
-    // -[NSEvent deltaY] reads this one, in lines (iPlug2 does).
-    CGEventSetDoubleValueField(ev, kCGScrollWheelEventFixedPtDeltaAxis1, lines);
     // An event that never went through the window server carries no time of its
     // own, and JUCE's Slider drops a wheel event whose time equals the last one.
     CGEventSetTimestamp(ev, clock_gettime_nsec_np(CLOCK_UPTIME_RAW));
