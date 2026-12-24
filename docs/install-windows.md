@@ -6,8 +6,12 @@ lives in `user-manual.md` chapter 2.3.
 ## Prerequisites
 - REAPER (recent x64 build)
 - **ReaImGui** from ReaPack — Extensions → ReaPack → Browse packages →
-  ReaImGui → Install. Without it the Settings window stays empty
-  (hardware bindings still work).
+  ReaImGui → Install. The focused-track panel and the mode banner are
+  drawn with it; the Settings window, the Learn-HUD and the hardware work
+  without it.
+- The **Microsoft Edge WebView2 Runtime** for the Settings window and the
+  Learn-HUD. Windows 11 comes with it; where it is missing, Rea-Sixty offers
+  to open Microsoft's download page.
 - UF8 and/or UC1 plugged in
 - **Visual C++ Runtime 2015-2022** (usually present on Win10/11). If
   not: [install vc_redist.x64.exe](https://aka.ms/vs/17/release/vc_redist.x64.exe)
@@ -73,8 +77,11 @@ SSL 360°'s installer — it reinstalls SSLBUS and takes the devices back.
 - **"Rea-Sixty" action doesn't appear in REAPER** — the DLL didn't
   load. Most common: `libusb-1.0.dll` or `hidapi.dll` missing from
   `%APPDATA%\REAPER\UserPlugins\`, or VC++ Runtime missing.
-- **Settings window opens blank** — ReaImGui isn't installed. Install
-  via ReaPack.
+- **Settings window doesn't appear** — the Microsoft Edge WebView2 Runtime
+  is missing. Rea-Sixty asks to open Microsoft's download page; install it
+  and press `360` again.
+- **Focused-track panel or mode banner does not appear** — ReaImGui isn't
+  installed. Install via ReaPack.
 - **Hardware doesn't respond after driver swap** — UF8/UC1 weren't
   re-enumerated. Unplug/replug both devices, then restart REAPER.
 - **SSL 360° also stops working after install** — expected. The

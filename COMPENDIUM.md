@@ -19,7 +19,7 @@ listed under [Discrepancies found](#discrepancies-found).
 Rea-Sixty is a single REAPER extension DLL (`reaper_rea-sixty.dylib/.dll/.so`)
 that talks to three SSL controllers over vendor USB via libusb, replacing SSL
 360. It registers as a `csurf_inst` control surface plus a large set of REAPER
-actions, and renders its own settings UI through ReaImGui.
+actions, and shows its settings and the Learn-HUD in web windows it serves to itself.
 
 ```
                        REAPER host process
@@ -31,10 +31,10 @@ actions, and renders its own settings UI through ReaImGui.
   |    Extended() : CSURF_EXT_SETFXPARAM broadcast hook           |
   |                                                               |
   |  +---------------------------+  +--------------------------+  |
-  |  | onTimerBody_()            |  | MixerWindow (ReaImGui)   |  |
-  |  |  main.cpp:32608           |  |  dockable settings win   |  |
-  |  |  drainInputQueue()        |  |  12-entry left rail      |  |
-  |  |  push* (LED/LCD/meter)    |  |  MixerWindow.cpp:79      |  |
+  |  | onTimerBody_()            |  | webui (src/webui/)       |  |
+  |  |  main.cpp:32608           |  |  settings + Learn-HUD    |  |
+  |  |  drainInputQueue()        |  |  web windows, 13 panes   |  |
+  |  |  push* (LED/LCD/meter)    |  |  WebUi.cpp tick()        |  |
   |  +---------------------------+  +--------------------------+  |
   +-------|--------------|--------------|-------------------------+
           |              |              |
@@ -74,8 +74,10 @@ Data model layers, roughly bottom to top:
 4. **Focus / routing** `FocusedParam` (one global focused parameter shared by
    all three surfaces), `Bindings` (button to action matrix, 3 layers).
 5. **Glue** `main.cpp` for UF8 + UF1, `UC1Surface` for UC1.
-6. **UI** `MixerWindow` (host + rail), `SettingsScreen*`, `ExchangeView`,
-   `ManualView`, `ThemeBridge`.
+6. **UI** `src/webui/` (page server, the two windows, one model per pane, the
+   Learn-HUD), the page itself in `extension/webui/`, and behind the models
+   `SettingsScreen*`, `SettingsRail`, `ExchangeView`, `ManualModel`. See
+   the file index, *extension/src, UI*.
 
 `main.cpp` is 44k lines and is the integration point for nearly everything:
 input drain, all UF1 rendering, all builtins, and roughly 400 `reasixty_*`
@@ -324,7 +326,8 @@ onTimerBody_ sees the dirty flag
    UF8:  pushZonesForVisibleSlots re-renders every strip's value line
    UC1:  UC1Surface::pushFocusedParamReadout_ writes zone 0x03 or 0x05
    UF1:  uf1PaintChannel_ / uf1PaintEqGraph_ repaint the screen
-   HUD:  publishHud_ / publishOverlay* write ExtState for the Lua companions
+   HUD:  publishHud_ builds the Learn-HUD's payloads (read by webui/HudWire.cpp);
+         publishOverlay* write ExtState for the Lua companions
 ```
 
 `FocusedParam.slotIdx` is an **SSL 360 Link linkIdx**, not an array index. That
@@ -349,8 +352,9 @@ open and on bank shift (`g_bankDirty`).
 ### 3.4 FX Learn, mapping a third-party plug-in
 
 ```
-Settings -> FX Learn (SettingsScreen.cpp:18310 drawFxLearn)
-  or the Learn HUD Lua companion via ExtState commands
+Settings -> FX Learn (webui/Model_FxLearn*.cpp through FxLearnBackend*.h,
+                      implemented in SettingsScreen.cpp)
+  or the Learn-HUD (webui/Model_Hud*.cpp through HudBackend.h, hudRunCommand_)
     |
     v
 AutoLearnEngine::suggestSlots / suggestUf8Banks / suggestUf8Strips
@@ -404,9 +408,8 @@ Ordered by how expensive they were.
   `registerBuiltin` lambdas: they run on the input thread.
 - `onTimer` wraps `onTimerBody_` in try/catch (`main.cpp:32584`) because an
   escaping C++ exception is fatal to REAPER's run loop. `Extended` has the same
-  wrapper around `extendedBody_` (`main.cpp:18648`). The exception is rethrown
-  when it came from inside an ImGui frame, because swallowing it there corrupts
-  the ImGui stack.
+  wrapper around `extendedBody_` (`main.cpp:18648`). The exception is logged
+  and swallowed.
 
 **Wire**
 - The `FF 38` / `FF 39` LED pair must traverse the bus as **two separate USB
@@ -525,11 +528,11 @@ Generated headers, all produced by `cmake/embed_factory_bundle.cmake`:
 | `commit_count.h` | git describe, regenerated on **every** build |
 | `factory_bundle.h` | `resources/factory.rea60config` |
 | `input_level_jsfx.h` | `jsfx/rea_sixty_input_level.jsfx` |
-| `inserts_overlay_lua.h`, `assignment_hud_lua.h`, `focused_panel_lua.h`, `mode_banner_lua.h` | `scripts/*.lua` |
+| `inserts_overlay_lua.h`, `focused_panel_lua.h`, `mode_banner_lua.h` | `scripts/*.lua` |
 | `user_manual.h` | `../docs/user-manual.md` |
 | `winusb_inf.h` | `resources/rea_sixty_winusb.inf` (Windows only) |
 
-`SettingsScreen.cpp` and `ManualView.cpp` carry explicit `OBJECT_DEPENDS` on
+`SettingsScreen.cpp` and `ManualModel.cpp` carry explicit `OBJECT_DEPENDS` on
 their generated headers so a fresh version string or manual actually reaches
 the binary.
 
@@ -581,9 +584,9 @@ the separate `acklin83/reaper-scripts` repo.
 **Deliberately unfinished**
 - **Phase 2.6, the on-screen Plug-in Mixer. Not near-term** (Frank,
   2026-08-14). Nothing of it exists in the tree: its `MixerLayout` scaffold was
-  never reachable and was deleted 2026-08-14. `MixerWindow`, the host named for
-  this view, is finished and hosts the Settings rail. Treat the two as separate
-  things: the host is done, the view is unstarted.
+  never reachable and was deleted 2026-08-14. `MixerWindow`, the ImGui host
+  named for this view, held the Settings window until 24.12.2026 and is gone
+  with it.
 - UC1 seven-segment hundreds digit is only partly decoded; values over 99
   render ones and tens correctly and leave the hundreds cells inherited
   (`UC1Protocol.h:252`).
@@ -641,12 +644,12 @@ an edit; see §6.
 | 6 | `UserPluginCatalog.h:11` | "Phase 2.5d-A Step 1, data layer + JSON I/O only. No UI, no FX-Learn dispatch yet" | Full FX-Learn UI, HUD, dispatch, exchange upload. |
 | 7 | `UserPluginCatalog.h:706` version history | narrates v1 through v8 | `kCurrentFormatVersion = 16`. v9 through v16 are squeezed into the trailing comment on the constant line instead of the block. |
 | 8 | `UC1Device.h:4` | "UC1 needs no custom init sequence" | `UC1Device.cpp:19` includes `uc1_init_sequence.inc` and replays it at `UC1Device.cpp:271`. |
-| 9 | `MixerWindow.h:3` and `:12` | "dockable on-screen Plugin Mixer (Phase 2.6)"; "Bodies are stubs until ImGui has been vendored into extension/vendor/imgui/ and icontheme.h has been pulled from upstream" | The **host window** is fully implemented (868 lines) and hosts the 12-entry Settings rail. Two separate errors: the vendored-ImGui plan was abandoned for **ReaImGui via GetFunc** (`vendor/imgui/` does not exist), and the class no longer does what its name says. The Plug-in Mixer *view* itself is genuinely unbuilt, see item 10. |
+| 9 | `MixerWindow.h:3` and `:12` | gone | The file went with the ImGui settings window on 24.12.2026. |
 | 10 · done, deleted | `MixerLayout.h:16` | "Phase 2.6 scaffold; bodies arrive in 2.6b/2.6c" | Accurate about the body. The Plug-in Mixer view is real open backlog, **not near-term** (Frank, 2026-08-14). What the comment omits is that nothing calls `draw` at all, so the scaffold is not even reachable. |
 | 11 | `HttpClient.h:12` | "Only macOS is implemented today; the others return a clear error until built" | All three are implemented (`macos_http.mm`, `win_http.cpp`, `linux_http.cpp`) and built by CMake. `HttpClient.cpp` is the never-taken fallback. |
 | 12 | `StreamDeckBridge.h:36` | "see tests/test_sdbridge.cpp" | That file does not exist. |
 | 13 | `streamdeck/.../plugin.js:6-12` | "WebSocket (Node 22+ global WebSocket)", "manifest.json Nodejs.Version = 24", "No npm dependencies" | `manifest.json` says Version "20", `package.json` depends on `ws`, and lines 19-22 of the same file explain why. Three contradictions in one header. |
-| 14 | `scripts/rea_sixty_assignment_hud_imgui.lua:6` and `rea_sixty_focused_panel_imgui.lua:6` | "SPIKE / parallel variant of rea_sixty_assignment_hud.lua" | The non-imgui originals are gone, and `reasixty_cleanupLegacyLua` (`main.cpp:43388`) actively deletes them from the user's Scripts folder. These are the only version. |
+| 14 | `rea_sixty_focused_panel_imgui.lua:6` | "SPIKE / parallel variant" | The non-imgui original is gone; this is the only version. The Learn-HUD script named beside it went on 24.12.2026, the HUD is a web window. |
 | 15 · done | `docs/protocol-notes-uc1.md:255` | "GR is computed by a bundled JSFX envelope-follower (`rea_sixty_gr_probe.jsfx`)" | README.md line 31 says "No JSFX probe, no sidechain tap." GR comes from `GainReduction_dB` plus the SSL Core impersonator. The JSFX file is orphaned. |
 | 16 | `.local-docs/release-process.md` repo table | source repo at `~/Documents/dev/reaper-uf8` | The working copy is `~/Documents/dev/Rea-Sixty`. The old path does not exist. |
 | 17 | `ColorSync.h` | declares `refresh(const std::function<...>&)` | Does not include `<functional>`; it compiles only through the transitive include in `Protocol.h`/`UF8Device.h`. |
@@ -771,13 +774,13 @@ One line each. Line counts are the current state.
 
 | File | L | Purpose |
 | --- | --- | --- |
-| `MixerWindow.h/.cpp` | 51/868 | ReaImGui host window, dockable, 12-entry left rail with search, font and theme refresh. |
-| `SettingsScreen.h` | 65 | The ten `draw*` pane entry points plus the shared search matcher. |
-| `SettingsScreen.cpp` | 21573 | Bindings, FX Learn, Modes, Favourites, Selection Sets, Parameter Groups, About, all HUD publishers and mutators. |
-| `SettingsScreen_General.cpp` | 1325 | The Devices, Appearance and Behaviour panes only. |
-| `ExchangeView.h/.cpp` | 24/1392 | The mapping-exchange tab: browse, detail, diff, install, publish, sign-in. |
-| `ManualView.h/.cpp` | 34/757 | Focused Markdown renderer for the embedded `docs/user-manual.md`. |
-| `ThemeBridge.h/.cpp` | 73/138 | Three ImGui palettes (Vanilla, Dark, Light) pushed and popped per frame. |
+| `SettingsScreen.h` | 24 | What is left to declare for main.cpp. |
+| `SettingsScreen.cpp` | 20827 | The rules and stores behind the Bindings, FX Learn and Modes panes and the Learn-HUD: the web façades (`webui/*Backend*.h`) are implemented here, as are all HUD publishers and mutators. No drawing. |
+| `SettingsScreen_MidiCc.cpp` | 492 | The MIDI CC layer's editor rules, behind `BindingsBackend_Layers.h`. |
+| `SettingsRail.cpp` | 396 | The rail's thirteen entries and the settings search index. No REAPER or window dependency: the demo and the pane test link it. |
+| `ExchangeView.cpp` | 919 | The mapping exchange behind `ExchangeTypes.h`: list, detail, diff, install, publish, sign-in. |
+| `ManualModel.cpp` | 436 | The embedded `docs/user-manual.md` as chapters and blocks for the Manual pane. |
+| `webui/` | 14825 | The settings window and the Learn-HUD. `LocalPageServer` (127.0.0.1, key in the path, WebSocket), `WebUi.cpp` (the two windows, the tick, one state string for every page), `WebUiWindow_{mac,win,linux}` (WKWebView, WebView2, the browser), `WebUiForm.h` (the kinds a pane is described in), `WebUiPages.cpp` (the pane list, messages), `Model_*.cpp` (one `describe(Form&)` per pane; the page computes nothing), `*Backend*.h` (what a model may ask the extension). |
 
 ### extension, other
 
@@ -787,14 +790,13 @@ One line each. Line counts are the current state.
 | `cmake/embed_factory_bundle.cmake` | Turns any file into a `const char[]` header. |
 | `cmake/write_commit_count.cmake` | git describe into `commit_count.h`, short-circuits on no change. |
 | `jsfx/rea_sixty_input_level.jsfx` | True-input probe for the UC1 input meter. Embedded and auto-deployed. |
-| `scripts/rea_sixty_assignment_hud_imgui.lua` | Learn HUD: surface mockup mirroring the focused plug-in's assignments. 4128 lines. |
 | `scripts/rea_sixty_focused_panel_imgui.lua` | Frameless focused-track panel. |
 | `scripts/rea_sixty_inserts_overlay.lua` | Non-destructive highlight of the active CS/BC instance in the MCP inserts list. |
 | `scripts/rea_sixty_mode_banner.lua` | Transient banner on selection-mode or encoder-mode change. |
 | `resources/factory.rea60config` | Frank's canonical setup, embedded for "reset to factory". |
 | `resources/rea_sixty_winusb.inf` | WinUSB driver INF, embedded and fed to pnputil from Settings. |
 | `resources/surface_maps.json` | Surface control geometry used by the exchange control tables. |
-| `vendor/reaimgui/reaper_imgui_functions.h` | ReaImGui API binding header; the implementation is the user's ReaPack-installed module. |
+| `webui/` (next to `src/`) | The page: `index.html`, `app.js`, `app.css`, the device drawings (`devices.js`), the soft-key matrices, FX Learn and HUD parts, the Archivo font. Embedded at build time (`REASIXTY_WEBUI_HEADERS`). 3091 lines of JS and CSS. |
 | `tools/uf8_color_test.cpp` | Standalone colour-command probe. |
 | `tools/uf8_palette_probe.cpp` | Standalone palette sweep. |
 | `tools/uf8_hid_probe.cpp` | Standalone hidapi report dump. |

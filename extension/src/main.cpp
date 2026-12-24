@@ -2209,11 +2209,12 @@ inline double reasixty_uf1KnobScale(bool fine)
     return g_knobSpeedUf1.load()
          * (fine ? g_fineFactorUf1.load() : 1.0);
 }
-// Settings-window appearance. `g_themeSelection` maps to uf8::Theme
-// (0 = Vanilla / default, 1 = Mixnote). `g_fontScale` maps to font
-// presets (0 = Small 12px, 1 = Normal 14px, 2 = Large 18px). Both
-// live in `rea_sixty` ExtState. Frank 2026-05-22.
-std::atomic<int>          g_themeSelection{0};
+// Settings-window appearance. `g_themeSelection`: 1 = Dark (default), 2 = Light.
+// 0 was the ImGui window's third theme, Vanilla; a setup that still stores it
+// loads as Dark (Frank 24.12.2026). `g_fontScale` maps to font presets
+// (0 = Small 12px, 1 = Normal 14px, 2 = Large 18px). Both live in `rea_sixty`
+// ExtState. Frank 2026-05-22.
+std::atomic<int>          g_themeSelection{1};
 std::atomic<int>          g_fontScale{1};
 // REAPER TCP (arrange-view track panel) scrolls into view whenever a
 // UF8 selection change fires. Independent of the MCP follow because
@@ -6379,7 +6380,7 @@ void loadBrightness()
                                          surfsleep::kMinutesMin, surfsleep::kMinutesMax));
     }
     if (const char* v = GetExtState("rea_sixty", "theme"); v && *v) {
-        g_themeSelection.store(std::atoi(v));
+        g_themeSelection.store(std::atoi(v) == 2 ? 2 : 1);   // 0, the former Vanilla, is Dark
     }
     if (const char* v = GetExtState("rea_sixty", "font_scale"); v && *v) {
         g_fontScale.store(std::atoi(v));
@@ -51780,13 +51781,6 @@ custom_action_register_t g_actionWebStage0{
     0, "REASIXTY_DEBUG_WEB_STAGE0", "Rea-Sixty: Debug: web window test (stage 0)", nullptr,
 };
 int g_cmdWebStage0 = 0;
-// The settings as a web window (webui/WebUi.h), from the time the panes moved
-// over one by one. In the action list, in no release notes; since stage 7 it
-// opens the same window as the 360 key.
-custom_action_register_t g_actionWebSettings{
-    0, "REASIXTY_WEB_SETTINGS", "Rea-Sixty: Settings (web, in progress)", nullptr,
-};
-int g_cmdWebSettings = 0;
 custom_action_register_t g_actionVcaSpillSelected{
     0, "REASIXTY_VCA_SPILL_SELECTED", "Rea-Sixty: VCA spill (selected track)", nullptr,
 };
@@ -52400,7 +52394,6 @@ bool hookCommand2(KbdSectionInfo* /*sec*/, int command,
     if (command == g_cmdBrightnessUp)   { brightnessUp();   return true; }
     if (command == g_cmdMidiInProbe)    { midiInProbeStart_(); return true; }
     if (g_cmdWebStage0 && command == g_cmdWebStage0) { uf8::webspike::toggle(); return true; }
-    if (g_cmdWebSettings && command == g_cmdWebSettings) { uf8::webui::toggleSettings(); return true; }
     if (command == g_cmdBrightnessDown) { brightnessDown(); return true; }
     if (command == g_cmdToggleMixer)    { g_mixerToggleRequest.store(true); return true; }
     if (command == g_cmdRestart)        { g_restartRequest.store(true); return true; }
@@ -62250,7 +62243,6 @@ extern "C" REAPER_PLUGIN_DLL_EXPORT int REAPER_PLUGIN_ENTRYPOINT(
     g_cmdVcaMode           = plugin_register("custom_action", &g_actionVcaMode);
     g_cmdBankFollowsSel    = plugin_register("custom_action", &g_actionBankFollowsSel);
     g_cmdMidiInProbe       = plugin_register("custom_action", &g_actionMidiInProbe);
-    g_cmdWebSettings       = plugin_register("custom_action", &g_actionWebSettings);
     // Its own switch, rea_sixty/web_stage0: dev_probes would also put the UF1
     // screen probe into About on the machine it is set on.
     if (const char* dp = GetExtState("rea_sixty", "web_stage0");

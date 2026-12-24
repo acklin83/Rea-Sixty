@@ -1248,6 +1248,17 @@ int main()
     // on a plain key, so the soft-keys' parts come out under a click and are
     // gone through with it.
     SetExtState("rea_sixty", "debug_bindings_pick", "0:flip", false);
+    // With the settings window shut (the Learn-HUD open alone) no pane is asked
+    // for its state: asking is what makes Bindings pin the surface.
+    {
+        Shell shut;
+        shut.page = "bindings";
+        shut.settings = false;
+        if (uf8::webui::buildState(shut, "mac").find("\"data\":{}") == std::string::npos) {
+            std::printf("FAIL: a pane's state was built with the settings window shut\n");
+            return 1;
+        }
+    }
     Shell sh;
     bool ok = false;
     std::vector<std::string> built;

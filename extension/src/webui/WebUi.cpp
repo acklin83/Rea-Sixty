@@ -156,6 +156,7 @@ void tick()
     // under Linux a browser's).
     g_shell.hud = window::visible(window::kHud) || (g_browser && pageThere(window::kHud));
     g_settingsOpen.store(window::visible(window::kSettings) || (g_browser && pageThere(window::kSettings)));
+    g_shell.settings = g_settingsOpen.load();
     // A field of the page has the keyboard and the window is in front: a key
     // typed there is the page's and must not walk the surface onto its Shift
     // set (main.cpp's keyboard-modifier mirror asks through
@@ -266,6 +267,10 @@ void toggleWindow(int id, const char* title, int width, int height)
         const char* last = GetExtState ? GetExtState("rea_sixty", "settings_last_tab") : nullptr;
         g_shell.page = (en && *en && atoi(en) != 0 && last && paneExists(last)) ? last : "devices";
         g_lastPage_ = g_shell.page;
+        g_shell.settings = true;
+        // In a browser the page says it is there only once it has loaded: count
+        // it as there from now, or its first states would come without the pane.
+        g_seen[window::kSettings] = std::chrono::steady_clock::now();
     } else {
         g_shell.hud = true;
     }

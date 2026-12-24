@@ -60,7 +60,7 @@ function renderRail(sh) {
     a.title = h.crumb;
     a.appendChild(el('div', '', h.label));
     a.appendChild(el('div', '', h.second));
-    if (h.built) a.onclick = () => send({ t: 'page', id: h.pane });
+    if (h.built) a.onclick = () => { wantCard = { pane: h.pane, title: h.group }; send({ t: 'page', id: h.pane }); showWantedCard(); };
     list.appendChild(a);
   }
   if (!sh.hits.length) list.appendChild(el('p', 'none', 'No matches'));
@@ -161,7 +161,6 @@ PAGES.about = () => {
   const kv = el('div', 'kv');
   const line = (k, key) => { const a = el('span', '', k), b = el('span', 'sel-ok'); kv.appendChild(a); kv.appendChild(b); u[key] = b; u[key + 'K'] = a; };
   line('Version:', 'version'); line('Codename:', 'codename'); line('Build:', 'build'); line('REAPER:', 'reaper');
-  { const [k, v] = 'ReaImGui: bundled v0.10 ABI'.split(': '); kv.appendChild(el('span', '', k + ':')); kv.appendChild(el('span', '', v)); }
   cols.appendChild(card('Versions', kv));
 
   u.repo = p('', 'sel-ok path');
@@ -203,7 +202,7 @@ PAGES.about = () => {
 
   cols.appendChild(card('Acknowledgements',
     Object.assign(p('Built without affiliation with Solid State Logic.'), { style: 'margin:0 0 3px' }),
-    Object.assign(p('ReaImGui (cfillion) handles all on-screen rendering.'), { style: 'margin:0 0 3px' }),
+    Object.assign(p('ReaImGui (cfillion) draws the focused-track panel and the mode banner.'), { style: 'margin:0 0 3px' }),
     p('libusb drives the UF8 / UC1 / UF1 vendor-USB endpoints.')));
 
   const show = (e, on) => { e.style.display = on ? '' : 'none'; };
@@ -751,6 +750,18 @@ PAGES.behaviour = () => formPage('behaviour');
 PAGES.devices = () => formPage('devices');
 for (const id of ['bindings', 'fxlearn', 'modes', 'favourites', 'stickypot', 'parametergroups', 'selectionsets', 'exchange']) PAGES[id] = () => formPage(id);
 
+// A search hit that was clicked: the pane it is in and the heading it sits under.
+// Once that pane is drawn the card with that heading is scrolled into view, as
+// the pane of the ImGui window scrolled to the section (a pane without such a
+// heading just opens).
+let wantCard = null;
+function showWantedCard() {
+  if (!wantCard || built !== wantCard.pane || !page) return;
+  const want = wantCard; wantCard = null;
+  if (!want.title) return;
+  const h = [...page.root.querySelectorAll('.card > h3')].find(x => x.firstChild && x.firstChild.textContent === want.title);
+  if (h) h.parentNode.scrollIntoView({ block: 'nearest' });
+}
 function render() {
   const sh = state.shell;
   document.documentElement.dataset.theme = sh.theme;
@@ -776,6 +787,7 @@ function render() {
     if (page) main.appendChild(page.root);
   }
   if (page) page.update(state.data);
+  showWantedCard();
 }
 
 // The columns are dealt again when the window's width or the font changes.

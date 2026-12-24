@@ -20,6 +20,12 @@ struct Shell {
     std::string query;             // the rail's search field
     bool        textFocus = false; // a field of the page has the keyboard
     bool        hud = false;       // the Learn-HUD's window is open: its state rides along
+    // The settings window is open. Without it the shown pane's model is not
+    // asked for its state: asking is what makes a pane work (Bindings pins the
+    // surface to the set being edited and takes presses as picks, FX Learn
+    // follows the focused plug-in, Exchange fetches), and none of that may go
+    // on behind a Learn-HUD that is open alone.
+    bool        settings = true;
 };
 
 // The whole state for the page: the shell (rail, search hits, theme) and the

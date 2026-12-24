@@ -20,8 +20,9 @@ Drop all three into:
 
 ## Prerequisites in REAPER
 - Install **ReaImGui** via ReaPack (Extensions → ReaPack → Browse
-  packages → ReaImGui → Install). Without it, hardware bindings
-  still work but the Settings window stays empty.
+  packages → ReaImGui → Install). The focused-track panel and the mode
+  banner are drawn with it; the Settings window, the Learn-HUD and the
+  hardware work without it.
 - Quit SSL 360° **and the `SSL360Core` background daemon** (Activity
   Monitor → search "SSL360Core" → kill). They claim the UF8/UC1
   vendor-USB interface exclusively.
@@ -66,5 +67,5 @@ CMake's post-build step copies libusb / hidapi next to
   → all three dylibs need to be in UserPlugins together. Missing
   `libusb-1.0.0.dylib` or `libhidapi.0.dylib` next to the main
   dylib will cause the load to fail silently.
-- Settings window stays blank
+- Focused-track panel or mode banner does not appear
   → ReaImGui isn't installed. Install via ReaPack.

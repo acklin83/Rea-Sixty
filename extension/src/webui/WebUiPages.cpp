@@ -19,7 +19,7 @@ namespace uf8 {
 void settingsRailForWeb(void (*row)(const char* label, const char* id, bool separatorBefore, void* user), void* user);
 void settingsSearchForWeb(const char* query,
                           void (*hit)(const char* label, const char* second, const char* crumb, const char* paneId,
-                                      void* user),
+                                      const char* group, void* user),
                           void* user);
 } // namespace uf8
 
@@ -172,7 +172,7 @@ void railRow(const char* label, const char* id, bool separatorBefore, void* user
     o.endObj();
 }
 
-void searchHit(const char* label, const char* second, const char* crumb, const char* paneId, void* user)
+void searchHit(const char* label, const char* second, const char* crumb, const char* paneId, const char* group, void* user)
 {
     auto& o = *static_cast<Json*>(user);
     o.obj();
@@ -180,6 +180,7 @@ void searchHit(const char* label, const char* second, const char* crumb, const c
     o.kv("second", second);
     o.kv("crumb", crumb);
     o.kv("pane", paneId);
+    o.kv("group", group ? group : "");   // the heading it sits under: the page scrolls there
     o.kv("built", modelFor(paneId) != nullptr);
     o.endObj();
 }
@@ -216,8 +217,9 @@ std::string buildState(const Shell& sh, const char* platform)
     o.endArr();
     o.endObj();
     o.key("data");
-    if (const PageModel* m = modelFor(sh.page)) m->state(o);
-    else                                       o.obj().endObj();
+    const PageModel* m = sh.settings ? modelFor(sh.page) : nullptr;
+    if (m) m->state(o);
+    else   o.obj().endObj();
     if (sh.hud) {
         o.key("hud");
         kHudModel.state(o);

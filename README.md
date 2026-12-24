@@ -58,7 +58,7 @@ Public beta. Mac (Apple Silicon **and** Intel), Windows (x64) and Linux (x86_64)
 - **Stream Deck Companion** (optional): a companion plug-in for the Elgato Stream Deck that talks to a TCP bridge inside the extension. Surfaces transport, selection-mode and built-in-action tiles plus a per-track metering tile (peak / GR / combined, with the track's name and colour, an adjustable readout font size, hardware-matching track-name abbreviation that can be switched off for the full name, and a name that can sit at the top of the key and wrap onto a second line, because the bottom of a key is unreadable on an angled deck). Shipped as a ready-to-install `.streamDeckPlugin` on the [Releases page](https://github.com/acklin83/Rea-Sixty/releases/latest); see [`streamdeck/README.md`](streamdeck/README.md).
 - **Bitfocus Companion module** (optional, community-supported): the same bridge also drives a native [Bitfocus Companion](https://bitfocus.io/companion) module (actions, variables, feedbacks, a graphical meter bar, presets) so you can control Rea-Sixty from Companion without the Elgato app. The bridge is loopback-only by default but can be opened to the LAN (ExtState `rea_sixty/sd_bridge_bind = lan`) so Companion on another machine can reach REAPER. Source in [`companion/`](companion/).
 - **Mapping Exchange**: share and install plug-in mappings (UC1 / UF8 / UC1+UF8) from inside REAPER (the Exchange tab in the Settings window) or on the web at [reasixty.com](https://reasixty.com). Browse by plug-in with a coverage figure and a "works for me" vote, read each mapping as a control-to-parameter table (or compare two side by side), and publish your own with one click from the FX-Learn Share dialog. Sign in with a passkey or a magic link; everything is CC0; mappings only, never `.rea60config` setup bundles.
-- **Themed Settings window** rendered through [ReaImGui](https://github.com/cfillion/reaimgui) (REAPER's own ImGui binding, installed alongside Rea-Sixty via ReaPack), docked or floating, with three palettes of its own: Vanilla, Dark and Light. (It does not read REAPER's theme; `GetThemeColor` appears nowhere in the extension.) Settings for a surface this computer has never had attached are hidden (v0.5.4), search included, so a one-surface rig is not asked to scroll past the other two; unplugging a surface changes nothing, since the filter remembers rather than checks. The full user manual is baked into the build and readable in the **Manual** tab, so it never lags the installed version.
+- **Settings window** of its own, a web view the extension serves to itself (WKWebView on macOS, WebView2 on Windows, the browser on Linux), with two themes, Dark and Light. (It does not read REAPER's theme; `GetThemeColor` appears nowhere in the extension.) The focused-track panel and the mode banner are drawn through [ReaImGui](https://github.com/cfillion/reaimgui), installed alongside Rea-Sixty via ReaPack. Settings for a surface this computer has never had attached are hidden (v0.5.4), search included, so a one-surface rig is not asked to scroll past the other two; unplugging a surface changes nothing, since the filter remembers rather than checks. The full user manual is baked into the build and readable in the **Manual** tab, so it never lags the installed version.
 
 ## Why this exists
 
@@ -74,15 +74,14 @@ captures/             Reference .pcap captures (most gitignored, large binary bl
 analysis/             Python parsers / diffing tools for USB captures (pyshark)
 extension/            The C++ REAPER extension
   src/                Protocol, Palette, UF8Device, UC1Device, UF1Device, ColorSync, Bindings,
-                      MixerWindow, MixerLayout, ThemeBridge, SettingsScreen,
+                      MixerLayout, SettingsScreen, SettingsRail, webui/ (the settings
+                      window and the Learn-HUD: page server, windows, pane models),
                       PluginMap, FocusedParam, HidDevice, …
   tools/              Standalone CLI probes (libusb-only, no REAPER): color test, palette
                       probe, HID probe
   tests/              Pure-logic unit tests (frame bytes, checksum, palette, CSI import)
-  vendor/             reaper_imgui_functions.h (the ReaImGui API binding
-                      header, so we call ReaImGui via REAPER's GetFunc; the
-                      actual ImGui implementation lives in the user's
-                      ReaPack-installed reaper_imgui*.so/.dll/.dylib)
+  webui/              The page of the settings window and the Learn-HUD (HTML, CSS, JS),
+                      embedded into the extension at build time
   CMakeLists.txt      FetchContent for reaper-sdk + WDL, pkg-config for libusb
 ```
 

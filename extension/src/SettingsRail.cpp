@@ -378,7 +378,7 @@ void settingsRailForWeb(void (*row)(const char* label, const char* id, bool sepa
 // the matcher are the result list's own.
 void settingsSearchForWeb(const char* query,
                           void (*hit)(const char* label, const char* second, const char* crumb, const char* paneId,
-                                      void* user),
+                                      const char* group, void* user),
                           void* user)
 {
     // The additive matcher every settings search field uses (SearchMatch.h).
@@ -390,7 +390,7 @@ void settingsSearchForWeb(const char* query,
         const std::string crumb = searchBreadcrumb(s, /*withGroup*/ true);
         if (!uf8::search::allTokensCI(toks, crumb)) continue;
         const std::string second = searchParentTrail(s);
-        hit(s.label, second.c_str(), crumb.c_str(), railIdFor(s.section), user);
+        hit(s.label, second.c_str(), crumb.c_str(), railIdFor(s.section), s.group, user);
     }
 }
 

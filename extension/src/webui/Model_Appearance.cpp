@@ -1,9 +1,8 @@
 // The Appearance pane of the web settings window. Control for control the ImGui
 // pane (SettingsScreen::drawAppearance), in its order and with its conditions.
 //
-// ⇨ ONE DIFFERENCE, DECIDED (Frank 23.12.2026): the web window has Dark and Light,
-// no Vanilla. A setup still on Vanilla shows as Dark here and stays Vanilla until
-// one of the two is picked.
+// ⇨ Two themes, Dark and Light (Frank 23. and 24.12.2026). The ImGui window's
+// third, Vanilla (stored as 0), loads as Dark: main.cpp, where "theme" is read.
 #include "WebUiForm.h"
 
 #include "reaper_plugin.h"
@@ -120,7 +119,6 @@ void describe(Form& f)
     }
 
     f.section("Theme");
-    // The web window's two themes; the ImGui window's third, Vanilla, shows as Dark.
     f.radio("theme", "", reasixty_theme() == 2 ? 1 : 0, {"Dark", "Light"}, [](int v) { reasixty_setTheme(v == 1 ? 2 : 1); });
 
     f.section("Font Size");

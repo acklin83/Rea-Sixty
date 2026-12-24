@@ -72,7 +72,16 @@ source package (`apt-get source`), including Ubuntu's patches.
   existing release after the fact? The URLs in `index.xml` do not change. The
   libusb version per old release can be read from the local `dist/stage-*`
   folders.
-- ReaImGui: only the generated API header `vendor/reaimgui/reaper_imgui_functions.h`
-  is compiled in. Its licence terms are not checked yet.
+- ReaImGui: nothing of it is compiled in any more. The generated API header
+  `vendor/reaimgui/reaper_imgui_functions.h` went with the ImGui settings window
+  on 24.12.2026; the two companion scripts that draw with ReaImGui call the
+  user's installed module.
+- New with the web windows (24.12.2026), both to be covered when this plan is built:
+  - **Archivo** (typeface, SIL Open Font License). Compiled in twice: `extension/webui/archivo.woff2`
+    for the settings window and the Learn-HUD, `extension/scripts/fonts/*.ttf` for the two companion
+    scripts, which write the files and `OFL-Archivo.txt` next to them. The licence text is in both folders.
+  - **Microsoft WebView2 SDK** (Windows only): the static loader `WebView2LoaderStatic.lib` is linked in
+    (`orc_webview2` in `extension/CMakeLists.txt`, NuGet package `Microsoft.Web.WebView2`). Its
+    redistribution terms are not read yet.
 - Linux links libstdc++ and libgcc statically (`extension/CMakeLists.txt:574`).
   Whether the GCC Runtime Library Exception leaves any obligation is not checked yet.
