@@ -11,7 +11,8 @@ const send = o => { if (ws && ws.readyState === 1) ws.send(JSON.stringify(o)); }
 // Whose window this page is in: the settings window, or the Learn-HUD's ("hud").
 // The extension sends one state to every page; each takes its part.
 const VIEW = new URLSearchParams(location.search).get('view') === 'hud' ? 'hud' : 'settings';
-if (VIEW === 'hud') document.body.classList.add('hudview');
+// In a browser (Linux) the page's title is the window's: the script's own title.
+if (VIEW === 'hud') { document.body.classList.add('hudview'); document.title = 'Rea-Sixty Learn-HUD'; }
 function connect() {
   ws = new WebSocket(location.origin.replace(/^http/, 'ws') + location.pathname + 'ws');
   ws.onopen = () => { send({ t: 'hello' }); send({ t: 'alive', view: VIEW }); fieldHasKeys = null; syncFocus(); };

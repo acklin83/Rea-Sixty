@@ -192,3 +192,33 @@ BAUPLAN section 7 lists "WebView2 in REAPER's process" as not measured; stage 0
 was never run under Windows. The web window has been seen in REAPER on the Mac
 only at stage 1 and under Linux at every stage. Making it the default settings
 window before Windows is measured would go against the plan's own gate.
+
+## Stage 5: the Learn-HUD as a web window (`16017204`), behind `web_wip`
+
+The whole HUD in a window of its own: the four tabs, the list and the drawing
+view, the parameter drawer, EXT FUNCS, AutoLearn, Touch to Learn, the banners,
+every menu and dialog of the script. It reads what `publishHud_` publishes for
+the Lua HUD (`webui/HudWire.cpp`) and acts through the script's own commands:
+the `hud_cmd` chain is one function now (`hudRunCommand_`, a pure move), which
+the Lua bridge and the web HUD both call. One HUD at a time: the window stops
+the script, the script starting closes the window. The Lua HUD stays the HUD.
+
+Checked on the StoerPC (build `16017204`, real backend): the action opens the
+HUD in its own window; without a mapped plug-in it says "No Channel Strip
+plug-in — click a control, then wiggle a parameter to create a map"; with a
+track carrying ReaComp and a map it shows the name and "LPF Ratio" (bound in
+the settings window before); the drawer lists the 24 parameters with where each
+is bound; a parameter picked in the drawer and a click on HPF binds it, with
+real clicks; the right-click menu has the script's entries; "Unbind" takes the
+binding away again.
+
+The switch prepared for stage 7 (`411199f7`), checked there too: with
+`web_default=1` "Open / Close Rea-Sixty Settings" opens the web window and no
+ImGui window; with 0 it opens the ImGui window.
+
+Not checked: the UF8 and UF1 tabs and the drawing view against the real
+backend, Touch to Learn, AutoLearn, the curve editor, the handover between the
+Lua HUD and the window, hardware, Mac, Windows.
+
+The list of what the commit that makes the web HUD the HUD has to change is in
+the helper's report, kept in `docs/web-hud-switch-over.md`.
