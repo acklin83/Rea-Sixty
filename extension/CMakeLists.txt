@@ -415,7 +415,7 @@ set(REASIXTY_WEBUI_PANES
     src/webui/WebUiPages.cpp
     # The rail's table and the search index the shell lists hits from.
     src/SettingsRail.cpp
-    # The manual parsed and its search: the ImGui Manual pane's and the web page's.
+    # The manual parsed and its search, for the web page's Manual pane.
     src/ManualModel.cpp
     src/webui/Model_About.cpp
     src/webui/Model_Manual.cpp
@@ -485,7 +485,6 @@ add_library(reaper_uf8 MODULE
     src/UC1Surface.cpp
     src/ColorSync.cpp
     src/MidiBridge.cpp
-    src/ManualView.cpp
     src/KnobFeelPresets.cpp
     # Build identity, own TU so commit_count.h does not rebuild main.cpp
     src/BuildId.cpp
@@ -725,9 +724,9 @@ add_dependencies(reaper_uf8 reasixty_user_manual_gen)
 add_dependencies(reaper_uf8 reasixty_webui_gen)
 set_source_files_properties(src/webui/WebUi.cpp
     PROPERTIES OBJECT_DEPENDS "${REASIXTY_WEBUI_HEADERS}")
-# Recompile the manual renderer whenever the embedded header changes so a
+# Recompile the manual's model whenever the embedded header changes so a
 # fresh docs/user-manual.md propagates into the binary.
-set_source_files_properties(src/ManualView.cpp
+set_source_files_properties(src/ManualModel.cpp
     PROPERTIES OBJECT_DEPENDS ${REASIXTY_USER_MANUAL_HEADER})
 if(WIN32)
     add_dependencies(reaper_uf8 reasixty_winusb_inf_gen)
