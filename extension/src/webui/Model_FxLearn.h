@@ -99,16 +99,16 @@ void fxlKeys(Form& f, const std::string& id, bool listening, bool enter, const s
 
 // ── Controls the Form has no kind for, drawn by webui/fxlearn.js ──
 
-// A button that can be off (shown, not to press), lit (it waits for
-// something) and that says more while the pointer rests on it.
 // "Use plug-in names and colours": one wording, in FX Learn and the Learn-HUD.
 inline constexpr const char* kPluginNamesLabel = "Use plug-in names and colours";
 inline constexpr const char* kPluginNamesHelp =
-    "In UF8 Plug-in Mode the strips show what the plug-in says about its\n"
-    "own channels. TRAPS hands over the name and colour of every channel.\n"
-    "Any other plug-in shows its parameter names as they are right now,\n"
-    "so a plug-in that renames its parameters is followed.\n"
+    "In UF8 Plug-in Mode the strips show the plug-in's own parameter names\n"
+    "as they are right now, so a plug-in that renames them is followed.\n"
+    "A plug-in that hands over channel names and colours shows those.\n"
     "A name or colour you set yourself always wins.";
+
+// A button that can be off (shown, not to press), lit (it waits for
+// something) and that says more while the pointer rests on it.
 void fxlButton(Form& f, const std::string& id, const std::string& label, const std::function<void()>& press, bool same = false,
                const std::string& hover = {}, bool enabled = true, bool lit = false);
 
