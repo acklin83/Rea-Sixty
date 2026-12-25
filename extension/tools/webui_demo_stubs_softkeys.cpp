@@ -488,7 +488,7 @@ void openOnce()
     const size_t colon = want.find(':');
     if (colon != std::string::npos) {
         setDevice(std::atoi(want.c_str()));
-        pick(want.substr(colon + 1));
+        pick(want.substr(colon + 1));   // "0:" opens with nothing picked
     } else {
         pick(shown().device == 2 ? "uf1_display_soft_2" : "top_soft_3");
     }

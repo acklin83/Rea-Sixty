@@ -45,12 +45,14 @@ class Form {
     // stand side by side, each as wide as its weight says (3 beside 2).
     void section(const char* title, const char* help = nullptr, bool wide = false, int weight = 0)
     {
+        wellUsed_ = wellUsed_ || well_;
         if (!out_) return;
         item("section").kv("title", title).kv("help", help ? help : "").kv("wide", wide).kv("weight", weight).kv("in", well_).endObj();
     }
     // The sections named between the two stand in the device drawn before them
     // (webui/devices.js, its well), where that drawing has the room for it.
     void wellBegin() { well_ = true; }
+    bool wellEmpty() const { return !wellUsed_; }   // no section was named in it
     void wellEnd() { well_ = false; }
     // The pane's tabs, in its heading. A tab that is `off` is listed and cannot
     // be opened (its part of the pane has not moved yet).
@@ -443,6 +445,7 @@ class Form {
     const Msg* msg_  = nullptr;
     bool       done_ = false;
     bool       nextSame_ = false;   // sameLine() was called for the next control
+    bool wellUsed_ = false;
     bool well_ = false;       // the sections named now stand in the device's drawing
 };
 

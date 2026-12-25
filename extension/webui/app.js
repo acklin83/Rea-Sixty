@@ -316,12 +316,23 @@ const tipMark = text => {
 };
 let tipShown = null, tipPinned = false;
 const tipBox = el('div', 'tipbox');
+// The help texts are written with their lines broken by hand, for a window of
+// another width. A break inside a sentence goes, so the bubble breaks where its
+// own width ends; one after a sentence, before a list's entry or an empty line stays.
+const flowing = text => text.split('\n').reduce((out, line) => {
+  const last = out.length ? out[out.length - 1] : '';
+  const inside = last.trim() && line.trim() && !/[.:!?]["')]*\s*$/.test(last) && !/^\s*([-+\u2022]\s|\d+[.)]\s)/.test(line)
+    && (/^\s*[a-z(\u2014]/.test(line) || last.length >= 45);
+  if (inside) out[out.length - 1] = last.trimEnd() + ' ' + line.trimStart(); else out.push(line);
+  return out;
+}, []).join('\n');
 function showTip(t) {
   // A mark made elsewhere may carry a plain title: taken over, so the browser shows none of its own.
   if (t.hasAttribute('title')) { t.dataset.tip = t.getAttribute('title'); t.removeAttribute('title'); }
   if (!t.dataset.tip) { hideTip(); return; }
   tipShown = t;
-  tipBox.textContent = t.dataset.tip;
+  // What a drawing's control says is a list, one line per binding: only a "?" is prose.
+  tipBox.textContent = t.classList.contains('tip') ? flowing(t.dataset.tip) : t.dataset.tip;
   if (!tipBox.isConnected) document.body.appendChild(tipBox);
   tipBox.style.display = 'block';
   // Measured at the window's left edge, where nothing narrows it; then under the

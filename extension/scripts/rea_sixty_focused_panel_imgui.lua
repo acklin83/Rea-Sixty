@@ -1175,9 +1175,15 @@ local function drawContent()
       reaper.ImGui_SetCursorPosX(ctx, baseX + math.floor((availW - rw) * 0.5))
     end
     reaper.ImGui_BeginGroup(ctx)
+    -- CS and BC are plain text, every other block is a list or a button with a
+    -- frame around its text. Sharing a row, the text goes on the framed text's
+    -- line instead of the row's top edge (Frank 25.12.2026).
+    local framed = false
+    for _, id in ipairs(row) do framed = framed or (id ~= "cs" and id ~= "bc") end
     for bi, id in ipairs(row) do
       local b = blocks[id]
       if bi > 1 then reaper.ImGui_SameLine(ctx, 0, sc(14)) end
+      if framed then reaper.ImGui_AlignTextToFramePadding(ctx) end
       reaper.ImGui_PushID(ctx, id)
       if arrange then
         button("\xE2\xA0\xBF")        -- ⠿ drag grip (not in Archivo: system font)

@@ -198,7 +198,9 @@
 .sfc.learn .dv .pd.sc .cb{display:block;width:88%;height:calc(34*var(--u));border-radius:calc(4*var(--u));background:rgba(64,64,64,.5);cursor:pointer}
 .sfc.learn .dv .pd.sc .cb:hover{filter:brightness(1.25)}
 /* UF1: the soft-keys' texts along the top of the large display, the V-Pots' along the bottom */
-.sfc.learn .dv .pd.big .r4{color:var(--fg);gap:calc(6*var(--u));padding:0 calc(8*var(--u))}
+/* Parameter names are longer than soft-key labels: smaller and a little narrower, so more of one fits */
+.sfc.learn .dv .pd.big .r4{color:var(--fg);gap:calc(6*var(--u));padding:0 calc(8*var(--u));font-stretch:86%;
+  font-size:max(min(9px,calc(9*var(--m))),calc(16*var(--u)))}
 .sfc.learn .dv .pd.big .r4.pots{align-self:end;border-top:1px solid var(--bd);padding-top:calc(12*var(--u))}
 .sfc.learn .dv .pd.big .r4 span.un{color:var(--faint);font-weight:400}
 .sfc.learn .dv .pd.big .r4 span.inh{color:var(--dim);font-weight:400;font-style:italic}

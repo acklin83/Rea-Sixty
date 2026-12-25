@@ -21,3 +21,5 @@ Asked for and approved by Frank on pictures (`.local-docs/gui-facelift/platz-202
   BANK keys only ever showed, nothing had to move.
 
 Not tested: in REAPER, with surfaces connected, on Windows and Linux.
+
+Follow-up the same day (Frank's four points): parameter names on the UF1 drawing smaller and narrower; a "?" text loses the line breaks made by hand (`flowing` in app.js); the editor's place is there with nothing picked too (`Form::wellEmpty`); in the focused-track panel CS and BC stand on the lists' text line.

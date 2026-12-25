@@ -143,6 +143,12 @@ void describe(Form& f)
     if (f.done()) return;
     bindingsJogEditor(f);
     if (f.done()) return;
+    // Nothing picked yet: the editor's place is there all the same, so the
+    // drawing does not change with the first click (Frank 25.12.2026).
+    if (f.wellEmpty() && !ccLayer && v.device != 1) {
+        f.section("", nullptr, /*wide*/ true);
+        f.note("Click a key or an encoder to edit its binding.");
+    }
     f.wellEnd();
 
     // The row at the bottom: the UC1's bindings as a file, or the layer's.
