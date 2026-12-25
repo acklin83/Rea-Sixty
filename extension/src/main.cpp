@@ -2217,6 +2217,9 @@ inline double reasixty_uf1KnobScale(bool fine)
 // ExtState. Frank 2026-05-22.
 std::atomic<int>          g_themeSelection{1};
 std::atomic<int>          g_fontScale{1};
+// The web windows' accent colour, 0xRRGGBB, -1 = the page's own yellow.
+// ExtState "accent" holds it as six hex digits, empty for the yellow.
+std::atomic<int>          g_accent{-1};
 // REAPER TCP (arrange-view track panel) scrolls into view whenever a
 // UF8 selection change fires. Independent of the MCP follow because
 // the TCP and MCP are separate scroll surfaces in REAPER. Default off.
@@ -6385,6 +6388,11 @@ void loadBrightness()
     }
     if (const char* v = GetExtState("rea_sixty", "font_scale"); v && *v) {
         g_fontScale.store(std::atoi(v));
+    }
+    if (const char* v = GetExtState("rea_sixty", "accent"); v && *v) {
+        char* end = nullptr;
+        const long rgb = std::strtol(v, &end, 16);
+        if (end && !*end && rgb >= 0 && rgb <= 0xFFFFFF) g_accent.store(static_cast<int>(rgb));
     }
     if (const char* v = GetExtState("rea_sixty", "tcp_follows_selection"); v && *v) {
         g_tcpFollowsSelection.store(std::atoi(v) != 0);
@@ -56287,6 +56295,14 @@ void reasixty_setTheme(int t)
     char buf[16];
     snprintf(buf, sizeof(buf), "%d", t);
     SetExtState("rea_sixty", "theme", buf, true);
+}
+int  reasixty_accent()                { return g_accent.load(); }
+void reasixty_setAccent(int rgb)
+{
+    g_accent.store(rgb < 0 ? -1 : rgb & 0xFFFFFF);
+    char buf[16] = "";
+    if (rgb >= 0) snprintf(buf, sizeof(buf), "%06X", static_cast<unsigned>(rgb & 0xFFFFFF));
+    SetExtState("rea_sixty", "accent", buf, true);
 }
 int  reasixty_fontScale()             { return g_fontScale.load(); }
 void reasixty_setFontScale(int s)

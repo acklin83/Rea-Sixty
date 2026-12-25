@@ -127,18 +127,23 @@ void describe(Form& f)
     }
 
     // The rows that switch the surface's view or mode, then the editor for the
-    // picked control: a key's, or the jog wheel's page.
+    // picked control: a key's, or the jog wheel's page. They stand in the
+    // device's drawing, the UF8's soft-key matrix under it (Frank 25.12.2026).
+    f.wellBegin();
     bindingsModeRows(f);
+    f.wellEnd();
     if (f.done()) return;
     // The soft-key matrix and the editor of a soft-key or of its bank.
     bindingsSoftKeys(f);
     if (f.done()) return;
 
     // The editor for the picked control.
+    f.wellBegin();
     bindingsEditor(f);
     if (f.done()) return;
     bindingsJogEditor(f);
     if (f.done()) return;
+    f.wellEnd();
 
     // The row at the bottom: the UC1's bindings as a file, or the layer's.
     f.section("", nullptr, /*wide*/ true);

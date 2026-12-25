@@ -143,6 +143,7 @@ constexpr SearchEntry kSearchIndex[] = {
                                                kSecAppearance, "Surface display" },
     { "Long track-name handling",              kSecAppearance, "Surface display" },
     { "Theme",                                 kSecAppearance, "Theme" },
+    { "Accent colour",                         kSecAppearance, "Theme" },
     { "Font Size",                             kSecAppearance, "Font Size" },
     { "Spelling",                              kSecAppearance, "Spelling" },
     { "Reopen on last tab viewed",             kSecAppearance, "Settings window" },

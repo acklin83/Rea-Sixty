@@ -21,6 +21,7 @@
 // in a window of its own: hudPane() goes through it tab by tab, in both views
 // and from every start its stand-ins have (tools/webui_demo_stubs_hud.cpp).
 #include "JsonTree.h"
+#include "webui/Accent.h"
 #include "webui/WebUiPages.h"
 
 #include "reaper_plugin.h"
@@ -1296,6 +1297,25 @@ int main()
             std::printf("  FAIL json: a string that is not UTF-8 went into the state as it is\n");
             ++g_bad;
         }
+    }
+    // Whatever accent is picked, the writing on it and the accent as writing can
+    // be read in both themes, and the yellow it comes with is left as it is.
+    for (int i = 0; i < 9 * 9 * 9; ++i) {
+        auto part = [](int n) { return n * 255 / 8; };
+        const int rgb = part(i / 81) << 16 | part(i / 9 % 9) << 8 | part(i % 9);
+        for (const bool light : {false, true}) {
+            using uf8::webui::accentContrast;
+            const auto a = uf8::webui::accentFor(rgb, light);
+            if (accentContrast(a.on, rgb) < 4.5 || accentContrast(a.ink, light ? 0xF1F2F4 : 0x24262C) < 4.5
+                || accentContrast(a.inkDark, 0x24262C) < 4.5) {
+                std::printf("  FAIL accent %06X (%s): cannot be read\n", rgb, light ? "light" : "dark");
+                ++g_bad;
+            }
+        }
+    }
+    if (uf8::webui::accentFor(uf8::webui::kAccentDefault, false).ink != uf8::webui::kAccentDefault) {
+        std::printf("  FAIL accent: the yellow is changed on the dark theme\n");
+        ++g_bad;
     }
     if (g_bad) {
         std::printf("FAILED: %d\n", g_bad);

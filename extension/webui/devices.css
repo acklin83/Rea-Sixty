@@ -47,6 +47,9 @@
 .sfc .dv.uf8d{--mw:900}
 .sfc .dv.uf1d{--mw:470;max-width:600px;margin:0 auto}
 .sfc .dv.uc1c{--mw:480;max-width:720px;margin:0 auto}
+/* Only the part that is learned onto: the smallest type keeps its proportion to the photo */
+.sfc .dv.uf8d.crop{--mw:672}
+.sfc .dv.uf1d.crop{--mw:248;max-width:520px}
 .sfc .dv .at{position:absolute;transform:translate(-50%,-50%);display:grid;place-items:center;width:max-content}
 /* Panel, printed circle, printed line */
 .sfc .dv .rc{position:absolute;border-radius:calc(12*var(--u));background:var(--in);border:1px solid var(--bd)}
@@ -86,7 +89,7 @@
   box-shadow:0 calc(6*var(--u)) calc(12*var(--u)) rgba(0,0,0,.5)}
 
 /* Displays. A display of the hardware is dark in the light theme too. */
-.sfc .dv .pd{--bd:#30333a;--fg:#f1f2f4;--dim:#989da8;--faint:#6c717b;--acc-ink:#f2c94c;
+.sfc .dv .pd{--bd:#30333a;--fg:#f1f2f4;--dim:#989da8;--faint:#6c717b;--acc-ink:var(--acc-lcd);
   position:absolute;background:#07080a;border:1px solid var(--bd);border-radius:calc(7*var(--u));
   display:grid;place-items:center;text-align:center;overflow:hidden;
   font-size:max(min(8px,calc(8*var(--m))),calc(15*var(--u)));color:var(--dim)}
@@ -117,6 +120,26 @@
    ("Foot Switches ein bisschen eingeklemmt", Frank 24.12.2026). */
 .sfc .dvt{display:flex;flex-wrap:wrap;align-items:center;gap:10px;margin:14px 0 12px}
 .sfc .dvl{color:var(--dim)}
+
+/* ── The editor in the device (devices.js, well) ───────────────────────────── */
+.sfc .dvb{position:relative}
+.sfc .selt{display:none}
+.sfc .well:empty{display:none}
+.sfc .well{display:flex;flex-direction:column;gap:12px;min-width:0;margin-top:14px}
+.sfc .well .cols{gap:22px}
+/* Its parts are no cards of their own: a heading with a line under it, and what follows */
+.sfc .well .card{padding:0;border:0;border-radius:0;background:none;box-shadow:none}
+.sfc .well .card.wide:not(:last-child){padding-bottom:9px;border-bottom:1px solid var(--bd2)}
+.sfc .well .card.wide>h3:last-child{margin:0}
+/* UF8: over the V-Pots and faders, SEL and the foot switches on the lower edge */
+.sfc.has-uf8.filled:not(.narrow) .lo{visibility:hidden}
+.sfc.has-uf8.filled:not(.narrow) .well{position:absolute;left:12.94%;width:74.44%;top:25.6%;height:64.4%;margin:0;padding:10px 12px;overflow-y:auto}
+.sfc.has-uf8.filled:not(.narrow) .dvt{position:absolute;left:12.94%;width:74.44%;top:91.2%;height:8.6%;margin:0;flex-wrap:nowrap;justify-content:center}
+.sfc.has-uf8.filled:not(.narrow) .selt{display:block;margin-right:10px}
+/* UF1: to the right of the drawing */
+.sfc.has-uf1.filled:not(.narrow){display:flex;gap:26px;align-items:flex-start}
+.sfc.has-uf1.filled:not(.narrow) .dvb{flex:0 0 min(46%,600px)}
+.sfc.has-uf1.filled:not(.narrow) .well{flex:1 1 0;margin-top:4px}
 /* UC1: what each encoder can be bound to, under the panel */
 .sfc .dve{display:grid;grid-template-columns:1fr 1fr;gap:14px;max-width:720px;margin:12px auto 0}
 .sfc .dve .kt{font-size:10.5px;font-weight:600;letter-spacing:.06em;color:var(--dim);text-align:center;margin:0 0 4px}

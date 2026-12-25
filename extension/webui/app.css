@@ -1,18 +1,19 @@
 /* Rea-Sixty's web settings: direction "B · Studio" (Frank 23.12.2026). Neutral
-   dark with depth, groups as cards, ONE accent (yellow). Green only for
+   dark with depth, groups as cards, ONE accent (yellow, or the user's: --acc,
+   Appearance). --warn stays yellow whatever the accent is. Green only for
    "connected / bound", red only for what deletes. Dark and Light. */
 @font-face{font-family:Archivo;font-weight:100 900;font-stretch:62% 125%;src:url(archivo.woff2) format('woff2')}
 :root{
   --bg1:#191a1d;--bg2:#131417;--c1:#24262c;--c2:#1e2025;--bd:#30333a;--bd2:#26282e;
   --fg:#f1f2f4;--dim:#989da8;--faint:#6c717b;--in:#101114;--bt1:#33363e;--bt2:#2a2d34;--bt-bd:#3d4049;--hov:#202227;
-  --acc:#f2c94c;--acc-fg:#1a1500;--acc-ink:#f2c94c;--ok:#62e07a;--dng:#ff7a6c;--menu:#2b2e35;
+  --acc:#f2c94c;--acc-fg:#1a1500;--acc-ink:#f2c94c;--acc-lcd:#f2c94c;--warn:#f2c94c;--ok:#62e07a;--dng:#ff7a6c;--menu:#2b2e35;
   --sh:0 8px 18px rgba(0,0,0,.35),inset 0 1px 0 rgba(255,255,255,.05);
   color-scheme:dark;
 }
 [data-theme=light]{
   --bg1:#eceef1;--bg2:#e2e4e8;--c1:#fafafb;--c2:#f1f2f4;--bd:#cdd1d8;--bd2:#d6d9df;
   --fg:#17181b;--dim:#555a64;--faint:#8a8f99;--in:#ffffff;--bt1:#ffffff;--bt2:#eceef1;--bt-bd:#c3c7cf;--hov:#dcdfe4;
-  --acc:#f2c94c;--acc-fg:#1a1500;--acc-ink:#8a6500;--ok:#1f9a3b;--dng:#c93a2c;--menu:#ffffff;
+  --acc:#f2c94c;--acc-fg:#1a1500;--acc-ink:#8a6500;--warn:#8a6500;--ok:#1f9a3b;--dng:#c93a2c;--menu:#ffffff;
   --sh:0 6px 14px rgba(30,35,45,.12),inset 0 1px 0 rgba(255,255,255,.8);
   color-scheme:light;
 }
@@ -156,7 +157,7 @@ table.tbl{border-collapse:collapse;margin:8px 0}
 .mlist{max-height:320px;overflow-y:auto;padding:0 6px}
 .mlist .fl{min-height:24px}
 .menu.rt{left:auto;right:0}
-.warn{color:var(--acc-ink)}
+.warn{color:var(--warn)}
 /* A list to choose from that is a popup: its button looks like a list's field */
 .pop.fld{flex:1 1 120px;min-width:0;display:block}
 .pop.fld>.sel{display:block;width:100%;max-width:none;text-align:left;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;cursor:pointer}
@@ -179,7 +180,7 @@ table.tbl{border-collapse:collapse;margin:8px 0}
 .card:not(.wide) .tbl td:first-child{white-space:nowrap}
 .card:not(.wide) .tbl td:last-child,.card:not(.wide) .tbl th:last-child{padding-right:0}
 .card:not(.wide) .tbl .sel{width:100%;max-width:none}
-.dot.try{background:var(--acc)}
+.dot.try{background:var(--warn)}
 .dot.bad{background:var(--dng)}
 .fl.live{color:var(--ok)}
 .fl.live .dot{background:var(--ok)}
@@ -214,7 +215,7 @@ button.sw.pl{width:52px}
 .mbody .hit{color:var(--acc-ink);font-weight:600}
 .mbody table.mt{width:100%;margin:8px 0 12px}
 .mbody .mt th,.mbody .mt td{white-space:normal;vertical-align:top;padding:5px 14px 5px 0;font-size:13px}
-.tone3{color:var(--acc-ink)}
+.tone3{color:var(--warn)}
 /* Text that is pressed: a line of a list, a heading that sorts */
 .lnk{color:var(--fg);font-weight:600;text-align:left;padding:2px 0}
 .lnk:hover{color:var(--acc-ink)}

@@ -46,8 +46,12 @@ class Form {
     void section(const char* title, const char* help = nullptr, bool wide = false, int weight = 0)
     {
         if (!out_) return;
-        item("section").kv("title", title).kv("help", help ? help : "").kv("wide", wide).kv("weight", weight).endObj();
+        item("section").kv("title", title).kv("help", help ? help : "").kv("wide", wide).kv("weight", weight).kv("in", well_).endObj();
     }
+    // The sections named between the two stand in the device drawn before them
+    // (webui/devices.js, its well), where that drawing has the room for it.
+    void wellBegin() { well_ = true; }
+    void wellEnd() { well_ = false; }
     // The pane's tabs, in its heading. A tab that is `off` is listed and cannot
     // be opened (its part of the pane has not moved yet).
     void tabs(const char* id, int v, const std::vector<Option>& names, const std::function<void(int)>& set)
@@ -439,6 +443,7 @@ class Form {
     const Msg* msg_  = nullptr;
     bool       done_ = false;
     bool       nextSame_ = false;   // sameLine() was called for the next control
+    bool well_ = false;       // the sections named now stand in the device's drawing
 };
 
 // A pane that is a Form: its model is these two lines.

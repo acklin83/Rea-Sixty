@@ -475,13 +475,14 @@ void describe(Form& f)
         fxLearnSurfaceWide(f, v.mockup, k, surfaceUi);
         if (f.done()) return;
         // The surface with the GR calibration under it, and the parameter list
-        // beside them.
-        f.section("", nullptr, false, /*weight*/ 5);
+        // beside them. The UF8's eight strips take a little more of the width.
+        const bool strips = v.mockup == 1;
+        f.section("", nullptr, false, /*weight*/ strips ? 2 : 5);
         fxLearnSurfaceColumn(f, v.mockup, k, surfaceUi);
         if (f.done()) return;
         grCal(f, k);
         if (f.done()) return;
-        f.section("", nullptr, false, /*weight*/ 3);
+        f.section("", nullptr, false, /*weight*/ strips ? 1 : 3);
         paramList(f, k);
         if (f.done()) return;
         fxLearnSurfaceFloating(f, v.mockup, k, surfaceUi);

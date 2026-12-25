@@ -975,12 +975,6 @@ void fxLearnSurfaceWide(Form& f, int device, const std::string& p, FxlSurfaceUi&
     if (device == 0) {
         f.section("", nullptr, /*wide*/ true);
         uc1LayerRow(f, p, ui);
-    } else if (device == 1) {
-        f.section("", nullptr, /*wide*/ true);
-        uf8Row(f, p, ui);
-        if (f.done()) return;
-        const bw::Surface s = bw::surface();
-        drawing(f, p, ui, s);
     }
 }
 
@@ -997,6 +991,11 @@ void fxLearnSurfaceColumn(Form& f, int device, const std::string& p, FxlSurfaceU
         offFace(f, p);
         if (f.done()) return;
         extFuncs(f, p);
+    } else if (device == 1) {
+        uf8Row(f, p, ui);
+        if (f.done()) return;
+        const bw::Surface s = bw::surface();
+        drawing(f, p, ui, s);
     } else if (device == 2) {
         const bw::Uf1Row r = bw::uf1Row();
         uf1Pages(f, p, r);

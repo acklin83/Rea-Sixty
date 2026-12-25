@@ -3,6 +3,7 @@
 //
 // ⇨ Two themes, Dark and Light (Frank 23. and 24.12.2026). The ImGui window's
 // third, Vanilla (stored as 0), loads as Dark: main.cpp, where "theme" is read.
+#include "Accent.h"
 #include "WebUiForm.h"
 
 #include "reaper_plugin.h"
@@ -45,6 +46,8 @@ int         reasixty_trackNameMode();
 void        reasixty_setTrackNameMode(int mode);
 int         reasixty_theme();
 void        reasixty_setTheme(int t);
+int         reasixty_accent();          // 0xRRGGBB, -1 = the yellow
+void        reasixty_setAccent(int rgb);
 int         reasixty_fontScale();
 void        reasixty_setFontScale(int s);
 int         reasixty_uiSpelling();
@@ -120,6 +123,11 @@ void describe(Form& f)
 
     f.section("Theme");
     f.radio("theme", "", reasixty_theme() == 2 ? 1 : 0, {"Dark", "Light"}, [](int v) { reasixty_setTheme(v == 1 ? 2 : 1); });
+    // The accent of the settings window and the Learn-HUD (Frank 25.12.2026).
+    const int accent = reasixty_accent();
+    f.color("accent", reasixty_sp("Accent colour", "Accent color"), accent < 0 ? kAccentDefault : accent,
+            [](int v) { reasixty_setAccent(v == kAccentDefault ? -1 : v); });
+    if (accent >= 0) f.button("accentreset", "Reset", [] { reasixty_setAccent(-1); }, /*same*/ true);
 
     f.section("Font Size");
     f.radio("font", "", reasixty_fontScale(), {"Small", "Normal", "Large"}, [](int v) { reasixty_setFontScale(v); });

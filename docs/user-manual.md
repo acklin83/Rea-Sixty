@@ -1386,6 +1386,8 @@ Two themes:
 
 The theme applies to the Settings window and the Learn-HUD, the drawings of the three surfaces included. A setup that was on the former third theme, Vanilla, shows as Dark.
 
+**Accent colour**, in the same group, is the colour of everything switched on or picked in the two windows, yellow until you change it. Click the swatch and choose any colour. The writing on it turns black or white, whichever is easier to read. **Reset** goes back to yellow. Warnings stay yellow with every accent, and the colours on the surfaces themselves are not affected.
+
 ### Font Size
 
 Three steps: **Small** / **Normal** / **Large**. The setting scales everything in the Settings window and in the Learn-HUD together, the drawings of the surfaces included, so a layout keeps its proportions at every size.
@@ -1478,7 +1480,7 @@ The three FX-Learn modifier-layer switches used to sit here. They now live in *F
 
 ## Bindings pane
 
-Top of the pane: a tab bar with **UF8**, **UC1** and **UF1**, each showing its hardware as a drawing. Click a key or an encoder to select it; its editor opens below the drawing. What cannot carry a binding takes no click: on the UF8 the V-Pots, faders and displays and the SOLO and CUT keys, on the UF1 the fader, the two displays, SOLO, CUT, MODE and SCRUB. The UC1 tab shows the UC1's centre section, where its bindable controls are.
+Top of the pane: a tab bar with **UF8**, **UC1** and **UF1**, each showing its hardware as a drawing. Click a key or an encoder to select it. Its editor opens in the drawing on the UF8, over the V-Pots and faders, and beside the drawing on the UF1; on the UC1 it opens below. The UF8's soft-keys and displays stay in view above the editor, and a long editor scrolls inside its own field. The eight SEL keys share one binding: while the editor covers them, click **SEL** next to the foot switches. In a very narrow window the editor moves below the drawing. What cannot carry a binding takes no click: on the UF8 the V-Pots, faders and displays and the SOLO and CUT keys, on the UF1 the fader, the two displays, SOLO, CUT, MODE and SCRUB. The UC1 tab shows the UC1's centre section, where its bindable controls are.
 
 **The eight top soft-keys show their LED colour** in the drawing, as a line along the key's lower edge, so a bank you coloured reads as that bank at a glance. It is the *active* colour, the one the key shows when it is lit, and it follows the Plain / Shift switch, because a key can be one colour on Plain and another on Shift. White is left alone: it is the factory colour on every key nobody has touched, and eight white lines would say nothing. A **dynamic** bank is not coloured at all, for the same reason its labels are not shown: its colours come from the focused track, and this panel has no track.
 
@@ -1872,7 +1874,7 @@ Top bar:
 Editor body — depends on the domain:
 
 - **CS / BC domain:** the drawing of the UC1. Click a control and it listens: move the parameter in the plug-in, or click it in the parameter list beside the drawing. A parameter can also be dragged from that list onto a control. The list has a **Filter** field and names, behind each parameter, the control it already sits on.
-- **UF8 only:** the drawing of the UF8. Drag a parameter onto a strip slot (V-Pot, top soft-key, etc.) — the slot is the drop target, and an empty one says so: *unmapped — drag a param here or click to listen*. **Unbind all**, next to the fader bank buttons, empties the UF8 layer of the map on both fader banks: bindings, labels and colours. The layer stays on.
+- **UF8 only:** the UF8's eight strips, with the parameter list on the right. The keys to the left and right of the strips take no parameter and are not drawn; **Fader Bank 1** / **Fader Bank 2** above the drawing switch the bank. Drag a parameter onto a strip slot (V-Pot, top soft-key, etc.) — the slot is the drop target, and an empty one says so: *unmapped — drag a param here or click to listen*. **Unbind all**, next to the fader bank buttons, empties the UF8 layer of the map on both fader banks: bindings, labels and colours. The layer stays on.
 
 **Moving a binding.** A mapped control drags onto another control of its kind: knob onto knob and button onto button on the UC1, V-Pot onto V-Pot on the UF8, V-Pot onto V-Pot and soft-key onto soft-key on the UF1. The two swap, everything included (parameter, label, colours, knob travel, push cycle), so dropping on an empty control is a move. Hold Cmd (Alt on Windows and Linux) as you let go to copy instead. To reach another page, bank or layer, rest the dragged control on its button for a moment (UF1 page, UF8 top soft-key or fader bank, UC1 layer) and it opens there. A parameter the list shows as already mapped still drags onto a second control.
 
@@ -1908,6 +1910,8 @@ Right-clicking a mapped control on the UF8 / UC1 / UF1 schematic opens per-contr
 A map can carry a **UF1 layer** of its own, next to the UC1 one. The `UF1 layer`
 switch turns it on and the `Mockup:` row swaps the drawing between the UC1
 and the UF1, so you lay parameters onto whichever surface you are editing.
+Of the UF1 it shows what takes a parameter: the four soft-keys, the display and
+the four V-Pots.
 
 Leave the UF1 layer **off** and the UF1 fills itself from the UC1 mapping — one
 map, both surfaces, nothing to maintain twice. Turn it on when the UF1 should

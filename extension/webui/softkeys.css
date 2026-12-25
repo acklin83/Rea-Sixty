@@ -52,3 +52,9 @@
 .skm:not(.u1m) th:first-child{width:170px}
 .skm:not(.u1m) th:last-child{width:124px;padding-right:0}
 .skm:not(.u1m) th,.skm:not(.u1m) td.bc{min-width:0;white-space:normal;line-height:1.2;overflow-wrap:anywhere}
+/* The UF1's banks beside its drawing (devices.js, well): ten columns in half the
+   width, so their type is the narrow one. Where even that has no room the table
+   scrolls sideways rather than break a name. */
+.well .skm.u1m{table-layout:fixed;width:100%;min-width:500px;font-size:.92em}
+.well .skm.u1m th:first-child{width:116px}
+.well .skm.u1m th,.well .skm.u1m td.bc{min-width:0;padding:4px 1px;white-space:normal;line-height:1.15;overflow-wrap:break-word;letter-spacing:0;font-stretch:64%}

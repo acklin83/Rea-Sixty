@@ -9,7 +9,7 @@
 //    LED: bound is bright, empty is pale, never a coloured ring.
 // ⛔ The page computes nothing: update(data) only shows what the extension sent.
 //
-//   window.Surface.make(dev, handlers) -> { root, foot, update(data) }
+//   window.Surface.make(dev, handlers) -> { root, foot, well, settle(), update(data) }
 //     dev:      'uf8' | 'uc1' | 'uf1'
 //     handlers: { pick(slot), menu(slot, kind), drop(from, to, mods) }
 //               left click; right click (kind 'key' or 'knob': a dial has its
@@ -19,6 +19,12 @@
 //     foot:     UF8 and UF1 only (null for the UC1): the line "FOOT SWITCHES" with
 //               its two tiles. It sits in root, under the drawing; the page may
 //               move it elsewhere (it keeps its look and its tiles keep working).
+//     well:     UF8 and UF1 only: where the page puts the editor of the picked
+//               control, so it is in sight with the device (Frank 25.12.2026). On
+//               the UF8 it covers the V-Pots and faders, which cannot be bound
+//               here; SEL, which can, is then a tile beside the foot switches.
+//               On the UF1 it stands to the right. Empty: the whole drawing.
+//     settle(): after the well was filled, emptied or the width changed
 //     update:   applies the state; touches only what changed
 //
 // A slot is the name of the control's BASE ButtonId, as uf8::bindings::toName
@@ -158,14 +164,20 @@
 
   // ── What a drawing is made of. All numbers are photo pixels. ────────────────
   // reg(node, kind, slot, o) is told about every key and dial.
-  function drawer(W, H, reg) {
+  // crop: the part of the photo that is drawn ({ x, y, w, h }); what is placed
+  // outside of it is left out.
+  function drawer(W, H, reg, crop) {
+    const X0 = crop ? crop.x : 0, Y0 = crop ? crop.y : 0;
+    if (crop) { W = crop.w; H = crop.h; }
     const pc = (v, t) => (v / t * 100).toFixed(3) + '%';
     const u = n => 'calc(' + n + '*var(--u))';
     // A type size of s photo pixels, not smaller than min CSS pixels (devices.css, --m).
     const fs = (min, s) => 'max(min(' + min + 'px,calc(' + min + '*var(--m))),' + u(s) + ')';
     const items = [];
     const put = (node, x, y, w, h) => {
-      node.style.left = pc(x, W); node.style.top = pc(y, H);
+      if (crop && (x < X0 || y < Y0 || x > X0 + W || y > Y0 + H)) return node;
+      node.style.left = pc(x - X0, W); node.style.top = pc(y - Y0, H);
+      node._x = x; node._y = y;
       if (w != null) node.style.width = pc(w, W);
       if (h != null) node.style.height = pc(h, H);
       items.push(node);
@@ -421,9 +433,13 @@
     ky(1010, 1013, null); lb(1074, 1013, 'SOLO CLEAR'); ky(1010, 1075, null, 'cs', 48); lb(1010, 1113, 'SOLO'); ky(1093, 1077, null, 'cs', 48); lb(1093, 1113, 'CUT'); ky(1195, 1077, null, 'cs', 48); lb(1195, 1114, 'FINE');
   }
 
+  // learn: the part of the device a plug-in can be learned onto. FX Learn draws
+  // only that: the UF8's eight strips (what is beside them takes no parameter,
+  // and the fader banks are buttons over the drawing), the UF1's soft-keys,
+  // display and four V-Pots (Frank 25.12.2026).
   const DEV = {
-    uf8: { W: 1600, H: 962, cls: 'uf8d', draw: uf8 },
-    uf1: { W: 1100, H: 1421, cls: 'uf1d', draw: uf1 },
+    uf8: { W: 1600, H: 962, cls: 'uf8d', draw: uf8, learn: { x: 205, y: 5, w: 1195, h: 865 } },
+    uf1: { W: 1100, H: 1421, cls: 'uf1d', draw: uf1, learn: { x: 412, y: 25, w: 580, h: 550 } },
     uc1: { W: 640, H: 292, cls: 'uc1c', draw: uc1 }
   };
   // Learn mode draws the same UF8 and UF1, and the whole UC1.
@@ -604,19 +620,24 @@
     const tile = (label, slot) => { const b = el('button', 'kb big', label); b.type = 'button'; reg(b, 'key', slot, {}); return b; };
 
     const lcd = { uf8: [], soft: [], pots: [], bank: null, small: null, seg: null, lines: [] };
-    const D = drawer(spec.W, spec.H, reg);
+    const crop = learn && opts.crop && spec.learn || null;
+    const D = drawer(spec.W, spec.H, reg, crop);
     if (learn) { D.learn = true; D.part = (node, kind, o) => reg(node, kind, null, o); }
     else D.grabs = grabs;
     spec.draw(D, lcd);
-    const root = el('div', 'sfc dvx' + (learn ? ' learn' : '')), dv = el('div', 'dv ' + spec.cls);
+    const root = el('div', 'sfc dvx' + (learn ? ' learn' : '')), dv = el('div', 'dv ' + spec.cls + (crop ? ' crop' : ''));
     if (learn) { root.dataset.dev = dev; root._learn = { handlers, tiles: {}, drag: {}, copyMod: 'meta', dwell: 450 }; }
-    dv.style.setProperty('--w', spec.W);
-    dv.style.aspectRatio = spec.W + ' / ' + spec.H;
+    dv.style.setProperty('--w', crop ? crop.w : spec.W);
+    dv.style.aspectRatio = crop ? crop.w + ' / ' + crop.h : spec.W + ' / ' + spec.H;
     D.items.forEach(n => dv.appendChild(n));
-    root.appendChild(dv);
+    // The drawing and what is laid over it. The well is beside the drawing in the
+    // page's tree, not in it: the drawing is a size container, and a list folded
+    // out inside one could not leave it.
+    const box = el('div', 'dvb');
+    box.appendChild(dv); root.appendChild(box);
 
     // Controls the photo does not show. Learn mode has none of them.
-    let foot = null;
+    let foot = null, well = null;
     if (learn) {
       // Nothing under the drawing.
     } else if (dev === 'uc1') {
@@ -632,11 +653,24 @@
       root.appendChild(enc);
     } else {
       foot = el('div', 'sfc dvt');
+      // SEL while the well covers the eight on the strips.
+      if (dev === 'uf8') { const t = tile('SEL', 'uf8_select'), w = el('span', 'selt'); w.appendChild(t); foot.appendChild(w); }
       foot.appendChild(el('span', 'dvl', 'FOOT SWITCHES'));
       foot.appendChild(tile('FOOT 1', dev === 'uf8' ? 'foot_1' : 'uf1_foot_1'));
       foot.appendChild(tile('FOOT 2', dev === 'uf8' ? 'foot_2' : 'uf1_foot_2'));
-      root.appendChild(foot);
+      box.appendChild(foot);
+      root.classList.add('has-' + dev);
+      well = el('div', 'well');
+      (dev === 'uf8' ? box : root).appendChild(well);
+      // What the well covers: the strips under their displays.
+      if (dev === 'uf8') for (const n of D.items) if (n._x > 205 && n._x < 1400 && n._y >= 236) n.classList.add('lo');
     }
+    // Too narrow to share the drawing's room: the editor goes under it.
+    const settle = () => {
+      if (!well) return;
+      root.classList.toggle('filled', well.childElementCount > 0);
+      root.classList.toggle('narrow', root.clientWidth < (dev === 'uf8' ? 640 : 600));
+    };
 
     // One element's look from its tile's state. Class names are the drawing's:
     // cur = the editor is on it, e / un = empty (key / dial), act = live,
@@ -757,7 +791,7 @@
       }
     }
     update(null);
-    return { root, foot, update };
+    return { root, foot, well, settle, update };
   }
 
   window.Surface = { make, slots: SLOTS, learnAt };

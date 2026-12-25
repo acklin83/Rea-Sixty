@@ -97,7 +97,8 @@ function flow(root, cards, fresh) {
   // Up to three columns, or as many as the pane asks for (root.dataset.most). A
   // pane that asks for fewer has wide content (tables): its columns need more room.
   const most = +root.dataset.most || 3;
-  const n = Math.max(1, Math.min(most, Math.floor((root.clientWidth + 12) / (most < 3 ? 452 : 312))));
+  const need = +root.dataset.need || (most < 3 ? 452 : 312);
+  const n = Math.max(1, Math.min(most, Math.floor((root.clientWidth + 12) / need)));
   const key = n + ':' + visible.map(c => cards.indexOf(c)).join(',');
   if (root.dataset.flow === key && !fresh) return;
   root.dataset.flow = key;
@@ -115,6 +116,8 @@ function flow(root, cards, fresh) {
       cols = null;
       if (n < 2) { root.appendChild(c); continue; }
       if (!band) { band = el('div', 'cols'); root.appendChild(band); }
+      // More of them than there is room for: the last column takes the rest.
+      if (band.childElementCount >= n) { band.lastChild.appendChild(c); continue; }
       const col = el('div', 'col'); col.style.flex = c.dataset.w + ' 1 0'; col.appendChild(c); band.appendChild(col);
       continue;
     }
@@ -374,6 +377,7 @@ document.addEventListener('contextmenu', e => { ctxAt = { x: e.clientX, y: e.cli
 function placePop(menu, list) {
   menu.classList.remove('rt', 'up');
   if (list) list.style.maxHeight = '';
+  if (menu.closest('.well')) { placeOver(menu, list); return; }
   const w = document.documentElement.clientWidth, h = document.documentElement.clientHeight;
   const r = menu.getBoundingClientRect();
   if (r.right > w - 8) menu.classList.add('rt');
@@ -383,6 +387,23 @@ function placePop(menu, list) {
   if (above > below) menu.classList.add('up');
   const room = Math.max(above, below);
   if (list && r.height > room) list.style.maxHeight = Math.max(96, list.clientHeight - (r.height - room)) + 'px';
+}
+// The same for a list in a device's well, which scrolls and would cut it off: it
+// stands over the page instead, where its button is.
+function placeOver(menu, list) {
+  const w = document.documentElement.clientWidth, h = document.documentElement.clientHeight;
+  const s = menu.style, b = menu.parentElement.getBoundingClientRect();
+  s.position = 'fixed'; s.right = s.bottom = 'auto'; s.top = '0'; s.left = '100px';
+  // What a pixel of the style is on the page: the Font Size zooms the page.
+  const k = menu.getBoundingClientRect().left / 100 || 1;
+  // Its least width is a share of what it stands in, which is the window now: the button's is meant.
+  if (menu.parentElement.classList.contains('fld')) s.minWidth = b.width / k + 'px';
+  const below = h - 8 - b.bottom - 4, above = b.top - 8 - 4;
+  let r = menu.getBoundingClientRect();
+  const up = r.height > below && above > below, room = up ? above : below;
+  if (list && r.height > room) { list.style.maxHeight = Math.max(96, list.clientHeight - (r.height - room) / k) + 'px'; r = menu.getBoundingClientRect(); }
+  s.left = Math.max(8, Math.min(b.left, w - 8 - r.width)) / k + 'px';
+  s.top = (up ? b.top - 4 - r.height : b.bottom + 4) / k + 'px';
 }
 // Keeps what is fixed at (x, y) inside the window.
 function placeAt(n, x, y) {
@@ -395,6 +416,19 @@ function formPage(pageId) {
   const root = el('div', 'pg');
   const set = (id, v) => send({ t: 'set', page: pageId, id, v });
   let shape = '', cards = [], parts = [], focusNew = null;
+  // The device's drawing of a pane that has an editor in it, and that editor's cards.
+  let device = null, inside = [];
+  let wellWas = null;
+  const wellHead = list => list.map(c => { const h = c.querySelector('h3'); return h ? h.textContent : ''; }).join('|');
+  const deal = fresh => {
+    flow(root, cards, fresh);
+    if (!device || !device.well) return;
+    // Its width is only known once it says it is filled, so it is filled first.
+    if (inside.length && !device.well.childElementCount) device.well.append(...inside);
+    device.settle();
+    Object.assign(device.well.dataset, { most: 2, need: 312, deal: root.dataset.deal + ':well' });
+    flow(device.well, inside, fresh);
+  };
   // Not null while the pane records a key (the form's keyCapture): its id.
   let capture = null;
   const onKey = e => {
@@ -485,6 +519,9 @@ function formPage(pageId) {
         drop: (from, to, mods) => send({ t: 'act', page: pageId, id: it.id, v: 'drop:' + from + ':' + to + ':' + mods }),
       });
       line.classList.add('surf'); line.appendChild(s.root);
+      device = s;
+      // A list folded out in the well stays at its button.
+      if (s.well) s.well.addEventListener('scroll', () => { for (const p of popups) if (p.open && p.place) p.place(); });
       update = d => s.update(d);
     } else if (it.k === 'cells') {
       // A row of cells one of which is picked (a CC page's controls, its colours).
@@ -654,7 +691,8 @@ function formPage(pageId) {
     root,
     head,
     get cards() { return cards; },
-    reflow() { flow(root, cards, true); },
+    reflow() { deal(true); },
+    resize() { deal(false); },
     update(d) {
       const form = d.form || [];
       const scroller = $('main'), scrolled = scroller ? scroller.scrollTop : 0;
@@ -676,6 +714,10 @@ function formPage(pageId) {
         if (ae && ae.dataset && ae.dataset.fid && root.contains(ae)) keep = { id: ae.dataset.fid, v: ae.value, a: ae.selectionStart, b: ae.selectionEnd };
         focusNew = null; capture = null;
         shape = now; cards = []; parts = []; popups = [];
+        // The editor in the device keeps its place while it is the same control's.
+        const was = device && device.well ? { h: wellHead(inside), top: device.well.scrollTop } : null;
+        device = null; inside = [];
+        wellWas = was;
         // `host`: where the next line goes, the card, a table's cell or a list
         // folded out. `last`: the line before, for a control that shares it.
         let card = null, host = null, last = null, table = null, tr = null, tableHost = null;
@@ -686,7 +728,7 @@ function formPage(pageId) {
             card = el('div', 'card' + (it.wide ? ' wide' : ''));
             if (it.weight) card.dataset.w = it.weight;
             if (it.title) { const h = el('h3', '', it.title); if (it.help) h.appendChild(tipMark(it.help)); card.appendChild(h); }
-            cards.push(card); parts.push(null); host = card; last = null; table = tr = null;
+            (it.in && device && device.well ? inside : cards).push(card); parts.push(null); host = card; last = null; table = tr = null;
             continue;
           }
           if (it.k === 'tabs' || it.k === 'cols') { parts.push(null); continue; }
@@ -729,7 +771,9 @@ function formPage(pageId) {
         delete root.dataset.flow;
       }
       form.forEach((it, i) => { if (parts[i]) parts[i].update(it); });
-      flow(root, cards);
+      deal(false);
+      if (wellWas && device && device.well && wellHead(inside) === wellWas.h) device.well.scrollTop = wellWas.top;
+      wellWas = null;
       // The pane stays where it was scrolled to: making the elements anew
       // empties it for a moment, and the browser would let go of the place.
       if (scroller && scroller.scrollTop !== scrolled) scroller.scrollTop = scrolled;
@@ -777,9 +821,21 @@ function containerUnits() {
   box.remove();
   document.documentElement.style.setProperty('--cq', got > 0 ? (1000 / got).toFixed(5) : '1');
 }
+// The accent colour picked in Appearance, and what goes with it (webui/Accent.h).
+// Without one the style sheet's own yellow stands.
+let accentKey = '';
+function accent(a) {
+  const key = a ? [a.c, a.on, a.ink, a.dark].join() : '';
+  if (key === accentKey) return;
+  accentKey = key;
+  const s = document.documentElement.style, hex = c => '#' + c.toString(16).padStart(6, '0');
+  for (const [name, c] of [['--acc', 'c'], ['--acc-fg', 'on'], ['--acc-ink', 'ink'], ['--acc-lcd', 'dark']])
+    if (a) s.setProperty(name, hex(a[c])); else s.removeProperty(name);
+}
 function render() {
   const sh = state.shell;
   document.documentElement.dataset.theme = sh.theme;
+  accent(sh.accent);
   // Appearance, Font Size: the ImGui window draws 12, 14 or 18 px; the page scales alike.
   const zoom = [12 / 14, 1, 18 / 14][sh.font] || 1;
   if (zoom !== zoomed) { zoomed = zoom; document.body.style.zoom = zoom; containerUnits(); }
@@ -807,7 +863,7 @@ function render() {
 }
 
 // The columns are dealt again when the window's width or the font changes.
-window.addEventListener('resize', () => { if (page && page.cards) flow(page.root, page.cards); });
+window.addEventListener('resize', () => { if (page && page.resize) page.resize(); else if (page && page.cards) flow(page.root, page.cards); });
 if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => { if (page && page.reflow) page.reflow(); });
 
 connect();

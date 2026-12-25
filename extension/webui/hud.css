@@ -119,7 +119,7 @@ body.hudview .card.hud-drawer .inp{height:24px;margin:4px 0 2px}
 .hud-ar .g{flex:none;font-size:.9em;color:var(--dim)}
 .hud-ar .c{flex:none;min-width:30px;text-align:right;font-size:.9em;font-variant-numeric:tabular-nums}
 .hud-ar .c.lv2{color:var(--ok)}
-.hud-ar .c.lv1{color:var(--acc-ink)}
+.hud-ar .c.lv1{color:var(--warn)}
 .hud-ar.u{padding-left:28px;color:var(--faint)}
 button.hud-ar:hover{background:var(--hov)}
 .hud-al .miss{margin:5px 10px 3px!important;padding-top:5px;border-top:1px solid var(--bd);color:var(--faint);font-size:.92em}

@@ -502,15 +502,6 @@ void uf1Editor(Form& f)
     if (!e.shown) return;
     const std::string p = "u1:";
 
-    f.section("Soft-Key Banks", nullptr, /*wide*/ true);
-    f.custom("u1matrix", "u1matrix", [&e](Json& o) { writeUf1Matrix(o, e.matrix); }, takeUf1Matrix);
-    if (f.done()) return;
-    bankMenu(f, bw::kBanksUf1);
-    if (f.done()) return;
-    bankDialogs(f, bw::kBanksUf1);
-    if (f.done()) return;
-    if (!e.matrix.notice.empty()) f.note(e.matrix.notice);
-
     // What the bank is called on the UF1's time field, and whether it computes its keys.
     f.section("", nullptr, /*wide*/ true);
     if (e.previewShown) {
@@ -536,10 +527,23 @@ void uf1Editor(Form& f)
     f.popupEnd();
     if (f.done()) return;
     dynSettings(f, e.dyn, p);
-    if (f.done() || !e.keyShown) return;
+    if (f.done()) return;
 
-    f.section(e.header.c_str(), nullptr, /*wide*/ true);
-    keyEditor(f, e.key, keyPrefix("u1:", e.key.slot.addr), /*uf1*/ true);
+    if (e.keyShown) {
+        f.section(e.header.c_str(), nullptr, /*wide*/ true);
+        keyEditor(f, e.key, keyPrefix("u1:", e.key.slot.addr), /*uf1*/ true);
+        if (f.done()) return;
+    }
+
+    // The banks last: beside the UF1 there is the height for them too.
+    f.section("Soft-Key Banks", nullptr, /*wide*/ true);
+    f.custom("u1matrix", "u1matrix", [&e](Json& o) { writeUf1Matrix(o, e.matrix); }, takeUf1Matrix);
+    if (f.done()) return;
+    bankMenu(f, bw::kBanksUf1);
+    if (f.done()) return;
+    bankDialogs(f, bw::kBanksUf1);
+    if (f.done()) return;
+    if (!e.matrix.notice.empty()) f.note(e.matrix.notice);
 }
 
 } // namespace
@@ -551,13 +555,16 @@ void bindingsSoftKeys(Form& f)
     // Each of these is there for its own kind of control and for no other: the
     // UF8's matrix with a soft-key or a bank key picked, then the editor of
     // whichever it is; the UF1's matrix and editor with a display soft-key.
+    // The UF8's matrix stands under the device, all the rest in its drawing.
     setMatrix(f);
     if (f.done()) return;
+    f.wellBegin();
     softKeyEditor(f);
     if (f.done()) return;
     bankCellEditor(f);
     if (f.done()) return;
     uf1Editor(f);
+    f.wellEnd();
 }
 
 } // namespace uf8::webui

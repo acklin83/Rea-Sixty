@@ -104,6 +104,14 @@ DEMO_BOOL(selFollowsColor, setSelFollowsColor, true)
 DEMO_BOOL(routingNameInColourBar, setRoutingNameInColourBar, true)
 DEMO_INT(trackNameMode, setTrackNameMode, 1)
 DEMO_INT(theme, setTheme, 1)
+// accent=RRGGBB: the accent colour from the start.
+static int g_accent = -2;
+int reasixty_accent()
+{
+    if (g_accent == -2) { const char* v = demoGetExtState("rea_sixty", "accent"); g_accent = v && *v ? static_cast<int>(std::strtol(v, nullptr, 16)) : -1; }
+    return g_accent;
+}
+void reasixty_setAccent(int v) { g_accent = v; }
 // font_scale=0|1|2: Small, Normal, Large from the start (the pages must be looked at in all three).
 static int g_fontScale = -1;
 int reasixty_fontScale()

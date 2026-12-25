@@ -1,5 +1,6 @@
 #include "WebUiPages.h"
 
+#include "Accent.h"
 #include "../JsonTree.h"
 
 #include "reaper_plugin.h"
@@ -13,6 +14,7 @@
 // main.cpp: 0 Vanilla, 1 Dark, 2 Light.
 int reasixty_theme();
 int reasixty_fontScale();
+int reasixty_accent();
 
 namespace uf8 {
 // SettingsRail.cpp: the rail's table and the search index.
@@ -207,6 +209,11 @@ std::string buildState(const Shell& sh, const char* platform)
     o.kv("platform", platform);
     o.kv("theme", reasixty_theme() == 2 ? "light" : "dark");
     o.kv("font", reasixty_fontScale());   // 0 small, 1 normal, 2 large
+    // The accent colour, if one was picked: the page's own yellow needs no word.
+    if (const int rgb = reasixty_accent(); rgb >= 0) {
+        const Accent a = accentFor(rgb, reasixty_theme() == 2);
+        o.key("accent").obj().kv("c", rgb).kv("on", a.on).kv("ink", a.ink).kv("dark", a.inkDark).endObj();
+    }
     o.kv("page", sh.page);
     o.kv("query", sh.query);
     o.key("rail").arr();
