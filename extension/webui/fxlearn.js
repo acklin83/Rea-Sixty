@@ -137,7 +137,7 @@ Kinds.fxlsurface = (it, line, ctx) => {
     drop: (to, mods) => ctx.act('drop:' + to + ':' + mods),
     dwell: key => ctx.act('dwell:' + key),
     param: (p, slot) => ctx.act('param:' + p + ':' + slot),
-  }, { mode: 'learn', crop: VIEW !== 'hud' });
+  }, { mode: 'learn' });
   line.classList.add('surf'); line.appendChild(s.root);
   return d => s.update(d);
 };

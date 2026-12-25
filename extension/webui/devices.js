@@ -436,7 +436,7 @@
   // learn: the part of the device a plug-in can be learned onto. FX Learn draws
   // only that: the UF8's eight strips (what is beside them takes no parameter,
   // and the fader banks are buttons over the drawing), the UF1's soft-keys,
-  // display and four V-Pots (Frank 25.12.2026).
+  // display and four V-Pots. The Learn-HUD the same (Frank 25.12.2026).
   const DEV = {
     uf8: { W: 1600, H: 962, cls: 'uf8d', draw: uf8, learn: { x: 205, y: 5, w: 1195, h: 865 } },
     uf1: { W: 1100, H: 1421, cls: 'uf1d', draw: uf1, learn: { x: 412, y: 25, w: 580, h: 550 } },
@@ -620,7 +620,7 @@
     const tile = (label, slot) => { const b = el('button', 'kb big', label); b.type = 'button'; reg(b, 'key', slot, {}); return b; };
 
     const lcd = { uf8: [], soft: [], pots: [], bank: null, small: null, seg: null, lines: [] };
-    const crop = learn && opts.crop && spec.learn || null;
+    const crop = learn && spec.learn || null;
     const D = drawer(spec.W, spec.H, reg, crop);
     if (learn) { D.learn = true; D.part = (node, kind, o) => reg(node, kind, null, o); }
     else D.grabs = grabs;

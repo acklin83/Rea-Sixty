@@ -34,8 +34,8 @@ body.hudview .pg>.card.hud-ext{flex:none;border-top:2px solid var(--bd2);backgro
    that stand with it (--o); its own proportions say how wide that is (--r). */
 body.hudview .hud-body .sfc.learn{margin:0 auto;max-width:max(260px,calc((100cqh*var(--cq,1) - var(--o,60px))*var(--r,1.6)))}
 body.hudview .hud-body .sfc.learn[data-dev=uc1]{--r:1.1255;--o:58px}
-body.hudview .hud-body .sfc.learn[data-dev=uf8]{--r:1.6632;--o:104px}
-body.hudview .hud-body .sfc.learn[data-dev=uf1]{--r:.7741;--o:136px}
+body.hudview .hud-body .sfc.learn[data-dev=uf8]{--r:1.3815;--o:104px}
+body.hudview .hud-body .sfc.learn[data-dev=uf1]{--r:1.0545;--o:136px}
 body.hudview .hud-body .sfc .dv.uf1d{max-width:none}
 
 /* The tabs */

@@ -17,5 +17,7 @@ Asked for and approved by Frank on pictures (`.local-docs/gui-facelift/platz-202
   `uf8EditFieldPtrs_` has no field for them, so nothing is lost.
 - Manual text and pictures done.
 
-Open: the Learn-HUD cropped the same way waits for Frank's yes on the mockups (6, 7).
+- **Learn-HUD**: UF8 and UF1 cropped the same way (Frank's yes to mockups 6 and 7). Its
+  BANK keys only ever showed, nothing had to move.
+
 Not tested: in REAPER, with surfaces connected, on Windows and Linux.
