@@ -22,3 +22,15 @@ TRAPS' `SurfaceInfoText` asks the real plug-in through a VST3 host.
 
 ## Not tested
 In REAPER and on the surface. Whether REAPER hands the text through unchanged is the one open assumption.
+
+## v1.0 prepared (25.12., evening)
+
+- Pictures rendered again on main (nine changed), release notes in `dist/RELEASE-NOTES-v1.0.0.md`,
+  website branch `website-v1.0-prep` brought up to main. Nothing tagged, nothing deployed.
+- The About card's ReaImGui line was checked and is right: the focused-track panel and the mode
+  banner are the two scripts that still call it.
+- The release notes do not name TRAPS (not on sale yet), the manual does.
+- Left for the day of the tag, in this order: codename into `extension/version-names.tsv` and the
+  title of the notes, the manual's two version strings, README (Status and feature list), tag,
+  build, then `manual_shots.sh` again (About and Manual carry the version), merge main into
+  `website-v1.0-prep`, `site-shots.sh`, build, merge into `website`, deploy.
