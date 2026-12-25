@@ -166,6 +166,7 @@ struct Uf8State {
     bool        boot = false;          // none, and an unmapped plug-in is under the cursor
     bool        focus = false;         // the cursor is on the UF8 plug-in: the HUD follows to this tab
     int         faderBank = 0, vpotBank = 0;
+    bool        pluginNames = false;   // names and colours from the plug-in
     std::string shortName;
 };
 Uf8State uf8State();

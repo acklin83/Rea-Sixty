@@ -724,6 +724,9 @@ void uf8Body(Form& f, Ui& u, const Shown& v)
     if (ust.present) {
         f.note((ust.shortName.empty() ? (mockup ? "UF8" : "UF8 plug-in") : ust.shortName) + "      Fader Bank " + std::to_string(ust.faderBank + 1)
                + " / 2");
+        fxlButton(f, "uf8_plugnames", kPluginNamesLabel,
+                  [on = !ust.pluginNames] { hw::command(std::string("uf8plugnames;") + (on ? "1" : "0")); },
+                  /*same*/ true, kPluginNamesHelp, true, /*lit*/ ust.pluginNames);
     } else if (mockup) {
         f.note("Map " + (ust.shortName.empty() ? std::string("plug-in") : ust.shortName)
                + "  \xE2\x80\x94  click a control, then wiggle a parameter");

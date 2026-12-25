@@ -77,6 +77,7 @@ struct DemoMap {
     std::string        extName[10];       // EXT FUNCS
     int                extParam[10] = {-1, -1, -1, -1, -1, -1, -1, -1, -1, -1};
     int                eqMode = 0;        // "EQ Graph on the UF1"
+    bool               pluginNames = false;
     int         grParam = -1;
     double      grOffset = 0;
     bool        captured[6] = {};
@@ -1412,7 +1413,12 @@ Uf8Row uf8Row()
 {
     Uf8Row r;
     r.faderBank = g_faderBank;
+    if (const DemoMap* m = editing()) r.pluginNames = m->pluginNames;
     return r;
+}
+void uf8SetPluginNames(bool on)
+{
+    if (DemoMap* m = editing()) m->pluginNames = on;
 }
 void uf8SetFaderBank(int bank)
 {

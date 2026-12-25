@@ -87,6 +87,18 @@ int main()
         EXPECT(back.maps[0].uf1Mode == false);
     }
 
+    // --- names and colours from the plug-in: off and absent, on and kept ----
+    {
+        UserPluginCatalog c{};
+        EXPECT(parse_(kV10, c));
+        EXPECT(c.maps[0].usePluginNames == false);
+        EXPECT(serialize_(c).find("usePluginNames") == std::string::npos);
+        c.maps[0].usePluginNames = true;
+        UserPluginCatalog back{};
+        EXPECT(parse_(serialize_(c), back));
+        EXPECT(back.maps.size() == 1 && back.maps[0].usePluginNames == true);
+    }
+
     // --- a UF1 map survives the round trip, sparsely ------------------------
     {
         UserPluginCatalog c{};

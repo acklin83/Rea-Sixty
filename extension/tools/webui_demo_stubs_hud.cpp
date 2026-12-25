@@ -135,6 +135,7 @@ struct Fake {
     int  bankColour[8] = {0x0000FF, 0xFF0000, 0xFFFF00, 0xFFFFFF, 0xFFFFFF, 0xFFFFFF, 0xFFFFFF, 0xFFFFFF};
     int  stripColour[8] = {0x0000FF, 0x0000FF, 0, 0, 0, 0, 0, 0};
     int  faderBank = 0, vpotBank = 0, uf8Learn = -1;
+    bool pluginNames = false;
     std::map<int, Ctl> softKeys, vpots;   // the UF1's, by position
     int  uf1Page = 0, uf1Learn = -1, uf1EqMode = 0;
     Ext  ext[10];
@@ -310,7 +311,8 @@ void publish()
     put("hud_push", !pushReq.empty() && mapped ? pushPayload(std::atoi(pushReq.c_str()), g.uc1[std::atoi(pushReq.c_str())]) : std::string());
 
     // The UF8.
-    snprintf(buf, sizeof(buf), "UF8;%d;%d;%d;%d;0;%s", mapped ? 1 : 0, g.faderBank, g.vpotBank, g.unmapped ? 1 : 0,
+    snprintf(buf, sizeof(buf), "UF8;%d;%d;%d;%d;0;%d;%s", mapped ? 1 : 0, g.faderBank, g.vpotBank, g.unmapped ? 1 : 0,
+             mapped && g.pluginNames ? 1 : 0,
              mapped ? g.shortUf8.c_str() : g.unmapped ? "Pro-Q 4" : "");
     put("hud_uf8_state", buf);
     put("hud_uf8_target", mapped || g.unmapped ? "1;2" : "-1;-1");
@@ -536,6 +538,7 @@ void run(const std::string& s)
     else if (verb == "uf8bankname") { if (n(0) >= 0 && n(0) < 8) g.bankLabel[n(0)] = text(1); }
     else if (verb == "uf8bankcolour") { if (n(0) >= 0 && n(0) < 8 && a.size() > 1) g.bankColour[n(0)] = static_cast<int>(std::strtol(a[1].c_str(), nullptr, 16)); }
     else if (verb == "uf8stripcol") { if (n(0) >= 0 && n(0) < 8 && a.size() > 1) g.stripColour[n(0)] = static_cast<int>(std::strtol(a[1].c_str(), nullptr, 16)); }
+    else if (verb == "uf8plugnames") { g.pluginNames = n(0) != 0; }
     else if (verb == "uf8stripcolfill") { for (int& c : g.stripColour) c = a.empty() ? 0 : static_cast<int>(std::strtol(a[0].c_str(), nullptr, 16)); }
     else if (verb.rfind("uf8push", 0) == 0) {
         if (Ctl* c = uf8(0, n(0))) pushEdit(*c, verb.substr(7), std::vector<std::string>(a.begin() + std::min<size_t>(1, a.size()), a.end()));

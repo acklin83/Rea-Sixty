@@ -148,6 +148,7 @@
 #include "PluginChunkPatch.h"
 #include "SslPresetLibrary.h"
 #include "PluginMap.h"
+#include "PluginStripInfo.h"
 #include "ProjectScoped.h"
 #include "Protocol.h"
 #include "SetupBundle.h"
@@ -188,6 +189,7 @@ void        reasixty_hudPublishUf8(void* tr, int fxIdx, const void* map,
                                    int faderBank, int vpotBank, const char* bootShort,
                                    bool focus, std::string& stateOut, std::string& assignOut,
                                    std::string& banksOut, std::string& stripColsOut);
+bool        reasixty_hudUf8SetPluginNames(bool on, void* tr, int fx);
 bool        reasixty_hudUf8FillStripColours(unsigned int rgb, int fb, int vb, void* tr, int fx);
 bool        reasixty_hudUf8SetStripColour(int strip, unsigned int rgb, int fb, int vb, void* tr, int fx);
 void        reasixty_hudArmLearn(int idx, void* csTr, int csFx, void* bcTr, int bcFx);
@@ -33610,6 +33612,80 @@ static std::string uf1ParamDisplayName_(MediaTrack* tr, int fx, int p,
     return out;
 }
 
+// What the plug-in itself says about parameter `p` right now, for a map with
+// "Use plug-in names and colours" on: its channel's name and colour
+// (PluginStripInfo.h) and the parameter's live name. uf1ParamDisplayName_ keeps
+// a name until the catalogue changes, so a plug-in renaming its parameters was
+// never followed; this one asks again twice a second. Main thread.
+struct LivePluginInfo_ {
+    uf8::PluginStripInfo strip;
+    std::string          user;        // the map-wide user name, which wins
+    std::string          paramName;
+};
+static const LivePluginInfo_& livePluginInfo_(MediaTrack* tr, int fx, int p)
+{
+    using Guid = std::array<unsigned char, 16>;
+    struct Entry { std::chrono::steady_clock::time_point at{}; LivePluginInfo_ info; };
+    static std::map<std::pair<Guid, int>, Entry> sEntries;
+    static std::map<Guid, std::pair<int, int>>   sInfoParam;   // {param count, its index or -1}
+    static const LivePluginInfo_ kNone{};
+    if (!tr || fx < 0 || p < 0 || !ValidatePtr2(nullptr, tr, "MediaTrack*")) return kNone;
+
+    const Guid guid = fxGuidKey_(tr, fx);
+    const auto now  = std::chrono::steady_clock::now();
+    if (sEntries.size() > 512)  sEntries.clear();
+    if (sInfoParam.size() > 64) sInfoParam.clear();
+    auto [it, fresh] = sEntries.try_emplace({guid, p});
+    Entry& e = it->second;
+    if (!fresh && now - e.at < std::chrono::milliseconds(500)) return e.info;
+    e.at = now;
+
+    char buf[256] = {0};
+    const int count = TrackFX_GetNumParams(tr, fx);
+    auto ip = sInfoParam.find(guid);
+    if (ip == sInfoParam.end() || ip->second.first != count) {
+        int found = -1;
+        for (int i = count - 1; i >= 0 && found < 0; --i)
+            if (TrackFX_GetParamName(tr, fx, i, buf, sizeof(buf))
+                && std::strcmp(buf, uf8::kPluginInfoParamName) == 0) found = i;
+        ip = sInfoParam.insert_or_assign(guid, std::make_pair(count, found)).first;
+    }
+    e.info = {};
+    e.info.user = userParamLabel_(tr, fx, p);
+    if (const int infoParam = ip->second.second; infoParam >= 0 && p <= uf8::kPluginInfoMaxIndex) {
+        buf[0] = 0;
+        if (TrackFX_FormatParamValueNormalized(tr, fx, infoParam, uf8::pluginInfoNorm(p), buf, sizeof(buf)))
+            e.info.strip = uf8::parsePluginStripInfo(buf);
+    }
+    buf[0] = 0;
+    TrackFX_GetParamName(tr, fx, p, buf, sizeof(buf));
+    e.info.paramName = buf;
+    return e.info;
+}
+
+// The name UF8 Plug-in Mode shows for a parameter. `strip` = the name cell of
+// the strip (the channel's name if the plug-in has one), else the value line.
+static std::string uf8PmName_(const UserPluginCtx& c, int p, const std::string& label, bool strip)
+{
+    if (!c.map || !c.map->usePluginNames) return uf1ParamDisplayName_(c.tr, c.fxIdx, p, label);
+    if (!label.empty()) return label;
+    const LivePluginInfo_& i = livePluginInfo_(c.tr, c.fxIdx, p);
+    if (!i.user.empty()) return i.user;
+    if (strip && !i.strip.name.empty()) return i.strip.name;
+    return !i.paramName.empty() ? i.paramName : uf1ParamDisplayName_(c.tr, c.fxIdx, p, label);
+}
+
+// The channel a strip belongs to, from the first of its controls the plug-in
+// names a channel for: fader, V-Pot, then the keys.
+static uf8::PluginStripInfo uf8PmStripInfo_(const UserPluginCtx& c, const uf8::UserUf8StripBinding& sb, int vpotParam)
+{
+    if (!c.map || !c.map->usePluginNames) return {};
+    for (const int p : {sb.faderVst3Param, vpotParam, sb.soloVst3Param, sb.cutVst3Param, sb.selVst3Param})
+        if (p >= 0)
+            if (const auto& s = livePluginInfo_(c.tr, c.fxIdx, p).strip; !s.name.empty()) return s;
+    return {};
+}
+
 // The SHARED per-parameter name (v13) for a strip's slot, or empty. Empty also
 // when the slot carries its own customLabel: that is a deliberate per-control
 // override and still wins, which is exactly the precedence the UC1 applies
@@ -39908,6 +39984,8 @@ uint32_t reaperColorForVisibleSlot(int slot)
                 || (strp.cutVst3Param   >= 0)
                 || (strp.selVst3Param   >= 0);
             if (!anyBound) return 0;
+            if (const auto info = uf8PmStripInfo_(u, strp, bs.vst3Param); info.rgb != 0)
+                return info.rgb;
             // Bound but no user colour → fall through to bank-track colour
             // so the strip still shows something familiar.
         }
@@ -43322,8 +43400,8 @@ void pushZonesForVisibleSlots()
                 // Shared name order, like every other surface — the scribble is
                 // the second fader path and used to fall straight through to the
                 // plug-in's raw name.
-                const std::string nm = uf1ParamDisplayName_(
-                    userF.tr, userF.fxIdx, userF.vst3Param, userF.label);
+                const std::string nm = uf8PmName_(
+                    userStripCtxFocused_(), userF.vst3Param, userF.label, /*strip*/ true);
                 if (!nm.empty()) n = nm;
             }
             // FX Learn UF8: in user-strip mode without a fader binding
@@ -43331,8 +43409,17 @@ void pushZonesForVisibleSlots()
             // "channel displays ohne Funktion ausblenden". Otherwise
             // we'd be showing the bank track's name on a strip that
             // doesn't actually control that track in the active mode.
-            const bool blankInUserStripMode = userStripActive
+            bool blankInUserStripMode = userStripActive
                 && !userFaderActive;
+            // Without a fader the strip still belongs to a channel when the
+            // plug-in names one for its V-Pot or keys.
+            if (blankInUserStripMode && !flipActive && !routedFader && !routedVpot)
+                if (const auto uctx = userStripCtxFocused_(); uctx.map) {
+                    const int bank = std::clamp(g_softKeyBank.load(), 0, uf8::kUserUf8BankCount - 1);
+                    const auto info = uf8PmStripInfo_(uctx, userStripBinding_(uctx.map->uf8, s),
+                                                      userVpotSlot_(uctx.map->uf8, bank, s).vst3Param);
+                    if (!info.name.empty()) { n = info.name; blankInUserStripMode = false; }
+                }
             // In a Send/Receive routing mode an EMPTY visual slot (7.75 reorder /
             // gaps) must BLANK — not fall back to the bank track's name. routeName_
             // already returned "" for the gap; without this the empty slot showed
@@ -43687,8 +43774,7 @@ void pushZonesForVisibleSlots()
                     // own label, then the map-wide user name, then the canonical
                     // LinkSlot name, then the plug-in's own.
                     {
-                        const std::string nm = uf1ParamDisplayName_(
-                            uctx.tr, uctx.fxIdx, bs.vst3Param, bs.label);
+                        const std::string nm = uf8PmName_(uctx, bs.vst3Param, bs.label, /*strip*/ false);
                         std::strncpy(pn, nm.c_str(), sizeof(pn) - 1);
                     }
                     const double norm = TrackFX_GetParamNormalized(
@@ -43709,8 +43795,7 @@ void pushZonesForVisibleSlots()
                     // bx_console 4K read "Fader Lavel" here while the UC1 and
                     // the UF1 showed the shared name (Frank 2026-08-09).
                     {
-                        const std::string nm = uf1ParamDisplayName_(
-                            uctx.tr, uctx.fxIdx, fb.faderVst3Param, fb.faderLabel);
+                        const std::string nm = uf8PmName_(uctx, fb.faderVst3Param, fb.faderLabel, /*strip*/ false);
                         std::strncpy(pn, nm.c_str(), sizeof(pn) - 1);
                     }
                     const double norm = TrackFX_GetParamNormalized(
@@ -48468,6 +48553,12 @@ static void hudRunCommand_(const std::string& s)
                 publishHud_();
             }
         }
+    } else if (s.rfind("uf8plugnames;", 0) == 0) {
+        // "uf8plugnames;<0|1>": names and colours from the plug-in, per map.
+        MediaTrack* tr = nullptr; int fx = -1; const void* mp = nullptr;
+        resolveFocusedUf8Target_(tr, fx, mp);
+        if (reasixty_hudUf8SetPluginNames(std::atoi(s.c_str() + 13) != 0, tr, fx))
+            publishHud_();
     } else if (s.rfind("uf8stripcolfill;", 0) == 0) {
         // "uf8stripcolfill;<RRGGBB>" — one display colour-bar colour for
         // all 8 strips of the active bank (FX-Learn "Fill all"). 0=clear.

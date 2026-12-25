@@ -10020,7 +10020,7 @@ void hudPublishUc1_(void* csTrV, int csFx, void* bcTrV, int bcFx, int focusDom,
 // the caller passes its short name so the grid renders armable em-dash cells +
 // a "Map <name>" banner (the CS/BC-style bootstrap). Empty = nothing to map.
 // focus: the cursor IS the shown UF8 plug-in → the HUD auto-switches to the UF8
-// tab. State: "UF8;<present>;<faderBank>;<vpotBank>;<boot>;<focus>;<short>".
+// tab. State: "UF8;<present>;<faderBank>;<vpotBank>;<boot>;<focus>;<plugNames>;<short>".
 void hudPublishUf8_(void* trV, int fxIdx, const void* mapV,
                     int faderBank, int vpotBank, const char* bootShort, bool focus,
                     std::string& stateOut, std::string& assignOut, std::string& banksOut,
@@ -10049,9 +10049,10 @@ void hudPublishUf8_(void* trV, int fxIdx, const void* mapV,
                         ? (um->displayShort.empty() ? "" : um->displayShort.c_str())
                         : (boot ? bootShort : "");
     char head[224];
-    snprintf(head, sizeof(head), "UF8;%d;%d;%d;%d;%d;%s",
+    snprintf(head, sizeof(head), "UF8;%d;%d;%d;%d;%d;%d;%s",
                   valid ? 1 : 0, fb, vb, boot ? 1 : 0,
-                  (valid && focus) ? 1 : 0, shortNm);
+                  (valid && focus) ? 1 : 0,
+                  (valid && um->usePluginNames) ? 1 : 0, shortNm);
     stateOut = head;
 
     assignOut.clear();
@@ -11490,6 +11491,26 @@ bool hudUf8BankColour_(int bank, uint32_t rgb, void* trV, int fx)
     std::string match;
     if (!hudUf8ResolveMatch_(trV, fx, match)) return false;
     return hudUf8SetBankColourMatch_(match, bank, rgb);
+}
+// "Use plug-in names and colours" (UF8 Plug-in Mode), one flag per map. Both
+// windows set it here.
+bool uf8SetPluginNames_(const std::string& match, bool on)
+{
+    auto cat = user_plugins::get();   // copy
+    for (auto& m : cat.maps) {
+        if (m.match != match) continue;
+        if (m.usePluginNames == on) return true;
+        m.usePluginNames = on;
+        user_plugins::upsert(m);
+        persistAndReport_();
+        return true;
+    }
+    return false;
+}
+bool hudUf8SetPluginNames_(bool on, void* trV, int fx)
+{
+    std::string match;
+    return hudUf8ResolveMatch_(trV, fx, match) && uf8SetPluginNames_(match, on);
 }
 // Display colour-bar "fill all" — one colour for all 8 strips of the active
 // (fb,vb) bank. Mirrors FX-Learn fillAllStripColours_ but targets the focused
@@ -19311,7 +19332,12 @@ Uf8Row uf8Row()
     Uf8Row r;
     r.faderBank  = ::reasixty_uf8FaderBank();
     r.faderBanks = uf8::kUserUf8FaderBankCount;
+    if (const UserPluginMap* editing = resolve()) r.pluginNames = editing->usePluginNames;
     return r;
+}
+void uf8SetPluginNames(bool on)
+{
+    if (resolve()) uf8SetPluginNames_(g_editingMatch, on);
 }
 void uf8SetFaderBank(int bank)
 {
@@ -20801,6 +20827,10 @@ bool reasixty_hudUf8BankLabel(int bank, const char* label, void* tr, int fx)
 bool reasixty_hudUf8BankColour(int bank, unsigned int rgb, void* tr, int fx)
 {
     return uf8::hudUf8BankColour_(bank, rgb, tr, fx);
+}
+bool reasixty_hudUf8SetPluginNames(bool on, void* tr, int fx)
+{
+    return uf8::hudUf8SetPluginNames_(on, tr, fx);
 }
 bool reasixty_hudUf8FillStripColours(unsigned int rgb, int fb, int vb, void* tr, int fx)
 {

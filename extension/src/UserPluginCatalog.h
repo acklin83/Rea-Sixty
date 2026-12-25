@@ -779,6 +779,10 @@ struct UserPluginMap {
     std::string                legacyMatch;
     Domain                     domain = Domain::None;
     bool                       uf8Mode = false;
+    // UF8 Plug-in Mode takes names and colours from the plug-in where the user
+    // set none of their own (PluginStripInfo.h). Per map, off by default (Frank
+    // 2026-12-25). Additive key "usePluginNames", written only when on.
+    bool                       usePluginNames = false;
     std::string                displayShort;   // 4-char zone label
     bool                       isDefault = false;
     std::vector<UserLinkSlot>  slots;

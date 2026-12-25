@@ -313,6 +313,8 @@ void uf8Row(Form& f, const std::string& p, FxlSurfaceUi& ui)
     seg(f, p + "fbank", r.faderBank, banks, [](int i) { bw::uf8SetFaderBank(i); });
     // Empty the whole UF8 layer, like the UF1's Unbind all.
     unbindAllButton(f, p, ui, kDlgUnbindUf8, "Empty the UF8 layer. The layer itself stays on.", /*same*/ true);
+    if (f.done()) return;
+    f.toggle((p + "plugnames").c_str(), kPluginNamesLabel, r.pluginNames, [](bool on) { bw::uf8SetPluginNames(on); }, kPluginNamesHelp);
 }
 
 // UF1: the pages over the drawing.

@@ -317,16 +317,17 @@ const Push* push(int device)
 
 Uf8State uf8State()
 {
-    // "UF8;<present>;<faderBank>;<vpotBank>;<boot>;<focus>;<short>"
+    // "UF8;<present>;<faderBank>;<vpotBank>;<boot>;<focus>;<plugNames>;<short>"
     Uf8State st;
-    const std::vector<std::string> f = split(raw("hud_uf8_state"), ';', 7);
-    if (f.size() != 7) return st;
+    const std::vector<std::string> f = split(raw("hud_uf8_state"), ';', 8);
+    if (f.size() != 8) return st;
     st.present   = f[1] == "1";
     st.faderBank = toInt(f[2]);
     st.vpotBank  = toInt(f[3]);
     st.boot      = f[4] == "1";
     st.focus     = f[5] == "1";
-    st.shortName = f[6];
+    st.pluginNames = f[6] == "1";
+    st.shortName = f[7];
     return st;
 }
 

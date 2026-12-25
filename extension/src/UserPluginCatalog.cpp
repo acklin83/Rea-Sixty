@@ -349,6 +349,8 @@ std::string serialize_(const UserPluginCatalog& c)
         os << "      \"displayShort\": "; appendEscaped_(os, m.displayShort); os << ",\n";
         os << "      \"isDefault\": "     << (m.isDefault ? "true" : "false") << ",\n";
         os << "      \"uf8Mode\": "       << (m.uf8Mode   ? "true" : "false") << ",\n";
+        if (m.usePluginNames)
+            os << "      \"usePluginNames\": true,\n";
         // v11, additive — only written when ON, so v10 catalogs round-trip
         // byte-identically and an older reader ignores it (absent = false).
         if (m.uf1Mode)
@@ -855,6 +857,7 @@ bool parse_(const std::string& json, UserPluginCatalog& out)
         bool uf8ModeRead = false;
         const bool hadUf8Mode = getBoolI_(po, "uf8Mode", uf8ModeRead);
         if (hadUf8Mode) m.uf8Mode = uf8ModeRead;
+        getBoolI_(po, "usePluginNames", m.usePluginNames);
         // v11 uf1Mode. Absent on v10 files → derived from the uf1 block below
         // (which is also absent there, so it stays false = sequential fallback).
         bool uf1ModeRead = false;

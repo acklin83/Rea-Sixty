@@ -142,9 +142,11 @@ void                extSendToUf1(int slot);
 struct Uf8Row {
     int faderBank = 0;                 // the hardware's
     int faderBanks = 2;
+    bool pluginNames = false;          // names and colours from the plug-in
 };
 Uf8Row uf8Row();
 void   uf8SetFaderBank(int bank);
+void   uf8SetPluginNames(bool on);
 void   uf8UnbindAll();
 
 struct Uf1Page {

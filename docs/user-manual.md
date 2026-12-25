@@ -2677,6 +2677,15 @@ The active plug-in is the focused track's first UF8-Mode-mapped instance, or the
 
 Per-V-Pot customisation lives in Settings → FX Learn → (right-click the V-Pot on the schematic). Each `(fader-bank, soft-key bank, strip)` V-Pot carries its own *V-Pot mode* (Value / Toggle / Step Cycle), *Polarity* (Unipolar / Bipolar — Bipolar renders the LCD ring centre-out, like SSL Pan), *Push reset* value, *display label*, *strip colour*, and *knob travel* (Min / Max range + response curve + sensitivity — see *Knob travel + curve editor* under FX Learn pane). Fill Sequential propagates every one of these fields to the strips to the right.
 
+### Names and colours from the plug-in
+
+**Use plug-in names and colours** sits over the UF8 drawing in *Settings → FX Learn*, and in the Learn-HUD's UF8 tab. It is a setting of the map, off until you switch it on.
+
+- **TRAPS** hands over the name and the colour of each of its channels. The strip then shows *Kick* or *Snare Top* where the parameter name was, and its colour bar takes the channel's colour from TRAPS. Rename or recolour a channel there and the UF8 follows. An empty channel keeps its parameter name. It needs a TRAPS version that has the parameter *Control Surface Info* in its list.
+- **Any other plug-in** shows its parameter names as they are at that moment, so a plug-in that renames its parameters while you work is followed. Plug-in formats have no colour for a parameter, so the colour bar stays as it was.
+
+A label, parameter name or strip colour you set yourself always wins. The value line keeps the name of the parameter the V-Pot drives.
+
 ## 360° Link
 
 The SSL 360° Link plug-in (a wrapper that mirrors third-party VSTs into the 360° surface) is recognised natively as a built-in channel strip, so the UC1 and **SSL Strip Mode** drive the linked plug-in transparently.
